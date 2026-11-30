@@ -1,6 +1,6 @@
 // An architecture's history: its milestones (named states of all its views), each to compare with
 // the current state or with another milestone, to restore or to delete.
-import { type UmlChange, umlDelta } from '@coreloom-uml/uml'
+import { type UmlChange, umlDelta, type UmlDeltaWords } from '@coreloom-uml/uml'
 import { ArrowLeftIcon, HistoryIcon, Trash2Icon } from 'lucide-react'
 import * as React from 'react'
 import { z } from 'zod'
@@ -36,6 +36,7 @@ import type { ArchitectureDetail } from '@/lib/architectures'
 import type { AutosaveControl } from '@/lib/assistant-changes'
 import { getErrorMessage } from '@/lib/client'
 import { diffText } from '@/lib/diff-text'
+import { useCoreloomI18n } from '@/lib/i18n'
 import { useT } from '@/lib/locale'
 import { pairViews } from '@/lib/milestone-views'
 import {
@@ -310,13 +311,18 @@ const sidesOf = (detail: MilestoneDetail): Side[] =>
   detail.diagrams.map(({ diagramId, ...view }) => ({ id: diagramId, ...view }))
 
 /**
- * Part by part, for a view on both sides (one that was added or removed is that whole). A kept
+ * Part by part, for a view changed on both sides (one that was added or removed is that whole). A kept
  * content that no longer reads as the model has it lists nothing rather than break the comparison.
  */
-function changesOf(before?: Side, after?: Side): UmlChange[] {
-  if (!before || !after) return []
+function changesOf(
+  words: UmlDeltaWords,
+  status: Status | null,
+  before?: Side,
+  after?: Side,
+): UmlChange[] {
+  if (status !== 'changed' || !before || !after) return []
   try {
-    return umlDelta(before.content, after.content)
+    return umlDelta(before.content, after.content, words)
   } catch (error) {
     console.error('The changes of a view could not be listed.', error)
     return []
@@ -324,7 +330,7 @@ function changesOf(before?: Side, after?: Side): UmlChange[] {
 }
 
 /** The views of two states, each with the text of both sides and what happened to it. */
-function compare(before: Side[], after: Side[]) {
+function compare(before: Side[], after: Side[], words: UmlDeltaWords) {
   return pairViews(before, after).map((pair) => {
     const older = pair.before ? diffText(pair.before.content, pair.before.format) : ''
     const newer = pair.after ? diffText(pair.after.content, pair.after.format) : ''
@@ -341,7 +347,7 @@ function compare(before: Side[], after: Side[]) {
       older,
       newer,
       status,
-      changes: changesOf(pair.before, pair.after),
+      changes: changesOf(words, status, pair.before, pair.after),
     }
   })
 }
@@ -428,7 +434,20 @@ interface State {
 
 function ComparedViews({ before, after }: { before: State; after: State }) {
   const t = useT().milestones
-  const rows = React.useMemo(() => compare(before.views, after.views), [before, after])
+  const { messages } = useCoreloomI18n()
+  const { roles } = messages.diagram
+  const { relations } = messages.diagramTools
+  const words = React.useMemo<UmlDeltaWords>(
+    () => ({
+      role: (role) => roles[role],
+      kind: (kind) => (kind in relations ? relations[kind as keyof typeof relations] : kind),
+    }),
+    [roles, relations],
+  )
+  const rows = React.useMemo(
+    () => compare(before.views, after.views, words),
+    [before, after, words],
+  )
   const changed = rows.filter((row) => row.status !== null)
   const unchanged = rows.filter((row) => row.status === null).map((row) => row.title)
   if (changed.length === 0) return <p className="m-0 text-muted-foreground">{t.same}</p>
@@ -480,7 +499,7 @@ function keyed(changes: UmlChange[]) {
 function ChangeList({ changes }: { changes: UmlChange[] }) {
   const t = useT().milestones
   return (
-    <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
+    <ul className="m-0 flex max-h-80 list-none flex-col gap-1 overflow-auto p-0 text-[13px]">
       {keyed(changes).map(({ key, change: c }) => (
         <li key={key} className="flex flex-wrap items-baseline gap-2">
           <Badge variant={CHANGE_VARIANT[c.change]}>{t.changes[c.change]}</Badge>

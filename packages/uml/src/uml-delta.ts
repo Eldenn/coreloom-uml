@@ -10,10 +10,17 @@
 // reworded) can still be paired the wrong way round. An unmatched pair that keeps its kind, a
 // label (an unnamed relation says too little to be followed) and one end is read as rewired.
 // Notes and a sequence's notes, activations and blocks are not compared: only its participants
-// and messages. Parts are named as `umlParts` names them, a message as a step.
+// and messages. Parts are named as `umlParts` names them, a message as a step; `words` names an
+// unnamed element and a relation's kind in the reader's language (English and the model's ids by default).
 
 import type { SequenceStep, UmlSpec } from './uml.ts'
-import { oneLine, stepLabel, umlElementNames, umlRelationLines } from './uml-parts.ts'
+import {
+  oneLine,
+  stepLabel,
+  type UmlPartRole,
+  umlElementNames,
+  umlRelationLines,
+} from './uml-parts.ts'
 
 type UmlChangeKind = 'added' | 'removed' | 'changed' | 'moved' | 'rewired'
 
@@ -24,6 +31,12 @@ interface UmlChange {
   label: string
   /** What it was before, when that reads differently: an element's old name, a relation's old ends. */
   was?: string
+}
+
+/** The words a reader sees: an unnamed element's role, a relation's kind. */
+interface UmlDeltaWords {
+  role?: (role: UmlPartRole) => string
+  kind?: (kind: string) => string
 }
 
 interface Element {
@@ -79,24 +92,27 @@ function messages(steps: readonly SequenceStep[], name: (id: string) => string):
 }
 
 /** Every relation of the diagram, each with the line `umlRelationLines` gives it, by index. */
-function relationsOf(d: Exclude<UmlSpec, { kind: 'sequence' }>): Relation[] {
-  const lines = umlRelationLines(d)
+function relationsOf(d: Exclude<UmlSpec, { kind: 'sequence' }>, words: UmlDeltaWords): Relation[] {
+  const lines = umlRelationLines(d, words.role)
   const raw: readonly RawRelation[] = d.kind === 'state' ? d.transitions : d.relations
   return raw.map((r, i) => relation(r, lines[i] ?? `${r.from} → ${r.to}`))
 }
 
-function partsOf(d: UmlSpec | null): { elements: Element[]; relations: Relation[] } {
+function partsOf(
+  d: UmlSpec | null,
+  words: UmlDeltaWords,
+): { elements: Element[]; relations: Relation[] } {
   const element = (e: { id: string }): Element => ({ id: e.id, value: e })
   if (!d) return { elements: [], relations: [] }
   switch (d.kind) {
     case 'class':
-      return { elements: d.classes.map(element), relations: relationsOf(d) }
+      return { elements: d.classes.map(element), relations: relationsOf(d, words) }
     case 'state':
-      return { elements: d.states.map(element), relations: relationsOf(d) }
+      return { elements: d.states.map(element), relations: relationsOf(d, words) }
     case 'er':
-      return { elements: d.entities.map(element), relations: relationsOf(d) }
+      return { elements: d.entities.map(element), relations: relationsOf(d, words) }
     case 'sequence': {
-      const names = umlElementNames(d)
+      const names = umlElementNames(d, words.role)
       return {
         elements: d.participants.map(element),
         relations: messages(d.steps, (id) => names.get(id) ?? id),
@@ -105,10 +121,10 @@ function partsOf(d: UmlSpec | null): { elements: Element[]; relations: Relation[
     case 'c4':
       return {
         elements: [...(d.boundaries ?? []), ...d.elements].map(element),
-        relations: relationsOf(d),
+        relations: relationsOf(d, words),
       }
     default:
-      return { elements: d.elements.map(element), relations: relationsOf(d) }
+      return { elements: d.elements.map(element), relations: relationsOf(d, words) }
   }
 }
 
@@ -121,8 +137,8 @@ function frameOf(value: unknown): string {
 const layoutOf = (d: UmlSpec | null) => (d && 'layout' in d ? (d.layout ?? {}) : {})
 
 /** Names a diagram's elements as `umlParts` does; a relation carries its own line. */
-function namer(d: UmlSpec | null) {
-  const names = d ? umlElementNames(d) : new Map<string, string>()
+function namer(d: UmlSpec | null, words: UmlDeltaWords) {
+  const names = d ? umlElementNames(d, words.role) : new Map<string, string>()
   return {
     element: (e: Element) => names.get(e.id) ?? e.id,
     relation: (r: Relation) => r.line,
@@ -163,19 +179,32 @@ function pairRelations(before: Relation[], after: Relation[]) {
 }
 
 /** A relation's line, with its kind when that is what changed and the line does not show it. */
-function withKind(r: Relation, line: string, other: Relation, otherLine: string) {
-  return r.kind !== other.kind && line === otherLine && r.kind ? `${line} (${r.kind})` : line
+function withKind(
+  r: Relation,
+  line: string,
+  other: Relation,
+  otherLine: string,
+  kindName: (kind: string) => string,
+) {
+  return r.kind !== other.kind && line === otherLine && r.kind
+    ? `${line} (${kindName(r.kind)})`
+    : line
 }
 
 /**
  * The changes that turn `before` into `after`, elements first, each in its diagram's order. A side
  * without content (a view not drawn yet) has no part.
  */
-function umlDelta(before: UmlSpec | null, after: UmlSpec | null): UmlChange[] {
-  const old = partsOf(before)
-  const now = partsOf(after)
-  const oldName = namer(before)
-  const nowName = namer(after)
+function umlDelta(
+  before: UmlSpec | null,
+  after: UmlSpec | null,
+  words: UmlDeltaWords = {},
+): UmlChange[] {
+  const old = partsOf(before, words)
+  const now = partsOf(after, words)
+  const oldName = namer(before, words)
+  const nowName = namer(after, words)
+  const kindName = words.kind ?? ((kind: string) => kind)
 
   // Another kind of diagram: none of its parts is one of the old ones, whatever its id.
   if (before && after && before.kind !== after.kind) {
@@ -236,8 +265,8 @@ function umlDelta(before: UmlSpec | null, after: UmlSpec | null): UmlChange[] {
     else if (canonical(was.value) !== canonical(r.value)) {
       const nowLine = nowName.relation(r)
       const oldLine = oldName.relation(was)
-      const label = withKind(r, nowLine, was, oldLine)
-      const wasLine = withKind(was, oldLine, r, nowLine)
+      const label = withKind(r, nowLine, was, oldLine, kindName)
+      const wasLine = withKind(was, oldLine, r, nowLine, kindName)
       changes.push({
         change: 'changed',
         part: partOf(r),
@@ -272,4 +301,4 @@ function umlDelta(before: UmlSpec | null, after: UmlSpec | null): UmlChange[] {
   return changes
 }
 
-export { type UmlChange, type UmlChangeKind, umlDelta }
+export { type UmlChange, type UmlChangeKind, type UmlDeltaWords, umlDelta }
