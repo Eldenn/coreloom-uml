@@ -96,6 +96,7 @@ export type {
   UmlState,
 } from './uml.ts'
 export { parseUmlJson, parseUmlValue, toUmlJson, umlElementIds } from './uml.ts'
+export { type UmlChange, type UmlChangeKind, umlDelta } from './uml-delta.ts'
 export type {
   ActivityDiagram,
   ActivityFlow,

@@ -1,5 +1,6 @@
 // An architecture's history: its milestones (named states of all its views), each to compare with
 // the current state or with another milestone, to restore or to delete.
+import { type UmlChange, umlDelta } from '@coreloom-uml/uml'
 import { ArrowLeftIcon, HistoryIcon, Trash2Icon } from 'lucide-react'
 import * as React from 'react'
 import { z } from 'zod'
@@ -299,8 +300,28 @@ type Side = Pick<MilestoneDetail['diagrams'][number], 'title' | 'format' | 'cont
 const STATUS_VARIANT = { added: 'success', removed: 'destructive', changed: 'warning' } as const
 type Status = keyof typeof STATUS_VARIANT
 
+const CHANGE_VARIANT = {
+  ...STATUS_VARIANT,
+  moved: 'secondary',
+  rewired: 'default',
+} as const satisfies Record<UmlChange['change'], string>
+
 const sidesOf = (detail: MilestoneDetail): Side[] =>
   detail.diagrams.map(({ diagramId, ...view }) => ({ id: diagramId, ...view }))
+
+/**
+ * Part by part, for a view on both sides (one that was added or removed is that whole). A kept
+ * content that no longer reads as the model has it lists nothing rather than break the comparison.
+ */
+function changesOf(before?: Side, after?: Side): UmlChange[] {
+  if (!before || !after) return []
+  try {
+    return umlDelta(before.content, after.content)
+  } catch (error) {
+    console.error('The changes of a view could not be listed.', error)
+    return []
+  }
+}
 
 /** The views of two states, each with the text of both sides and what happened to it. */
 function compare(before: Side[], after: Side[]) {
@@ -320,6 +341,7 @@ function compare(before: Side[], after: Side[]) {
       older,
       newer,
       status,
+      changes: changesOf(pair.before, pair.after),
     }
   })
 }
@@ -339,8 +361,27 @@ function Comparison({
   const t = useT().milestones
   const [againstId, setAgainstId] = React.useState<number | null>(null)
   const against = others.find((m) => m.id === againstId) ?? null
+  const currentName = t.current
   const kept = useMilestone(architecture.id, milestone.id)
   const other = useMilestone(architecture.id, against?.id ?? null)
+
+  // The two states, built once per load: comparing them reads every view.
+  const states = React.useMemo((): { before: State; after: State } | null => {
+    if (!kept.data) return null
+    if (!against) {
+      return {
+        before: { name: milestone.name, views: sidesOf(kept.data) },
+        after: { name: currentName, views: architecture.diagrams },
+      }
+    }
+    if (!other.data) return null
+    // ISO dates of one server compare as text.
+    const [before, after] = [
+      { name: milestone.name, at: milestone.createdAt, views: sidesOf(kept.data) },
+      { name: against.name, at: against.createdAt, views: sidesOf(other.data) },
+    ].sort((a, b) => a.at.localeCompare(b.at))
+    return { before, after }
+  }, [kept.data, other.data, against, milestone, architecture.diagrams, currentName])
 
   let result: React.ReactNode = <Skeleton className="h-40 w-full" />
   if (kept.isError || other.isError)
@@ -349,20 +390,7 @@ function Comparison({
         <AlertTitle>{t.loadFailed}</AlertTitle>
       </Alert>
     )
-  else if (kept.data && against && other.data) {
-    // ISO dates of one server compare as text.
-    const pair = [
-      { name: milestone.name, at: milestone.createdAt, views: sidesOf(kept.data) },
-      { name: against.name, at: against.createdAt, views: sidesOf(other.data) },
-    ].sort((a, b) => a.at.localeCompare(b.at))
-    result = <ComparedViews before={pair[0]} after={pair[1]} />
-  } else if (kept.data && !against)
-    result = (
-      <ComparedViews
-        before={{ name: milestone.name, views: sidesOf(kept.data) }}
-        after={{ name: t.current, views: architecture.diagrams }}
-      />
-    )
+  else if (states) result = <ComparedViews before={states.before} after={states.after} />
 
   return (
     <div className="flex flex-col gap-3">
@@ -398,10 +426,9 @@ interface State {
   views: Side[]
 }
 
-function ComparedViews({ before, after }: { before?: State; after?: State }) {
+function ComparedViews({ before, after }: { before: State; after: State }) {
   const t = useT().milestones
-  if (!before || !after) return null
-  const rows = compare(before.views, after.views)
+  const rows = React.useMemo(() => compare(before.views, after.views), [before, after])
   const changed = rows.filter((row) => row.status !== null)
   const unchanged = rows.filter((row) => row.status === null).map((row) => row.title)
   if (changed.length === 0) return <p className="m-0 text-muted-foreground">{t.same}</p>
@@ -418,6 +445,7 @@ function ComparedViews({ before, after }: { before?: State; after?: State }) {
               <span className="font-normal text-muted-foreground">{t.renamed(row.was)}</span>
             )}
           </h3>
+          {row.changes.length > 0 && <ChangeList changes={row.changes} />}
           {row.older !== row.newer && (
             <DiffViewer
               before={row.older}
@@ -434,5 +462,32 @@ function ComparedViews({ before, after }: { before?: State; after?: State }) {
         <p className="m-0 text-[13px] text-muted-foreground">{t.unchanged(unchanged.join(', '))}</p>
       )}
     </>
+  )
+}
+
+/** Each change with a key of its own: two can read the same (a relation drawn twice). */
+function keyed(changes: UmlChange[]) {
+  const seen = new Map<string, number>()
+  return changes.map((change) => {
+    const base = `${change.change}\n${change.part}\n${change.label}\n${change.was ?? ''}`
+    const n = (seen.get(base) ?? 0) + 1
+    seen.set(base, n)
+    return { key: `${base}\n${String(n)}`, change }
+  })
+}
+
+/** What changed in a view, one line per element or relation, the old name or ends after it. */
+function ChangeList({ changes }: { changes: UmlChange[] }) {
+  const t = useT().milestones
+  return (
+    <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
+      {keyed(changes).map(({ key, change: c }) => (
+        <li key={key} className="flex flex-wrap items-baseline gap-2">
+          <Badge variant={CHANGE_VARIANT[c.change]}>{t.changes[c.change]}</Badge>
+          <span className="font-mono break-all">{c.label}</span>
+          {c.was !== undefined && <span className="text-muted-foreground">{t.was(c.was)}</span>}
+        </li>
+      ))}
+    </ul>
   )
 }

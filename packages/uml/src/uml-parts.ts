@@ -251,26 +251,45 @@ function sequenceParts(d: SequenceDiagram): UmlPart[] {
   ]
 }
 
+type RoleName = (role: UmlPartRole) => string
+
+const englishRole: RoleName = (role) => UML_PART_ROLES[role]
+
+/** An element's one line: its title, else its body, else the word for its role. */
+const nodeLabel = (node: Node, roleName: RoleName) =>
+  oneLine(node.title || (node.body ?? '')) || roleName(node.role)
+
+/**
+ * The line that names each relation (a state diagram's transitions), in the diagram's order: its
+ * ends, then its label, a guard in brackets, a keyword in guillemets.
+ */
+function umlRelationLines(
+  diagram: Exclude<UmlSpec, SequenceDiagram>,
+  roleName: RoleName = englishRole,
+): string[] {
+  const { nodes, edges } = graphOf(diagram)
+  const byId = new Map(nodes.map((node) => [node.id, node]))
+  const name = (id: string) => {
+    const node = byId.get(id)
+    return node ? nodeLabel(node, roleName) : id
+  }
+  return edges.map((edge) => {
+    const ends = `${name(edge.from)} → ${name(edge.to)}`
+    return edge.label ? `${ends}: ${oneLine(edge.label)}` : ends
+  })
+}
+
 /**
  * Every part of a diagram, in drawing order (elements with their members, then relations), each
  * once. `roleName` names an element that has none; coreloom-ui's English words by default.
  */
-function umlParts(
-  diagram: UmlSpec,
-  roleName: (role: UmlPartRole) => string = (role) => UML_PART_ROLES[role],
-): UmlPart[] {
+function umlParts(diagram: UmlSpec, roleName: RoleName = englishRole): UmlPart[] {
   const parts =
     diagram.kind === 'sequence'
       ? sequenceParts(diagram)
       : (() => {
-          const { nodes, edges } = graphOf(diagram)
-          const byId = new Map(nodes.map((node) => [node.id, node]))
-          const elementLabel = (node: Node) =>
-            oneLine(node.title || (node.body ?? '')) || roleName(node.role)
-          const name = (id: string) => {
-            const node = byId.get(id)
-            return node ? elementLabel(node) : id
-          }
+          const { nodes } = graphOf(diagram)
+          const elementLabel = (node: Node) => nodeLabel(node, roleName)
           return [
             ...nodes.flatMap((node): UmlPart[] => [
               { type: 'element', label: elementLabel(node) },
@@ -281,13 +300,9 @@ function umlParts(
                 }),
               ),
             ]),
-            ...edges.map((edge): UmlPart => {
-              const ends = `${name(edge.from)} → ${name(edge.to)}`
-              return {
-                type: 'relation',
-                label: edge.label ? `${ends}: ${oneLine(edge.label)}` : ends,
-              }
-            }),
+            ...umlRelationLines(diagram, roleName).map(
+              (label): UmlPart => ({ type: 'relation', label }),
+            ),
           ]
         })()
   const seen = new Set<string>()
@@ -299,9 +314,30 @@ function umlParts(
   })
 }
 
+/**
+ * The line that names each element, by its id, as `umlParts` names it: a participant of a sequence,
+ * an element without a name by the word for its role.
+ */
+function umlElementNames(diagram: UmlSpec, roleName: RoleName = englishRole): Map<string, string> {
+  if (diagram.kind === 'sequence')
+    return new Map(diagram.participants.map((p) => [p.id, oneLine(p.label ?? p.id)]))
+  return new Map(graphOf(diagram).nodes.map((node) => [node.id, nodeLabel(node, roleName)]))
+}
+
 /** Whether `diagram` still has a part of this type and label. */
 function hasUmlPart(diagram: UmlSpec, part: UmlPart): boolean {
   return umlParts(diagram).some((own) => own.type === part.type && own.label === part.label)
 }
 
-export { hasUmlPart, UML_PART_ROLES, type UmlPart, type UmlPartRole, type UmlPartType, umlParts }
+export {
+  hasUmlPart,
+  oneLine,
+  stepLabel,
+  UML_PART_ROLES,
+  type UmlPart,
+  type UmlPartRole,
+  type UmlPartType,
+  umlElementNames,
+  umlParts,
+  umlRelationLines,
+}
