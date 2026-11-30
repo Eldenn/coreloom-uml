@@ -212,6 +212,36 @@ describe('umlDelta', () => {
     ])
   })
 
+  it("names unnamed elements and kinds in the reader's words", () => {
+    const words = {
+      role: (role: string) => `«${role}»`,
+      kind: (kind: string) => kind.toUpperCase(),
+    }
+    const after: UmlSpec = {
+      ...base,
+      relations: [
+        { from: 'Order', to: 'Payment', kind: 'association', label: 'pays' },
+        { from: 'Order', to: 'Invoice', kind: 'inheritance' },
+      ],
+    }
+    expect(umlDelta(base, after, words)).toEqual([
+      {
+        change: 'changed',
+        part: 'relation',
+        label: 'Order → Invoice (INHERITANCE)',
+        was: 'Order → Invoice (DEPENDENCY)',
+      },
+    ])
+    const decision: UmlSpec = {
+      kind: 'activity',
+      elements: [{ id: 'd1', kind: 'decision' }],
+      relations: [],
+    }
+    expect(umlDelta(null, decision, words)).toEqual([
+      { change: 'added', part: 'element', label: '«decision»' },
+    ])
+  })
+
   it('shows a message whose arrow changed as the step it now is', () => {
     const before: UmlSpec = {
       kind: 'sequence',
