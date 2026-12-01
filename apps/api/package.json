@@ -7,6 +7,7 @@
     "build": "node ace build",
     "init-default": "node ace account:ensure-default",
     "dev": "node ace serve --hmr",
+    "infra:up": "export COMPOSE_FILE=../../infra/docker-compose.yml COMPOSE_ENV_FILES=.env COMPOSE_PROFILES=skills && docker compose up -d --build && docker compose run --rm postgres-init && docker compose run --rm minio-init",
     "start": "node --import ./instrumentation.js bin/server.js",
     "lint": "biome check .",
     "check-types": "tsc --noEmit",

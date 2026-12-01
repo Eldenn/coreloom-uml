@@ -280,6 +280,7 @@ By default:
 | Command | Description |
 |---|---|
 | `pnpm dev` | Run all apps in development mode |
+| `pnpm dev:all` | Run the whole app: Docker services and the skills workers (`infra:up`), migrations, then the API, the web app and the job worker (turbo tasks `infra:up` → `migration:run` → `queue:work`, beside `dev`). The convention tests worker stays apart (it needs E2B) |
 | `pnpm build` | Build every workspace (cached) |
 | `pnpm lint` | Lint the repo (Biome for `apps/api`, ESLint + Prettier for `apps/web`) |
 | `pnpm test` | Run tests (Japa for `apps/api`) |
