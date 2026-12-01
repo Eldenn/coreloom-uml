@@ -5,6 +5,7 @@
   "scripts": {
     "changeset": "changeset",
     "dev": "turbo dev",
+    "dev:all": "turbo run dev queue:work",
     "build": "turbo build",
     "lint": "turbo lint",
     "test": "turbo test",

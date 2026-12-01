@@ -280,6 +280,7 @@ By default:
 | Command | Description |
 |---|---|
 | `pnpm dev` | Run all apps in development mode |
+| `pnpm dev:all` | Run the whole app: the self-hosted E2B install (`e2b:up`: the host is set up and the artifacts and base template fetched on its first start only, see [Agent conventions](#agent-conventions)), the Docker services and the skills and convention tests workers (`infra:up`), migrations, then the API, the web app and the job worker (turbo tasks `infra:up` → `migration:run` and `e2b:up` → `queue:work`, beside `dev`). Needs the `E2B_*` values in `apps/api/.env` |
 | `pnpm build` | Build every workspace (cached) |
 | `pnpm lint` | Lint the repo (Biome for `apps/api`, ESLint + Prettier for `apps/web`) |
 | `pnpm test` | Run tests (Japa for `apps/api`) |

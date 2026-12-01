@@ -9,6 +9,17 @@
       "cache": false,
       "persistent": true
     },
+    "e2b:up": {
+      "cache": false
+    },
+    "infra:up": {
+      "cache": false
+    },
+    "queue:work": {
+      "cache": false,
+      "persistent": true,
+      "dependsOn": ["migration:run", "e2b:up"]
+    },
     "lint": {
       "dependsOn": ["^build"]
     },
@@ -40,7 +51,8 @@
       ]
     },
     "migration:run": {
-      "cache": false
+      "cache": false,
+      "dependsOn": ["infra:up"]
     },
     "db:seed": {
       "cache": false
