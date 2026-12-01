@@ -9,13 +9,16 @@
       "cache": false,
       "persistent": true
     },
+    "e2b:up": {
+      "cache": false
+    },
     "infra:up": {
       "cache": false
     },
     "queue:work": {
       "cache": false,
       "persistent": true,
-      "dependsOn": ["migration:run"]
+      "dependsOn": ["migration:run", "e2b:up"]
     },
     "lint": {
       "dependsOn": ["^build"]
