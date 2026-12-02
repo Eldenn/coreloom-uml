@@ -61,27 +61,32 @@ export function ProposalCard({
 export function AnswerButtons({
   busy,
   destructive = false,
+  canAccept = true,
   onAnswer,
 }: {
   /** Another answer is on its way: the buttons wait. */
   busy: boolean
   /** Accepting cannot be undone: the card is the confirmation, its accept button says so. */
   destructive?: boolean
+  /** False when the card cannot show what accepting would do: only rejecting is offered. */
+  canAccept?: boolean
   onAnswer: (answer: 'accept' | 'reject') => void
 }) {
   const t = useT().assistant
   return (
     <div className="flex gap-2">
-      <Button
-        size="sm"
-        variant={destructive ? 'destructive' : 'secondary'}
-        disabled={busy}
-        onClick={() => {
-          onAnswer('accept')
-        }}
-      >
-        {t.accept}
-      </Button>
+      {canAccept && (
+        <Button
+          size="sm"
+          variant={destructive ? 'destructive' : 'secondary'}
+          disabled={busy}
+          onClick={() => {
+            onAnswer('accept')
+          }}
+        >
+          {t.accept}
+        </Button>
+      )}
       <Button
         size="sm"
         variant="ghost"

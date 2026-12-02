@@ -560,7 +560,7 @@ const planTaskSchema = z.object({
   violation: z.string(),
 })
 const planSchema = z.object({
-  tasks: z.array(planTaskSchema).catch([]),
+  tasks: z.array(planTaskSchema),
   provider: z.object({ kind: z.string(), model: z.string() }).nullable().catch(null),
   shown: z
     .object({
@@ -612,6 +612,11 @@ export interface KeptPlanTask {
 }
 
 export interface ConventionPlan {
+  /**
+   * False when its tasks do not read: the card cannot show what would run, so it says so and
+   * offers no accept.
+   */
+  readable: boolean
   provider: { kind: string; model: string } | null
   /** Null for a card proposed before the server kept these. */
   run: {
@@ -633,19 +638,26 @@ export function namedRule(slot: string, rule: string, ownRules: Record<string, s
 
 /**
  * What a `plan_convention_test` card shows: the provider, the run's size and cost, each new task
- * in full with its proof, and the kept tasks with theirs. What does not read is left out.
+ * in full with its proof, and the kept tasks with theirs. The cap is the one `before` holds (the
+ * one the run takes now, refreshed when the card goes stale), else the one kept at proposal.
+ * Tasks that do not read make the whole plan unreadable: never a plan shown without them.
  */
-export function conventionPlan(input: Record<string, unknown>): ConventionPlan {
-  const parsed = planSchema.safeParse(input)
-  if (!parsed.success) return { provider: null, run: null, tasks: [], kept: [] }
-  const { tasks, provider, shown } = parsed.data
+export function conventionPlan(
+  input: Record<string, unknown>,
+  before: string | null = null,
+): ConventionPlan {
+  const result = planSchema.safeParse(input)
+  if (!result.success) return { readable: false, provider: null, run: null, tasks: [], kept: [] }
+  const { tasks, provider, shown } = result.data
   const ownRules = shown?.ownRules ?? {}
+  const cap = parsed(before).capUsd
   return {
+    readable: true,
     provider,
     run: shown && {
       trials: shown.trials,
       estimate: shown.estimate,
-      capUsd: shown.capUsd,
+      capUsd: typeof cap === 'number' ? cap : shown.capUsd,
       maxTokens: shown.maxTokens,
     },
     tasks: tasks.map((task) => ({

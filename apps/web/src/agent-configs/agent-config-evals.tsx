@@ -470,6 +470,9 @@ function ConfirmStart({
                 {cost}
                 {isSubscriptionKind(provider.kind) && ` ${t.subscriptionCost}`}
               </p>
+              {taskIds.length > 0 && (
+                <p className="m-0">{t.confirmAssistantTasks(taskIds.length)}</p>
+              )}
               <p className="m-0">{plan.path === 'cli' ? t.confirmKey : t.confirmHarness}</p>
               <p className="m-0">{t.confirmDuration}</p>
             </div>

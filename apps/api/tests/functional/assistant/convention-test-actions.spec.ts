@@ -27,6 +27,7 @@ import ConventionEvalTrial from '#app/convention-evals/models/convention-eval-tr
 import { GRADE_SCRIPTS, SETUP_FILES, SOLVE } from '#app/convention-evals/services/eval-commands'
 import { acquireEvalLock } from '#app/convention-evals/services/eval-lock'
 import { type EvalPlan, fixedTasksOf, planEval } from '#app/convention-evals/services/eval-plan'
+import { evalCapUsd, saveEvalCapUsd } from '#app/convention-evals/services/eval-settings'
 import { readProof, recordProof } from '#app/convention-evals/services/proof-store'
 import { storeTasks } from '#app/convention-evals/services/task-store'
 import { deleteApiKey } from '#app/llm-connections/services/llm-api-keys'
@@ -283,6 +284,35 @@ test.group('Assistant actions - convention tests', (group) => {
     assert.equal((outcome as { conflict: { code: string } }).conflict.code, 'changed')
     assert.lengthOf(sent, 0)
     assert.lengthOf(await ConventionEvalTask.query().where('agentConfigId', config.id), 0)
+  })
+
+  test('a cap raised since the card makes it changed, and the card shows the new one', async ({
+    assert,
+  }) => {
+    const { user, config, conversation } = await setup()
+    const item = task('fix-sum')
+    await recordProof(conversation.id, taskFingerprint(item), PROOF)
+    const capBefore = await evalCapUsd()
+    try {
+      const { proposals } = await call(user, conversation.id, 'plan_convention_test', {
+        agentConfigId: config.id,
+        tasks: [item],
+      })
+      assert.lengthOf(proposals, 1)
+      assert.equal(JSON.parse(proposals[0]?.before ?? '{}').capUsd, capBefore)
+
+      await saveEvalCapUsd(capBefore + 10)
+      const { outcome, sent, stored } = await accept(user, conversation.id, proposals)
+
+      assert.properties(outcome, ['conflict'])
+      assert.equal((outcome as { conflict: { code: string } }).conflict.code, 'changed')
+      assert.lengthOf(sent, 0)
+      assert.equal(stored?.status, ActionStatus.Pending)
+      assert.equal(JSON.parse(stored?.before ?? '{}').capUsd, capBefore + 10)
+    } finally {
+      await saveEvalCapUsd(capBefore)
+      await freeLock(user.id)
+    }
   })
 
   test('rerun runs the active tasks only', async ({ assert }) => {

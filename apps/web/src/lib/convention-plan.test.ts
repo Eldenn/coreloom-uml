@@ -107,6 +107,20 @@ describe('a convention test plan', () => {
     expect(plan.tasks[0]?.proof).toBeNull()
   })
 
+  it('shows the cap the run takes now, as the card refreshed by the server holds it', () => {
+    const before = JSON.stringify({ capUsd: 15, state: 'abc' })
+    expect(conventionPlan(input, before).run?.capUsd).toBe(15)
+    // A hash alone (no cap in clear): the cap kept at proposal.
+    expect(conventionPlan(input, 'abc').run?.capUsd).toBe(5)
+  })
+
+  it('a task that does not read makes the whole plan unreadable', () => {
+    const plan = conventionPlan({ ...input, tasks: [task, { ...task, files: 'not files' }] })
+    expect(plan.readable).toBe(false)
+    expect(plan.tasks).toEqual([])
+    expect(conventionPlan(input).readable).toBe(true)
+  })
+
   it('a rerun names its tasks, or every active one', () => {
     expect(rows('rerun_convention_test', { agentConfigId: 3 }, 'Storefront')).toEqual([
       { label: 'in', value: 'Storefront' },

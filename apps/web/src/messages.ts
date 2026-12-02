@@ -1787,6 +1787,8 @@ export const en = {
         violation: 'Solution that breaks the rule',
       },
       noRun: 'The cost of this test was not kept when it was proposed.',
+      unreadable:
+        'The tasks of this test cannot be shown, so it cannot be accepted. Ask the assistant for it again.',
     },
     actionFailures: {
       not_found: 'What this change is about no longer exists.',
@@ -2132,6 +2134,8 @@ export const en = {
     confirmTokens: (cap: string) => `It stops before it passes ${cap} tokens.`,
     confirmCap: (cap: string) =>
       `It stops before it passes ${cap}. The estimate leaves the assistant’s tasks out.`,
+    confirmAssistantTasks: (count: number) =>
+      `${enNumber(count)} ${count === 1 ? 'task' : 'tasks'} of the assistant also ${count === 1 ? 'runs' : 'run'} again, besides the hand-written ones.`,
     confirmKey:
       'Your saved key enters a sandbox for the length of the test, where the coding agent calls the provider with it. A key with a spending limit is recommended.',
     confirmHarness:
@@ -4081,6 +4085,8 @@ export const fr: Messages = {
         violation: 'Solution qui enfreint la règle',
       },
       noRun: 'Le coût de ce test n’a pas été gardé quand il a été proposé.',
+      unreadable:
+        'Les tâches de ce test ne peuvent pas être affichées : il ne peut pas être accepté. Demandez-le à nouveau à l’assistant.',
     },
     actionFailures: {
       not_found: 'Ce que vise ce changement n’existe plus.',
@@ -4442,6 +4448,8 @@ export const fr: Messages = {
     confirmTokens: (cap: string) => `Il s’arrête avant de dépasser ${cap} jetons.`,
     confirmCap: (cap: string) =>
       `Il s’arrête avant de dépasser ${cap}. L’estimation ne compte pas les tâches de l’assistant.`,
+    confirmAssistantTasks: (count: number) =>
+      `${frNumber(count)} tâche${count > 1 ? 's' : ''} de l’assistant ${count > 1 ? 'sont relancées' : 'est relancée'} en plus des tâches écrites à la main.`,
     confirmKey:
       'Votre clé enregistrée entre dans un bac à sable le temps du test, où l’agent de code appelle le fournisseur avec. Une clé avec une limite de dépenses est recommandée.',
     confirmHarness:

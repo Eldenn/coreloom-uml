@@ -244,8 +244,12 @@ test.group('Convention tests - the report', () => {
     // Finished, but without the generated task.
     const fixedOnly = await makeRun(config)
     await trials(fixedOnly, fixed, 'full', [pass()])
-    // Finished, the same slug but another version of the task.
-    const other = await keep(config, generated(rule.id, 'verb-names-2'))
+    // Finished, the same task id but another version of it (a changed grader): another fingerprint.
+    const other = await keep(config, {
+      ...generated(rule.id),
+      compliance: 'grep -q other src/math.js',
+    })
+    assert.equal(other.slug, row.slug)
     const changed = await makeRun(config)
     await trials(changed, fixed, 'full', [pass()])
     await trials(changed, { ...own, slug: other.slug, row: other }, 'full', [pass()])

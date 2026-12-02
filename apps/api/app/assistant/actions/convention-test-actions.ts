@@ -46,6 +46,7 @@ import {
   type PlanTasks,
   planEval,
 } from '#app/convention-evals/services/eval-plan'
+import { evalCapUsd } from '#app/convention-evals/services/eval-settings'
 import { activeTasks, createEvalRun, queueEvalRun } from '#app/convention-evals/services/eval-start'
 import { conventionEvalsAvailable } from '#app/convention-evals/services/evals-available'
 import { readProof, recordProof } from '#app/convention-evals/services/proof-store'
@@ -448,12 +449,17 @@ export const CONVENTION_TEST_ACTIONS: readonly AssistantAction[] = [
         .whereIn('id', keep ?? [])
         .orderBy('id')
       const replaced = await replacedTasks(config.id, tasks)
-      return sha256([
-        config.revision,
-        tasks.map(taskFingerprint),
-        kept.map((row) => [row.id, row.ruleTextHash]),
-        replaced.map((row) => [row.id, row.ruleTextHash]),
-      ])
+      // The cap the run would take now, in clear for the card: an admin raising it makes the
+      // card stale, so it never spends more than it said.
+      return JSON.stringify({
+        capUsd: await evalCapUsd(),
+        state: sha256([
+          config.revision,
+          tasks.map(taskFingerprint),
+          kept.map((row) => [row.id, row.ruleTextHash]),
+          replaced.map((row) => [row.id, row.ruleTextHash]),
+        ]),
+      })
     },
     async atProposal(input, user, context) {
       if (refusesCodex(context)) return { problem: CODEX_REFUSED }

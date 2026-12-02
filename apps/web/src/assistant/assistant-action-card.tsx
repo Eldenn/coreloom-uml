@@ -7,6 +7,7 @@ import * as React from 'react'
 import { useEvalFormat } from '@/agent-configs/eval-format'
 import { ProofVerdicts, RuleLabel } from '@/agent-configs/eval-report'
 import { AnswerButtons, ProposalCard } from '@/assistant/assistant-change-card'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { CodeViewer } from '@/components/ui/code-viewer'
@@ -21,6 +22,7 @@ import {
   actionImpact,
   type ActionRowLabel,
   actionRows,
+  type ConventionPlan,
   conventionPlan,
   type PlanScript,
 } from '@/lib/assistant-actions'
@@ -196,9 +198,8 @@ const SCRIPTS: readonly PlanScript[] = ['success', 'compliance', 'reference', 'v
  * proof's verdicts) and each kept task with the proof it was kept with. Nothing is cut: the
  * graders decide what the owner's key pays for.
  */
-function ConventionPlanDetails({ input }: { input: Record<string, unknown> }) {
+function ConventionPlanDetails({ plan }: { plan: ConventionPlan }) {
   const t = useT()
-  const plan = conventionPlan(input)
   const packs = useRulePacks().data ?? []
   const format = useEvalFormat()
   const { run } = plan
@@ -306,6 +307,24 @@ function ConventionPlanDetails({ input }: { input: Record<string, unknown> }) {
   )
 }
 
+/** A convention test plan's card, read; null for any other action. */
+const planOf = (action: AssistantAction): ConventionPlan | null =>
+  action.name === 'plan_convention_test'
+    ? conventionPlan(action.input, action.before ?? null)
+    : null
+
+/** The plan in full, or why it cannot be shown (then the card offers no accept). */
+function ConventionPlanBlock({ plan }: { plan: ConventionPlan | null }) {
+  const t = useT().assistant
+  if (!plan) return null
+  if (plan.readable) return <ConventionPlanDetails plan={plan} />
+  return (
+    <Alert variant="warning">
+      <AlertDescription>{t.conventionPlan.unreadable}</AlertDescription>
+    </Alert>
+  )
+}
+
 /** The tab of the project an accepted action's link opens, when it is not the first one. */
 function resultTab(name: string): 'code' | 'design' | null {
   const domain = actionDomain(name)
@@ -330,6 +349,8 @@ export function AssistantActionCard({
   // The server refused to apply a card that no longer said what it would do, and refreshed it.
   const changed = wasChanged(answer.error)
   const known = Object.hasOwn(t.actions, action.name)
+  // A plan whose tasks do not read cannot be shown, so it cannot be accepted.
+  const plan = planOf(action)
   // The buttons leave with the answer: the focus goes to the link it brought, else to the card.
   const answered = React.useRef(false)
   React.useEffect(() => {
@@ -353,7 +374,7 @@ export function AssistantActionCard({
       status={action.status}
     >
       <ActionDetails action={action} />
-      {action.name === 'plan_convention_test' && <ConventionPlanDetails input={action.input} />}
+      <ConventionPlanBlock plan={plan} />
       {action.status === 'failed' && action.failure !== null && (
         <p className="m-0 text-[13px] text-destructive">
           {t.actionFailures[action.failure]}
@@ -376,6 +397,7 @@ export function AssistantActionCard({
         <AnswerButtons
           busy={answer.isPending}
           destructive={action.destructive}
+          canAccept={plan?.readable ?? true}
           onAnswer={(choice) => {
             answered.current = true
             answer.mutate(
