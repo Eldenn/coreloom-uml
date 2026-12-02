@@ -559,15 +559,17 @@ const planTaskSchema = z.object({
   reference: z.string(),
   violation: z.string(),
 })
+const runSchema = z.object({
+  trials: z.number(),
+  estimate: z.object({ lowUsd: z.number(), highUsd: z.number() }).nullable(),
+  capUsd: z.number(),
+  maxTokens: z.number(),
+})
 const planSchema = z.object({
   tasks: z.array(planTaskSchema),
   provider: z.object({ kind: z.string(), model: z.string() }).nullable().catch(null),
-  shown: z
-    .object({
-      trials: z.number(),
-      estimate: z.object({ lowUsd: z.number(), highUsd: z.number() }).nullable(),
-      capUsd: z.number(),
-      maxTokens: z.number(),
+  shown: runSchema
+    .extend({
       proofs: z.record(z.string(), proofSchema),
       kept: z.array(
         z.object({
@@ -611,6 +613,27 @@ export interface KeptPlanTask {
   proof: PlanProof | null
 }
 
+/** What a convention test card shows of the run it starts: its size and what it may cost. */
+export type ConventionRun = z.output<typeof runSchema>
+
+/** The run with the cap `before` holds (the one the run takes now), else the one kept. */
+const withCap = (run: ConventionRun, before: string | null): ConventionRun => {
+  const cap = parsed(before).capUsd
+  return { ...run, capUsd: typeof cap === 'number' ? cap : run.capUsd }
+}
+
+/**
+ * What a `rerun_convention_test` card shows of its run, as a plan's card does; null for a card
+ * proposed before the server kept it.
+ */
+export function conventionRun(
+  input: Record<string, unknown>,
+  before: string | null = null,
+): ConventionRun | null {
+  const result = runSchema.safeParse(input.shown)
+  return result.success ? withCap(result.data, before) : null
+}
+
 export interface ConventionPlan {
   /**
    * False when its tasks do not read: the card cannot show what would run, so it says so and
@@ -619,12 +642,7 @@ export interface ConventionPlan {
   readable: boolean
   provider: { kind: string; model: string } | null
   /** Null for a card proposed before the server kept these. */
-  run: {
-    trials: number
-    estimate: { lowUsd: number; highUsd: number } | null
-    capUsd: number
-    maxTokens: number
-  } | null
+  run: ConventionRun | null
   tasks: PlanTask[]
   kept: KeptPlanTask[]
 }
@@ -650,16 +668,10 @@ export function conventionPlan(
   if (!result.success) return { readable: false, provider: null, run: null, tasks: [], kept: [] }
   const { tasks, provider, shown } = result.data
   const ownRules = shown?.ownRules ?? {}
-  const cap = parsed(before).capUsd
   return {
     readable: true,
     provider,
-    run: shown && {
-      trials: shown.trials,
-      estimate: shown.estimate,
-      capUsd: typeof cap === 'number' ? cap : shown.capUsd,
-      maxTokens: shown.maxTokens,
-    },
+    run: shown && withCap(runSchema.parse(shown), before),
     tasks: tasks.map((task) => ({
       id: task.id,
       rule:

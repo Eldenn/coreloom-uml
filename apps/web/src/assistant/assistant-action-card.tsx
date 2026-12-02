@@ -24,6 +24,8 @@ import {
   actionRows,
   type ConventionPlan,
   conventionPlan,
+  type ConventionRun,
+  conventionRun,
   type PlanScript,
 } from '@/lib/assistant-actions'
 import { getErrorMessage, TuyauError } from '@/lib/client'
@@ -192,6 +194,30 @@ function ActionDetails({ action }: { action: AssistantAction }) {
 
 const SCRIPTS: readonly PlanScript[] = ['success', 'compliance', 'reference', 'violation']
 
+/** The size and cost of the run a convention test card starts, with the cap it stops at. */
+function RunSummary({ run }: { run: ConventionRun }) {
+  const t = useT()
+  const format = useEvalFormat()
+  return (
+    <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px]">
+      <dt className="text-muted-foreground">{t.evals.trials}</dt>
+      <dd className="m-0">{format.integer(run.trials)}</dd>
+      <dt className="text-muted-foreground">{t.evals.estimate}</dt>
+      <dd className="m-0">
+        {run.estimate
+          ? t.evals.estimateRange(format.usd(run.estimate.lowUsd), format.usd(run.estimate.highUsd))
+          : t.evals.estimateNone}
+      </dd>
+      <dt className="text-muted-foreground">{t.evals.cap}</dt>
+      <dd className="m-0">
+        {run.estimate
+          ? t.evals.capUsd(format.usd(run.capUsd))
+          : t.evals.capTokens(format.integer(run.maxTokens))}
+      </dd>
+    </dl>
+  )
+}
+
 /**
  * Everything a convention test plan runs: the run's size and cost, then each new task in full
  * (what the agent is asked, its rule, its files, its graders and solutions as they will run, the
@@ -201,31 +227,12 @@ const SCRIPTS: readonly PlanScript[] = ['success', 'compliance', 'reference', 'v
 function ConventionPlanDetails({ plan }: { plan: ConventionPlan }) {
   const t = useT()
   const packs = useRulePacks().data ?? []
-  const format = useEvalFormat()
   const { run } = plan
   const text = 'm-0 text-[13px]'
   return (
     <div className="flex flex-col gap-3 text-[13px]">
       {run ? (
-        <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-          <dt className="text-muted-foreground">{t.evals.trials}</dt>
-          <dd className="m-0">{format.integer(run.trials)}</dd>
-          <dt className="text-muted-foreground">{t.evals.estimate}</dt>
-          <dd className="m-0">
-            {run.estimate
-              ? t.evals.estimateRange(
-                  format.usd(run.estimate.lowUsd),
-                  format.usd(run.estimate.highUsd),
-                )
-              : t.evals.estimateNone}
-          </dd>
-          <dt className="text-muted-foreground">{t.evals.cap}</dt>
-          <dd className="m-0">
-            {run.estimate
-              ? t.evals.capUsd(format.usd(run.capUsd))
-              : t.evals.capTokens(format.integer(run.maxTokens))}
-          </dd>
-        </dl>
+        <RunSummary run={run} />
       ) : (
         <p className={cn(text, 'text-muted-foreground')}>{t.assistant.conventionPlan.noRun}</p>
       )}
@@ -325,6 +332,13 @@ function ConventionPlanBlock({ plan }: { plan: ConventionPlan | null }) {
   )
 }
 
+/** What a convention test rerun would run and cost; nothing for any other action. */
+function RerunBlock({ action }: { action: AssistantAction }) {
+  if (action.name !== 'rerun_convention_test') return null
+  const run = conventionRun(action.input, action.before ?? null)
+  return run && <RunSummary run={run} />
+}
+
 /** The tab of the project an accepted action's link opens, when it is not the first one. */
 function resultTab(name: string): 'code' | 'design' | null {
   const domain = actionDomain(name)
@@ -375,6 +389,7 @@ export function AssistantActionCard({
     >
       <ActionDetails action={action} />
       <ConventionPlanBlock plan={plan} />
+      <RerunBlock action={action} />
       {action.status === 'failed' && action.failure !== null && (
         <p className="m-0 text-[13px] text-destructive">
           {t.actionFailures[action.failure]}

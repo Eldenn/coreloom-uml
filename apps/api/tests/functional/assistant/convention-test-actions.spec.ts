@@ -343,6 +343,48 @@ test.group('Assistant actions - convention tests', (group) => {
     }
   })
 
+  test('a rerun keeps for its card what it would run and what it would cost', async ({
+    assert,
+  }) => {
+    const { user, config, conversation } = await setup()
+    await keep(config, [task('fix-sum')])
+
+    const { proposals } = await call(user, conversation.id, 'rerun_convention_test', {
+      agentConfigId: config.id,
+      // What the model sends of it is never kept.
+      shown: { trials: 1, estimate: null, capUsd: 0, maxTokens: 0 },
+    })
+
+    assert.lengthOf(proposals, 1)
+    const shown = proposals[0]?.input.shown as { trials: number; capUsd: number }
+    // The hand-written task and the kept one: two conditions, three attempts each.
+    assert.equal(shown.trials, 2 * 2 * 3)
+    assert.equal(shown.capUsd, await evalCapUsd())
+    assert.equal(JSON.parse(proposals[0]?.before ?? '{}').capUsd, shown.capUsd)
+  })
+
+  test('a cap raised since a rerun card makes it changed', async ({ assert }) => {
+    const { user, config, conversation } = await setup()
+    await keep(config, [task('fix-sum')])
+    const capBefore = await evalCapUsd()
+    try {
+      const { proposals } = await call(user, conversation.id, 'rerun_convention_test', {
+        agentConfigId: config.id,
+      })
+      assert.lengthOf(proposals, 1)
+
+      await saveEvalCapUsd(capBefore + 10)
+      const { outcome, sent, stored } = await accept(user, conversation.id, proposals)
+
+      assert.equal((outcome as { conflict: { code: string } }).conflict.code, 'changed')
+      assert.lengthOf(sent, 0)
+      assert.equal(JSON.parse(stored?.before ?? '{}').capUsd, capBefore + 10)
+    } finally {
+      await saveEvalCapUsd(capBefore)
+      await freeLock(user.id)
+    }
+  })
+
   test('retire marks the task retired', async ({ assert }) => {
     const { user, config, conversation } = await setup()
     const [row] = await keep(config, [task('fix-sum')])

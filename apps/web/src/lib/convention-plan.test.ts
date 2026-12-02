@@ -1,7 +1,7 @@
 // The card of a convention test plan: every task in full, its proof, the kept tasks and the run.
 import { describe, expect, it } from 'vitest'
 
-import { actionDomain, actionRows, conventionPlan } from './assistant-actions'
+import { actionDomain, actionRows, conventionPlan, conventionRun } from './assistant-actions'
 
 const rows = (name: string, input: Record<string, unknown>, subject: string | null = null) =>
   actionRows({ name, input, subject, before: null })
@@ -131,5 +131,14 @@ describe('a convention test plan', () => {
       value: '#4, #5',
     })
     expect(actionDomain('retire_convention_task')).toBe('agent-config')
+  })
+
+  it('a rerun shows what it would run and cost, with the cap the run takes now', () => {
+    const shown = { trials: 12, estimate: { lowUsd: 0.1, highUsd: 0.3 }, capUsd: 5, maxTokens: 900 }
+    expect(conventionRun({ agentConfigId: 3, shown })).toEqual(shown)
+    expect(conventionRun({ shown }, JSON.stringify({ capUsd: 15, state: 'abc' }))?.capUsd).toBe(15)
+    // Proposed before the server kept it, or not readable: nothing to show.
+    expect(conventionRun({ agentConfigId: 3 })).toBeNull()
+    expect(conventionRun({ shown: { trials: 'many' } })).toBeNull()
   })
 })

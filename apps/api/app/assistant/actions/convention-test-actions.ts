@@ -129,8 +129,8 @@ async function runPlan(
   return plan.refusal ? { problem: REFUSAL_MESSAGES[plan.refusal] } : { plan }
 }
 
-const problemOf = (planned: Awaited<ReturnType<typeof runPlan>>) =>
-  'problem' in planned ? planned.problem : null
+const problemOf = (checked: { problem: string } | { plan: EvalPlan | null }) =>
+  'problem' in checked ? checked.problem : null
 
 /** The active tasks named, or null when one of them is not. */
 async function chosenTasks(
@@ -197,11 +197,29 @@ async function startRun(
  * task's proof by its id, the kept tasks with their stored proof, and the text of each own rule a
  * task grades.
  */
-const shownInput = z.object({
+const runShownInput = z.object({
   trials: z.number().int().nonnegative(),
   estimate: z.object({ lowUsd: z.number(), highUsd: z.number() }).nullable(),
   capUsd: z.number(),
   maxTokens: z.number().int().nonnegative(),
+})
+
+/** What a card shows of the run it starts: its size and what it may cost. */
+const runShownOf = ({ trials, estimate, capUsd, maxTokens }: EvalPlan) => ({
+  trials,
+  estimate,
+  capUsd,
+  maxTokens,
+})
+
+/**
+ * The cap a run would take now, in clear for the card, beside a hash of what else it depends on:
+ * an admin raising the cap makes the card stale, so it never spends more than it said.
+ */
+const runBefore = async (state: unknown) =>
+  JSON.stringify({ capUsd: await evalCapUsd(), state: sha256(state) })
+
+const shownInput = runShownInput.extend({
   proofs: z.record(z.string(), taskProofSchema),
   kept: z
     .array(
@@ -276,10 +294,7 @@ async function shownOf(
   ]
   const own = await AgentConfigRule.query().where('agentConfigId', config.id).whereIn('id', ownIds)
   return {
-    trials: plan.trials,
-    estimate: plan.estimate,
-    capUsd: plan.capUsd,
-    maxTokens: plan.maxTokens,
+    ...runShownOf(plan),
     // The proofs are keyed by fingerprint, which the card cannot compute: by task id here.
     proofs: Object.fromEntries(
       input.tasks.flatMap((task) => {
@@ -304,19 +319,21 @@ const rerunInput = z.object({
   agentConfigId: idInput(),
   taskIds: taskIds().optional(),
   provider: providerInput.optional().describe(SET_BY_SERVER),
+  shown: runShownInput.optional().describe(SET_BY_SERVER),
 })
 type RerunInput = z.output<typeof rerunInput>
 
-async function rerunProblem(
+/** Why a rerun cannot run as it is now, or its plan with `provider` (null without one). */
+async function checkRerun(
   input: RerunInput,
   user: User,
   provider: ProviderInput | null = null,
-): Promise<string | null> {
+): Promise<{ problem: string } | { plan: EvalPlan | null }> {
   const config = await findOwnedAgentConfig(input.agentConfigId, user)
-  if (!config) return NOT_FOUND_SENTENCE
+  if (!config) return { problem: NOT_FOUND_SENTENCE }
   const chosen = await chosenTasks(config, input.taskIds)
-  if (!chosen) return NOT_ACTIVE
-  return provider ? problemOf(await runPlan(config, provider, user, chosen)) : null
+  if (!chosen) return { problem: NOT_ACTIVE }
+  return provider ? runPlan(config, provider, user, chosen) : { plan: null }
 }
 
 const refusesCodex = (context: ActionContext) => context.provider.kind === ProviderKind.OpenAICodex
@@ -449,17 +466,12 @@ export const CONVENTION_TEST_ACTIONS: readonly AssistantAction[] = [
         .whereIn('id', keep ?? [])
         .orderBy('id')
       const replaced = await replacedTasks(config.id, tasks)
-      // The cap the run would take now, in clear for the card: an admin raising it makes the
-      // card stale, so it never spends more than it said.
-      return JSON.stringify({
-        capUsd: await evalCapUsd(),
-        state: sha256([
-          config.revision,
-          tasks.map(taskFingerprint),
-          kept.map((row) => [row.id, row.ruleTextHash]),
-          replaced.map((row) => [row.id, row.ruleTextHash]),
-        ]),
-      })
+      return runBefore([
+        config.revision,
+        tasks.map(taskFingerprint),
+        kept.map((row) => [row.id, row.ruleTextHash]),
+        replaced.map((row) => [row.id, row.ruleTextHash]),
+      ])
     },
     async atProposal(input, user, context) {
       if (refusesCodex(context)) return { problem: CODEX_REFUSED }
@@ -517,19 +529,23 @@ export const CONVENTION_TEST_ACTIONS: readonly AssistantAction[] = [
     kind: AssistantToolKind.Write,
     available,
     subject: ({ agentConfigId }, user) => configName(agentConfigId, user),
-    currentProblem: (input, user) => rerunProblem(input, user),
-    // The revision and the tasks it runs, as stored.
+    currentProblem: async (input, user) => problemOf(await checkRerun(input, user)),
+    // The cap in clear, the revision and the tasks it runs, as stored.
     async before({ agentConfigId, taskIds: ids }, user) {
       const config = await findOwnedAgentConfig(agentConfigId, user)
       if (!config) return null
       const chosen = await activeTasks(config, ids)
-      return sha256([config.revision, chosen.map((row) => [row.id, row.ruleTextHash])])
+      return runBefore([config.revision, chosen.map((row) => [row.id, row.ruleTextHash])])
     },
     async atProposal(input, user, context) {
       if (refusesCodex(context)) return { problem: CODEX_REFUSED }
-      const next = { ...input, provider: context.provider }
-      const problem = await rerunProblem(next, user, context.provider)
-      return problem ? { problem } : { input: next }
+      // Whatever the model sent of these is replaced: the message's provider, what the card shows.
+      const checked = await checkRerun(input, user, context.provider)
+      if ('problem' in checked) return checked
+      if (!checked.plan) return { problem: NO_CONTEXT }
+      return {
+        input: { ...input, provider: context.provider, shown: runShownOf(checked.plan) },
+      }
     },
     async apply(input, user, client) {
       const config = await findOwnedAgentConfig(input.agentConfigId, user, client)
