@@ -1,4 +1,4 @@
-import { AGENCY_AGENTS_COMMIT, AGENCY_AGENTS_REPOSITORY } from '@coreloom-uml/catalog'
+import { AGENCY_AGENTS_COMMIT, AGENCY_AGENTS_REPOSITORY, ROLE_PRESETS } from '@coreloom-uml/catalog'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import { test } from '@japa/runner'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
@@ -27,7 +27,7 @@ test.group('Role presets', (group) => {
     const response = await client.get('/role-presets').headers(json).loginAs(user)
     response.assertStatus(200)
     const presets = response.body().presets
-    assert.lengthOf(presets, 66)
+    assert.lengthOf(presets, ROLE_PRESETS.length)
     const reviewer = presets.find((preset: { slug: string }) => preset.slug === 'code-reviewer')
     assert.deepEqual(Object.keys(reviewer).sort(), [
       'description',

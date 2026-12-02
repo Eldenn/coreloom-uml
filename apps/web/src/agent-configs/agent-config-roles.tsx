@@ -337,7 +337,12 @@ function PresetPicker({
       </CommandList>
       {list[0] && (
         <p className="m-0 border-t border-border px-4 py-2 text-[12px] text-muted-foreground">
-          {t.roles.presetsSource(list[0].source.repository.replace(/^https:\/\/github\.com\//, ''))}
+          {t.roles.presetsSource(
+            (list.find((preset) => preset.source)?.source?.repository ?? '').replace(
+              /^https:\/\/github\.com\//,
+              '',
+            ),
+          )}
         </p>
       )}
     </CommandDialog>

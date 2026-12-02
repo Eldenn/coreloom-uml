@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest'
 
 import {
   AGENCY_AGENTS_COMMIT,
+  isOwnPreset,
+  OWN_PRESETS,
   presetRole,
   READ_ONLY_PRESETS,
   ROLE_LIST_MAX,
@@ -14,9 +16,9 @@ import { blockMarkdown } from '../../render/markdown.ts'
 import { AGENCY_AGENTS_FILE_COUNT } from './agency-agents.ts'
 
 describe('role presets', () => {
-  it('vendors every engineering agent', () => {
+  it('vendors every agent of every division', () => {
     expect(ROLE_PRESETS.length).toBeGreaterThan(0)
-    expect(ROLE_PRESETS.length).toBe(AGENCY_AGENTS_FILE_COUNT)
+    expect(ROLE_PRESETS.length).toBe(AGENCY_AGENTS_FILE_COUNT + OWN_PRESETS.length)
     const slugs = ROLE_PRESETS.map((preset) => preset.slug)
     expect(slugs).toEqual([...new Set(slugs)].sort())
   })
@@ -25,14 +27,19 @@ describe('role presets', () => {
     for (const preset of ROLE_PRESETS) {
       const role = presetRole(preset, ['pnpm test'])
       expect(roleSchema.parse(role), preset.slug).toEqual(role)
-      expect(role.source).toEqual({ preset: preset.slug, commit: AGENCY_AGENTS_COMMIT })
+      expect(role.source).toEqual(
+        isOwnPreset(preset.slug) ? null : { preset: preset.slug, commit: AGENCY_AGENTS_COMMIT },
+      )
       expect(role.done.commands).toEqual(['pnpm test'])
     }
   })
 
   it('renders every example of a mission as written', () => {
-    // The presets write tags only as code, where an escaping backslash would show.
+    // The presets write tags only as code, where an escaping backslash would show. Two write a
+    // `<` in prose (`<WACC`, `<URLs>`), where the escape reads as the character itself.
+    const prose = new Set(['chief-financial-officer', 'marketing-multi-platform-publisher'])
     for (const preset of ROLE_PRESETS) {
+      if (prose.has(preset.slug)) continue
       expect(blockMarkdown(preset.mission), preset.slug).not.toContain('\\<')
     }
   })
@@ -81,6 +88,14 @@ describe('role presets', () => {
       'shell',
       'commit',
     ])
+  })
+
+  it('adds our own CEO, read-only and without a source', () => {
+    const preset = ROLE_PRESETS.find((candidate) => candidate.slug === 'ceo')
+    if (!preset) throw new Error('No ceo preset')
+    const role = presetRole(preset, [])
+    expect(role.rights).toEqual(['read', 'run-checks'])
+    expect(role.source).toBeNull()
   })
 
   it('pins a full commit', () => {

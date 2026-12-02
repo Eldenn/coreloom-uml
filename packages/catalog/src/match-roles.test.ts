@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ROLE_SKILLS_MAX, ROLE_SUGGESTIONS_MAX, suggestRoles } from './match-roles.ts'
-import { ROLE_PRESETS } from './roles/presets/agency-agents.ts'
+import { ROLE_PRESETS } from './roles/presets/index.ts'
 import { PRESET_TOPICS } from './roles/presets/topics.ts'
 import { RULE_PACKS } from './rule-packs/index.ts'
 import type { Skill } from './schemas.ts'

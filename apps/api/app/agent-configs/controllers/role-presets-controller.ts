@@ -2,6 +2,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 import {
   AGENCY_AGENTS_COMMIT,
   AGENCY_AGENTS_REPOSITORY,
+  isOwnPreset,
   READ_ONLY_PRESETS,
   ROLE_PRESETS,
 } from '@coreloom-uml/catalog'
@@ -16,7 +17,7 @@ const PRESETS: RolePresetOutput[] = ROLE_PRESETS.map(({ slug, name, description 
   name,
   description,
   readOnly: READ_ONLY_PRESETS.has(slug),
-  source: SOURCE,
+  source: isOwnPreset(slug) ? null : SOURCE,
 }))
 
 /** The catalog's ready-made roles, at the server's version. */
