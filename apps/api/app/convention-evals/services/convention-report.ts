@@ -114,7 +114,9 @@ async function previousOf(
   fingerprints: readonly string[],
   full: ConventionReportRates,
 ): Promise<ConventionReportOutput['previous']> {
-  if (fingerprints.length === 0) return null
+  // Asked again every few seconds while it runs: compared once it has ended.
+  const active: string[] = [EvalRunStatus.Queued, EvalRunStatus.Running]
+  if (fingerprints.length === 0 || active.includes(run.status)) return null
   const runs = await ConventionEvalRun.query()
     .where('agentConfigId', run.agentConfigId)
     .where('status', EvalRunStatus.Done)
