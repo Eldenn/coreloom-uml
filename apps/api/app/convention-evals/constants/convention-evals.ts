@@ -120,6 +120,8 @@ export const CONVENTION_EVAL_LIMITS = {
   shellOutputMaxBytes: 20_000,
   /** The grading of one trial in its sandbox. */
   gradeSeconds: 120,
+  /** Most of a generated task's grader output kept as its reason, in bytes. */
+  scriptOutputMaxBytes: 2_000,
   /** What is kept of a trial's filtered output. */
   outputMaxChars: 20_000,
   /** What is kept of a grader's reason. */

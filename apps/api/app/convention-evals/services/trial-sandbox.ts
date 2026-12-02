@@ -1,10 +1,10 @@
 import { cp, mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import app from '@adonisjs/core/services/app'
-import type { FinalState, TrialGrades } from '@coreloom-uml/catalog/evals'
+import { type FinalState, type Grade, type TrialGrades, Verdict } from '@coreloom-uml/catalog/evals'
 import { z } from 'zod'
 import { CONVENTION_EVAL_LIMITS } from '#app/convention-evals/constants/convention-evals'
-import { EVAL_SANDBOX_PATHS } from '#app/convention-evals/constants/eval-sandbox'
+import { EVAL_SANDBOX_PATHS, SCRIPT_VERDICT } from '#app/convention-evals/constants/eval-sandbox'
 import {
   BASE_ENVS,
   DENY_SUDO,
@@ -20,6 +20,25 @@ const gradeSchema = z.object({
   reason: z.string().max(10_000),
 })
 const gradesSchema = z.object({ success: gradeSchema, compliance: gradeSchema })
+
+/**
+ * A generated task's grader as its exit code says (`SCRIPT_VERDICT`), its capped output as the
+ * reason. Null for any other code (124 is a timeout), and for "not applicable" where the grader
+ * may not answer it (`success`): a grading failure, never a verdict.
+ */
+export function scriptGrade(
+  code: number,
+  output: string,
+  allowNotApplicable: boolean,
+): Grade | null {
+  const reason = output.trim()
+  if (code === SCRIPT_VERDICT.pass) return { verdict: Verdict.Pass, reason }
+  if (code === SCRIPT_VERDICT.fail) return { verdict: Verdict.Fail, reason }
+  if (code === SCRIPT_VERDICT.notApplicable && allowNotApplicable) {
+    return { verdict: Verdict.NotApplicable, reason }
+  }
+  return null
+}
 
 /** A trial's workspace (`repo` and its bare `origin.git`) as the sandbox unpacks it. */
 export async function packWorkspace(state: FinalState, stage: string): Promise<Buffer> {
