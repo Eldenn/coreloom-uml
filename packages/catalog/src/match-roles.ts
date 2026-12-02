@@ -1,4 +1,4 @@
-import { ROLE_PRESETS } from './roles/presets/agency-agents.ts'
+import { ROLE_PRESETS } from './roles/presets/index.ts'
 import { PRESET_TOPICS } from './roles/presets/topics.ts'
 import type { Skill } from './schemas.ts'
 import type { Target } from './targets.ts'

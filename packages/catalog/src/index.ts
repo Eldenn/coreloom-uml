@@ -78,6 +78,8 @@ export { deniedRights, roleMatrix } from './roles/matrix.ts'
 export {
   AGENCY_AGENTS_COMMIT,
   AGENCY_AGENTS_REPOSITORY,
+  isOwnPreset,
+  OWN_PRESETS,
   presetRole,
   READ_ONLY_PRESETS,
   ROLE_PRESETS,

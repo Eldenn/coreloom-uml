@@ -78,7 +78,8 @@ export type RolePresetOutput = {
   name: string
   description: string
   readOnly: boolean
-  source: { repository: string; commit: string }
+  /** Where it was copied from; null for a role written in the catalog itself. */
+  source: { repository: string; commit: string } | null
 }
 
 /** A skill a configuration holds. */
