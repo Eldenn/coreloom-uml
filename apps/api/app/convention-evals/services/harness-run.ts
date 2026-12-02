@@ -1,17 +1,39 @@
 import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { Condition, createWorkspace, type EvalTask } from '@coreloom-uml/catalog/evals'
+import {
+  Condition,
+  createWorkspace,
+  type EvalTask,
+  type GeneratedTask,
+  isHookFile,
+} from '@coreloom-uml/catalog/evals'
 import { type LanguageModel, runCodingTrial } from '@coreloom-uml/llm'
 import { EvalFailureReason } from '#app/convention-evals/constants/convention-evals'
 import { BASE_ENVS, SHELL } from '#app/convention-evals/services/eval-commands'
+import type { OpenEvalSandbox } from '#app/convention-evals/services/eval-sandbox'
 import type { RunLedger, TrialOutcome, TrialSpec } from '#app/convention-evals/services/run-ledger'
 import {
   gradeInSandbox,
+  gradeScriptsInSandbox,
+  openFilesSandbox,
   openTrialSandbox,
+  packScripts,
   packWorkspace,
 } from '#app/convention-evals/services/trial-sandbox'
 
-export type HarnessTrial = TrialSpec & { task: EvalTask }
+/** A hand-written task, or one the assistant designed (`rowId`, its `convention_eval_tasks` row). */
+export type HarnessTask =
+  | { kind: 'fixed'; task: EvalTask }
+  | { kind: 'generated'; task: GeneratedTask; rowId: number }
+
+export type HarnessTrial = TrialSpec & { source: HarnessTask }
+
+/** A trial's sandbox once set up, and how to grade what the model left there. */
+type TrialSandbox = {
+  sandbox: OpenEvalSandbox
+  close(): Promise<void>
+  grade(): ReturnType<typeof gradeInSandbox>
+}
 
 export type HarnessContext = {
   model: LanguageModel
@@ -98,24 +120,7 @@ async function runTrial(
     texts,
   })
 
-  // The workspace is built here from our own fixture, then lives only in the sandbox.
-  const folder = join(context.dir, `trial-${String(index)}`)
-  await mkdir(folder, { recursive: true })
-  let base: string
-  let workspace: Buffer
-  try {
-    const conventions = trial.condition === Condition.Full ? context.files : {}
-    const state = createWorkspace(trial.task, trial.condition as Condition, folder, conventions)
-    base = state.base
-    workspace = await packWorkspace(state, join(folder, 'stage'))
-  } finally {
-    await rm(folder, { recursive: true, force: true })
-  }
-
-  const opened = await openTrialSandbox(
-    { runId: context.ledger.run.id, accountId: context.accountId },
-    workspace,
-  )
+  const opened = await openSandboxFor(context, trial, index)
   if (!opened) return failed(EvalFailureReason.SandboxUnavailable)
   try {
     const result = await runCodingTrial(
@@ -131,11 +136,7 @@ async function runTrial(
       },
       { signal },
     )
-    const grades = await gradeInSandbox(opened.sandbox, {
-      taskId: trial.task.id,
-      base,
-      graderArchive: context.graderArchive,
-    })
+    const grades = await opened.grade()
     const errorReason =
       result.failure === 'aborted'
         ? (context.ledger.stopped ?? EvalFailureReason.TimeLimit)
@@ -151,4 +152,60 @@ async function runTrial(
   } finally {
     await opened.close()
   }
+}
+
+/**
+ * The trial's sandbox. A hand-written task's workspace is built here from our own fixture, then
+ * lives only in the sandbox, graded by the grader archive. A generated task's is built in the
+ * sandbox from its files (in `full` with the configuration's, its hooks on when it has any),
+ * graded by its own scripts.
+ */
+async function openSandboxFor(
+  context: HarnessContext,
+  trial: HarnessTrial,
+  index: number,
+): Promise<TrialSandbox | null> {
+  const meta = { runId: context.ledger.run.id, accountId: context.accountId }
+  const full = trial.condition === Condition.Full
+  const { source } = trial
+  if (source.kind === 'generated') {
+    const conventions = full ? context.files : {}
+    const scripts = await packScripts(source.task)
+    const opened = await openFilesSandbox(
+      meta,
+      { ...source.task.files, ...conventions },
+      { hooks: Object.keys(conventions).some(isHookFile) },
+    )
+    return (
+      opened && {
+        ...opened,
+        grade: () => gradeScriptsInSandbox(opened.sandbox, { scripts, base: opened.base }),
+      }
+    )
+  }
+
+  const folder = join(context.dir, `trial-${String(index)}`)
+  await mkdir(folder, { recursive: true })
+  let base: string
+  let workspace: Buffer
+  try {
+    const conventions = full ? context.files : {}
+    const state = createWorkspace(source.task, trial.condition as Condition, folder, conventions)
+    base = state.base
+    workspace = await packWorkspace(state, join(folder, 'stage'))
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+  const opened = await openTrialSandbox(meta, workspace)
+  return (
+    opened && {
+      ...opened,
+      grade: () =>
+        gradeInSandbox(opened.sandbox, {
+          taskId: source.task.id,
+          base,
+          graderArchive: context.graderArchive,
+        }),
+    }
+  )
 }

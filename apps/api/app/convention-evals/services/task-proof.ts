@@ -1,65 +1,24 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import {
   type GeneratedTask,
   type Grade,
   type TrialGrades,
   Verdict,
 } from '@coreloom-uml/catalog/evals'
-import { z } from 'zod'
 import {
   CONVENTION_EVAL_LIMITS,
   PROOF_LIMITS,
 } from '#app/convention-evals/constants/convention-evals'
-import { EVAL_SANDBOX_PATHS } from '#app/convention-evals/constants/eval-sandbox'
 import { ProofProblem, type TaskProof } from '#app/convention-evals/constants/task-proof'
-import {
-  BASE_ENVS,
-  GRADE_SCRIPTS,
-  SOLVE,
-  STOP_AGENT,
-} from '#app/convention-evals/services/eval-commands'
-import { packFolder } from '#app/convention-evals/services/grader-bundle'
+import { BASE_ENVS, SOLVE, STOP_AGENT } from '#app/convention-evals/services/eval-commands'
 import { SecretFilter } from '#app/convention-evals/services/output-filter'
-import { openFilesSandbox, scriptGrade } from '#app/convention-evals/services/trial-sandbox'
-
-/** A grader may rewrite the codes the root-written line carries: read as untrusted. */
-const graderSchema = z.object({
-  code: z.number().int(),
-  output: z.string().max(CONVENTION_EVAL_LIMITS.scriptOutputMaxBytes),
-})
-const scriptGradesSchema = z.object({ success: graderSchema, compliance: graderSchema })
+import {
+  openFilesSandbox,
+  packScripts,
+  runScriptGraders,
+} from '#app/convention-evals/services/trial-sandbox'
 
 /** One sandbox's answer: both verdicts, or why there are none. */
 type Graded = TrialGrades | typeof ProofProblem.Unavailable | typeof ProofProblem.GradingFailed
-
-/** The graders' tarball (`success.sh`, `compliance.sh`), packed without git. */
-async function packScripts(task: GeneratedTask): Promise<Buffer> {
-  const stage = await mkdtemp(join(tmpdir(), 'coreloom-scripts-'))
-  try {
-    await writeFile(join(stage, 'success.sh'), task.success)
-    await writeFile(join(stage, 'compliance.sh'), task.compliance)
-    return await packFolder(stage, ['success.sh', 'compliance.sh'])
-  } finally {
-    await rm(stage, { recursive: true, force: true })
-  }
-}
-
-/** Both graders' verdicts from `GRADE_SCRIPTS`'s line; null for anything but two verdicts. */
-function readGrades(text: string): TrialGrades | null {
-  let parsed: z.output<typeof scriptGradesSchema>
-  try {
-    const result = scriptGradesSchema.safeParse(JSON.parse(text.trim()))
-    if (!result.success) return null
-    parsed = result.data
-  } catch {
-    return null
-  }
-  const success = scriptGrade(parsed.success.code, parsed.success.output, false)
-  const compliance = scriptGrade(parsed.compliance.code, parsed.compliance.output, true)
-  return success && compliance ? { success, compliance } : null
-}
 
 /**
  * One fresh sandbox of the task's files: the solution runs as the user (none for the untouched
@@ -100,15 +59,9 @@ async function gradeSolution(
       )
       if (stopped.exitCode !== 0) return ProofProblem.Unavailable
     }
-    if (!(await sandbox.upload(EVAL_SANDBOX_PATHS.scriptArchive, scripts, 'root'))) {
-      return ProofProblem.Unavailable
-    }
-    const graded = await sandbox.run(
-      GRADE_SCRIPTS,
-      { ...BASE_ENVS, BASE_COMMIT: base },
-      { user: 'root', timeoutMs: (2 * CONVENTION_EVAL_LIMITS.gradeSeconds + 30) * 1000 },
-    )
-    return (graded.exitCode === 0 ? readGrades(graded.output) : null) ?? ProofProblem.GradingFailed
+    const graded = await runScriptGraders(sandbox, scripts, base)
+    if (graded === 'unavailable') return ProofProblem.Unavailable
+    return graded ?? ProofProblem.GradingFailed
   } finally {
     await close()
   }

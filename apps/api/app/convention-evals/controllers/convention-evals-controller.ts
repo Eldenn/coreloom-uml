@@ -6,6 +6,7 @@ import {
 import {
   CONVENTION_EVAL_BUSY,
   CONVENTION_EVAL_RUN_NOT_FOUND,
+  CONVENTION_EVAL_TASKS_INACTIVE,
   CONVENTION_EVALS_NOT_FOUND,
   REFUSAL_MESSAGES,
 } from '#app/convention-evals/constants/convention-evals'
@@ -15,7 +16,7 @@ import {
   serializeConventionEvalTrial,
 } from '#app/convention-evals/serializers/convention-eval-serializer'
 import { type EvalPlan, planEval } from '#app/convention-evals/services/eval-plan'
-import { startConventionEval } from '#app/convention-evals/services/eval-start'
+import { activeTasks, startConventionEval } from '#app/convention-evals/services/eval-start'
 import { conventionEvalsAvailable } from '#app/convention-evals/services/evals-available'
 import {
   listConventionEvalsInput,
@@ -78,9 +79,12 @@ export default class ConventionEvalsController {
     if (!(await available(user))) return response.notFound(CONVENTION_EVALS_NOT_FOUND)
     const config = await findOwnedAgentConfig(params.id, user)
     if (!config) return response.notFound(AGENT_CONFIG_NOT_FOUND)
-    const { provider } = await request.validateUsing(startConventionEvalInput)
+    const { provider, taskIds = [] } = await request.validateUsing(startConventionEvalInput)
+    if (taskIds.length > 0 && (await activeTasks(config, taskIds)).length !== taskIds.length) {
+      return response.unprocessableEntity(CONVENTION_EVAL_TASKS_INACTIVE)
+    }
 
-    const started = await startConventionEval(config, provider, user)
+    const started = await startConventionEval(config, provider, user, undefined, taskIds)
     if ('notFound' in started) return response.notFound(SUBSCRIPTION_NOT_FOUND)
     if ('refusal' in started) {
       return response.unprocessableEntity({

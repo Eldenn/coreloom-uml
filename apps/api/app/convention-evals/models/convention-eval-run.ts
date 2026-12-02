@@ -6,6 +6,7 @@ import type {
   EvalFailureReason,
   EvalPath,
   EvalRunStatus,
+  SkippedTask,
 } from '#app/convention-evals/constants/convention-evals'
 import ConventionEvalTask from '#app/convention-evals/models/convention-eval-task'
 import ConventionEvalTrial from '#app/convention-evals/models/convention-eval-trial'
@@ -81,6 +82,12 @@ export default class ConventionEvalRun extends BaseModel {
 
   @column()
   declare catalogVersion: string
+
+  /** The assistant's tasks the run was started with but left out, and why; null when none. */
+  @column({
+    prepare: (value: SkippedTask[] | null) => (value === null ? null : JSON.stringify(value)),
+  })
+  declare skippedTasks: SkippedTask[] | null
 
   @column.dateTime()
   declare startedAt: DateTime | null

@@ -457,7 +457,7 @@ export class ConventionEvalRunTaskSchema extends BaseModel {
 }
 
 export class ConventionEvalRunSchema extends BaseModel {
-  static $columns = ['agent', 'agentConfigId', 'cacheWriteTokens', 'cachedInputTokens', 'capUsd', 'catalogVersion', 'configRevision', 'costUsd', 'createdAt', 'endedAt', 'estimateHighUsd', 'estimateLowUsd', 'failureReason', 'id', 'inputTokens', 'model', 'outputTokens', 'path', 'pricesCheckedOn', 'providerKind', 'startedAt', 'status', 'trialCount', 'updatedAt', 'userId'] as const
+  static $columns = ['agent', 'agentConfigId', 'cacheWriteTokens', 'cachedInputTokens', 'capUsd', 'catalogVersion', 'configRevision', 'costUsd', 'createdAt', 'endedAt', 'estimateHighUsd', 'estimateLowUsd', 'failureReason', 'id', 'inputTokens', 'model', 'outputTokens', 'path', 'pricesCheckedOn', 'providerKind', 'skippedTasks', 'startedAt', 'status', 'trialCount', 'updatedAt', 'userId'] as const
   $columns = ConventionEvalRunSchema.$columns
   @column()
   declare agent: string
@@ -499,6 +499,8 @@ export class ConventionEvalRunSchema extends BaseModel {
   declare pricesCheckedOn: string
   @column()
   declare providerKind: string
+  @column()
+  declare skippedTasks: any | null
   @column.dateTime()
   declare startedAt: DateTime | null
   @column()

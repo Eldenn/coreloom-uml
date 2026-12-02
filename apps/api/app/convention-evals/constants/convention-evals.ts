@@ -100,6 +100,24 @@ export const REFUSAL_MESSAGES: Readonly<Record<EvalRefusal, string>> = {
     'This test runs your key in a sandbox, which is not available yet.',
 }
 
+/** Why a run left out one of the assistant's tasks it was started with (`skipped_tasks`). */
+export const SkippedTaskReason = {
+  /** Its own rule's text changed, or the stored task no longer reads: it waits for a new proof. */
+  ToReview: 'to_review',
+  /** The configuration no longer holds its rule. */
+  RuleGone: 'rule_gone',
+  /** Replaced or retired since the run was asked for. */
+  Retired: 'retired',
+  /** A run on a coding agent's CLI (path I) runs the hand-written tasks only. */
+  CliPath: 'cli_path',
+  /** One of its files is, holds or lies under a file the configuration renders. */
+  FilesClash: 'files_clash',
+} as const
+export type SkippedTaskReason = (typeof SkippedTaskReason)[keyof typeof SkippedTaskReason]
+
+/** One of the assistant's tasks a run left out, by its row and slug. */
+export type SkippedTask = { taskId: number; slug: string; reason: SkippedTaskReason }
+
 export const CONVENTION_EVAL_LIMITS = {
   /** Trials of each task and condition (k). */
   attempts: 3,
@@ -186,6 +204,9 @@ export const CONVENTION_EVAL_CAP_USD = { min: 1, max: 100 } as const
 export const CONVENTION_EVALS_NOT_FOUND = { error: { message: 'Not found' } } as const
 export const CONVENTION_EVAL_RUN_NOT_FOUND = {
   error: { message: 'Convention test not found' },
+} as const
+export const CONVENTION_EVAL_TASKS_INACTIVE = {
+  error: { message: 'Some of these convention tasks are not active for this configuration.' },
 } as const
 export const CONVENTION_EVAL_BUSY = {
   error: { message: 'A convention test is already running for this account.' },
