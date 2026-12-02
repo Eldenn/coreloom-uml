@@ -54,15 +54,20 @@ export type AssistantToolKind = (typeof AssistantToolKind)[keyof typeof Assistan
 type ToolBase = { name: string; description: string; inputSchema: z.ZodType }
 
 /**
- * A tool the caller injects. `run` gets the input the schema accepted. For a `write` or a `route`
- * tool it answers `null` when the proposal is recorded (or the route taken), or the sentence the
- * model is told instead (a target that does not exist, say): nothing is then kept.
+ * A tool the caller injects. `run` gets the input the schema accepted and the loop's signal,
+ * aborted when the loop ends (its time limit, the owner's Stop): work that outlasts a call stops
+ * with it. For a `write` or a `route` tool it answers `null` when the proposal is recorded (or the
+ * route taken), or the sentence the model is told instead (a target that does not exist, say):
+ * nothing is then kept.
  */
 export type AssistantTool =
-  | (ToolBase & { kind: typeof AssistantToolKind.Read; run(input: unknown): Promise<unknown> })
+  | (ToolBase & {
+      kind: typeof AssistantToolKind.Read
+      run(input: unknown, signal?: AbortSignal): Promise<unknown>
+    })
   | (ToolBase & {
       kind: typeof AssistantToolKind.Write | typeof AssistantToolKind.Route
-      run(input: unknown): Promise<string | null>
+      run(input: unknown, signal?: AbortSignal): Promise<string | null>
     })
 
 /** Where the owner is while writing: what "here" or "this project" means. */
@@ -231,14 +236,14 @@ export async function runAssistantTools(
         inputSchema: item.inputSchema,
         execute: async (args: unknown, { abortSignal }) => {
           if (item.kind === AssistantToolKind.Read) {
-            const data = await unlessAborted(item.run(args), abortSignal)
+            const data = await unlessAborted(item.run(args, abortSignal), abortSignal)
             return cut(JSON.stringify(data) ?? 'null', ASSISTANT_READ_RESULT_MAX_LENGTH)
           }
           return inTurn(async () => {
             if (route) return 'The message was handed over.'
             if (item.kind === AssistantToolKind.Write && proposed.length >= ASSISTANT_PROPOSALS_MAX)
               return TOO_MANY
-            const refused = await unlessAborted(item.run(args), abortSignal)
+            const refused = await unlessAborted(item.run(args, abortSignal), abortSignal)
             if (refused !== null) return refused
             if (item.kind === AssistantToolKind.Route) {
               route = { name: item.name, input: args }

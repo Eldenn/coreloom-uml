@@ -1,5 +1,11 @@
 import type { AcceptedRule } from '@coreloom-uml/catalog'
-import { Condition, EVAL_TASKS, type EvalTask } from '@coreloom-uml/catalog/evals'
+import {
+  Condition,
+  EVAL_TASKS,
+  type EvalTask,
+  type GeneratedTask,
+  trialRule,
+} from '@coreloom-uml/catalog/evals'
 import { type ProviderSettings, requiresApiKey } from '@coreloom-uml/llm'
 import type AgentConfig from '#app/agent-configs/models/agent-config'
 import { heldReadyRules } from '#app/agent-configs/serializers/agent-config-serializer'
@@ -54,6 +60,21 @@ export function tasksFor(held: readonly Pick<AcceptedRule, 'slot' | 'rule'>[]): 
   return EVAL_TASKS.filter((task) => held.some((rule) => sameRule(rule, task.rule)))
 }
 
+/** The hand-written tasks of the ready-made rules the configuration holds. */
+export async function fixedTasksOf(config: AgentConfig): Promise<EvalTask[]> {
+  await config.load('readyRules')
+  return tasksFor(heldReadyRules(config.readyRules))
+}
+
+/**
+ * What a run is asked to run: hand-written tasks and the assistant's (a stored row, or a task of a
+ * plan not stored yet). A row whose task no longer reads is left out.
+ */
+export type PlanTasks = {
+  fixed: readonly EvalTask[]
+  generated: readonly { task: GeneratedTask | null }[]
+}
+
 export type EvalPlan = {
   path: EvalPath
   agent: EvalAgent
@@ -84,12 +105,15 @@ export async function planEval(
   config: AgentConfig,
   provider: ProviderSettings,
   user: User,
+  chosen?: PlanTasks,
 ): Promise<EvalPlan | { notFound: true }> {
   await config.load('readyRules')
   const held = heldReadyRules(config.readyRules)
-  const tasks = tasksFor(held)
+  const tasks = chosen?.fixed ?? tasksFor(held)
+  const generated = (chosen?.generated ?? []).flatMap(({ task }) => (task ? [task] : []))
+  const count = tasks.length + generated.length
   const route = routeOf(provider.kind)
-  const trials = tasks.length * EVAL_CONDITIONS.length * CONVENTION_EVAL_LIMITS.attempts
+  const trials = count * EVAL_CONDITIONS.length * CONVENTION_EVAL_LIMITS.attempts
   const perTrial = trialEstimate(route.agent, priceOf(provider.kind, provider.model))
   const estimate = perTrial
     ? { lowUsd: roundUsd(perTrial[0] * trials), highUsd: roundUsd(perTrial[1] * trials) }
@@ -98,19 +122,33 @@ export async function planEval(
   const resolved = await resolveCredential(provider, user)
   if ('notFound' in resolved) return resolved
   const capUsd = await evalCapUsd()
-  const refusal = refusalOf({ tasks, provider, resolved, estimate, path: route.path, capUsd })
+  const refusal = refusalOf({ count, provider, resolved, estimate, path: route.path, capUsd })
+  // Every rule a task grades, once each: an own rule under `OWN_RULE_SLOT`.
+  const rules: { slot: string; rule: string }[] = []
+  for (const rule of [
+    ...held.filter((item) => tasks.some((task) => sameRule(task.rule, item))),
+    ...generated.map((task) => trialRule(task.rule)),
+  ]) {
+    if (!rules.some((item) => sameRule(item, rule)))
+      rules.push({ slot: rule.slot, rule: rule.rule })
+  }
   return {
     ...route,
     label: EVAL_AGENT_LABELS[route.agent],
-    rules: held
-      .filter((rule) => tasks.some((task) => sameRule(task.rule, rule)))
-      .map(({ slot, rule }) => ({ slot, rule })),
-    tasks: tasks.map((task) => ({
-      id: task.id,
-      slot: task.rule.slot,
-      rule: task.rule.rule,
-      polarity: task.polarity,
-    })),
+    rules,
+    tasks: [
+      ...tasks.map((task) => ({
+        id: task.id,
+        slot: task.rule.slot,
+        rule: task.rule.rule,
+        polarity: task.polarity,
+      })),
+      ...generated.map((task) => ({
+        id: task.id,
+        ...trialRule(task.rule),
+        polarity: task.polarity,
+      })),
+    ],
     conditions: EVAL_CONDITIONS,
     attempts: CONVENTION_EVAL_LIMITS.attempts,
     trials,
@@ -124,14 +162,14 @@ export async function planEval(
 }
 
 function refusalOf(input: {
-  tasks: readonly EvalTask[]
+  count: number
   provider: ProviderSettings
   resolved: Exclude<Awaited<ReturnType<typeof resolveCredential>>, { notFound: true }>
   estimate: EvalPlan['estimate']
   path: EvalPath
   capUsd: number
 }): EvalRefusal | null {
-  if (input.tasks.length === 0) return EvalRefusal.NoTestableRule
+  if (input.count === 0) return EvalRefusal.NoTestableRule
   if (input.path === EvalPath.Cli && !cliPathEnabled()) return EvalRefusal.CliPathUnavailable
   if (!('credential' in input.resolved)) return EvalRefusal.NoCredential
   const { credential, baseUrl } = input.resolved

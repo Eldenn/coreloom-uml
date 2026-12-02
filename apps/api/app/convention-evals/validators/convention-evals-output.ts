@@ -3,7 +3,9 @@ import type {
   EvalPath,
   EvalRefusal,
   EvalRunStatus,
+  SkippedTaskReason,
 } from '#app/convention-evals/constants/convention-evals'
+import type { TaskProof } from '#app/convention-evals/constants/task-proof'
 import type { Paginated } from '#app/shared/pagination/paginate'
 
 /** What `GET /agent-configs/:id/evals/plan` answers. */
@@ -79,9 +81,59 @@ export type ConventionEvalTrialOutput = {
   output: string | null
 }
 
+/** Trials whose grade passed, over those graded pass or fail. */
+export type ConventionReportRate = { passed: number; graded: number }
+
+export type ConventionReportCondition = {
+  success: ConventionReportRate
+  compliance: ConventionReportRate
+  /** The reasons of the grades that did not pass, each once, cut: filtered when stored. */
+  reasons: string[]
+}
+
+export type ConventionReportRates = {
+  success: ConventionReportRate
+  compliance: ConventionReportRate
+}
+
+/** A change of rate (from 0 to 1), or null when a side has nothing graded. */
+export type ConventionReportDelta = { success: number | null; compliance: number | null }
+
+export type ConventionReportTask = {
+  /** The task's id (its slug for the assistant's). */
+  id: string
+  source: 'fixed' | 'generated'
+  /** The assistant's task row, to run it again; null for a hand-written task. */
+  rowId: number | null
+  /** As a trial names it; `text` is an own rule's text, while it exists. */
+  rule: { slot: string; rule: string; text: string | null }
+  instruction: string
+  /** The proof the task was kept with; null for a hand-written task. */
+  proof: TaskProof | null
+  byCondition: { none: ConventionReportCondition; full: ConventionReportCondition }
+  /** `full` minus `none`: what the conventions changed. */
+  delta: ConventionReportDelta
+}
+
+export type ConventionReportOutput = {
+  tasks: ConventionReportTask[]
+  /** The assistant's tasks the run left out, by slug, and why. */
+  skipped: { id: string; state: SkippedTaskReason }[]
+  totals: {
+    trials: number
+    /** Trials that ended with an error instead of grades. */
+    errors: number
+    none: ConventionReportRates
+    full: ConventionReportRates
+  }
+  /** The newest finished run of the same tasks, and how `full` changed since. */
+  previous: { runId: number; delta: ConventionReportDelta } | null
+}
+
 export type ConventionEvalRunDetailOutput = {
   run: ConventionEvalRunOutput
   trials: ConventionEvalTrialOutput[]
+  report: ConventionReportOutput
 }
 
 export type ConventionEvalRunListOutput = Paginated<ConventionEvalRunOutput>

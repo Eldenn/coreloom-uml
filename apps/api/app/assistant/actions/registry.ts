@@ -9,6 +9,7 @@ import {
 import { AGENT_CONFIG_ACTIONS } from '#app/assistant/actions/agent-config-actions'
 import { ARCHITECTURE_ACTIONS } from '#app/assistant/actions/architecture-actions'
 import { CODE_MAP_ACTIONS } from '#app/assistant/actions/code-map-actions'
+import { CONVENTION_TEST_ACTIONS } from '#app/assistant/actions/convention-test-actions'
 import { DESIGN_ACTIONS } from '#app/assistant/actions/design-actions'
 import { FILE_ACTIONS } from '#app/assistant/actions/file-actions'
 import { PROJECT_ACTIONS } from '#app/assistant/actions/project-actions'
@@ -25,6 +26,7 @@ export const ASSISTANT_ACTIONS: readonly AssistantAction[] = [
   ...ARCHITECTURE_ACTIONS,
   ...AGENT_CONFIG_ACTIONS,
   ...CODE_MAP_ACTIONS,
+  ...CONVENTION_TEST_ACTIONS,
   ...DESIGN_ACTIONS,
   ...SKILL_ACTIONS,
   ...WATCH_ACTIONS,
@@ -87,7 +89,8 @@ export async function actionTools(
         description,
         inputSchema,
         kind: action.kind,
-        run: (input) => followed(name, context, (shown) => action.read(input, user, shown)),
+        run: (input, signal) =>
+          followed(name, { ...context, signal }, (shown) => action.read(input, user, shown)),
       }
     }
     return {
@@ -95,22 +98,26 @@ export async function actionTools(
       description,
       inputSchema,
       kind: action.kind,
-      run: (input) =>
-        followed(name, context, async () => {
+      run: (input, signal) =>
+        followed(name, { ...context, signal }, async (shown) => {
           const problem = action.problem?.(input)
           if (problem) return problem
           const subject = await action.subject(input, user)
           if (subject === TARGET_NOT_FOUND) return NOT_FOUND_SENTENCE
           const current = await action.currentProblem(input, user)
           if (current) return current
+          // Once, here: never asked again on accept.
+          const proposal = await action.atProposal(input, user, shown)
+          if ('problem' in proposal) return proposal.problem
+          const stored = action.input.parse(proposal.input) as Record<string, unknown>
           proposals.push({
             name,
-            input: action.input.parse(input) as Record<string, unknown>,
+            input: stored,
             subject,
             status: ActionStatus.Pending,
             result: null,
             failure: null,
-            ...(await currentState(action, input, user)),
+            ...(await currentState(action, stored, user)),
           })
           return null
         }),

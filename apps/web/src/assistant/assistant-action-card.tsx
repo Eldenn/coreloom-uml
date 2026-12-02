@@ -4,10 +4,17 @@
 import { Link } from '@tanstack/react-router'
 import * as React from 'react'
 
+import { useEvalFormat } from '@/agent-configs/eval-format'
+import { ProofVerdicts, RuleLabel } from '@/agent-configs/eval-report'
 import { AnswerButtons, ProposalCard } from '@/assistant/assistant-change-card'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { CodeViewer } from '@/components/ui/code-viewer'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { toast } from '@/components/ui/sonner'
+import { useRulePacks } from '@/lib/agent-configs'
 import { useRolePresets } from '@/lib/agent-roles'
 import { type AssistantAction, useActionAnswer } from '@/lib/assistant'
 import {
@@ -15,6 +22,11 @@ import {
   actionImpact,
   type ActionRowLabel,
   actionRows,
+  type ConventionPlan,
+  conventionPlan,
+  type ConventionRun,
+  conventionRun,
+  type PlanScript,
 } from '@/lib/assistant-actions'
 import { getErrorMessage, TuyauError } from '@/lib/client'
 import { useCoreloomI18n } from '@/lib/i18n'
@@ -35,11 +47,25 @@ function wasChanged(error: unknown): boolean {
 function ResultLink({
   result,
   tab,
+  input,
 }: {
   result: NonNullable<AssistantAction['result']>
   tab: 'code' | 'design' | null
+  input: Record<string, unknown>
 }) {
   const t = useT().assistant.actionOpen
+  // A convention test is shown on the page of its configuration, the action's `agentConfigId`.
+  if (result.kind === 'convention_eval_run')
+    return typeof input.agentConfigId === 'number' ? (
+      <Link
+        to="/agent-configs/$id"
+        params={{ id: input.agentConfigId }}
+        search={{ run: result.id }}
+        className={LINK}
+      >
+        {t.convention_eval_run}
+      </Link>
+    ) : null
   if (result.kind === 'project' && tab)
     return (
       <Link
@@ -91,6 +117,7 @@ function useShownValue(action: AssistantAction) {
     branch: t.assistant.actionDefaultBranch,
     project: t.assistant.actionOutsideProject,
     readyRule: t.assistant.actionWholeSlot,
+    tasks: t.assistant.actionAllTasks,
   }
   const rights: Record<string, string> = t.roles.rightNames
   const presets = useRolePresets(action.name === 'add_role_from_preset').data
@@ -165,6 +192,153 @@ function ActionDetails({ action }: { action: AssistantAction }) {
   )
 }
 
+const SCRIPTS: readonly PlanScript[] = ['success', 'compliance', 'reference', 'violation']
+
+/** The size and cost of the run a convention test card starts, with the cap it stops at. */
+function RunSummary({ run }: { run: ConventionRun }) {
+  const t = useT()
+  const format = useEvalFormat()
+  return (
+    <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px]">
+      <dt className="text-muted-foreground">{t.evals.trials}</dt>
+      <dd className="m-0">{format.integer(run.trials)}</dd>
+      <dt className="text-muted-foreground">{t.evals.estimate}</dt>
+      <dd className="m-0">
+        {run.estimate
+          ? t.evals.estimateRange(format.usd(run.estimate.lowUsd), format.usd(run.estimate.highUsd))
+          : t.evals.estimateNone}
+      </dd>
+      <dt className="text-muted-foreground">{t.evals.cap}</dt>
+      <dd className="m-0">
+        {run.estimate
+          ? t.evals.capUsd(format.usd(run.capUsd))
+          : t.evals.capTokens(format.integer(run.maxTokens))}
+      </dd>
+    </dl>
+  )
+}
+
+/**
+ * Everything a convention test plan runs: the run's size and cost, then each new task in full
+ * (what the agent is asked, its rule, its files, its graders and solutions as they will run, the
+ * proof's verdicts) and each kept task with the proof it was kept with. Nothing is cut: the
+ * graders decide what the owner's key pays for.
+ */
+function ConventionPlanDetails({ plan }: { plan: ConventionPlan }) {
+  const t = useT()
+  const packs = useRulePacks().data ?? []
+  const { run } = plan
+  const text = 'm-0 text-[13px]'
+  return (
+    <div className="flex flex-col gap-3 text-[13px]">
+      {run ? (
+        <RunSummary run={run} />
+      ) : (
+        <p className={cn(text, 'text-muted-foreground')}>{t.assistant.conventionPlan.noRun}</p>
+      )}
+      {plan.tasks.length > 0 && (
+        <h4 className="m-0 text-[13px] font-semibold">{t.assistant.conventionPlan.newTasks}</h4>
+      )}
+      {plan.tasks.map((task) => (
+        <section
+          key={task.id}
+          aria-label={task.id}
+          className="flex flex-col gap-2 rounded-md border border-border p-3"
+        >
+          <span className="font-mono text-[12.5px]">{task.id}</span>
+          <p className={text}>
+            <span className="text-muted-foreground">{t.assistant.conventionPlan.rule}: </span>
+            <RuleLabel rule={task.rule} packs={packs} />
+          </p>
+          <p className={cn(text, 'break-words whitespace-pre-wrap')}>
+            <span className="text-muted-foreground">
+              {t.assistant.conventionPlan.instruction}:{' '}
+            </span>
+            {task.instruction}
+          </p>
+          <Collapsible>
+            <CollapsibleTrigger asChild>
+              <Button variant="ghost" size="sm" className="self-start">
+                {t.assistant.conventionPlan.files(task.files.length)}
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent className="flex flex-col gap-2 pt-2">
+              {task.files.map((file) => (
+                <CodeViewer
+                  key={file.path}
+                  title={file.path}
+                  code={file.content}
+                  wrap
+                  maxHeight="12rem"
+                />
+              ))}
+            </CollapsibleContent>
+          </Collapsible>
+          {SCRIPTS.map((script) => (
+            <CodeViewer
+              key={script}
+              title={t.assistant.conventionPlan.scripts[script]}
+              code={task.scripts[script]}
+              language="bash"
+              wrap
+              maxHeight="12rem"
+            />
+          ))}
+          <ProofVerdicts proof={task.proof} />
+        </section>
+      ))}
+      {plan.kept.length > 0 && (
+        <h4 className="m-0 text-[13px] font-semibold">{t.assistant.conventionPlan.keptTasks}</h4>
+      )}
+      {plan.kept.map((task) => (
+        <section
+          key={task.id}
+          aria-label={task.slug}
+          className="flex flex-col gap-2 rounded-md border border-border p-3"
+        >
+          <span className="font-mono text-[12.5px]">{task.slug}</span>
+          <p className={text}>
+            <span className="text-muted-foreground">{t.assistant.conventionPlan.rule}: </span>
+            <RuleLabel rule={task.rule} packs={packs} />
+          </p>
+          <p className={cn(text, 'break-words whitespace-pre-wrap')}>
+            <span className="text-muted-foreground">
+              {t.assistant.conventionPlan.instruction}:{' '}
+            </span>
+            {task.instruction}
+          </p>
+          <ProofVerdicts proof={task.proof} />
+        </section>
+      ))}
+    </div>
+  )
+}
+
+/** A convention test plan's card, read; null for any other action. */
+const planOf = (action: AssistantAction): ConventionPlan | null =>
+  action.name === 'plan_convention_test'
+    ? conventionPlan(action.input, action.before ?? null)
+    : null
+
+/** The plan in full, or why it cannot be shown (then the card offers no accept). */
+function ConventionPlanBlock({ plan }: { plan: ConventionPlan | null }) {
+  const t = useT().assistant
+  if (!plan) return null
+  if (plan.readable) return <ConventionPlanDetails plan={plan} />
+  return (
+    <Alert variant="warning">
+      <AlertDescription>{t.conventionPlan.unreadable}</AlertDescription>
+    </Alert>
+  )
+}
+
+/** What a convention test rerun would run and cost; nothing for any other action. */
+function RerunBlock({ action }: { action: AssistantAction }) {
+  if (action.name !== 'rerun_convention_test') return null
+  const run = conventionRun(action.input, action.before ?? null)
+  return run && <RunSummary run={run} />
+}
+
 /** The tab of the project an accepted action's link opens, when it is not the first one. */
 function resultTab(name: string): 'code' | 'design' | null {
   const domain = actionDomain(name)
@@ -172,7 +346,7 @@ function resultTab(name: string): 'code' | 'design' | null {
 }
 
 /** Actions that create something and push the oldest out: nothing is deleted "with" them. */
-const DROPS = new Set(['generate_files', 'import_code_map_from_github'])
+const DROPS = new Set(['generate_files', 'import_code_map_from_github', 'plan_convention_test'])
 
 export function AssistantActionCard({
   conversationId,
@@ -189,6 +363,8 @@ export function AssistantActionCard({
   // The server refused to apply a card that no longer said what it would do, and refreshed it.
   const changed = wasChanged(answer.error)
   const known = Object.hasOwn(t.actions, action.name)
+  // A plan whose tasks do not read cannot be shown, so it cannot be accepted.
+  const plan = planOf(action)
   // The buttons leave with the answer: the focus goes to the link it brought, else to the card.
   const answered = React.useRef(false)
   React.useEffect(() => {
@@ -212,6 +388,8 @@ export function AssistantActionCard({
       status={action.status}
     >
       <ActionDetails action={action} />
+      <ConventionPlanBlock plan={plan} />
+      <RerunBlock action={action} />
       {action.status === 'failed' && action.failure !== null && (
         <p className="m-0 text-[13px] text-destructive">
           {t.actionFailures[action.failure]}
@@ -228,12 +406,13 @@ export function AssistantActionCard({
       )}
       {/* A deletion's result is null: its target is gone, so there is nothing to open. */}
       {action.status === 'accepted' && action.result && (
-        <ResultLink result={action.result} tab={resultTab(action.name)} />
+        <ResultLink result={action.result} tab={resultTab(action.name)} input={action.input} />
       )}
       {action.status === 'pending' && (
         <AnswerButtons
           busy={answer.isPending}
           destructive={action.destructive}
+          canAccept={plan?.readable ?? true}
           onAnswer={(choice) => {
             answered.current = true
             answer.mutate(

@@ -4,6 +4,17 @@
  * `./harbor`, and the app's own harness) build on these.
  */
 export { EVAL_TASKS } from '../tasks/index.ts'
+export {
+  clashes,
+  GENERATED_TASK_LIMITS,
+  type GeneratedRule,
+  type GeneratedTask,
+  generatedRuleSchema,
+  generatedTaskSchema,
+  OWN_RULE_SLOT,
+  taskFingerprint,
+  trialRule,
+} from './generated-task.ts'
 export { findEvalTask, gradeTrial, type TrialGrades } from './grade.ts'
 export {
   Condition,

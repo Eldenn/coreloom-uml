@@ -109,6 +109,15 @@ export const AssistantTargetKind = {
 } as const
 export type AssistantTargetKind = (typeof AssistantTargetKind)[keyof typeof AssistantTargetKind]
 export const ASSISTANT_TARGET_KINDS = Object.values(AssistantTargetKind)
+/**
+ * What an accepted action made or changed: a target, or a convention test it started (linked
+ * under its configuration, the action's `agentConfigId`). Never a page or a context item.
+ */
+export const AssistantResultKind = {
+  ...AssistantTargetKind,
+  ConventionEvalRun: 'convention_eval_run',
+} as const
+export type AssistantResultKind = (typeof AssistantResultKind)[keyof typeof AssistantResultKind]
 /** What the owner can put in the context of a message: a target, or one view of an architecture. */
 export const AssistantContextKind = { ...AssistantTargetKind, View: 'view' } as const
 export type AssistantContextKind = (typeof AssistantContextKind)[keyof typeof AssistantContextKind]
@@ -164,6 +173,8 @@ export const ActionImpact = {
   Suggestions: 'suggestions',
   /** The findings of a conformance review. */
   Findings: 'findings',
+  /** The kept convention tasks a plan retires, replaced by its new tasks of the same id. */
+  ReplacedConventionTasks: 'replacedConventionTasks',
 } as const
 export type ActionImpact = (typeof ActionImpact)[keyof typeof ActionImpact]
 
@@ -180,7 +191,7 @@ export type StoredAction = {
   destructive: boolean
   status: ActionStatus
   /** What an accepted action created or changed; null for a deletion (its target is gone). */
-  result: { kind: AssistantTargetKind; id: number } | null
+  result: { kind: AssistantResultKind; id: number } | null
   failure: ActionFailure | null
   /** Non-zero counts of what goes with it; absent from actions stored before it existed. */
   impact?: Partial<Record<ActionImpact, number>> | null

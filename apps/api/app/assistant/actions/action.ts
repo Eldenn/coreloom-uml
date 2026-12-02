@@ -4,10 +4,11 @@ import { z } from 'zod'
 import type {
   ActionFailure,
   ActionImpact,
-  AssistantTargetKind,
+  AssistantResultKind,
 } from '#app/assistant/constants/assistant'
 import type AssistantFile from '#app/assistant/models/assistant-file'
 import type { RepositorySession } from '#app/assistant/services/repository-session'
+import type { ProviderKind } from '#app/llm-connections/constants/llm-connections'
 import type User from '#app/users/models/user'
 
 /*
@@ -30,7 +31,7 @@ export const TARGET_NOT_FOUND: unique symbol = Symbol('target not found')
  * status has committed.
  */
 export type ActionApplied =
-  | { kind: AssistantTargetKind; id: number; afterCommit?: () => Promise<void> }
+  | { kind: AssistantResultKind; id: number; afterCommit?: () => Promise<void> }
   | { deleted: true; afterCommit?: () => Promise<void> }
   | { failure: typeof ActionFailure.NotFound }
   | { failure: typeof ActionFailure.Invalid | typeof ActionFailure.Conflict; message: string }
@@ -43,8 +44,9 @@ export type ActionApplied =
  * One tool call as the owner follows it while the reply is written (a `data-activity` part of
  * the stream, the same `id` replacing the one before): which tool, whether it still runs and,
  * for a repository tool, what it asked of the sandbox (`detail`: a path, a query, a command)
- * and what a command printed, or for `search_web`, its query (`detail`, never a result). No
- * other tool adds anything. Shown live, never stored or logged.
+ * and what a command printed, for `search_web`, its query (`detail`, never a result), or for
+ * `prove_convention_task`, the task's id. No other tool adds anything. Shown live, never stored
+ * or logged.
  */
 export type ToolActivity = {
   id: string
@@ -64,12 +66,22 @@ export type ActionContext = {
    * repository tools and by `search_web` (its query) only.
    */
   show?: (more: Pick<ToolActivity, 'detail' | 'output' | 'exitCode'>) => void
+  /**
+   * The loop's signal for the call that runs (set by `actionTools` for each call), aborted when
+   * the loop ends: work that outlasts a call (a proof's sandboxes) stops with it.
+   */
+  signal?: AbortSignal
   read(file: AssistantFile): Promise<string>
   /** The conversation's repository sandbox, opened by the first repository tool called. */
   repository: RepositorySession
   /** How many web searches the message ran (a count for the reply's note, never a query). */
   web: { searches: number }
+  /** The provider of the message (its kind and model, never a credential). */
+  provider: { kind: ProviderKind; model: string }
 }
+
+/** What `atProposal` says of a proposal: why not, or the input to store. */
+type AtProposal<T> = { problem: string } | { input: T }
 
 type ActionBase<S extends z.ZodType> = {
   name: string
@@ -118,6 +130,18 @@ export type WriteActionDefinition<S extends z.ZodType> = ActionBase<S> & {
   before?(input: z.output<S>, user: User): Promise<string | null>
   /** What the action takes with it (a deletion's content, a generation dropped), as it is now. */
   impact?(input: z.output<S>, user: User): Promise<ImpactCounts>
+  /**
+   * Asked once, when the model proposes the action (after `currentProblem`), never on accept: it
+   * may read the message's context (its conversation, its provider). A `problem` is told to the
+   * model and nothing is proposed; an `input` is what is stored (parsed with `input` again). It
+   * never changes which target the input names (`subject`, `currentProblem` and the ownership
+   * checks have already read that one): it only adds what the context knows.
+   */
+  atProposal?(
+    input: z.output<S>,
+    user: User,
+    context: ActionContext,
+  ): Promise<AtProposal<z.output<S>>>
   /** Runs inside the transaction (`client`) that stores the action's new status. */
   apply(input: z.output<S>, user: User, client: TransactionClientContract): Promise<ActionApplied>
 }
@@ -136,6 +160,7 @@ export type AssistantAction =
       currentProblem(input: unknown, user: User): Promise<string | null>
       before(input: unknown, user: User): Promise<string | null>
       impact(input: unknown, user: User): Promise<ImpactCounts>
+      atProposal(input: unknown, user: User, context: ActionContext): Promise<AtProposal<unknown>>
       apply(input: unknown, user: User, client: TransactionClientContract): Promise<ActionApplied>
     })
 
@@ -161,6 +186,10 @@ export function writeAction<S extends z.ZodType>(
       (await definition.before?.(definition.input.parse(input), user)) ?? null,
     impact: async (input, user) =>
       (await definition.impact?.(definition.input.parse(input), user)) ?? {},
+    atProposal: async (input, user, context) => {
+      const parsed = definition.input.parse(input)
+      return (await definition.atProposal?.(parsed, user, context)) ?? { input: parsed }
+    },
     apply: (input, user, client) => definition.apply(definition.input.parse(input), user, client),
   }
 }

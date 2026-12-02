@@ -262,6 +262,9 @@ test.group('Convention tests - routes', (group) => {
       shown.assertStatus(200)
       assert.equal(shown.body().run.status, 'queued')
       assert.deepEqual(shown.body().trials, [])
+      // A run of the hand-written tasks has its report too, empty while nothing ran.
+      assert.deepEqual(shown.body().report.tasks, [])
+      assert.isNull(shown.body().report.previous)
       const list = await client.get(`/agent-configs/${configId}/evals`).headers(json).loginAs(user)
       list.assertStatus(200)
       assert.equal(list.body().meta.total, 1)

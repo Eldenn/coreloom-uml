@@ -1,5 +1,5 @@
 import { AGENTS_FILE, Target } from '@coreloom-uml/catalog'
-import { type EvalTask, workspaceFiles } from '@coreloom-uml/catalog/evals'
+import { clashes, trialRule, workspaceFiles } from '@coreloom-uml/catalog/evals'
 import { LlmCallError, type ProviderSettings } from '@coreloom-uml/llm'
 import { Job } from '@nemoventures/adonis-jobs'
 import type { BullJobsOptions } from '@nemoventures/adonis-jobs/types'
@@ -15,6 +15,8 @@ import {
   EvalPath,
   EvalRunStatus,
   SERIAL_KINDS,
+  type SkippedTask,
+  SkippedTaskReason,
 } from '#app/convention-evals/constants/convention-evals'
 import ConventionEvalRun from '#app/convention-evals/models/convention-eval-run'
 import { cliPathEnabled } from '#app/convention-evals/services/cli-path'
@@ -28,9 +30,14 @@ import {
 import { releaseEvalLock, renewEvalLock } from '#app/convention-evals/services/eval-lock'
 import { EVAL_CONDITIONS, routeOf, tasksFor } from '#app/convention-evals/services/eval-plan'
 import { buildGraderArchive } from '#app/convention-evals/services/grader-bundle'
-import { type HarnessTrial, runHarness } from '#app/convention-evals/services/harness-run'
+import {
+  type HarnessTask,
+  type HarnessTrial,
+  runHarness,
+} from '#app/convention-evals/services/harness-run'
 import { SecretFilter } from '#app/convention-evals/services/output-filter'
 import { RunLedger } from '#app/convention-evals/services/run-ledger'
+import { taskStates } from '#app/convention-evals/services/task-store'
 import { userLanguageModel } from '#app/llm/services/language-models'
 import { resolveCredential } from '#app/llm-connections/services/llm-credential'
 import { assertOwner } from '#app/shared/authorization/assert-owner'
@@ -40,8 +47,10 @@ import User from '#app/users/models/user'
  * Runs a convention test (`POST /agent-configs/:id/evals`). Its data holds ids and kinds only:
  * the credential is resolved here, in `process()`, through `resolveCredential`, and never leaves
  * this process but for Harbor's environment on path I. The configuration's files are rendered
- * now (`render`, the current catalog), the trials of its testable held rules run on the path its
- * provider's kind calls for, and every text is filtered before it is stored. The run stops at the
+ * now (`render`, the current catalog), the trials of its testable held rules and of the assistant's
+ * tasks it was started with (path II only; those no longer active are skipped and kept on the run as
+ * `skipped_tasks`) run on the path its provider's kind calls for, and every text is filtered before
+ * it is stored. The run stops at the
  * cap (`cancelled`), at the hard limit (`cancelled`, `time_limit`) or on a leak (`leaked`). The
  * account lock and the run's folder are released in a `finally`, whatever happened. Logs carry
  * ids, counts and reasons only. Never retried: a test spends the owner's money.
@@ -121,9 +130,6 @@ export default class RunConventionEvalJob extends Job<RunConventionEvalJobData, 
     const route = routeOf(provider.kind)
     await config.load('readyRules')
     const tasks = tasksFor(heldReadyRules(config.readyRules))
-    if (tasks.length === 0) {
-      return { status: EvalRunStatus.Failed, reason: EvalFailureReason.NothingToTest }
-    }
 
     const inputs = await currentInputs(config)
     const target = { [EvalAgent.ClaudeCode]: Target.ClaudeCode, [EvalAgent.Codex]: Target.Codex }
@@ -134,9 +140,17 @@ export default class RunConventionEvalJob extends Job<RunConventionEvalJobData, 
         extra && !inputs.targets.includes(extra) ? [...inputs.targets, extra] : inputs.targets,
     })
     const files = workspaceFiles(rendered.files)
+    const { kept, skipped } = await generatedTasksOf(run, config, files, route.path)
     // The revision tested is the one rendered now, whatever it was when the run was asked for.
     run.configRevision = config.revision
+    run.skippedTasks = skipped.length > 0 ? skipped : null
+    // The trials it schedules now, the skipped tasks left out: the progress counts to these.
+    run.trialCount =
+      (tasks.length + kept.length) * EVAL_CONDITIONS.length * CONVENTION_EVAL_LIMITS.attempts
     await run.save()
+    if (tasks.length + kept.length === 0) {
+      return { status: EvalRunStatus.Failed, reason: EvalFailureReason.NothingToTest }
+    }
     const graderArchive = await buildGraderArchive(dir)
     const deadline = RunConventionEvalJob.deadlineOf(route.path)
     const price = priceOf(provider.kind, provider.model)
@@ -180,7 +194,10 @@ export default class RunConventionEvalJob extends Job<RunConventionEvalJobData, 
     const ledger = new RunLedger(run, route.agent, price, new SecretFilter([]))
     await runHarness({
       model: built.model,
-      trials: harnessTrials(tasks),
+      trials: harnessTrials([
+        ...tasks.map((task): HarnessTask => ({ kind: 'fixed', task })),
+        ...kept,
+      ]),
       files,
       agentsMd: files[AGENTS_FILE] ?? null,
       graderArchive,
@@ -242,12 +259,65 @@ export default class RunConventionEvalJob extends Job<RunConventionEvalJobData, 
   }
 }
 
+/** The first of a task's files that would clash with a rendered convention file, or null. */
+export function clashingPath(
+  taskFiles: Readonly<Record<string, string>>,
+  files: Readonly<Record<string, string>>,
+): string | null {
+  const rendered = Object.keys(files)
+  return Object.keys(taskFiles).find((path) => rendered.some((file) => clashes(path, file))) ?? null
+}
+
+/**
+ * The assistant's tasks the run was started with (`convention_eval_run_tasks`), as they stand
+ * now: an active one runs; one waiting for a new proof, whose rule is gone, or retired since is
+ * skipped, and so is one whose files would clash with the configuration's rendered files (before
+ * any sandbox opens) or, on path I, any of them (its CLI runs the hand-written tasks only).
+ */
+async function generatedTasksOf(
+  run: ConventionEvalRun,
+  config: AgentConfig,
+  files: Readonly<Record<string, string>>,
+  path: EvalPath,
+): Promise<{ kept: HarnessTask[]; skipped: SkippedTask[] }> {
+  const asked = await run.related('tasks').query().select('id')
+  if (asked.length === 0) return { kept: [], skipped: [] }
+  const ids = new Set(asked.map((row) => row.id))
+  const kept: HarnessTask[] = []
+  const skipped: SkippedTask[] = []
+  for (const { row, state } of await taskStates(config)) {
+    if (!ids.has(row.id)) continue
+    const skip = (reason: SkippedTaskReason) =>
+      skipped.push({ taskId: row.id, slug: row.slug, reason })
+    // A task that no longer reads already reads `to_review`; the check narrows its type.
+    if (state !== 'active' || !row.task) {
+      skip(state === 'active' ? SkippedTaskReason.ToReview : state)
+    } else if (path === EvalPath.Cli) skip(SkippedTaskReason.CliPath)
+    else if (clashingPath(row.task.files, files) !== null) skip(SkippedTaskReason.FilesClash)
+    else kept.push({ kind: 'generated', task: row.task, rowId: row.id })
+  }
+  return { kept, skipped }
+}
+
 /** Every trial of the run, by attempt then task then condition, so a cut run stays balanced. */
-export function harnessTrials(tasks: readonly EvalTask[]): HarnessTrial[] {
+export function harnessTrials(tasks: readonly HarnessTask[]): HarnessTrial[] {
   const trials: HarnessTrial[] = []
   for (let attempt = 1; attempt <= CONVENTION_EVAL_LIMITS.attempts; attempt++) {
-    for (const task of tasks) {
-      for (const condition of EVAL_CONDITIONS) trials.push({ task, condition, attempt })
+    for (const source of tasks) {
+      for (const condition of EVAL_CONDITIONS) {
+        if (source.kind === 'fixed') {
+          trials.push({ task: source.task, condition, attempt, source })
+          continue
+        }
+        const { task, rowId } = source
+        trials.push({
+          task: { id: task.id, rule: trialRule(task.rule), instruction: task.instruction },
+          generatedTaskId: rowId,
+          condition,
+          attempt,
+          source,
+        })
+      }
     }
   }
   return trials

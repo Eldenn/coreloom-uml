@@ -1665,6 +1665,9 @@ export const en = {
       add_requirement: 'New requirement',
       add_decision: 'New decision',
       supersede_decision: 'Replace a decision',
+      plan_convention_test: 'Test agent conventions',
+      rerun_convention_test: 'Run a convention test again',
+      retire_convention_task: 'Retire a convention task',
     },
     actionUnknown: 'Change',
     destructive: 'Destructive',
@@ -1725,11 +1728,15 @@ export const en = {
       skillRemoved: 'Skill removed',
       sources: 'Made from',
       keptFrom: 'Kept from',
+      provider: 'Provider',
+      task: 'Task',
+      tasks: 'Tasks',
     },
     actionWholeRepository: 'The whole repository',
     actionDefaultBranch: 'The default branch',
     actionOutsideProject: 'Outside any project',
     actionWholeSlot: 'Every rule of the slot',
+    actionAllTasks: 'Every active task',
     actionFollow: { follow: 'Yes', stop: 'No, stop following', unchanged: 'Unchanged' },
     actionResolutionOpen: 'Open',
     actionNone: 'None (emptied)',
@@ -1754,6 +1761,8 @@ export const en = {
       suggestions: (n: number) =>
         `${String(n)} ${n === 1 ? 'proposed diagram' : 'proposed diagrams'}`,
       findings: (n: number) => `${String(n)} ${n === 1 ? 'finding' : 'findings'}`,
+      replacedConventionTasks: (n: number) =>
+        `${String(n)} ${n === 1 ? 'kept convention task replaced' : 'kept convention tasks replaced'}`,
     },
     actionChanged: 'This changed since it was proposed. Read the card again before you accept.',
     becomes: 'becomes',
@@ -1763,6 +1772,23 @@ export const en = {
       'agent-config': 'Open the agent conventions',
       code: 'Open the code of the project',
       design: 'Open the requirements and decisions',
+      convention_eval_run: 'Open the test',
+    },
+    conventionPlan: {
+      newTasks: 'New tasks',
+      keptTasks: 'Kept tasks, run again',
+      rule: 'Rule',
+      instruction: 'What the agent is asked',
+      files: (count: number) => `Files of the repository (${enNumber(count)})`,
+      scripts: {
+        success: 'Grader: task done',
+        compliance: 'Grader: rule followed',
+        reference: 'Solution that follows the rule',
+        violation: 'Solution that breaks the rule',
+      },
+      noRun: 'The cost of this test was not kept when it was proposed.',
+      unreadable:
+        'The tasks of this test cannot be shown, so it cannot be accepted. Ask the assistant for it again.',
     },
     actionFailures: {
       not_found: 'What this change is about no longer exists.',
@@ -2106,6 +2132,8 @@ export const en = {
     confirmCost: (range: string, cap: string) =>
       `It should cost ${range}, and stops before it passes ${cap}.`,
     confirmTokens: (cap: string) => `It stops before it passes ${cap} tokens.`,
+    confirmAssistantTasks: (count: number) =>
+      `${enNumber(count)} ${count === 1 ? 'task' : 'tasks'} of the assistant also ${count === 1 ? 'runs' : 'run'} again, besides the hand-written ones.`,
     confirmKey:
       'Your saved key enters a sandbox for the length of the test, where the coding agent calls the provider with it. A key with a spending limit is recommended.',
     confirmHarness:
@@ -2181,6 +2209,59 @@ export const en = {
     runEnded: (status: string) => `${status}: the results are below.`,
     opened: 'Shown',
     page: (page: number, last: number) => `Page ${enNumber(page)} of ${enNumber(last)}`,
+    proof: {
+      held: 'The proof holds',
+      failed: 'The proof does not hold',
+      none: 'No proof kept',
+      rows: {
+        reference: 'Solution that follows the rule',
+        violation: 'Solution that breaks the rule',
+        untouched: 'Repository untouched',
+      },
+      verdicts: { pass: 'pass', fail: 'fail', 'not-applicable': 'not applicable' },
+      grades: (success: string, compliance: string) =>
+        `task done: ${success}, rule followed: ${compliance}`,
+      untouchedGrade: (compliance: string) => `rule followed: ${compliance}`,
+      problem: {
+        unavailable: 'No sandbox could be set up.',
+        grading_failed: 'A grader gave no verdict.',
+        leaked: 'A reason held a secret: nothing of it was kept.',
+        time_limit: 'The proof ran out of time.',
+      },
+    },
+    report: {
+      title: 'What the conventions changed',
+      generatedTitle: 'Tasks written by the assistant',
+      generatedText:
+        'Their graders were written by the model and proven on two solutions: the one that follows the rule passes both, the one that breaks it fails the rule.',
+      source: { fixed: 'Hand-written task', generated: 'Written by the assistant' },
+      instruction: 'What the agent was asked',
+      ownRule: (text: string) => `Your rule: ${text}`,
+      ownRuleGone: 'One of your rules, deleted since',
+      change: 'With your conventions',
+      changeText: (success: string, compliance: string) =>
+        `task done ${success}, rule followed ${compliance}`,
+      notMeasured: 'not measured',
+      reasons: (condition: string) => `Why grades failed (${condition})`,
+      proof: 'Proof',
+      skippedTitle: 'Left out of this test',
+      skipped: {
+        to_review: 'Its rule changed since its proof: it waits for a new version.',
+        rule_gone: 'These conventions no longer hold its rule.',
+        retired: 'Retired or replaced since.',
+        cli_path: 'A coding agent’s CLI runs the hand-written tasks only.',
+        files_clash: 'One of its files clashes with a file of the conventions.',
+      },
+      totals: 'In all',
+      totalsText: (trials: number, errors: number) =>
+        `${enNumber(trials)} ${trials === 1 ? 'trial' : 'trials'}, ${enNumber(errors)} of them not graded`,
+      previousTitle: 'Since the last test of the same tasks with the same model',
+      previousText: (success: string, compliance: string) =>
+        `With your conventions: task done ${success}, rule followed ${compliance}.`,
+      openPrevious: 'Open that test',
+      runAgain: 'Run again',
+      runAgainText: 'Runs the same tasks again with the provider of your settings.',
+    },
   },
 }
 
@@ -3875,6 +3956,9 @@ export const fr: Messages = {
       add_requirement: 'Nouvelle exigence',
       add_decision: 'Nouvelle décision',
       supersede_decision: 'Remplacer une décision',
+      plan_convention_test: 'Tester des conventions d’agents',
+      rerun_convention_test: 'Relancer un test de conventions',
+      retire_convention_task: 'Retirer une tâche de test',
     },
     actionUnknown: 'Modification',
     destructive: 'Destructif',
@@ -3935,11 +4019,15 @@ export const fr: Messages = {
       skillRemoved: 'Skill retiré',
       sources: 'Faites à partir de',
       keptFrom: 'Repris de',
+      provider: 'Fournisseur',
+      task: 'Tâche',
+      tasks: 'Tâches',
     },
     actionWholeRepository: 'Tout le dépôt',
     actionDefaultBranch: 'La branche par défaut',
     actionOutsideProject: 'Hors de tout projet',
     actionWholeSlot: 'Toutes les règles du slot',
+    actionAllTasks: 'Toutes les tâches actives',
     actionFollow: { follow: 'Oui', stop: 'Non, ne plus le suivre', unchanged: 'Inchangé' },
     actionResolutionOpen: 'Ouvert',
     actionNone: 'Aucun (vidé)',
@@ -3969,6 +4057,8 @@ export const fr: Messages = {
       suggestions: (n: number) =>
         `${String(n)} ${n <= 1 ? 'diagramme proposé' : 'diagrammes proposés'}`,
       findings: (n: number) => `${String(n)} ${n <= 1 ? 'constat' : 'constats'}`,
+      replacedConventionTasks: (n: number) =>
+        `${String(n)} ${n <= 1 ? 'tâche de test remplacée' : 'tâches de test remplacées'}`,
     },
     actionChanged: 'Ceci a changé depuis la proposition. Relisez la carte avant d’accepter.',
     becomes: 'devient',
@@ -3978,6 +4068,23 @@ export const fr: Messages = {
       'agent-config': 'Ouvrir les conventions d’agents',
       code: 'Ouvrir le code du projet',
       design: 'Ouvrir les exigences et décisions',
+      convention_eval_run: 'Ouvrir le test',
+    },
+    conventionPlan: {
+      newTasks: 'Nouvelles tâches',
+      keptTasks: 'Tâches gardées, relancées',
+      rule: 'Règle',
+      instruction: 'Ce qui est demandé à l’agent',
+      files: (count: number) => `Fichiers du dépôt (${frNumber(count)})`,
+      scripts: {
+        success: 'Correcteur : tâche faite',
+        compliance: 'Correcteur : règle suivie',
+        reference: 'Solution qui suit la règle',
+        violation: 'Solution qui enfreint la règle',
+      },
+      noRun: 'Le coût de ce test n’a pas été gardé quand il a été proposé.',
+      unreadable:
+        'Les tâches de ce test ne peuvent pas être affichées : il ne peut pas être accepté. Demandez-le à nouveau à l’assistant.',
     },
     actionFailures: {
       not_found: 'Ce que vise ce changement n’existe plus.',
@@ -4337,6 +4444,8 @@ export const fr: Messages = {
     confirmCost: (range: string, cap: string) =>
       `Il devrait coûter ${range}, et s’arrête avant de dépasser ${cap}.`,
     confirmTokens: (cap: string) => `Il s’arrête avant de dépasser ${cap} jetons.`,
+    confirmAssistantTasks: (count: number) =>
+      `${frNumber(count)} tâche${count > 1 ? 's' : ''} de l’assistant ${count > 1 ? 'sont relancées' : 'est relancée'} en plus des tâches écrites à la main.`,
     confirmKey:
       'Votre clé enregistrée entre dans un bac à sable le temps du test, où l’agent de code appelle le fournisseur avec. Une clé avec une limite de dépenses est recommandée.',
     confirmHarness:
@@ -4413,5 +4522,58 @@ export const fr: Messages = {
     runEnded: (status: string) => `${status} : les résultats sont ci-dessous.`,
     opened: 'Affiché',
     page: (page: number, last: number) => `Page ${frNumber(page)} sur ${frNumber(last)}`,
+    proof: {
+      held: 'La preuve tient',
+      failed: 'La preuve ne tient pas',
+      none: 'Aucune preuve gardée',
+      rows: {
+        reference: 'Solution qui suit la règle',
+        violation: 'Solution qui enfreint la règle',
+        untouched: 'Dépôt non modifié',
+      },
+      verdicts: { pass: 'réussi', fail: 'échoué', 'not-applicable': 'sans objet' },
+      grades: (success: string, compliance: string) =>
+        `tâche faite : ${success}, règle suivie : ${compliance}`,
+      untouchedGrade: (compliance: string) => `règle suivie : ${compliance}`,
+      problem: {
+        unavailable: 'Aucun bac à sable n’a pu être préparé.',
+        grading_failed: 'Un correcteur n’a pas donné de verdict.',
+        leaked: 'Une raison contenait un secret : rien n’en a été gardé.',
+        time_limit: 'La preuve a dépassé sa limite de temps.',
+      },
+    },
+    report: {
+      title: 'Ce que les conventions ont changé',
+      generatedTitle: 'Des tâches écrites par l’assistant',
+      generatedText:
+        'Leurs correcteurs ont été écrits par le modèle et prouvés sur deux solutions : celle qui suit la règle les réussit tous les deux, celle qui l’enfreint échoue à la règle.',
+      source: { fixed: 'Tâche écrite à la main', generated: 'Écrite par l’assistant' },
+      instruction: 'Ce qui a été demandé à l’agent',
+      ownRule: (text: string) => `Votre règle : ${text}`,
+      ownRuleGone: 'Une de vos règles, supprimée depuis',
+      change: 'Avec vos conventions',
+      changeText: (success: string, compliance: string) =>
+        `tâche faite ${success}, règle suivie ${compliance}`,
+      notMeasured: 'non mesuré',
+      reasons: (condition: string) => `Pourquoi des notes ont échoué (${condition})`,
+      proof: 'Preuve',
+      skippedTitle: 'Laissées hors de ce test',
+      skipped: {
+        to_review: 'Sa règle a changé depuis sa preuve : elle attend une nouvelle version.',
+        rule_gone: 'Ces conventions ne tiennent plus sa règle.',
+        retired: 'Retirée ou remplacée depuis.',
+        cli_path: 'La CLI d’un agent de code n’exécute que les tâches écrites à la main.',
+        files_clash: 'Un de ses fichiers entre en conflit avec un fichier des conventions.',
+      },
+      totals: 'En tout',
+      totalsText: (trials: number, errors: number) =>
+        `${frNumber(trials)} essai${trials > 1 ? 's' : ''}, dont ${frNumber(errors)} sans note`,
+      previousTitle: 'Depuis le dernier test des mêmes tâches avec le même modèle',
+      previousText: (success: string, compliance: string) =>
+        `Avec vos conventions : tâche faite ${success}, règle suivie ${compliance}.`,
+      openPrevious: 'Ouvrir ce test',
+      runAgain: 'Relancer',
+      runAgainText: 'Relance les mêmes tâches avec le fournisseur de vos réglages.',
+    },
   },
 }

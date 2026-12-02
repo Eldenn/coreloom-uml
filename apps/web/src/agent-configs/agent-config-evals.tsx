@@ -36,9 +36,11 @@ import {
   type EvalBlocker,
   evalBlocker,
   type EvalPlan,
+  type EvalRunDetail,
   isRunActive,
   isSubscriptionKind,
   isUnverifiedKind,
+  runAgainTaskIds,
   startFailure,
 } from '@/lib/convention-eval-results'
 import { useEvalPlan, useEvalRun, useEvalRuns, useStartEval } from '@/lib/convention-evals'
@@ -52,32 +54,77 @@ const isNotFound = (error: unknown) => error instanceof TuyauError && error.stat
 const HEADING_CLASS =
   'm-0 text-[15px] font-semibold outline-none focus-visible:ring-[3px] focus-visible:ring-ring'
 
-/** The section, or nothing while the flag is off. */
-export function AgentConfigEvals({ configId, packs }: { configId: number; packs: RulePack[] }) {
+/**
+ * The section, or nothing while the flag is off. `run` is a run to show at once (a link of the
+ * assistant's card, `?run=<id>`).
+ */
+export function AgentConfigEvals({
+  configId,
+  packs,
+  run,
+}: {
+  configId: number
+  packs: RulePack[]
+  run?: number
+}) {
   const enabled = useFeature('convention-evals')
   if (!enabled) return null
-  return <EvalsSection configId={configId} packs={packs} />
+  return <EvalsSection configId={configId} packs={packs} run={run} />
 }
 
-function EvalsSection({ configId, packs }: { configId: number; packs: RulePack[] }) {
+/**
+ * A test of these kept tasks with the provider this browser keeps, when it can start now: the
+ * same plan the confirmation reads (one query).
+ */
+function useStartable(configId: number, running: boolean, taskIds: readonly number[]) {
+  const provider = useStoredProvider()
+  const plan = useEvalPlan(configId, provider, taskIds)
+  return plan.data && provider && !evalBlocker(provider, plan.data, plan.isError, running)
+    ? { plan: plan.data, provider }
+    : null
+}
+
+/** Whether the run shown can start again: the plan of its own kept tasks. */
+function useCanRunAgain(configId: number, running: boolean, shown: EvalRunDetail | undefined) {
+  return useStartable(configId, running, shown ? runAgainTaskIds(shown.report) : []) !== null
+}
+
+function EvalsSection({
+  configId,
+  packs,
+  run,
+}: {
+  configId: number
+  packs: RulePack[]
+  run?: number
+}) {
   const t = useT().evals
   const [page, setPage] = React.useState(1)
   // `undefined` until the owner opens or closes a run: the run still going, if any, shows then.
-  const [picked, setPicked] = React.useState<number | null | undefined>(undefined)
+  const [picked, setPicked] = React.useState<number | null | undefined>(run)
   // The run whose heading takes the focus: one the owner opened or started, never one shown alone.
-  const [focusRun, setFocusRun] = React.useState<number | null>(null)
+  const [focusRun, setFocusRun] = React.useState<number | null>(run ?? null)
+  // A link followed while the page is open shows its run too.
+  const [linked, setLinked] = React.useState(run)
+  // The kept tasks of a run the owner asked to run again, while the confirmation is open.
+  const [rerun, setRerun] = React.useState<number[] | null>(null)
   const runs = useEvalRuns(configId, page)
   const going = activeRunId(runs.data?.data ?? [])
+  const open = (id: number) => {
+    setPicked(id)
+    setFocusRun(id)
+  }
+  if (run !== linked) {
+    setLinked(run)
+    if (run !== undefined) open(run)
+  }
   // A run started before a reload comes back once, and stays shown when it ends.
   if (picked === undefined && going !== null) setPicked(going)
   const runId = picked ?? null
   const shown = useEvalRun(configId, runId)
   const running = going !== null || (shown.data !== undefined && isRunActive(shown.data.run.status))
+  const canRunAgain = useCanRunAgain(configId, running, shown.data)
   const historyRef = React.useRef<HTMLHeadingElement>(null)
-  const open = (id: number) => {
-    setPicked(id)
-    setFocusRun(id)
-  }
 
   // The server cannot run tests (no sandbox service): the section stays hidden.
   if (runs.isError && isNotFound(runs.error)) return null
@@ -91,7 +138,16 @@ function EvalsSection({ configId, packs }: { configId: number; packs: RulePack[]
         <CardDescription>{t.intro}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
-        <EvalPlanBlock configId={configId} packs={packs} running={running} onStarted={open} />
+        <EvalPlanBlock
+          configId={configId}
+          packs={packs}
+          running={running}
+          onStarted={open}
+          rerun={rerun}
+          onRerunClosed={() => {
+            setRerun(null)
+          }}
+        />
         {runId !== null && (
           <EvalRunView
             configId={configId}
@@ -102,6 +158,8 @@ function EvalsSection({ configId, packs }: { configId: number; packs: RulePack[]
               setPicked(null)
               historyRef.current?.focus()
             }}
+            onOpenRun={open}
+            onRunAgain={canRunAgain ? setRerun : undefined}
           />
         )}
         <section className="flex flex-col gap-3" aria-labelledby="convention-evals-history">
@@ -173,20 +231,35 @@ function BlockerNotice({
   )
 }
 
+/** A run's kept tasks to start again (its report's button), and the end of that confirmation. */
+interface Rerun {
+  rerun: number[] | null
+  onRerunClosed: () => void
+}
+
+/** A run started again, as its own plan says it would run: confirmed apart from a new test. */
+interface RerunReady {
+  rerun: { plan: EvalPlan; provider: StoredProvider; taskIds: number[] } | null
+  onRerunClosed: () => void
+}
+
 function EvalPlanBlock({
   configId,
   packs,
   running,
   onStarted,
+  rerun,
+  onRerunClosed,
 }: {
   configId: number
   packs: RulePack[]
   running: boolean
   onStarted: (runId: number) => void
-}) {
+} & Rerun) {
   const t = useT().evals
   const provider = useStoredProvider()
   const plan = useEvalPlan(configId, provider)
+  const rerunReady = useStartable(configId, running, rerun ?? [])
 
   if (provider && plan.isPending)
     return (
@@ -214,11 +287,16 @@ function EvalPlanBlock({
       plan={plan.data}
       blocker={evalBlocker(provider, plan.data ?? null, plan.isError, running)}
       onStarted={onStarted}
+      rerun={rerun && rerunReady && { ...rerunReady, taskIds: rerun }}
+      onRerunClosed={onRerunClosed}
     />
   )
 }
 
-/** The plan as it stands: what would run, why it cannot, and the button that starts it. */
+/**
+ * The plan as it stands: what would run, why it cannot, and the button that starts it. A run
+ * started again from its report goes through the same confirmation, with its kept tasks.
+ */
 function PlanReady({
   configId,
   packs,
@@ -226,6 +304,8 @@ function PlanReady({
   plan,
   blocker,
   onStarted,
+  rerun,
+  onRerunClosed,
 }: {
   configId: number
   packs: RulePack[]
@@ -233,7 +313,7 @@ function PlanReady({
   plan: EvalPlan | undefined
   blocker: EvalBlocker | null
   onStarted: (runId: number) => void
-}) {
+} & RerunReady) {
   const t = useT().evals
   const [confirming, setConfirming] = React.useState(false)
   const blockerId = React.useId()
@@ -264,6 +344,20 @@ function PlanReady({
           onOpenChange={setConfirming}
           plan={ready.plan}
           provider={ready.provider}
+          taskIds={[]}
+          onStarted={onStarted}
+        />
+      )}
+      {rerun && (
+        <ConfirmStart
+          configId={configId}
+          open
+          onOpenChange={(next) => {
+            if (!next) onRerunClosed()
+          }}
+          plan={rerun.plan}
+          provider={rerun.provider}
+          taskIds={rerun.taskIds}
           onStarted={onStarted}
         />
       )}
@@ -366,6 +460,7 @@ function ConfirmStart({
   onOpenChange,
   plan,
   provider,
+  taskIds,
   onStarted,
 }: {
   configId: number
@@ -373,6 +468,8 @@ function ConfirmStart({
   onOpenChange: (open: boolean) => void
   plan: EvalPlan
   provider: StoredProvider
+  /** The assistant's kept tasks it runs too, which the plan counts. */
+  taskIds: number[]
   onStarted: (runId: number) => void
 }) {
   const t = useT().evals
@@ -401,6 +498,9 @@ function ConfirmStart({
                 {cost}
                 {isSubscriptionKind(provider.kind) && ` ${t.subscriptionCost}`}
               </p>
+              {taskIds.length > 0 && (
+                <p className="m-0">{t.confirmAssistantTasks(taskIds.length)}</p>
+              )}
               <p className="m-0">{plan.path === 'cli' ? t.confirmKey : t.confirmHarness}</p>
               <p className="m-0">{t.confirmDuration}</p>
             </div>
@@ -419,14 +519,17 @@ function ConfirmStart({
             onClick={(event) => {
               // The dialog stays open until the API answers, to say why it refused.
               event.preventDefault()
-              start.mutate(provider, {
-                onSuccess: ({ runId }) => {
-                  toast.success(t.started)
-                  onOpenChange(false)
-                  start.reset()
-                  onStarted(runId)
+              start.mutate(
+                { provider, taskIds },
+                {
+                  onSuccess: ({ runId }) => {
+                    toast.success(t.started)
+                    onOpenChange(false)
+                    start.reset()
+                    onStarted(runId)
+                  },
                 },
-              })
+              )
             }}
           >
             {start.isPending && <Spinner />}

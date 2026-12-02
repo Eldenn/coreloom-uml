@@ -50,7 +50,8 @@ export type ChatAnswerInput = {
   user: User
   conversation: AssistantConversation
   model: LanguageModel
-  providerKind: string
+  /** The message's provider, which a proposal may keep (`atProposal`). */
+  provider: { kind: ProviderKind; model: string }
   message: string
   locale: Parameters<typeof chatWithAssistant>[1]['locale']
   page: Target | undefined
@@ -88,7 +89,7 @@ export async function answerChat(
   // The ChatGPT subscription is not known to carry a tool call from one step to the next.
   const withTools =
     input.auto === true &&
-    input.providerKind !== ProviderKind.OpenAICodex &&
+    input.provider.kind !== ProviderKind.OpenAICodex &&
     (await assistantActionsEnabled(user))
   const history = await conversationHistory(conversation)
   const files = await conversationFiles(conversation.id)
@@ -114,6 +115,7 @@ export async function answerChat(
           read,
           repository,
           web,
+          provider: input.provider,
           // Written by the tools themselves, beside the chunks `completeText` lets through.
           ...(onChunk
             ? {

@@ -18,6 +18,8 @@ export type TrialSpec = {
   task: { id: string; rule: { slot: string; rule: string }; instruction: string }
   condition: string
   attempt: number
+  /** The assistant's task (`convention_eval_tasks`) this trial grades; none for a fixed task. */
+  generatedTaskId?: number
 }
 
 /** What a trial ended with, before anything of it is filtered or stored. */
@@ -115,6 +117,7 @@ export class RunLedger {
     const base = {
       runId: this.run.id,
       taskId: outcome.spec.task.id,
+      generatedTaskId: outcome.spec.generatedTaskId ?? null,
       ruleSlot: outcome.spec.task.rule.slot,
       ruleId: outcome.spec.task.rule.rule,
       condition: outcome.spec.condition,

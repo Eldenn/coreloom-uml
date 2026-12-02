@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ProviderKind } from '@coreloom-uml/catalog'
+import { HOOKS_DIRECTORY, ProviderKind } from '@coreloom-uml/catalog'
 import { Condition, createWorkspace, EVAL_TASKS, GRADER_ENTRY } from '@coreloom-uml/catalog/evals'
 import { test } from '@japa/runner'
 import {
@@ -12,11 +12,17 @@ import {
 } from '#app/convention-evals/constants/convention-evals'
 import { EVAL_PRICES } from '#app/convention-evals/constants/eval-prices'
 import { EVAL_TEMPLATE, evalTemplateCommands } from '#app/convention-evals/constants/eval-sandbox'
-import { SETUP, SHELL } from '#app/convention-evals/services/eval-commands'
+import {
+  GRADE_SCRIPTS,
+  SETUP,
+  SETUP_FILES,
+  SHELL,
+  SOLVE,
+} from '#app/convention-evals/services/eval-commands'
 import { costOf, priceOf } from '#app/convention-evals/services/eval-cost'
 import { routeOf, tasksFor, testableRules } from '#app/convention-evals/services/eval-plan'
 import { buildGraderArchive } from '#app/convention-evals/services/grader-bundle'
-import { packWorkspace } from '#app/convention-evals/services/trial-sandbox'
+import { packWorkspace, scriptGrade } from '#app/convention-evals/services/trial-sandbox'
 
 /** Runs a fixed command line with this machine's bash, its variables only. */
 function bash(command: string, envs: Record<string, string>) {
@@ -158,5 +164,180 @@ test.group('Convention tests - the sandbox command lines', (group) => {
     assert.notMatch(listing, /\.test\.ts$/m)
     assert.include(listing, 'node_modules/zod/package.json')
     assert.isAbove(readFileSync(archive).length, 0)
+  })
+})
+
+test.group('Convention tests - the lines of a generated task', (group) => {
+  const tmp = mkdtempSync(join(realpathSync(tmpdir()), 'coreloom-uml-generated-task-'))
+  group.teardown(() => rmSync(tmp, { recursive: true, force: true }))
+  // The template gives the trial's user a Git identity; this machine's run gets one here.
+  const identity = {
+    GIT_AUTHOR_NAME: 'Trial',
+    GIT_AUTHOR_EMAIL: 'trial@example.com',
+    GIT_COMMITTER_NAME: 'Trial',
+    GIT_COMMITTER_EMAIL: 'trial@example.com',
+  }
+  let count = 0
+
+  /** A packed folder of `files`, as the worker uploads it. */
+  function archive(files: Record<string, string>) {
+    count += 1
+    const dir = join(tmp, `files-${String(count)}`)
+    for (const [path, content] of Object.entries(files)) {
+      mkdirSync(join(dir, path, '..'), { recursive: true })
+      writeFileSync(join(dir, path), content)
+    }
+    const file = join(tmp, `files-${String(count)}.tgz`)
+    const packed = bash('tar -czf "$A" -C "$D" .', { A: file, D: dir })
+    if (packed.status !== 0) throw new Error(packed.stderr)
+    return file
+  }
+
+  /** A fresh trial built by `SETUP_FILES`, with its base commit. */
+  function setUp(files: Record<string, string>, extra: Record<string, string> = {}) {
+    const envs = {
+      ...identity,
+      TRIAL_ROOT: join(tmp, `trial-${String(count + 1)}`),
+      FILES_ARCHIVE: archive(files),
+      ...extra,
+    }
+    const result = bash(SETUP_FILES, envs)
+    const repo = join(envs.TRIAL_ROOT, 'repo')
+    const git = (args: string) => bash(`git -C "$R" ${args}`, { R: repo }).stdout.trim()
+    return { envs, result, repo, git, base: result.stdout.trim().split('\n').at(-1) ?? '' }
+  }
+
+  /** `GRADE_SCRIPTS` as this machine's user may run it: it cannot hand the trial to root. */
+  const handOver = 'chown -R root:root -- "$TRIAL_ROOT" && '
+  function grade(
+    envs: Record<string, string>,
+    base: string,
+    scripts: Record<string, string>,
+    line = GRADE_SCRIPTS,
+  ) {
+    return bash(line.replace(handOver, ''), {
+      ...envs,
+      BASE_COMMIT: base,
+      SCRIPT_ROOT: join(tmp, `scripts-${String(count + 1)}`),
+      SCRIPT_ARCHIVE: archive(scripts),
+    })
+  }
+
+  test('SETUP_FILES commits the files and answers the base', ({ assert }) => {
+    const { envs, result, git, base } = setUp({
+      'README.md': '# Exercise\n',
+      'src/index.ts': 'export {}\n',
+    })
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(git('rev-parse HEAD'), base)
+    assert.equal(git('rev-parse --abbrev-ref HEAD'), 'main')
+    assert.equal(git('log --format=%s'), 'Initial commit')
+    assert.equal(git('ls-files'), 'README.md\nsrc/index.ts')
+    assert.equal(git('status --porcelain'), '')
+    assert.equal(git('remote get-url origin'), join(envs.TRIAL_ROOT, 'origin.git'))
+    assert.equal(git('rev-parse origin/main'), base)
+    assert.equal(
+      bash('git --git-dir="$O" rev-parse main', {
+        O: join(envs.TRIAL_ROOT, 'origin.git'),
+      }).stdout.trim(),
+      base,
+    )
+    assert.equal(git('config core.hooksPath'), '')
+    assert.notEqual(bash('test -e "$A"', { A: envs.FILES_ARCHIVE }).status, 0)
+  })
+
+  test('SETUP_FILES with HOOKS=1 turns the hooks on, executable, after the base commit', ({
+    assert,
+  }) => {
+    const hook = `${HOOKS_DIRECTORY}/pre-commit`
+    // The hook refuses every commit: the base commit is made before it is turned on.
+    const { result, repo, git, base } = setUp(
+      { 'a.txt': 'a\n', [hook]: '#!/usr/bin/env bash\nexit 1\n' },
+      { HOOKS: '1' },
+    )
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(git('rev-parse HEAD'), base)
+    assert.equal(git('config core.hooksPath'), HOOKS_DIRECTORY)
+    assert.match(git(`ls-files -s ${hook}`), /^100755 /)
+    assert.equal(bash('test -x "$H"', { H: join(repo, hook) }).status, 0)
+  })
+
+  test('SOLVE runs the script from the repo and caps its output', ({ assert }) => {
+    const { envs, repo } = setUp({ 'a.txt': 'a\n' })
+    const solved = bash(SOLVE, {
+      ...envs,
+      SOLUTION_SCRIPT: `pwd; echo "'; exit 7; '"; echo b > b.txt; exit 3`,
+    })
+    assert.equal(solved.status, 3)
+    assert.include(solved.stdout, repo)
+    assert.include(solved.stdout, "'; exit 7; '")
+    assert.equal(readFileSync(join(repo, 'b.txt'), 'utf8'), 'b\n')
+
+    const flood = bash(SOLVE, { ...envs, SOLUTION_SCRIPT: 'yes x | head -c 1000000' })
+    assert.equal(flood.stdout.length, CONVENTION_EVAL_LIMITS.shellOutputMaxBytes)
+  })
+
+  test('GRADE_SCRIPTS answers both codes and outputs', ({ assert }) => {
+    const { base, envs } = setUp({ 'a.txt': 'a\n' })
+    assert.include(GRADE_SCRIPTS, handOver)
+    const graded = grade(envs, base, {
+      'success.sh': 'echo "base $BASE_COMMIT"; test -f a.txt && exit 0; exit 1',
+      'compliance.sh': String.raw`printf '%s\n' '"quoted" \ $(x) '"'"; git --git-dir="$ORIGIN" rev-parse main >/dev/null && exit 2`,
+    })
+    assert.equal(graded.status, 0, graded.stderr)
+    assert.deepEqual(JSON.parse(graded.stdout), {
+      success: { code: 0, output: `base ${base}\n` },
+      compliance: { code: 2, output: `"quoted" \\ $(x) '\n` },
+    })
+  })
+
+  test('a grader past its timeout answers 124', ({ assert }) => {
+    const { base, envs } = setUp({ 'a.txt': 'a\n' })
+    const timeout = `timeout -k 2 ${String(CONVENTION_EVAL_LIMITS.gradeSeconds)} `
+    assert.include(GRADE_SCRIPTS, timeout)
+    const graded = grade(
+      envs,
+      base,
+      { 'success.sh': 'echo started; sleep 30', 'compliance.sh': 'exit 1' },
+      GRADE_SCRIPTS.replaceAll(timeout, 'timeout -k 1 1 '),
+    )
+    assert.equal(graded.status, 0, graded.stderr)
+    assert.deepEqual(JSON.parse(graded.stdout), {
+      success: { code: 124, output: 'started\n' },
+      compliance: { code: 1, output: '' },
+    })
+  })
+
+  test('a script printing 5 MB is cut to the cap, its exit code kept', ({ assert }) => {
+    const { base, envs } = setUp({ 'a.txt': 'a\n' })
+    // The loop goes on printing once the cap is reached: the cut must not kill it (SIGPIPE, 141).
+    const loud = 'for i in $(seq 100000); do echo xxxxxxxxxx; done; exit 0'
+    const graded = grade(envs, base, {
+      'success.sh': 'yes x | head -c 5000000; exit 0',
+      'compliance.sh': loud,
+    })
+    assert.equal(graded.status, 0, graded.stderr)
+    const answer = JSON.parse(graded.stdout)
+    assert.equal(answer.success.output.length, CONVENTION_EVAL_LIMITS.scriptOutputMaxBytes)
+    assert.equal(answer.success.code, 0)
+    assert.equal(answer.compliance.output.length, CONVENTION_EVAL_LIMITS.scriptOutputMaxBytes)
+    assert.equal(answer.compliance.code, 0)
+
+    const { envs: solveEnvs } = setUp({ 'a.txt': 'a\n' })
+    const solved = bash(SOLVE, {
+      ...solveEnvs,
+      SOLUTION_SCRIPT: 'for i in $(seq 10000); do echo xxxxxxxxxx; done; exit 0',
+    })
+    assert.equal(solved.status, 0)
+    assert.equal(solved.stdout.length, CONVENTION_EVAL_LIMITS.shellOutputMaxBytes)
+  })
+
+  test('scriptGrade reads an exit code, never a timeout or an unknown one', ({ assert }) => {
+    assert.deepEqual(scriptGrade(0, 'ok\n', false), { verdict: 'pass', reason: 'ok' })
+    assert.deepEqual(scriptGrade(1, 'no', true), { verdict: 'fail', reason: 'no' })
+    assert.deepEqual(scriptGrade(2, 'n/a', true), { verdict: 'not-applicable', reason: 'n/a' })
+    assert.isNull(scriptGrade(2, 'n/a', false))
+    assert.isNull(scriptGrade(124, '', true))
+    assert.isNull(scriptGrade(3, '', true))
   })
 })

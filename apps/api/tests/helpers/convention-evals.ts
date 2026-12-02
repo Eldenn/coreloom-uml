@@ -87,7 +87,7 @@ export function useModel(model: LanguageModel) {
 }
 
 /** Replaces the job's `dispatch` until restored; `sent` holds the data it got. */
-function stubDispatch(fails: boolean) {
+export function stubDispatch(fails = false) {
   const sent: RunConventionEvalJobData[] = []
   const own = Object.getOwnPropertyDescriptor(RunConventionEvalJob, 'dispatch')
   Object.defineProperty(RunConventionEvalJob, 'dispatch', {

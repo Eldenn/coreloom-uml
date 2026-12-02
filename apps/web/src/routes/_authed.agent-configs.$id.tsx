@@ -23,12 +23,13 @@ export const Route = createFileRoute('/_authed/agent-configs/$id')({
     stringify: ({ id }) => ({ id: String(id) }),
   },
   // `step=rules` for the catalog of ready-made rules (with `pack=<id>` and `group=<slot>`) and
-  // `generation=<id>` for generated files.
+  // `generation=<id>` for generated files, `run=<id>` for a convention test.
   validateSearch: z.object({
     step: z.enum(['rules']).optional().catch(undefined),
     pack: z.string().optional().catch(undefined),
     group: z.string().optional().catch(undefined),
     generation: z.coerce.number().int().positive().optional().catch(undefined),
+    run: z.coerce.number().int().positive().optional().catch(undefined),
   }),
   // Its project (if any) and name, for the breadcrumbs; the page shows its own error if it can't load.
   loader: async ({ context: { queryClient }, params: { id } }): Promise<CrumbData | null> => {
@@ -89,7 +90,7 @@ function AgentConfigPageView({ config }: { config: AgentConfig }) {
   const t = useT()
   const router = useRouter()
   const navigate = useNavigate({ from: Route.fullPath })
-  const { step, pack, group, generation } = Route.useSearch()
+  const { step, pack, group, generation, run } = Route.useSearch()
   const projects = useProjects()
   const [renaming, setRenaming] = React.useState(false)
   const [moving, setMoving] = React.useState(false)
@@ -126,7 +127,7 @@ function AgentConfigPageView({ config }: { config: AgentConfig }) {
       />
       <AgentConfigTab
         configId={config.id}
-        view={{ step, pack, group, generation }}
+        view={{ step, pack, group, generation, run }}
         onViewChange={(view) => void navigate({ search: view })}
         onDeleted={() => void navigate({ to: '/agent-configs', replace: true })}
       />

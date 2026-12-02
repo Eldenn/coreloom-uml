@@ -429,6 +429,30 @@ describe('runAssistantTools, streamed', () => {
     expect(chunks.filter((chunk) => chunk.type === 'start-step')).toHaveLength(2)
   })
 
+  it("hands each tool the loop's signal, aborted when the caller aborts", async () => {
+    const controller = new AbortController()
+    let seen: AbortSignal | undefined
+    const tools: AssistantTool[] = [
+      {
+        name: 'prove',
+        description: 'Works until stopped.',
+        inputSchema: z.object({}),
+        kind: AssistantToolKind.Read,
+        run: (_input, signal) => {
+          seen = signal
+          controller.abort()
+          return new Promise(() => {})
+        },
+      },
+    ]
+    await runAssistantTools(
+      toolCallingModel([call('prove', {}), { text: 'Done.' }]),
+      { ...base, tools },
+      { abortSignal: controller.signal },
+    ).catch(() => undefined)
+    expect(seen?.aborted).toBe(true)
+  })
+
   it('stops when the caller aborts', async () => {
     const controller = new AbortController()
     setTimeout(() => controller.abort(), 10)

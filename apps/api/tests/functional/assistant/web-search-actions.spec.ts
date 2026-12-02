@@ -80,6 +80,7 @@ async function offered(user: User, conversationId: number): Promise<string[]> {
     read: async () => '',
     repository: new RepositorySession(user, conversationId),
     web: { searches: 0 },
+    provider: { kind: 'mistral', model: 'mistral-small-latest' },
   }
   return (await actionTools(user, [], context)).map((tool) => tool.name)
 }
