@@ -3,14 +3,18 @@
  * plan accepted stores its tasks and queues one run, and a run or a task is the caller's only.
  * E2B is swapped for `FakeEvalSandboxes` and the job's dispatch is stubbed.
  */
+import app from '@adonisjs/core/services/app'
 import db from '@adonisjs/lucid/services/db'
 import redis from '@adonisjs/redis/services/main'
 import { type GeneratedTask, Polarity, taskFingerprint, Verdict } from '@coreloom-uml/catalog/evals'
+import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
+import { toolCallingModel } from '@coreloom-uml/llm/testing'
 import { test } from '@japa/runner'
 import AgentConfig from '#app/agent-configs/models/agent-config'
 import AgentConfigReadyRule from '#app/agent-configs/models/agent-config-ready-rule'
 import AgentConfigRule from '#app/agent-configs/models/agent-config-rule'
 import { updateRule } from '#app/agent-configs/services/agent-rules'
+import Architecture from '#app/architectures/models/architecture'
 import { type ActionContext, NOT_FOUND_SENTENCE } from '#app/assistant/actions/action'
 import { READ_CONVENTION_TEST_LIMITS } from '#app/assistant/actions/convention-test-actions'
 import { actionTools } from '#app/assistant/actions/registry'
@@ -30,14 +34,18 @@ import { type EvalPlan, fixedTasksOf, planEval } from '#app/convention-evals/ser
 import { evalCapUsd, saveEvalCapUsd } from '#app/convention-evals/services/eval-settings'
 import { readProof, recordProof } from '#app/convention-evals/services/proof-store'
 import { storeTasks } from '#app/convention-evals/services/task-store'
+import LanguageModels from '#app/llm/services/language-models'
 import { deleteApiKey } from '#app/llm-connections/services/llm-api-keys'
+import Project from '#app/projects/models/project'
 import type User from '#app/users/models/user'
 import {
   freeLock,
+  json,
   lockIsFree,
   makeUser,
   stubDispatch,
   turnOn,
+  useModel,
 } from '#tests/helpers/convention-evals'
 import { FakeEvalSandboxes } from '#tests/helpers/fake-eval-sandbox'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
@@ -161,6 +169,7 @@ test.group('Assistant actions - convention tests', (group) => {
     const rollback = await withDefaultFlags()
     return async () => {
       fake.restore()
+      app.container.restore(LanguageModels)
       await rollback()
     }
   })
@@ -222,6 +231,32 @@ test.group('Assistant actions - convention tests', (group) => {
     assert.isBelow(Date.now() - started, 2_000)
     assert.propertyVal(answer, 'problem', 'time_limit')
     assert.sameMembers(fake.killed, ['sbx-1', 'sbx-2', 'sbx-3'])
+  })
+
+  test('the reading before a drawing never proves a task', async ({ client, assert }) => {
+    const { user, conversation } = await setup()
+    await turnOn(user, FeatureFlagKey.DiagramAssistant)
+    await turnOn(user, FeatureFlagKey.AssistantActions)
+    const project = await Project.create({ userId: user.id, name: 'Shop' })
+    const architecture = await Architecture.create({
+      userId: user.id,
+      projectId: project.id,
+      title: 'Shop API',
+      visibility: 'private',
+    })
+    const reading = toolCallingModel([{ text: 'Nothing to add.' }])
+    useModel(reading)
+
+    const read = await client
+      .post(`/architectures/${architecture.id}/assistant/conversations/${conversation.id}/readings`)
+      .headers(json)
+      .loginAs(user)
+      .json({ provider: PROVIDER, message: 'Draw the shop', locale: 'en' })
+
+    read.assertStatus(200)
+    const tools = reading.doGenerateCalls[0]?.tools?.map((tool) => tool.name) ?? []
+    assert.include(tools, 'read_convention_test')
+    assert.notInclude(tools, 'prove_convention_task')
   })
 
   test('a plan whose task was not proven is refused', async ({ assert }) => {
