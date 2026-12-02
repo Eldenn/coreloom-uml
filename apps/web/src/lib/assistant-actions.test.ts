@@ -426,6 +426,9 @@ describe('actionRows: code maps and reviews', () => {
       ),
     ).toContainEqual({ label: 'followedNow', value: 'https://github.com/acme/a (main)' })
     expect(actionImpact({ droppedCodeMaps: 1 })).toEqual([{ kind: 'droppedCodeMaps', count: 1 }])
+    expect(actionImpact({ replacedConventionTasks: 2 })).toEqual([
+      { kind: 'replacedConventionTasks', count: 2 },
+    ])
   })
 
   it('shows the repository a project stops following, from what it followed', () => {

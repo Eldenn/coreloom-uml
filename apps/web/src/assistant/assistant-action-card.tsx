@@ -172,7 +172,7 @@ function resultTab(name: string): 'code' | 'design' | null {
 }
 
 /** Actions that create something and push the oldest out: nothing is deleted "with" them. */
-const DROPS = new Set(['generate_files', 'import_code_map_from_github'])
+const DROPS = new Set(['generate_files', 'import_code_map_from_github', 'plan_convention_test'])
 
 export function AssistantActionCard({
   conversationId,

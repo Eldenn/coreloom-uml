@@ -497,6 +497,7 @@ const IMPACT_KINDS = [
   'droppedCodeMaps',
   'suggestions',
   'findings',
+  'replacedConventionTasks',
 ] as const
 export type ImpactKind = (typeof IMPACT_KINDS)[number]
 
