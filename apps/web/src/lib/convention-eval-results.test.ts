@@ -11,6 +11,7 @@ import {
   isUnverifiedKind,
   knownFailureReason,
   ruleResults,
+  runAgainTaskIds,
   runDurationMs,
   startFailure,
   totalTokens,
@@ -157,6 +158,18 @@ describe('evalBlocker', () => {
       refusal: 'no_testable_rule',
     })
     expect(evalBlocker(provider, { refusal: null }, false)).toBeNull()
+  })
+})
+
+describe('runAgainTaskIds', () => {
+  it('names the assistant’s kept tasks a run ran, never a hand-written one', () => {
+    const tasks = [
+      { source: 'fixed', rowId: null },
+      { source: 'generated', rowId: 4 },
+      { source: 'generated', rowId: null },
+      { source: 'generated', rowId: 9 },
+    ] as const
+    expect(runAgainTaskIds({ tasks })).toEqual([4, 9])
   })
 })
 

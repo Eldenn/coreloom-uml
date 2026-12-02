@@ -2132,8 +2132,6 @@ export const en = {
     confirmCost: (range: string, cap: string) =>
       `It should cost ${range}, and stops before it passes ${cap}.`,
     confirmTokens: (cap: string) => `It stops before it passes ${cap} tokens.`,
-    confirmCap: (cap: string) =>
-      `It stops before it passes ${cap}. The estimate leaves the assistant’s tasks out.`,
     confirmAssistantTasks: (count: number) =>
       `${enNumber(count)} ${count === 1 ? 'task' : 'tasks'} of the assistant also ${count === 1 ? 'runs' : 'run'} again, besides the hand-written ones.`,
     confirmKey:
@@ -4446,8 +4444,6 @@ export const fr: Messages = {
     confirmCost: (range: string, cap: string) =>
       `Il devrait coûter ${range}, et s’arrête avant de dépasser ${cap}.`,
     confirmTokens: (cap: string) => `Il s’arrête avant de dépasser ${cap} jetons.`,
-    confirmCap: (cap: string) =>
-      `Il s’arrête avant de dépasser ${cap}. L’estimation ne compte pas les tâches de l’assistant.`,
     confirmAssistantTasks: (count: number) =>
       `${frNumber(count)} tâche${count > 1 ? 's' : ''} de l’assistant ${count > 1 ? 'sont relancées' : 'est relancée'} en plus des tâches écrites à la main.`,
     confirmKey:

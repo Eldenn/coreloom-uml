@@ -13,6 +13,17 @@ export type EvalRunStatus = EvalRun['status']
 export type EvalRefusal = NonNullable<EvalPlan['refusal']>
 export type EvalTokens = EvalRun['tokens']
 
+/**
+ * The assistant's kept tasks a run ran: what "Run again" runs again, and asks the plan of. A
+ * hand-written task is in every plan already.
+ */
+export const runAgainTaskIds = (report: {
+  readonly tasks: readonly { source: string; rowId: number | null }[]
+}): number[] =>
+  report.tasks.flatMap((task) =>
+    task.source === 'generated' && task.rowId !== null ? [task.rowId] : [],
+  )
+
 /** The statuses a run is still going in: the screen asks again while it is in one. */
 const ACTIVE_STATUSES: readonly EvalRunStatus[] = ['queued', 'running']
 

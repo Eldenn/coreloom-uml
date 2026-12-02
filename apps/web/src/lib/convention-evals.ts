@@ -18,7 +18,7 @@ export const EVAL_RUNS_PER_PAGE = 10
 
 export const conventionEvalKeys = {
   all: (configId: number) => ['agent-configs', 'detail', configId, 'evals'] as const,
-  plan: (configId: number, provider: StoredProvider | null) =>
+  plan: (configId: number, provider: StoredProvider | null, taskIds: readonly number[]) =>
     [
       'agent-configs',
       'detail',
@@ -27,6 +27,7 @@ export const conventionEvalKeys = {
       'plan',
       provider?.kind,
       provider?.model,
+      taskIds,
     ] as const,
   runs: (configId: number) => ['agent-configs', 'detail', configId, 'evals', 'runs'] as const,
   runsPage: (configId: number, page: number) =>
@@ -35,15 +36,26 @@ export const conventionEvalKeys = {
     ['agent-configs', 'detail', configId, 'evals', 'run', runId] as const,
 }
 
-/** What a test would run with this provider, or why it cannot; not asked without a provider. */
-export function useEvalPlan(configId: number, provider: StoredProvider | null) {
+/**
+ * What a test would run with this provider, or why it cannot; not asked without a provider. With
+ * `taskIds`, the assistant's kept tasks it runs too (a run started again from its report).
+ */
+export function useEvalPlan(
+  configId: number,
+  provider: StoredProvider | null,
+  taskIds: readonly number[] = [],
+) {
   return useQuery({
-    queryKey: conventionEvalKeys.plan(configId, provider),
+    queryKey: conventionEvalKeys.plan(configId, provider, taskIds),
     queryFn: provider
       ? () =>
           client.api.agentConfigs.evals.plan({
             params: { id: configId },
-            query: { kind: provider.kind, model: provider.model },
+            query: {
+              kind: provider.kind,
+              model: provider.model,
+              ...(taskIds.length > 0 ? { taskIds: [...taskIds] } : {}),
+            },
           })
       : skipToken,
     retry: false,

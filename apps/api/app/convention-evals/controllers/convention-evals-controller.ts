@@ -16,7 +16,7 @@ import {
   serializeConventionEvalTrial,
 } from '#app/convention-evals/serializers/convention-eval-serializer'
 import { conventionReport } from '#app/convention-evals/services/convention-report'
-import { type EvalPlan, planEval } from '#app/convention-evals/services/eval-plan'
+import { type EvalPlan, fixedTasksOf, planEval } from '#app/convention-evals/services/eval-plan'
 import { activeTasks, startConventionEval } from '#app/convention-evals/services/eval-start'
 import { conventionEvalsAvailable } from '#app/convention-evals/services/evals-available'
 import {
@@ -60,16 +60,28 @@ const planOutput = (plan: EvalPlan): ConventionEvalPlanOutput => ({
  * (`RunConventionEvalJob`): these routes call no model and reach no sandbox.
  */
 export default class ConventionEvalsController {
-  /** `GET /agent-configs/:id/evals/plan?kind=&model=`: what a test would run, or why it cannot. */
+  /**
+   * `GET /agent-configs/:id/evals/plan?kind=&model=&taskIds[]=`: what a test would run (with the
+   * assistant's tasks named), or why it cannot.
+   */
   async plan({ params, request, auth, response }: HttpContext) {
     const user = auth.getUserOrFail()
     if (!(await available(user))) return response.notFound(CONVENTION_EVALS_NOT_FOUND)
     const config = await findOwnedAgentConfig(params.id, user)
     if (!config) return response.notFound(AGENT_CONFIG_NOT_FOUND)
-    const { kind, model } = await request.validateUsing(planConventionEvalInput, {
-      data: request.qs(),
+    const {
+      kind,
+      model,
+      taskIds = [],
+    } = await request.validateUsing(planConventionEvalInput, { data: request.qs() })
+    const generated = taskIds.length > 0 ? await activeTasks(config, taskIds) : []
+    if (generated.length !== taskIds.length) {
+      return response.unprocessableEntity(CONVENTION_EVAL_TASKS_INACTIVE)
+    }
+    const plan = await planEval(config, { kind, model }, user, {
+      fixed: await fixedTasksOf(config),
+      generated,
     })
-    const plan = await planEval(config, { kind, model }, user)
     if ('notFound' in plan) return response.notFound(SUBSCRIPTION_NOT_FOUND)
     return response.ok(planOutput(plan))
   }

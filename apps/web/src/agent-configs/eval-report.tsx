@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button'
 import { DescriptionList } from '@/components/ui/description-list'
 import type { RulePack } from '@/lib/agent-configs'
 import type { PlanProof, PlanRule } from '@/lib/assistant-actions'
-import type { EvalRunDetail } from '@/lib/convention-eval-results'
+import { type EvalRunDetail, runAgainTaskIds } from '@/lib/convention-eval-results'
 import { useT } from '@/lib/locale'
 import { cn } from '@/lib/utils'
 
@@ -145,9 +145,7 @@ export function EvalReport({
 }) {
   const t = useT().evals
   const changeText = useChangeText()
-  const generated = report.tasks.flatMap((task) =>
-    task.source === 'generated' && task.rowId !== null ? [task.rowId] : [],
-  )
+  const generated = runAgainTaskIds(report)
   if (report.tasks.length === 0 && report.skipped.length === 0) return null
   return (
     <section className="flex flex-col gap-3" aria-labelledby="convention-eval-report">

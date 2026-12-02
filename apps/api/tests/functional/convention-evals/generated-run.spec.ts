@@ -276,6 +276,43 @@ test.group('Convention tests - the assistant tasks', (group) => {
     await freeLock(user.id)
   })
 
+  test('GET /agent-configs/:id/evals/plan with taskIds plans those tasks', async ({
+    client,
+    assert,
+  }) => {
+    const user = await makeUser()
+    await turnOn(user)
+    // No ready-made rule with a hand-written task: only the assistant's.
+    const configId = await makeConfig(client, user, 'none')
+    const { row } = await ownTask(configId)
+    // The query as the web's client writes it: `taskIds[]=` once per id.
+    const plan = (taskIds: number[] = []) =>
+      client
+        .get(
+          `/agent-configs/${configId}/evals/plan?${[
+            `kind=${mistral.kind}`,
+            `model=${mistral.model}`,
+            ...taskIds.map((id) => `taskIds[]=${String(id)}`),
+          ].join('&')}`,
+        )
+        .headers(json)
+        .loginAs(user)
+
+    const alone = await plan()
+    alone.assertStatus(200)
+    assert.equal(alone.body().refusal, 'no_testable_rule')
+
+    const withTasks = await plan([row.id])
+    withTasks.assertStatus(200)
+    assert.isNull(withTasks.body().refusal)
+    // The generated task alone, both conditions, every attempt.
+    assert.equal(withTasks.body().trials, 6)
+    assert.isNotNull(withTasks.body().estimate)
+
+    ;(await plan([row.id + 1000])).assertStatus(422)
+    ;(await plan([0])).assertStatus(422)
+  })
+
   test('a task whose files clash with the rendered conventions is refused before any sandbox', async ({
     assert,
   }) => {

@@ -36,9 +36,11 @@ import {
   type EvalBlocker,
   evalBlocker,
   type EvalPlan,
+  type EvalRunDetail,
   isRunActive,
   isSubscriptionKind,
   isUnverifiedKind,
+  runAgainTaskIds,
   startFailure,
 } from '@/lib/convention-eval-results'
 import { useEvalPlan, useEvalRun, useEvalRuns, useStartEval } from '@/lib/convention-evals'
@@ -70,11 +72,21 @@ export function AgentConfigEvals({
   return <EvalsSection configId={configId} packs={packs} run={run} />
 }
 
-/** Whether a test can start now: the same plan the plan block reads (one query). */
-function useCanStart(configId: number, running: boolean): boolean {
+/**
+ * A test of these kept tasks with the provider this browser keeps, when it can start now: the
+ * same plan the confirmation reads (one query).
+ */
+function useStartable(configId: number, running: boolean, taskIds: readonly number[]) {
   const provider = useStoredProvider()
-  const plan = useEvalPlan(configId, provider)
-  return evalBlocker(provider, plan.data ?? null, plan.isError, running) === null
+  const plan = useEvalPlan(configId, provider, taskIds)
+  return plan.data && provider && !evalBlocker(provider, plan.data, plan.isError, running)
+    ? { plan: plan.data, provider }
+    : null
+}
+
+/** Whether the run shown can start again: the plan of its own kept tasks. */
+function useCanRunAgain(configId: number, running: boolean, shown: EvalRunDetail | undefined) {
+  return useStartable(configId, running, shown ? runAgainTaskIds(shown.report) : []) !== null
 }
 
 function EvalsSection({
@@ -111,7 +123,7 @@ function EvalsSection({
   const runId = picked ?? null
   const shown = useEvalRun(configId, runId)
   const running = going !== null || (shown.data !== undefined && isRunActive(shown.data.run.status))
-  const canStart = useCanStart(configId, running)
+  const canRunAgain = useCanRunAgain(configId, running, shown.data)
   const historyRef = React.useRef<HTMLHeadingElement>(null)
 
   // The server cannot run tests (no sandbox service): the section stays hidden.
@@ -147,7 +159,7 @@ function EvalsSection({
               historyRef.current?.focus()
             }}
             onOpenRun={open}
-            onRunAgain={canStart ? setRerun : undefined}
+            onRunAgain={canRunAgain ? setRerun : undefined}
           />
         )}
         <section className="flex flex-col gap-3" aria-labelledby="convention-evals-history">
@@ -225,6 +237,12 @@ interface Rerun {
   onRerunClosed: () => void
 }
 
+/** A run started again, as its own plan says it would run: confirmed apart from a new test. */
+interface RerunReady {
+  rerun: { plan: EvalPlan; provider: StoredProvider; taskIds: number[] } | null
+  onRerunClosed: () => void
+}
+
 function EvalPlanBlock({
   configId,
   packs,
@@ -241,6 +259,7 @@ function EvalPlanBlock({
   const t = useT().evals
   const provider = useStoredProvider()
   const plan = useEvalPlan(configId, provider)
+  const rerunReady = useStartable(configId, running, rerun ?? [])
 
   if (provider && plan.isPending)
     return (
@@ -268,7 +287,7 @@ function EvalPlanBlock({
       plan={plan.data}
       blocker={evalBlocker(provider, plan.data ?? null, plan.isError, running)}
       onStarted={onStarted}
-      rerun={rerun}
+      rerun={rerun && rerunReady && { ...rerunReady, taskIds: rerun }}
       onRerunClosed={onRerunClosed}
     />
   )
@@ -294,7 +313,7 @@ function PlanReady({
   plan: EvalPlan | undefined
   blocker: EvalBlocker | null
   onStarted: (runId: number) => void
-} & Rerun) {
+} & RerunReady) {
   const t = useT().evals
   const [confirming, setConfirming] = React.useState(false)
   const blockerId = React.useId()
@@ -321,14 +340,24 @@ function PlanReady({
       {ready && (
         <ConfirmStart
           configId={configId}
-          open={confirming || rerun !== null}
-          onOpenChange={(next) => {
-            setConfirming(next)
-            if (!next) onRerunClosed()
-          }}
+          open={confirming}
+          onOpenChange={setConfirming}
           plan={ready.plan}
           provider={ready.provider}
-          taskIds={rerun ?? []}
+          taskIds={[]}
+          onStarted={onStarted}
+        />
+      )}
+      {rerun && (
+        <ConfirmStart
+          configId={configId}
+          open
+          onOpenChange={(next) => {
+            if (!next) onRerunClosed()
+          }}
+          plan={rerun.plan}
+          provider={rerun.provider}
+          taskIds={rerun.taskIds}
           onStarted={onStarted}
         />
       )}
@@ -439,7 +468,7 @@ function ConfirmStart({
   onOpenChange: (open: boolean) => void
   plan: EvalPlan
   provider: StoredProvider
-  /** The assistant's kept tasks it runs too: the plan's estimate leaves them out. */
+  /** The assistant's kept tasks it runs too, which the plan counts. */
   taskIds: number[]
   onStarted: (runId: number) => void
 }) {
@@ -447,10 +476,9 @@ function ConfirmStart({
   const format = useEvalFormat()
   const start = useStartEval(configId)
   const range = costRange(t, format.usd, plan)
-  let cost = t.confirmTokens(format.integer(plan.maxTokens))
-  // The estimate leaves the assistant's tasks out: with them, only the cap is said.
-  if (range && taskIds.length > 0) cost = t.confirmCap(format.usd(plan.capUsd))
-  else if (range) cost = t.confirmCost(range, format.usd(plan.capUsd))
+  const cost = range
+    ? t.confirmCost(range, format.usd(plan.capUsd))
+    : t.confirmTokens(format.integer(plan.maxTokens))
 
   return (
     <AlertDialog

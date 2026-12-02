@@ -10,22 +10,26 @@ import { llmCallFields } from '#app/llm/validators/llm-input'
  * by the job; a saved key's base URL is read from its row, never from the request. `taskIds` adds
  * the assistant's tasks to run (active ones of that configuration, 422 otherwise).
  */
+const taskIds = () =>
+  vine
+    .array(vine.number().withoutDecimals().positive())
+    .maxLength(GENERATED_TASK_LIMITS.perConfig)
+    .distinct()
+    .optional()
+
 export const startConventionEvalInput = vine.create(
-  vine.object({
-    ...llmCallFields(),
-    taskIds: vine
-      .array(vine.number().withoutDecimals().positive())
-      .maxLength(GENERATED_TASK_LIMITS.perConfig)
-      .distinct()
-      .optional(),
-  }),
+  vine.object({ ...llmCallFields(), taskIds: taskIds() }),
 )
 
-/** `GET /agent-configs/:id/evals/plan?kind=&model=`: what a test would run with this provider. */
+/**
+ * `GET /agent-configs/:id/evals/plan?kind=&model=&taskIds[]=`: what a test would run with this
+ * provider, with the assistant's tasks named (active ones of that configuration, 422 otherwise).
+ */
 export const planConventionEvalInput = vine.create(
   vine.object({
     kind: vine.enum(PROVIDER_KINDS),
     model: vine.string().trim().minLength(1).maxLength(LLM_MODEL_MAX_LENGTH),
+    taskIds: taskIds(),
   }),
 )
 
