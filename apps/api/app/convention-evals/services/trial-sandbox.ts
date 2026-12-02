@@ -1,5 +1,6 @@
-import { cp, mkdir, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve, sep } from 'node:path'
 import app from '@adonisjs/core/services/app'
 import { type FinalState, type Grade, type TrialGrades, Verdict } from '@coreloom-uml/catalog/evals'
 import { z } from 'zod'
@@ -10,6 +11,7 @@ import {
   DENY_SUDO,
   GRADE,
   SETUP,
+  SETUP_FILES,
   STOP_AGENT,
 } from '#app/convention-evals/services/eval-commands'
 import EvalSandboxes, { type OpenEvalSandbox } from '#app/convention-evals/services/eval-sandbox'
@@ -54,14 +56,15 @@ export async function packWorkspace(state: FinalState, stage: string): Promise<B
 }
 
 /**
- * A new sandbox for a trial, cut off every network (confirmed) and holding the workspace, or
- * null when E2B could not give one. It renews itself every `sandboxRenewMs` until `close`, so it
- * ends `sandboxTimeoutMs` after its last renewal should this process die.
+ * A new sandbox cut off every network (confirmed), `DENY_SUDO` run, then `prepare`; null when E2B
+ * could not give one or `prepare` answered null (the sandbox then killed). It renews itself every
+ * `sandboxRenewMs` until `close`, so it ends `sandboxTimeoutMs` after its last renewal should
+ * this process die.
  */
-export async function openTrialSandbox(
+async function openSandbox<T>(
   meta: { runId: number; accountId: number },
-  workspace: Buffer,
-): Promise<{ sandbox: OpenEvalSandbox; close(): Promise<void> } | null> {
+  prepare: (sandbox: OpenEvalSandbox) => Promise<T | null>,
+): Promise<{ sandbox: OpenEvalSandbox; prepared: T; close(): Promise<void> } | null> {
   const sandboxes = await app.container.make(EvalSandboxes)
   const sandbox = await sandboxes.create(meta)
   if (!sandbox) return null
@@ -72,7 +75,7 @@ export async function openTrialSandbox(
     clearInterval(renewal)
     await sandbox.kill()
   }
-  const ready =
+  const isolated =
     (await sandbox.isolate()) &&
     (
       await sandbox.run(
@@ -80,14 +83,73 @@ export async function openTrialSandbox(
         {},
         { user: 'root', timeoutMs: CONVENTION_EVAL_LIMITS.sandboxAdminMs },
       )
-    ).exitCode === 0 &&
-    (await sandbox.upload(EVAL_SANDBOX_PATHS.trialArchive, workspace)) &&
-    (await sandbox.run(SETUP, { ...BASE_ENVS })).exitCode === 0
-  if (!ready) {
+    ).exitCode === 0
+  const prepared = isolated ? await prepare(sandbox).catch(() => null) : null
+  if (prepared === null) {
     await close()
     return null
   }
-  return { sandbox, close }
+  return { sandbox, prepared, close }
+}
+
+/** A new sandbox for a trial holding the workspace (see `openSandbox`). */
+export async function openTrialSandbox(
+  meta: { runId: number; accountId: number },
+  workspace: Buffer,
+): Promise<{ sandbox: OpenEvalSandbox; close(): Promise<void> } | null> {
+  const opened = await openSandbox(meta, async (sandbox) =>
+    (await sandbox.upload(EVAL_SANDBOX_PATHS.trialArchive, workspace)) &&
+    (await sandbox.run(SETUP, { ...BASE_ENVS })).exitCode === 0
+      ? true
+      : null,
+  )
+  return opened && { sandbox: opened.sandbox, close: opened.close }
+}
+
+/** A commit id as `git rev-parse` prints it (SHA-1 or SHA-256). */
+const COMMIT_ID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/
+
+/**
+ * A new sandbox holding a generated task's files as a repository (`SETUP_FILES`: committed as
+ * the base commit, pushed to a bare `origin`), `base` being that commit's id; `hooks` turns the
+ * workspace's Git hooks on. The files are packed with `tar` here, never with git: git runs only
+ * in the sandbox. Null when a path would leave the folder or the sandbox could not be set up.
+ */
+export async function openFilesSandbox(
+  meta: { runId: number; accountId: number },
+  files: Record<string, string>,
+  options: { hooks?: boolean } = {},
+): Promise<{ sandbox: OpenEvalSandbox; base: string; close(): Promise<void> } | null> {
+  const archive = await packFiles(files)
+  if (!archive) return null
+  const opened = await openSandbox(meta, async (sandbox) => {
+    // Uploaded as the user: `SETUP_FILES` runs as the user and deletes it.
+    if (!(await sandbox.upload(EVAL_SANDBOX_PATHS.filesArchive, archive))) return null
+    const setup = await sandbox.run(
+      SETUP_FILES,
+      { ...BASE_ENVS, ...(options.hooks ? { HOOKS: '1' } : {}) },
+      { timeoutMs: CONVENTION_EVAL_LIMITS.sandboxAdminMs },
+    )
+    const base = setup.output.trim().split('\n').at(-1) ?? ''
+    return setup.exitCode === 0 && COMMIT_ID.test(base) ? base : null
+  })
+  return opened && { sandbox: opened.sandbox, base: opened.prepared, close: opened.close }
+}
+
+/** The files as one gzipped tarball; null when a path would leave the folder. */
+async function packFiles(files: Record<string, string>): Promise<Buffer | null> {
+  const stage = await mkdtemp(join(tmpdir(), 'coreloom-files-'))
+  try {
+    for (const [path, content] of Object.entries(files)) {
+      const target = resolve(stage, path)
+      if (!target.startsWith(`${stage}${sep}`)) return null
+      await mkdir(dirname(target), { recursive: true })
+      await writeFile(target, content)
+    }
+    return await packFolder(stage, ['.'])
+  } finally {
+    await rm(stage, { recursive: true, force: true })
+  }
 }
 
 /**
