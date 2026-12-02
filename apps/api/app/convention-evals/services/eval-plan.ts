@@ -44,17 +44,6 @@ export function routeOf(kind: ProviderKind): EvalRoute {
 const sameRule = (a: Pick<AcceptedRule, 'slot' | 'rule'>, b: Pick<AcceptedRule, 'slot' | 'rule'>) =>
   a.slot === b.slot && a.rule === b.rule
 
-/** Every rule a task grades, once each. */
-export function testableRules(): { slot: string; rule: string }[] {
-  const rules: { slot: string; rule: string }[] = []
-  for (const task of EVAL_TASKS) {
-    if (!rules.some((rule) => sameRule(rule, task.rule))) {
-      rules.push({ slot: task.rule.slot, rule: task.rule.rule })
-    }
-  }
-  return rules
-}
-
 /** The tasks that grade a rule the configuration holds. */
 export function tasksFor(held: readonly Pick<AcceptedRule, 'slot' | 'rule'>[]): EvalTask[] {
   return EVAL_TASKS.filter((task) => held.some((rule) => sameRule(rule, task.rule)))
@@ -92,8 +81,6 @@ export type EvalPlan = {
   maxTokens: number
   /** Why it cannot run, or null. */
   refusal: EvalRefusal | null
-  /** Every rule a task grades today, for the screen to say what can be tested. */
-  testable: { slot: string; rule: string }[]
 }
 
 /**
@@ -157,7 +144,6 @@ export async function planEval(
     capUsd,
     maxTokens: CONVENTION_EVAL_LIMITS.maxTokens,
     refusal,
-    testable: testableRules(),
   }
 }
 

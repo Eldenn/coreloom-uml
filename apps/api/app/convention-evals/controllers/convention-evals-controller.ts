@@ -36,7 +36,7 @@ import { paginate } from '#app/shared/pagination/paginate'
 /** Behind the `convention-evals` flag and E2B: 404 to anyone without either. */
 const available = conventionEvalsAvailable
 
-const planOutput = (plan: EvalPlan): ConventionEvalPlanOutput => ({
+const planOutput = (plan: EvalPlan, keptTaskIds: number[]): ConventionEvalPlanOutput => ({
   path: plan.path,
   agent: plan.agent,
   label: plan.label,
@@ -50,7 +50,7 @@ const planOutput = (plan: EvalPlan): ConventionEvalPlanOutput => ({
   capUsd: plan.capUsd,
   maxTokens: plan.maxTokens,
   refusal: plan.refusal,
-  testable: plan.testable,
+  keptTaskIds,
 })
 
 /**
@@ -74,7 +74,8 @@ export default class ConventionEvalsController {
       model,
       taskIds = [],
     } = await request.validateUsing(planConventionEvalInput, { data: request.qs() })
-    const generated = taskIds.length > 0 ? await activeTasks(config, taskIds) : []
+    const kept = await activeTasks(config)
+    const generated = kept.filter((task) => taskIds.includes(task.id))
     if (generated.length !== taskIds.length) {
       return response.unprocessableEntity(CONVENTION_EVAL_TASKS_INACTIVE)
     }
@@ -83,7 +84,12 @@ export default class ConventionEvalsController {
       generated,
     })
     if ('notFound' in plan) return response.notFound(SUBSCRIPTION_NOT_FOUND)
-    return response.ok(planOutput(plan))
+    return response.ok(
+      planOutput(
+        plan,
+        kept.map((task) => task.id),
+      ),
+    )
   }
 
   /** `POST /agent-configs/:id/evals`: starts a test; 409 while one runs for the account. */

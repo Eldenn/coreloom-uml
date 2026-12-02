@@ -29,7 +29,8 @@ import { RelativeTime } from '@/components/ui/relative-time'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/components/ui/sonner'
 import { Spinner } from '@/components/ui/spinner'
-import type { RulePack } from '@/lib/agent-configs'
+import { type RulePack, useAgentConfig } from '@/lib/agent-configs'
+import { useAssistant, useContextItem } from '@/lib/assistant-context'
 import { TuyauError } from '@/lib/client'
 import {
   activeRunId,
@@ -180,43 +181,23 @@ function EvalsSection({
 }
 
 /** Why a test cannot start, in words, and whether the settings can fix it. */
-function blockerText(
-  t: EvalMessages,
-  blocker: EvalBlocker,
-  testable: string,
-): { text: string; settings: boolean } {
+function blockerText(t: EvalMessages, blocker: EvalBlocker): { text: string; settings: boolean } {
   if (blocker.kind === 'no-provider') return { text: t.noProvider, settings: true }
   if (blocker.kind === 'provider-unavailable')
     return { text: t.providerUnavailable, settings: true }
   if (blocker.kind === 'busy') return { text: t.busy, settings: false }
   switch (blocker.refusal) {
     case 'no_testable_rule':
-      return { text: t.refusal.no_testable_rule(testable), settings: false }
     case 'over_cap':
-      return { text: t.refusal.over_cap, settings: false }
+      return { text: t.refusal[blocker.refusal], settings: false }
     default:
       return { text: t.refusal[blocker.refusal], settings: true }
   }
 }
 
-function BlockerNotice({
-  id,
-  blocker,
-  plan,
-  packs,
-}: {
-  id: string
-  blocker: EvalBlocker
-  plan: EvalPlan | undefined
-  packs: RulePack[]
-}) {
+function BlockerNotice({ id, blocker }: { id: string; blocker: EvalBlocker }) {
   const t = useT().evals
-  const ruleTitle = useRuleTitle(packs)
-  const { text, settings } = blockerText(
-    t,
-    blocker,
-    (plan?.testable ?? []).map(ruleTitle).join(', '),
-  )
+  const { text, settings } = blockerText(t, blocker)
   return (
     <Alert variant={blocker.kind === 'busy' ? 'default' : 'warning'}>
       <AlertDescription className="flex flex-col gap-2">
@@ -258,7 +239,11 @@ function EvalPlanBlock({
 } & Rerun) {
   const t = useT().evals
   const provider = useStoredProvider()
-  const plan = useEvalPlan(configId, provider)
+  // The kept tasks of the assistant come with the plan: the test that starts here runs them too.
+  const base = useEvalPlan(configId, provider)
+  const kept = base.data?.keptTaskIds ?? []
+  const withKept = useEvalPlan(configId, provider, kept)
+  const plan = kept.length > 0 ? withKept : base
   const rerunReady = useStartable(configId, running, rerun ?? [])
 
   if (provider && plan.isPending)
@@ -318,25 +303,33 @@ function PlanReady({
   const [confirming, setConfirming] = React.useState(false)
   const blockerId = React.useId()
   const ready = plan && provider && !blocker ? { plan, provider } : null
+  // Nothing to test yet: no figure of an empty plan, only where the tests come from.
+  const nothing = blocker?.kind === 'refused' && blocker.refusal === 'no_testable_rule'
   return (
     <div className="flex flex-col gap-4">
-      {plan && provider && <PlanDetails plan={plan} provider={provider} packs={packs} />}
-      {blocker && <BlockerNotice id={blockerId} blocker={blocker} plan={plan} packs={packs} />}
-      {ready && isUnverifiedKind(ready.provider.kind) && (
-        <Alert variant="warning">
-          <AlertDescription>{t.unverified}</AlertDescription>
-        </Alert>
+      {nothing ? (
+        <NothingToTest configId={configId} />
+      ) : (
+        <>
+          {plan && provider && <PlanDetails plan={plan} provider={provider} packs={packs} />}
+          {blocker && <BlockerNotice id={blockerId} blocker={blocker} />}
+          {ready && isUnverifiedKind(ready.provider.kind) && (
+            <Alert variant="warning">
+              <AlertDescription>{t.unverified}</AlertDescription>
+            </Alert>
+          )}
+          <Button
+            className="w-fit"
+            disabled={!ready}
+            aria-describedby={blocker ? blockerId : undefined}
+            onClick={() => {
+              setConfirming(true)
+            }}
+          >
+            <FlaskConicalIcon /> {t.start}
+          </Button>
+        </>
       )}
-      <Button
-        className="w-fit"
-        disabled={!ready}
-        aria-describedby={blocker ? blockerId : undefined}
-        onClick={() => {
-          setConfirming(true)
-        }}
-      >
-        <FlaskConicalIcon /> {t.start}
-      </Button>
       {ready && (
         <ConfirmStart
           configId={configId}
@@ -344,7 +337,7 @@ function PlanReady({
           onOpenChange={setConfirming}
           plan={ready.plan}
           provider={ready.provider}
-          taskIds={[]}
+          taskIds={ready.plan.keptTaskIds}
           onStarted={onStarted}
         />
       )}
@@ -362,6 +355,37 @@ function PlanReady({
         />
       )}
     </div>
+  )
+}
+
+/**
+ * No kept task and no ready-made rule with a task of its own: the assistant designs the tests.
+ * The button puts these conventions in its context and opens it, when it can take them.
+ */
+function NothingToTest({ configId }: { configId: number }) {
+  const t = useT().evals
+  const name = useAgentConfig(configId).data?.config.name ?? ''
+  const item = useContextItem({ kind: 'agent-config', id: configId, label: name })
+  const { setOpen } = useAssistant()
+  return (
+    <Alert>
+      <AlertDescription className="flex flex-col gap-2">
+        <span>{t.nothingToTest}</span>
+        {item.offered && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-fit"
+            onClick={() => {
+              if (item.held) setOpen(true)
+              else item.toggle()
+            }}
+          >
+            {t.askAssistant}
+          </Button>
+        )}
+      </AlertDescription>
+    </Alert>
   )
 }
 

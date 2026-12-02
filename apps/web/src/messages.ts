@@ -2119,8 +2119,7 @@ export const en = {
     providerUnavailable:
       'This provider cannot be used for a test here. Choose another one in your settings.',
     refusal: {
-      no_testable_rule: (testable: string) =>
-        `None of your rules can be tested yet. Testable now: ${testable}.`,
+      no_testable_rule: 'Nothing to test yet: ask the assistant to design tests for these rules.',
       no_credential:
         'This provider has no saved key or connected subscription: add one in your settings.',
       provider_settings: 'These provider settings cannot be called: check them in your settings.',
@@ -2128,6 +2127,9 @@ export const en = {
       cli_path_unavailable: 'This test runs your key in a sandbox, which is not available yet.',
     },
     openSettings: 'Open the settings',
+    nothingToTest:
+      'The assistant designs the tests of these conventions: an exercise for each rule, proven before you see it, then a plan you accept before anything runs.',
+    askAssistant: 'Ask the assistant',
     confirmTitle: 'Start a convention test?',
     confirmCost: (range: string, cap: string) =>
       `It should cost ${range}, and stops before it passes ${cap}.`,
@@ -4429,8 +4431,8 @@ export const fr: Messages = {
     providerUnavailable:
       'Ce fournisseur ne peut pas servir à un test ici. Choisissez-en un autre dans vos paramètres.',
     refusal: {
-      no_testable_rule: (testable: string) =>
-        `Aucune de vos règles ne peut encore être testée. Testables aujourd’hui : ${testable}.`,
+      no_testable_rule:
+        'Rien à tester pour l’instant : demandez à l’assistant de concevoir des tests pour ces règles.',
       no_credential:
         'Ce fournisseur n’a ni clé enregistrée ni abonnement connecté : ajoutez-en un dans vos paramètres.',
       provider_settings:
@@ -4440,6 +4442,9 @@ export const fr: Messages = {
         'Ce test exécute votre clé dans un bac à sable, ce qui n’est pas encore disponible.',
     },
     openSettings: 'Ouvrir les paramètres',
+    nothingToTest:
+      'Les tests de ces conventions sont conçus par l’assistant : un exercice par règle, prouvé avant que vous le voyiez, puis un plan que vous acceptez avant que rien ne tourne.',
+    askAssistant: 'Demander à l’assistant',
     confirmTitle: 'Lancer un test des conventions ?',
     confirmCost: (range: string, cap: string) =>
       `Il devrait coûter ${range}, et s’arrête avant de dépasser ${cap}.`,
