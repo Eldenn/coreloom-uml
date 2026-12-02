@@ -220,6 +220,35 @@ test.group('Convention tests - the assistant tasks', (group) => {
     }
   })
 
+  test('a run counts only the trials it schedules once its skipped tasks are known', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = new FakeEvalSandboxes({
+      answer: (command) =>
+        command === SETUP_FILES ? { exitCode: 0, output: `Initialized\n${BASE}\n` } : undefined,
+    }).install()
+    try {
+      const user = await makeUser()
+      await turnOn(user)
+      const configId = await makeConfig(client, user, 'commits')
+      const { rule, row } = await ownTask(configId)
+      useModel(DONE())
+      const { response, sent } = await startWith(client, user, configId, [row.id])
+      response.assertStatus(202)
+      assert.equal((await ConventionEvalRun.findOrFail(response.body().runId)).trialCount, 12)
+      await rule.delete()
+
+      const { run, trials } = await runJob(sent[0] as RunConventionEvalJobData)
+
+      // The hand-written task alone: both conditions, every attempt.
+      assert.equal(run.trialCount, 6)
+      assert.lengthOf(trials, 6)
+    } finally {
+      sandboxes.restore()
+    }
+  })
+
   test('POST /agent-configs/:id/evals with taskIds runs those tasks', async ({
     client,
     assert,

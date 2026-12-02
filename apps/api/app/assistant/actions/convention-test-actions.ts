@@ -8,6 +8,7 @@ import {
   type GeneratedTask,
   generatedTaskSchema,
   taskFingerprint,
+  trialRule,
 } from '@coreloom-uml/catalog/evals'
 import { AssistantToolKind } from '@coreloom-uml/llm'
 import { z } from 'zod'
@@ -35,8 +36,9 @@ import {
   REFUSAL_MESSAGES,
 } from '#app/convention-evals/constants/convention-evals'
 import { type TaskProof, taskProofSchema } from '#app/convention-evals/constants/task-proof'
-import type ConventionEvalRun from '#app/convention-evals/models/convention-eval-run'
+import ConventionEvalRun from '#app/convention-evals/models/convention-eval-run'
 import ConventionEvalTask from '#app/convention-evals/models/convention-eval-task'
+import { conventionReport } from '#app/convention-evals/services/convention-report'
 import { evalLockKey } from '#app/convention-evals/services/eval-lock'
 import {
   type EvalPlan,
@@ -189,38 +191,112 @@ async function startRun(
   }
 }
 
+/**
+ * What the card shows besides the input, read when proposed: the run's size and cost, each new
+ * task's proof by its id, the kept tasks with their stored proof, and the text of each own rule a
+ * task grades.
+ */
+const shownInput = z.object({
+  trials: z.number().int().nonnegative(),
+  estimate: z.object({ lowUsd: z.number(), highUsd: z.number() }).nullable(),
+  capUsd: z.number(),
+  maxTokens: z.number().int().nonnegative(),
+  proofs: z.record(z.string(), taskProofSchema),
+  kept: z
+    .array(
+      z.object({
+        id: z.number().int().positive(),
+        slug: z.string(),
+        rule: z.object({ slot: z.string(), rule: z.string() }),
+        instruction: z.string(),
+        proof: taskProofSchema.nullable(),
+      }),
+    )
+    .max(GENERATED_TASK_LIMITS.perConfig),
+  ownRules: z.record(z.string(), z.string()),
+})
+type ShownInput = z.output<typeof shownInput>
+
 const planInput = z.object({
   agentConfigId: idInput(),
   tasks: z.array(generatedTaskSchema).max(GENERATED_TASK_LIMITS.perPlan),
   keep: taskIds().optional(),
   provider: providerInput.optional().describe(SET_BY_SERVER),
   proofs: z.record(z.string(), taskProofSchema).optional().describe(SET_BY_SERVER),
+  shown: shownInput.optional().describe(SET_BY_SERVER),
 })
 type PlanInput = z.output<typeof planInput>
 
 /**
  * Why a plan cannot run as it is now: its tasks and kept tasks always, a run with `provider` too
- * when one is given (the message's, at proposal).
+ * when one is given (the message's, at proposal). Otherwise its configuration, its kept tasks and
+ * the run's plan (null without a provider).
  */
-async function planProblem(
+async function checkPlan(
   input: PlanInput,
   user: User,
   provider: ProviderInput | null = null,
-): Promise<string | null> {
+): Promise<
+  { problem: string } | { config: AgentConfig; kept: ConventionEvalTask[]; plan: EvalPlan | null }
+> {
   const config = await findOwnedAgentConfig(input.agentConfigId, user)
-  if (!config) return NOT_FOUND_SENTENCE
+  if (!config) return { problem: NOT_FOUND_SENTENCE }
   for (const task of input.tasks) {
-    if (!(await ruleHeld(config, task.rule))) return `${task.id}: ${RULE_NOT_HELD}`
+    if (!(await ruleHeld(config, task.rule))) return { problem: `${task.id}: ${RULE_NOT_HELD}` }
   }
   const kept = await chosenTasks(config, input.keep ?? [])
-  if (!kept) return NOT_ACTIVE
+  if (!kept) return { problem: NOT_ACTIVE }
   if (input.tasks.some((task) => kept.some((row) => row.slug === task.id))) {
-    return 'A new task has the id of a kept one: keep one or the other.'
+    return { problem: 'A new task has the id of a kept one: keep one or the other.' }
   }
-  if (!provider) return null
-  return problemOf(
-    await runPlan(config, provider, user, [...kept, ...input.tasks.map((task) => ({ task }))]),
-  )
+  if (!provider) return { config, kept, plan: null }
+  const planned = await runPlan(config, provider, user, [
+    ...kept,
+    ...input.tasks.map((task) => ({ task })),
+  ])
+  return 'problem' in planned ? planned : { config, kept, plan: planned.plan }
+}
+
+async function planProblem(input: PlanInput, user: User): Promise<string | null> {
+  const checked = await checkPlan(input, user)
+  return 'problem' in checked ? checked.problem : null
+}
+
+/** What the card shows of a plan besides its input. */
+async function shownOf(
+  input: PlanInput,
+  config: AgentConfig,
+  kept: readonly ConventionEvalTask[],
+  plan: EvalPlan,
+): Promise<ShownInput> {
+  const ownIds = [
+    ...input.tasks.flatMap((task) => (task.rule.kind === 'own' ? [task.rule.ruleId] : [])),
+    ...kept.flatMap((row) => (row.agentConfigRuleId === null ? [] : [row.agentConfigRuleId])),
+  ]
+  const own = await AgentConfigRule.query().where('agentConfigId', config.id).whereIn('id', ownIds)
+  return {
+    trials: plan.trials,
+    estimate: plan.estimate,
+    capUsd: plan.capUsd,
+    maxTokens: plan.maxTokens,
+    // The proofs are keyed by fingerprint, which the card cannot compute: by task id here.
+    proofs: Object.fromEntries(
+      input.tasks.flatMap((task) => {
+        const proof = input.proofs?.[taskFingerprint(task)]
+        return proof ? [[task.id, proof]] : []
+      }),
+    ),
+    kept: kept.map((row) => ({
+      id: row.id,
+      slug: row.slug,
+      rule: row.task
+        ? trialRule(row.task.rule)
+        : { slot: row.ruleSlot ?? '', rule: row.ruleId ?? '' },
+      instruction: row.task?.instruction ?? '',
+      proof: row.proof,
+    })),
+    ownRules: Object.fromEntries(own.map((rule) => [String(rule.id), rule.text])),
+  }
 }
 
 const rerunInput = z.object({
@@ -255,7 +331,66 @@ async function ownedTask(taskId: number, user: User, client?: TransactionClientC
   return task
 }
 
+/** What `read_convention_test` answers at most: a run's report, cut item by item, then in all. */
+export const READ_CONVENTION_TEST_LIMITS = {
+  /** Characters of the whole answer, as JSON: the tasks past it are counted, not given. */
+  maxChars: 20_000,
+  /** Characters kept of an instruction or a rule's text. */
+  textLength: 500,
+} as const
+
+const cut = (text: string | null) => text?.slice(0, READ_CONVENTION_TEST_LIMITS.textLength) ?? null
+
+/**
+ * A run's report for the model: texts cut, each proof reduced to whether it held, and the tasks
+ * that do not fit left out and counted. Reasons are the report's, already filtered and cut; no
+ * output of a trial is ever read.
+ */
+async function readRun(run: ConventionEvalRun) {
+  const report = await conventionReport(run)
+  const tasks = report.tasks.map((task) => ({
+    ...task,
+    instruction: cut(task.instruction) ?? '',
+    rule: { ...task.rule, text: cut(task.rule.text) },
+    proof: task.proof ? { holds: task.proof.holds, problem: task.proof.problem } : null,
+  }))
+  const answer = {
+    run: {
+      id: run.id,
+      status: run.status,
+      failureReason: run.failureReason,
+      provider: { kind: run.providerKind, model: run.model },
+      configRevision: run.configRevision,
+      trialCount: run.trialCount,
+      costUsd: run.costUsd,
+    },
+    report: { ...report, tasks },
+    omittedTasks: 0,
+  }
+  while (
+    JSON.stringify(answer).length > READ_CONVENTION_TEST_LIMITS.maxChars &&
+    answer.report.tasks.length > 0
+  ) {
+    answer.report.tasks.pop()
+    answer.omittedTasks += 1
+  }
+  return answer
+}
+
 export const CONVENTION_TEST_ACTIONS: readonly AssistantAction[] = [
+  readAction({
+    name: 'read_convention_test',
+    description:
+      "Reads the results of one convention test of the owner's agent conventions (its run id, as an accepted plan or rerun links it): per task the rule, the instruction, whether its proof held, the share of trials that did the task (`success`) and followed the rule (`compliance`) without the conventions (`none`) and with them (`full`), the graders' reasons, the tasks left out and why, the totals, and the change since the last finished run of the same tasks. Read it when the owner asks how a test went, and explain what the conventions changed.",
+    input: z.object({ runId: idInput() }),
+    kind: AssistantToolKind.Read,
+    available,
+    async read({ runId }, user) {
+      const run = await ConventionEvalRun.find(runId)
+      if (!run || !(await findOwnedAgentConfig(run.agentConfigId, user))) return NOT_FOUND_SENTENCE
+      return readRun(run)
+    },
+  }),
   readAction({
     name: 'prove_convention_task',
     description:
@@ -329,10 +464,14 @@ export const CONVENTION_TEST_ACTIONS: readonly AssistantAction[] = [
         if (!proof?.holds) return { problem: `${task.id}: ${PROVE_FIRST}` }
         proofs[fingerprint] = proof
       }
-      // Whatever the model sent of these is replaced: the message's provider, the proofs read.
+      // Whatever the model sent of these is replaced: the message's provider, the proofs read,
+      // what the card shows.
       const next = { ...input, provider: context.provider, proofs }
-      const problem = await planProblem(next, user, context.provider)
-      return problem ? { problem } : { input: next }
+      const checked = await checkPlan(next, user, context.provider)
+      if ('problem' in checked) return checked
+      const { config, kept, plan } = checked
+      if (!plan) return { problem: NO_CONTEXT }
+      return { input: { ...next, shown: await shownOf(next, config, kept, plan) } }
     },
     async apply(input, user, client) {
       const config = await findOwnedAgentConfig(input.agentConfigId, user, client)

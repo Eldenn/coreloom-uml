@@ -15,6 +15,7 @@ import {
   serializeConventionEvalRun,
   serializeConventionEvalTrial,
 } from '#app/convention-evals/serializers/convention-eval-serializer'
+import { conventionReport } from '#app/convention-evals/services/convention-report'
 import { type EvalPlan, planEval } from '#app/convention-evals/services/eval-plan'
 import { activeTasks, startConventionEval } from '#app/convention-evals/services/eval-start'
 import { conventionEvalsAvailable } from '#app/convention-evals/services/evals-available'
@@ -114,7 +115,7 @@ export default class ConventionEvalsController {
     return response.ok(output)
   }
 
-  /** `GET /agent-configs/:id/evals/:runId`: one test and its trials, polled while it runs. */
+  /** `GET /agent-configs/:id/evals/:runId`: one test, its trials and its report, polled while it runs. */
   async show({ params, auth, response }: HttpContext) {
     const user = auth.getUserOrFail()
     if (!(await available(user))) return response.notFound(CONVENTION_EVALS_NOT_FOUND)
@@ -129,6 +130,7 @@ export default class ConventionEvalsController {
     const output: ConventionEvalRunDetailOutput = {
       run: serializeConventionEvalRun(run),
       trials: run.trials.map(serializeConventionEvalTrial),
+      report: await conventionReport(run),
     }
     return response.ok(output)
   }

@@ -12,6 +12,7 @@ import AgentConfigReadyRule from '#app/agent-configs/models/agent-config-ready-r
 import AgentConfigRule from '#app/agent-configs/models/agent-config-rule'
 import { updateRule } from '#app/agent-configs/services/agent-rules'
 import { type ActionContext, NOT_FOUND_SENTENCE } from '#app/assistant/actions/action'
+import { READ_CONVENTION_TEST_LIMITS } from '#app/assistant/actions/convention-test-actions'
 import { actionTools } from '#app/assistant/actions/registry'
 import { ActionStatus, AssistantRole, type StoredAction } from '#app/assistant/constants/assistant'
 import AssistantConversation from '#app/assistant/models/assistant-conversation'
@@ -22,6 +23,7 @@ import { CONVENTION_EVAL_BUSY } from '#app/convention-evals/constants/convention
 import type { TaskProof } from '#app/convention-evals/constants/task-proof'
 import ConventionEvalRun from '#app/convention-evals/models/convention-eval-run'
 import ConventionEvalTask from '#app/convention-evals/models/convention-eval-task'
+import ConventionEvalTrial from '#app/convention-evals/models/convention-eval-trial'
 import { GRADE_SCRIPTS, SETUP_FILES, SOLVE } from '#app/convention-evals/services/eval-commands'
 import { acquireEvalLock } from '#app/convention-evals/services/eval-lock'
 import { type EvalPlan, fixedTasksOf, planEval } from '#app/convention-evals/services/eval-plan'
@@ -570,5 +572,125 @@ test.group('Assistant actions - convention tests', (group) => {
       { slot: READY.slot, rule: READY.rule },
       { slot: 'own', rule: String(own.id) },
     ])
+  })
+
+  test('read_convention_test answers the report of a run, bounded, never an output', async ({
+    assert,
+  }) => {
+    const { user, config, conversation } = await setup()
+    const run = await ConventionEvalRun.create({
+      userId: user.id,
+      agentConfigId: config.id,
+      path: 'harness',
+      agent: 'harness',
+      providerKind: 'mistral',
+      model: PROVIDER.model,
+      status: 'done',
+      failureReason: null,
+      capUsd: 5,
+      estimateLowUsd: null,
+      estimateHighUsd: null,
+      pricesCheckedOn: '2026-11-27',
+      costUsd: 0.5,
+      inputTokens: 0,
+      cachedInputTokens: 0,
+      cacheWriteTokens: 0,
+      outputTokens: 0,
+      trialCount: 2,
+      configRevision: 1,
+      catalogVersion: '0.19.0',
+      startedAt: null,
+      endedAt: null,
+    })
+    // Far more tasks and reasons than the answer may hold.
+    for (let index = 0; index < 40; index++) {
+      for (let attempt = 1; attempt <= 6; attempt++) {
+        await ConventionEvalTrial.create({
+          runId: run.id,
+          taskId: `task-${String(index)}`,
+          generatedTaskId: null,
+          ruleSlot: READY.slot,
+          ruleId: READY.rule,
+          condition: attempt % 2 === 0 ? 'none' : 'full',
+          attempt,
+          successVerdict: 'pass',
+          successReason: 'done',
+          complianceVerdict: 'fail',
+          complianceReason: `${String(attempt)} ${'why '.repeat(200)}`,
+          errorReason: null,
+          inputTokens: 0,
+          cachedInputTokens: 0,
+          cacheWriteTokens: 0,
+          outputTokens: 0,
+          costUsd: null,
+          durationMs: 1,
+          output: 'SECRET-OUTPUT the transcript',
+        })
+      }
+    }
+
+    const { answer } = await call(user, conversation.id, 'read_convention_test', {
+      runId: run.id,
+    })
+
+    const text = JSON.stringify(answer)
+    assert.isAtMost(text.length, READ_CONVENTION_TEST_LIMITS.maxChars)
+    assert.notInclude(text, 'SECRET-OUTPUT')
+    const read = answer as {
+      run: { status: string }
+      report: { tasks: unknown[] }
+      omittedTasks: number
+    }
+    assert.equal(read.run.status, 'done')
+    assert.isAbove(read.report.tasks.length, 0)
+    assert.equal(read.report.tasks.length + read.omittedTasks, 40)
+
+    const other = await makeUser()
+    await turnOn(other)
+    const theirs = await AssistantConversation.create({ userId: other.id, title: '' })
+    const refused = await call(other, theirs.id, 'read_convention_test', { runId: run.id })
+    assert.equal(refused.answer, NOT_FOUND_SENTENCE)
+  })
+
+  test('a plan keeps for its card what it would run and what it would cost', async ({ assert }) => {
+    const { user, config, own, conversation } = await setup()
+    const [kept] = await keep(config, [task('fix-product')])
+    if (!kept) throw new Error('nothing stored')
+    const item = task('verb-names', { kind: 'own', ruleId: own.id })
+    await recordProof(conversation.id, taskFingerprint(item), PROOF)
+
+    const { proposals } = await call(user, conversation.id, 'plan_convention_test', {
+      agentConfigId: config.id,
+      tasks: [item],
+      keep: [kept.id],
+      // What the model sends of it is never kept.
+      shown: {
+        trials: 1,
+        estimate: null,
+        capUsd: 0,
+        maxTokens: 0,
+        proofs: {},
+        kept: [],
+        ownRules: {},
+      },
+    })
+
+    assert.lengthOf(proposals, 1)
+    const shown = proposals[0]?.input.shown as {
+      trials: number
+      capUsd: number
+      proofs: Record<string, TaskProof>
+      kept: { id: number; slug: string; proof: TaskProof | null }[]
+      ownRules: Record<string, string>
+    }
+    // The hand-written task, the new one and the kept one: two conditions, three attempts each.
+    assert.equal(shown.trials, 3 * 2 * 3)
+    assert.isAbove(shown.capUsd, 0)
+    assert.deepEqual(shown.proofs, { 'verb-names': PROOF })
+    assert.deepEqual(
+      shown.kept.map((row) => [row.id, row.slug, row.proof]),
+      [[kept.id, 'fix-product', PROOF]],
+    )
+    assert.deepEqual(shown.ownRules, { [String(own.id)]: own.text })
   })
 })

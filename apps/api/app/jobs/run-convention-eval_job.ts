@@ -144,6 +144,9 @@ export default class RunConventionEvalJob extends Job<RunConventionEvalJobData, 
     // The revision tested is the one rendered now, whatever it was when the run was asked for.
     run.configRevision = config.revision
     run.skippedTasks = skipped.length > 0 ? skipped : null
+    // The trials it schedules now, the skipped tasks left out: the progress counts to these.
+    run.trialCount =
+      (tasks.length + kept.length) * EVAL_CONDITIONS.length * CONVENTION_EVAL_LIMITS.attempts
     await run.save()
     if (tasks.length + kept.length === 0) {
       return { status: EvalRunStatus.Failed, reason: EvalFailureReason.NothingToTest }
