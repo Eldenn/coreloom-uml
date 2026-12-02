@@ -2,7 +2,12 @@ import redis from '@adonisjs/redis/services/main'
 import { type GeneratedTask, Polarity, taskFingerprint } from '@coreloom-uml/catalog/evals'
 import { test } from '@japa/runner'
 import { EVAL_SANDBOX_PATHS } from '#app/convention-evals/constants/eval-sandbox'
-import { GRADE_SCRIPTS, SETUP_FILES, SOLVE } from '#app/convention-evals/services/eval-commands'
+import {
+  GRADE_SCRIPTS,
+  SETUP_FILES,
+  SOLVE,
+  STOP_AGENT,
+} from '#app/convention-evals/services/eval-commands'
 import { TIMEOUT_EXIT_CODE } from '#app/convention-evals/services/eval-sandbox'
 import {
   PROOF_TTL_MS,
@@ -11,6 +16,7 @@ import {
   recordProof,
 } from '#app/convention-evals/services/proof-store'
 import { proveTask, type TaskProof } from '#app/convention-evals/services/task-proof'
+import { openFilesSandbox } from '#app/convention-evals/services/trial-sandbox'
 import { FakeEvalSandboxes } from '#tests/helpers/fake-eval-sandbox'
 
 const BASE = 'a'.repeat(40)
@@ -38,7 +44,13 @@ const fail = (output = 'no'): Code => ({ code: 1, output })
  */
 function sandboxes(
   codes: Record<'untouched' | 'reference' | 'violation', Codes>,
-  overrides: { setupFails?: boolean } = {},
+  overrides: {
+    setupFails?: boolean
+    setupOutput?: string
+    solveHangs?: boolean
+    stopFails?: boolean
+    untouchedGone?: boolean
+  } = {},
 ) {
   const ran = new Map<string, 'reference' | 'violation'>()
   return new FakeEvalSandboxes({
@@ -46,13 +58,15 @@ function sandboxes(
       if (command === SETUP_FILES) {
         return overrides.setupFails
           ? { exitCode: 1, output: '' }
-          : { exitCode: 0, output: `${BASE}\n` }
+          : { exitCode: 0, output: overrides.setupOutput ?? `Initialized\n${BASE}\n` }
       }
       if (command === SOLVE) {
         ran.set(sandboxId, envs.SOLUTION_SCRIPT === TASK.reference ? 'reference' : 'violation')
-        return { exitCode: 0, output: '' }
+        return overrides.solveHangs ? new Promise(() => {}) : { exitCode: 0, output: '' }
       }
+      if (command === STOP_AGENT && overrides.stopFails) return { exitCode: 1, output: '' }
       if (command === GRADE_SCRIPTS) {
+        if (overrides.untouchedGone && !ran.has(sandboxId)) return { exitCode: 125, output: '' }
         return {
           exitCode: 0,
           output: `${JSON.stringify(codes[ran.get(sandboxId) ?? 'untouched'])}\n`,
@@ -204,5 +218,116 @@ test.group('Convention tests - proving a generated task', () => {
     await redis.pexpire(proofKey(conversationId), 1)
     await new Promise((resolve) => setTimeout(resolve, 20))
     assert.isNull(await readProof(conversationId, fingerprint))
+  })
+
+  test('a corrupt or invalid stored proof reads as none', async ({ assert, cleanup }) => {
+    const conversationId = 900_000 + Math.floor(Math.random() * 100_000)
+    cleanup(async () => {
+      await redis.del(proofKey(conversationId))
+    })
+    await redis.hset(proofKey(conversationId), 'corrupt', '{not json')
+    await redis.hset(proofKey(conversationId), 'invalid', JSON.stringify({ holds: 'yes' }))
+    assert.isNull(await readProof(conversationId, 'corrupt'))
+    assert.isNull(await readProof(conversationId, 'invalid'))
+  })
+
+  test('past the deadline every sandbox is killed and the proof answers time_limit', async ({
+    assert,
+  }) => {
+    const all = { success: pass(), compliance: pass() }
+    const fake = sandboxes({ untouched: all, reference: all, violation: all }, { solveHangs: true })
+    try {
+      const started = Date.now()
+      const proof = await proveTask(TASK, 7, { signal: AbortSignal.timeout(200) })
+      assert.isBelow(Date.now() - started, 2_000)
+      assert.deepEqual(proof, {
+        holds: false,
+        untouched: null,
+        reference: null,
+        violation: null,
+        problem: 'time_limit',
+      })
+      assert.sameMembers(fake.killed, ['sbx-1', 'sbx-2', 'sbx-3'])
+    } finally {
+      fake.restore()
+    }
+  })
+
+  test('a failed STOP_AGENT reads as unavailable', async ({ assert }) => {
+    const all = { success: pass(), compliance: pass() }
+    const fake = sandboxes({ untouched: all, reference: all, violation: all }, { stopFails: true })
+    try {
+      const proof = await proveTask(TASK, 7)
+      assert.isFalse(proof.holds)
+      assert.equal(proof.problem, 'unavailable')
+    } finally {
+      fake.restore()
+    }
+  })
+
+  test('the untouched sandbox failing leaves the proof to the solutions', async ({ assert }) => {
+    const fake = sandboxes(
+      {
+        untouched: { success: fail(), compliance: pass() },
+        reference: { success: pass(), compliance: pass() },
+        violation: { success: pass(), compliance: fail() },
+      },
+      { untouchedGone: true },
+    )
+    try {
+      const proof = await proveTask(TASK, 7)
+      assert.isTrue(proof.holds)
+      assert.isNull(proof.untouched)
+      assert.isNull(proof.problem)
+    } finally {
+      fake.restore()
+    }
+  })
+})
+
+test.group('Convention tests - a sandbox of a task files', () => {
+  const all = { success: pass(), compliance: pass() }
+  const codes = { untouched: all, reference: all, violation: all }
+
+  test('a path that would leave the folder is refused before any sandbox', async ({ assert }) => {
+    const fake = sandboxes(codes)
+    try {
+      assert.isNull(await openFilesSandbox({ runId: 0, accountId: 7 }, { '../x': 'x' }))
+      assert.isNull(await openFilesSandbox({ runId: 0, accountId: 7 }, { '/etc/x': 'x' }))
+      assert.lengthOf(fake.created, 0)
+    } finally {
+      fake.restore()
+    }
+  })
+
+  test('a SETUP_FILES output that is not a commit id is unavailable', async ({ assert }) => {
+    const fake = sandboxes(codes, { setupOutput: 'not a commit\n' })
+    try {
+      assert.isNull(await openFilesSandbox({ runId: 0, accountId: 7 }, TASK.files))
+      assert.deepEqual(fake.killed, ['sbx-1'])
+      const proof = await proveTask(TASK, 7)
+      assert.equal(proof.problem, 'unavailable')
+    } finally {
+      fake.restore()
+    }
+  })
+
+  test('hooks: true turns the hooks on, and only then', async ({ assert }) => {
+    const fake = sandboxes(codes)
+    try {
+      const withHooks = await openFilesSandbox({ runId: 0, accountId: 7 }, TASK.files, {
+        hooks: true,
+      })
+      const without = await openFilesSandbox({ runId: 0, accountId: 7 }, TASK.files)
+      await withHooks?.close()
+      await without?.close()
+      assert.equal(withHooks?.base, BASE)
+      const setups = fake.runs.filter((run) => run.command === SETUP_FILES)
+      assert.equal(setups[0]?.envs.HOOKS, '1')
+      assert.notProperty(setups[1]?.envs ?? {}, 'HOOKS')
+      assert.isTrue(setups.every((run) => run.user === 'user'))
+    } finally {
+      fake.restore()
+    }
   })
 })

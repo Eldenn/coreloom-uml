@@ -1,8 +1,21 @@
 import redis from '@adonisjs/redis/services/main'
-import type { TaskProof } from '#app/convention-evals/services/task-proof'
+import { Verdict } from '@coreloom-uml/catalog/evals'
+import { z } from 'zod'
+import { ProofProblem, type TaskProof } from '#app/convention-evals/services/task-proof'
 
 /** How long a conversation's proofs stay readable after the last one was written. */
 export const PROOF_TTL_MS = 6 * 60 * 60 * 1000
+
+const verdict = z.enum(Object.values(Verdict))
+const gradeSchema = z.object({ verdict, reason: z.string() })
+const gradesSchema = z.object({ success: gradeSchema, compliance: gradeSchema }).nullable()
+const taskProofSchema = z.object({
+  holds: z.boolean(),
+  untouched: verdict.nullable(),
+  reference: gradesSchema,
+  violation: gradesSchema,
+  problem: z.enum(Object.values(ProofProblem)).nullable(),
+})
 
 /** One hash per conversation: a task's fingerprint to its proof. */
 export function proofKey(conversationId: number): string {
@@ -23,11 +36,17 @@ export async function recordProof(
     .exec()
 }
 
-/** The proof of the task with this fingerprint in the conversation; null when none or expired. */
+/** The proof of the task with this fingerprint in the conversation; null when none, expired or unreadable. */
 export async function readProof(
   conversationId: number,
   fingerprint: string,
 ): Promise<TaskProof | null> {
   const stored = await redis.hget(proofKey(conversationId), fingerprint)
-  return stored ? (JSON.parse(stored) as TaskProof) : null
+  if (!stored) return null
+  try {
+    const parsed = taskProofSchema.safeParse(JSON.parse(stored))
+    return parsed.success ? parsed.data : null
+  } catch {
+    return null
+  }
 }

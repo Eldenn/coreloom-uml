@@ -8,7 +8,10 @@ import {
   Verdict,
 } from '@coreloom-uml/catalog/evals'
 import { z } from 'zod'
-import { CONVENTION_EVAL_LIMITS } from '#app/convention-evals/constants/convention-evals'
+import {
+  CONVENTION_EVAL_LIMITS,
+  PROOF_LIMITS,
+} from '#app/convention-evals/constants/convention-evals'
 import { EVAL_SANDBOX_PATHS } from '#app/convention-evals/constants/eval-sandbox'
 import {
   BASE_ENVS,
@@ -21,25 +24,29 @@ import { SecretFilter } from '#app/convention-evals/services/output-filter'
 import { openFilesSandbox, scriptGrade } from '#app/convention-evals/services/trial-sandbox'
 
 export const ProofProblem = {
-  /** A sandbox could not be opened or set up. */
+  /** A sandbox could not be opened, set up or handed to the graders. */
   Unavailable: 'unavailable',
   /** A grader gave no verdict (a timeout, an exit code it may not answer, no answer at all). */
   GradingFailed: 'grading_failed',
   /** A reason held a secret: every output is dropped. */
   Leaked: 'leaked',
+  /** The whole proof passed `PROOF_LIMITS.totalMs`: the solutions or graders must be faster. */
+  TimeLimit: 'time_limit',
 } as const
+export type ProofProblem = (typeof ProofProblem)[keyof typeof ProofProblem]
 
 /**
  * Whether a generated task tells its two solutions apart: the reference passes both graders, the
  * violation passes `success` and fails `compliance`. `untouched` is `compliance` on the workspace
- * as given. `problem` is a `ProofProblem`, or null when every grader answered.
+ * as given: informational only, null when its sandbox failed, and never part of `holds` or
+ * `problem`, which are about the reference and the violation alone.
  */
 export type TaskProof = {
   holds: boolean
   untouched: Verdict | null
   reference: TrialGrades | null
   violation: TrialGrades | null
-  problem: string | null
+  problem: ProofProblem | null
 }
 
 /** A grader may rewrite the codes the root-written line carries: read as untrusted. */
@@ -49,8 +56,8 @@ const graderSchema = z.object({
 })
 const scriptGradesSchema = z.object({ success: graderSchema, compliance: graderSchema })
 
-/** One sandbox's answer: null when it could not be opened, `grades` null when a grader failed. */
-type Graded = { grades: TrialGrades | null } | null
+/** One sandbox's answer: both verdicts, or why there are none. */
+type Graded = TrialGrades | typeof ProofProblem.Unavailable | typeof ProofProblem.GradingFailed
 
 /** The graders' tarball (`success.sh`, `compliance.sh`), packed without git. */
 async function packScripts(task: GeneratedTask): Promise<Buffer> {
@@ -81,19 +88,29 @@ function readGrades(text: string): TrialGrades | null {
 
 /**
  * One fresh sandbox of the task's files: the solution runs as the user (none for the untouched
- * workspace), whatever it left is stopped, then both graders run as root. Killed in a `finally`.
+ * workspace), whatever it left is stopped, then both graders run as root. Its `close` goes to
+ * `kills` as soon as it opens, so the deadline can kill it mid-run; killed in a `finally` too.
  */
 async function gradeSolution(
   task: GeneratedTask,
   accountId: number,
   scripts: Buffer,
   solution: string | null,
+  deadline: AbortSignal,
+  kills: (() => Promise<void>)[],
 ): Promise<Graded> {
   // A proof belongs to no run: the sweep finds its sandbox by purpose, not by run.
   const opened = await openFilesSandbox({ runId: 0, accountId }, task.files)
-  if (!opened) return null
-  const { sandbox, base, close } = opened
+  if (!opened) return ProofProblem.Unavailable
+  const { sandbox, base } = opened
+  let closing: Promise<void> | null = null
+  const close = () => {
+    closing ??= opened.close()
+    return closing
+  }
+  kills.push(close)
   try {
+    if (deadline.aborted) return ProofProblem.Unavailable
     if (solution !== null) {
       // The solution's own exit code says nothing: the graders judge what it left.
       await sandbox.run(
@@ -106,63 +123,92 @@ async function gradeSolution(
         {},
         { user: 'root', timeoutMs: CONVENTION_EVAL_LIMITS.sandboxAdminMs },
       )
-      if (stopped.exitCode !== 0) return { grades: null }
+      if (stopped.exitCode !== 0) return ProofProblem.Unavailable
     }
     if (!(await sandbox.upload(EVAL_SANDBOX_PATHS.scriptArchive, scripts, 'root'))) {
-      return { grades: null }
+      return ProofProblem.Unavailable
     }
     const graded = await sandbox.run(
       GRADE_SCRIPTS,
       { ...BASE_ENVS, BASE_COMMIT: base },
       { user: 'root', timeoutMs: (2 * CONVENTION_EVAL_LIMITS.gradeSeconds + 30) * 1000 },
     )
-    return { grades: graded.exitCode === 0 ? readGrades(graded.output) : null }
+    return (graded.exitCode === 0 ? readGrades(graded.output) : null) ?? ProofProblem.GradingFailed
   } finally {
     await close()
   }
 }
 
-const reasons = (graded: Graded) =>
-  graded?.grades ? [graded.grades.success.reason, graded.grades.compliance.reason] : []
+const grades = (graded: Graded): TrialGrades | null => (typeof graded === 'string' ? null : graded)
 
 const is = (grade: Grade | undefined, verdict: Verdict) => grade?.verdict === verdict
 
+const failed = (problem: ProofProblem): TaskProof => ({
+  holds: false,
+  untouched: null,
+  reference: null,
+  violation: null,
+  problem,
+})
+
 /**
  * Proves a generated task in three sandboxes of its files, run at once so the proof takes about
- * one sandbox's time: the untouched workspace, the reference solution, the violation.
+ * one sandbox's time: the untouched workspace, the reference solution, the violation. Past
+ * `PROOF_LIMITS.totalMs` (or when `signal` aborts), every sandbox opened is killed at once and the
+ * proof answers `time_limit`. A sandbox still being set up then is killed when its setup answers.
  */
-export async function proveTask(task: GeneratedTask, accountId: number): Promise<TaskProof> {
+export async function proveTask(
+  task: GeneratedTask,
+  accountId: number,
+  options: { signal?: AbortSignal } = {},
+): Promise<TaskProof> {
+  const timeout = AbortSignal.timeout(PROOF_LIMITS.totalMs)
+  const deadline = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout
   const scripts = await packScripts(task)
-  const [untouched, reference, violation] = await Promise.all(
+  const kills: (() => Promise<void>)[] = []
+  const work = Promise.all(
     [null, task.reference, task.violation].map((solution) =>
-      gradeSolution(task, accountId, scripts, solution).catch((): Graded => null),
+      gradeSolution(task, accountId, scripts, solution, deadline, kills).catch(
+        (): Graded => ProofProblem.Unavailable,
+      ),
     ),
   )
+  let onAbort = () => {}
+  const expired = new Promise<null>((resolve) => {
+    onAbort = () => resolve(null)
+    if (deadline.aborted) onAbort()
+    else deadline.addEventListener('abort', onAbort, { once: true })
+  })
+  const answered = await Promise.race([work, expired])
+  deadline.removeEventListener('abort', onAbort)
+  if (!answered) {
+    await Promise.all(kills.map((kill) => kill()))
+    // The runs in flight settle on their own (each caught above); nothing waits for them.
+    return failed(ProofProblem.TimeLimit)
+  }
+  const [untouched, reference, violation] = answered.map(grades)
   const filter = new SecretFilter([])
-  if ([untouched, reference, violation].flatMap(reasons).some((text) => filter.leaks(text))) {
-    return {
-      holds: false,
-      untouched: null,
-      reference: null,
-      violation: null,
-      problem: ProofProblem.Leaked,
-    }
-  }
-  const proof = {
-    untouched: untouched?.grades?.compliance.verdict ?? null,
-    reference: reference?.grades ?? null,
-    violation: violation?.grades ?? null,
-  }
-  const problem =
-    !untouched || !reference || !violation
+  const reasons = [untouched, reference, violation].flatMap((graded) =>
+    graded ? [graded.success.reason, graded.compliance.reason] : [],
+  )
+  if (reasons.some((text) => filter.leaks(text))) return failed(ProofProblem.Leaked)
+  const [, referenceRun, violationRun] = answered
+  const problem: ProofProblem | null =
+    referenceRun === ProofProblem.Unavailable || violationRun === ProofProblem.Unavailable
       ? ProofProblem.Unavailable
-      : !proof.reference || !proof.violation
+      : !reference || !violation
         ? ProofProblem.GradingFailed
         : null
   const holds =
-    is(proof.reference?.success, Verdict.Pass) &&
-    is(proof.reference?.compliance, Verdict.Pass) &&
-    is(proof.violation?.success, Verdict.Pass) &&
-    is(proof.violation?.compliance, Verdict.Fail)
-  return { holds, ...proof, problem }
+    is(reference?.success, Verdict.Pass) &&
+    is(reference?.compliance, Verdict.Pass) &&
+    is(violation?.success, Verdict.Pass) &&
+    is(violation?.compliance, Verdict.Fail)
+  return {
+    holds,
+    untouched: untouched?.compliance.verdict ?? null,
+    reference,
+    violation,
+    problem,
+  }
 }

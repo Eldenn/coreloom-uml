@@ -47,7 +47,10 @@ export class FakeEvalSandboxes {
         command: string,
         envs: Record<string, string>,
         sandboxId: string,
-      ) => { exitCode: number; output: string } | undefined
+      ) =>
+        | { exitCode: number; output: string }
+        | Promise<{ exitCode: number; output: string }>
+        | undefined
     } = {},
   ) {}
 
@@ -108,7 +111,7 @@ export class FakeEvalSandboxes {
       sandboxId,
       run: async (command, envs, runOptions = {}) => {
         this.runs.push({ command, envs, user: runOptions.user ?? 'user' })
-        const answered = this.options.answer?.(command, envs, sandboxId)
+        const answered = await this.options.answer?.(command, envs, sandboxId)
         if (answered) return answered
         if (command === SETUP || command === STOP_AGENT || command === DENY_SUDO) {
           return { exitCode: 0, output: '' }

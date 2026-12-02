@@ -164,6 +164,12 @@ export const EVAL_SWEEP_SCHEDULE = {
   maxAgeMs: 50 * 60_000,
 } as const
 
+/**
+ * A generated task's proof runs inside a chat request (`RESEARCH_REQUEST_BUDGET_MS`): past
+ * `totalMs`, every proof sandbox is killed and the proof answers `time_limit`.
+ */
+export const PROOF_LIMITS = { totalMs: 60_000 } as const
+
 /** The bounds of the cap the admin sets for the instance, in US dollars. */
 export const CONVENTION_EVAL_CAP_USD = { min: 1, max: 100 } as const
 
