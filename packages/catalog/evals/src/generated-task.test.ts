@@ -49,6 +49,43 @@ describe('generatedTaskSchema', () => {
     expect(accepts(withFiles({ 'docs/AGENTS.md': 'x', '.gitignore': 'x' }))).toBe(true)
   })
 
+  const refused = (paths: string[]) => {
+    for (const path of paths) expect(accepts(withFiles({ [path]: 'x' })), path).toBe(false)
+  }
+
+  it('refuses a file where a convention folder goes (an ancestor of a reserved path)', () => {
+    refused(['.claude', '.codex', '.github', '.git'])
+  })
+
+  it('refuses a path under a reserved file', () => {
+    refused(['AGENTS.md/x', '.claude/settings.json/x', '.dependency-cruiser.cjs/x'])
+  })
+
+  it('refuses a trailing slash', () => {
+    refused(['a/', 'src/a/'])
+  })
+
+  it('refuses a path holding a NUL or control character', () => {
+    refused(['a\0b', 'a\nb', 'a\x1fb', '\tx'])
+  })
+
+  it('refuses the paths files rendered only for a held rule take', () => {
+    refused([
+      '.github/workflows/agent-conventions.yml',
+      '.github/workflows/other.yml',
+      '.devcontainer/devcontainer.json',
+      '.dependency-cruiser.cjs',
+      '.gemini/settings.json',
+      '.codex/config.toml',
+      '.claude/agents/reviewer.md',
+      '.codex/agents/reviewer.toml',
+      '.agents/roles/reviewer.md',
+      '.agents/skills/x/SKILL.md',
+      '.github/skills/x/SKILL.md',
+    ])
+    expect(accepts(withFiles({ '.github/ISSUE_TEMPLATE.md': 'x', '.prettierrc': 'x' }))).toBe(true)
+  })
+
   it('refuses more than 20 files, a file over 20_000 bytes, a task over 100_000 bytes', () => {
     const many = (count: number, size: number) =>
       Object.fromEntries(Array.from({ length: count }, (_, i) => [`f${i}.txt`, 'x'.repeat(size)]))
