@@ -86,11 +86,17 @@ export function useEvalRun(configId: number, runId: number | null) {
   })
 }
 
-/** Starts a test with the provider this browser keeps: its kind and model, never a key. */
+/**
+ * Starts a test with the provider this browser keeps: its kind and model, never a key; with
+ * `taskIds`, the assistant's kept tasks it runs too (a run started again from its report).
+ */
 export function useStartEval(configId: number) {
   return useMutation({
-    mutationFn: (provider: StoredProvider) =>
-      client.api.agentConfigs.evals.store({ params: { id: configId }, body: callBody(provider) }),
+    mutationFn: ({ provider, taskIds }: { provider: StoredProvider; taskIds: number[] }) =>
+      client.api.agentConfigs.evals.store({
+        params: { id: configId },
+        body: { ...callBody(provider), ...(taskIds.length > 0 ? { taskIds } : {}) },
+      }),
     onSuccess: () => {
       jobLaunched()
       return queryClient.invalidateQueries({ queryKey: conventionEvalKeys.runs(configId) })

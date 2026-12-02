@@ -52,32 +52,67 @@ const isNotFound = (error: unknown) => error instanceof TuyauError && error.stat
 const HEADING_CLASS =
   'm-0 text-[15px] font-semibold outline-none focus-visible:ring-[3px] focus-visible:ring-ring'
 
-/** The section, or nothing while the flag is off. */
-export function AgentConfigEvals({ configId, packs }: { configId: number; packs: RulePack[] }) {
+/**
+ * The section, or nothing while the flag is off. `run` is a run to show at once (a link of the
+ * assistant's card, `?run=<id>`).
+ */
+export function AgentConfigEvals({
+  configId,
+  packs,
+  run,
+}: {
+  configId: number
+  packs: RulePack[]
+  run?: number
+}) {
   const enabled = useFeature('convention-evals')
   if (!enabled) return null
-  return <EvalsSection configId={configId} packs={packs} />
+  return <EvalsSection configId={configId} packs={packs} run={run} />
 }
 
-function EvalsSection({ configId, packs }: { configId: number; packs: RulePack[] }) {
+/** Whether a test can start now: the same plan the plan block reads (one query). */
+function useCanStart(configId: number, running: boolean): boolean {
+  const provider = useStoredProvider()
+  const plan = useEvalPlan(configId, provider)
+  return evalBlocker(provider, plan.data ?? null, plan.isError, running) === null
+}
+
+function EvalsSection({
+  configId,
+  packs,
+  run,
+}: {
+  configId: number
+  packs: RulePack[]
+  run?: number
+}) {
   const t = useT().evals
   const [page, setPage] = React.useState(1)
   // `undefined` until the owner opens or closes a run: the run still going, if any, shows then.
-  const [picked, setPicked] = React.useState<number | null | undefined>(undefined)
+  const [picked, setPicked] = React.useState<number | null | undefined>(run)
   // The run whose heading takes the focus: one the owner opened or started, never one shown alone.
-  const [focusRun, setFocusRun] = React.useState<number | null>(null)
+  const [focusRun, setFocusRun] = React.useState<number | null>(run ?? null)
+  // A link followed while the page is open shows its run too.
+  const [linked, setLinked] = React.useState(run)
+  // The kept tasks of a run the owner asked to run again, while the confirmation is open.
+  const [rerun, setRerun] = React.useState<number[] | null>(null)
   const runs = useEvalRuns(configId, page)
   const going = activeRunId(runs.data?.data ?? [])
+  const open = (id: number) => {
+    setPicked(id)
+    setFocusRun(id)
+  }
+  if (run !== linked) {
+    setLinked(run)
+    if (run !== undefined) open(run)
+  }
   // A run started before a reload comes back once, and stays shown when it ends.
   if (picked === undefined && going !== null) setPicked(going)
   const runId = picked ?? null
   const shown = useEvalRun(configId, runId)
   const running = going !== null || (shown.data !== undefined && isRunActive(shown.data.run.status))
+  const canStart = useCanStart(configId, running)
   const historyRef = React.useRef<HTMLHeadingElement>(null)
-  const open = (id: number) => {
-    setPicked(id)
-    setFocusRun(id)
-  }
 
   // The server cannot run tests (no sandbox service): the section stays hidden.
   if (runs.isError && isNotFound(runs.error)) return null
@@ -91,7 +126,16 @@ function EvalsSection({ configId, packs }: { configId: number; packs: RulePack[]
         <CardDescription>{t.intro}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
-        <EvalPlanBlock configId={configId} packs={packs} running={running} onStarted={open} />
+        <EvalPlanBlock
+          configId={configId}
+          packs={packs}
+          running={running}
+          onStarted={open}
+          rerun={rerun}
+          onRerunClosed={() => {
+            setRerun(null)
+          }}
+        />
         {runId !== null && (
           <EvalRunView
             configId={configId}
@@ -102,6 +146,8 @@ function EvalsSection({ configId, packs }: { configId: number; packs: RulePack[]
               setPicked(null)
               historyRef.current?.focus()
             }}
+            onOpenRun={open}
+            onRunAgain={canStart ? setRerun : undefined}
           />
         )}
         <section className="flex flex-col gap-3" aria-labelledby="convention-evals-history">
@@ -173,17 +219,25 @@ function BlockerNotice({
   )
 }
 
+/** A run's kept tasks to start again (its report's button), and the end of that confirmation. */
+interface Rerun {
+  rerun: number[] | null
+  onRerunClosed: () => void
+}
+
 function EvalPlanBlock({
   configId,
   packs,
   running,
   onStarted,
+  rerun,
+  onRerunClosed,
 }: {
   configId: number
   packs: RulePack[]
   running: boolean
   onStarted: (runId: number) => void
-}) {
+} & Rerun) {
   const t = useT().evals
   const provider = useStoredProvider()
   const plan = useEvalPlan(configId, provider)
@@ -214,11 +268,16 @@ function EvalPlanBlock({
       plan={plan.data}
       blocker={evalBlocker(provider, plan.data ?? null, plan.isError, running)}
       onStarted={onStarted}
+      rerun={rerun}
+      onRerunClosed={onRerunClosed}
     />
   )
 }
 
-/** The plan as it stands: what would run, why it cannot, and the button that starts it. */
+/**
+ * The plan as it stands: what would run, why it cannot, and the button that starts it. A run
+ * started again from its report goes through the same confirmation, with its kept tasks.
+ */
 function PlanReady({
   configId,
   packs,
@@ -226,6 +285,8 @@ function PlanReady({
   plan,
   blocker,
   onStarted,
+  rerun,
+  onRerunClosed,
 }: {
   configId: number
   packs: RulePack[]
@@ -233,7 +294,7 @@ function PlanReady({
   plan: EvalPlan | undefined
   blocker: EvalBlocker | null
   onStarted: (runId: number) => void
-}) {
+} & Rerun) {
   const t = useT().evals
   const [confirming, setConfirming] = React.useState(false)
   const blockerId = React.useId()
@@ -260,10 +321,14 @@ function PlanReady({
       {ready && (
         <ConfirmStart
           configId={configId}
-          open={confirming}
-          onOpenChange={setConfirming}
+          open={confirming || rerun !== null}
+          onOpenChange={(next) => {
+            setConfirming(next)
+            if (!next) onRerunClosed()
+          }}
           plan={ready.plan}
           provider={ready.provider}
+          taskIds={rerun ?? []}
           onStarted={onStarted}
         />
       )}
@@ -366,6 +431,7 @@ function ConfirmStart({
   onOpenChange,
   plan,
   provider,
+  taskIds,
   onStarted,
 }: {
   configId: number
@@ -373,15 +439,18 @@ function ConfirmStart({
   onOpenChange: (open: boolean) => void
   plan: EvalPlan
   provider: StoredProvider
+  /** The assistant's kept tasks it runs too: the plan's estimate leaves them out. */
+  taskIds: number[]
   onStarted: (runId: number) => void
 }) {
   const t = useT().evals
   const format = useEvalFormat()
   const start = useStartEval(configId)
   const range = costRange(t, format.usd, plan)
-  const cost = range
-    ? t.confirmCost(range, format.usd(plan.capUsd))
-    : t.confirmTokens(format.integer(plan.maxTokens))
+  let cost = t.confirmTokens(format.integer(plan.maxTokens))
+  // The estimate leaves the assistant's tasks out: with them, only the cap is said.
+  if (range && taskIds.length > 0) cost = t.confirmCap(format.usd(plan.capUsd))
+  else if (range) cost = t.confirmCost(range, format.usd(plan.capUsd))
 
   return (
     <AlertDialog
@@ -419,14 +488,17 @@ function ConfirmStart({
             onClick={(event) => {
               // The dialog stays open until the API answers, to say why it refused.
               event.preventDefault()
-              start.mutate(provider, {
-                onSuccess: ({ runId }) => {
-                  toast.success(t.started)
-                  onOpenChange(false)
-                  start.reset()
-                  onStarted(runId)
+              start.mutate(
+                { provider, taskIds },
+                {
+                  onSuccess: ({ runId }) => {
+                    toast.success(t.started)
+                    onOpenChange(false)
+                    start.reset()
+                    onStarted(runId)
+                  },
                 },
-              })
+              )
             }}
           >
             {start.isPending && <Spinner />}

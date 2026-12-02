@@ -43,6 +43,7 @@ export function AgentConfigSummary({
   config,
   impact,
   packs,
+  run,
   onBrowse,
   onShowGeneration,
   onDeleted,
@@ -51,6 +52,8 @@ export function AgentConfigSummary({
   config: AgentConfig
   impact: AgentImpact
   packs: RulePack[]
+  /** A convention test to show at once. */
+  run?: number
   /** Opens the catalog of ready-made rules, on one group when its slot is given. */
   onBrowse: (slot?: string) => void
   onShowGeneration: (id: number) => void
@@ -69,7 +72,7 @@ export function AgentConfigSummary({
       <AgentConfigRules configId={configId} config={config} packs={packs} onBrowse={onBrowse} />
       {roles && <AgentConfigRoles configId={configId} config={config} />}
       <AgentConfigSkills configId={configId} config={config} />
-      <AgentConfigEvals configId={configId} packs={packs} />
+      <AgentConfigEvals configId={configId} packs={packs} run={run} />
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <NotesCard configId={configId} config={config} />
         <TargetsCard configId={configId} config={config} />

@@ -10,6 +10,7 @@ import {
   useEvalFormat,
   useRuleTitle,
 } from '@/agent-configs/eval-format'
+import { EvalReport } from '@/agent-configs/eval-report'
 import { RunStatus } from '@/agent-configs/eval-run-status'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -116,6 +117,8 @@ export function EvalRunView({
   packs,
   takeFocus,
   onClose,
+  onOpenRun,
+  onRunAgain,
 }: {
   configId: number
   runId: number
@@ -123,6 +126,9 @@ export function EvalRunView({
   /** The owner opened or started this run: its heading takes the focus once it shows. */
   takeFocus: boolean
   onClose: () => void
+  onOpenRun: (runId: number) => void
+  /** Runs this run's tasks again; absent while a test cannot start. */
+  onRunAgain?: (taskIds: number[]) => void
 }) {
   const t = useT().evals
   const format = useEvalFormat()
@@ -188,6 +194,12 @@ export function EvalRunView({
       <RunEnding run={run} />
       <DescriptionList layout="grid" columns={2} items={runFacts(t, format, run, durationMs)} />
       <RunResults trials={trials} packs={packs} />
+      <EvalReport
+        report={detail.data.report}
+        packs={packs}
+        onOpenRun={onOpenRun}
+        onRunAgain={active ? undefined : onRunAgain}
+      />
     </section>
   )
 }

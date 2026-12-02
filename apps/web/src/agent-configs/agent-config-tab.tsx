@@ -17,6 +17,8 @@ export interface AgentConfigView {
   /** In the catalog: the slot of the group to land on. */
   group?: string
   generation?: number
+  /** A convention test to show in the summary. */
+  run?: number
 }
 
 function LoadFailed({ onRetry }: { onRetry: () => void }) {
@@ -85,6 +87,7 @@ export function AgentConfigTab({
       config={config.data.config}
       impact={config.data.impact}
       packs={packs.data}
+      run={view.run}
       onBrowse={(group) => {
         onViewChange({ step: 'rules', group })
       }}

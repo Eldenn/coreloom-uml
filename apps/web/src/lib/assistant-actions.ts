@@ -1,6 +1,7 @@
 // Pure helpers of the actions the assistant proposes on the account's work (a project, an
 // architecture, agent conventions, code maps and reviews): what a card shows of one and what accepting it changes. Kept
 // free of the API client so they run in Node tests.
+import { z } from 'zod'
 
 /** What a card reads of an action: its name, the input the model gave, the target's name. */
 export interface ProposedAction {
@@ -72,6 +73,9 @@ export type ActionRowLabel =
   | 'skillRemoved'
   | 'sources'
   | 'keptFrom'
+  | 'provider'
+  | 'task'
+  | 'tasks'
 
 /**
  * One line of a card; with `from`, the value replaces it. A list is one text, comma-separated;
@@ -420,6 +424,25 @@ const ROWS: Record<
     { label: 'replaces', value: subject },
     ...decisionRows(input),
   ],
+  // The tasks, the run and its cost are shown apart (`conventionPlan`): files and scripts.
+  plan_convention_test: (input, subject) => [
+    { label: 'in', value: subject },
+    { label: 'provider', value: providerText(input.provider) },
+  ],
+  // Left out, every active task runs.
+  rerun_convention_test: (input, subject) => [
+    { label: 'in', value: subject },
+    { label: 'tasks', value: idList(input.taskIds) ?? '', given: true },
+    { label: 'provider', value: providerText(input.provider) },
+  ],
+  retire_convention_task: (_input, subject) => [{ label: 'task', value: subject }],
+}
+
+/** A provider as `kind · model`, as the server kept it; nothing when it did not. */
+function providerText(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null) return undefined
+  const { kind, model } = value as { kind?: unknown; model?: unknown }
+  return typeof kind === 'string' && typeof model === 'string' ? `${kind} · ${model}` : undefined
 }
 
 /** Whether a row is shown: a text, or an empty one the input names. */
@@ -474,6 +497,9 @@ const DOMAINS: Record<string, ActionDomain> = {
   add_requirement: 'design',
   add_decision: 'design',
   supersede_decision: 'design',
+  plan_convention_test: 'agent-config',
+  rerun_convention_test: 'agent-config',
+  retire_convention_task: 'agent-config',
 }
 
 /** What accepting an action changes, so its lists and pages are read again; `null` when unknown. */
@@ -509,4 +535,141 @@ export function actionImpact(
     const count = impact?.[kind] ?? 0
     return count > 0 ? [{ kind, count }] : []
   })
+}
+
+const grade = z.object({ verdict: z.string(), reason: z.string() })
+const grades = z.object({ success: grade, compliance: grade }).nullable()
+const proofSchema = z.object({
+  holds: z.boolean(),
+  untouched: z.string().nullable(),
+  reference: grades,
+  violation: grades,
+  problem: z.string().nullable(),
+})
+const planTaskSchema = z.object({
+  id: z.string(),
+  rule: z.union([
+    z.object({ kind: z.literal('ready'), slot: z.string(), rule: z.string() }),
+    z.object({ kind: z.literal('own'), ruleId: z.number() }),
+  ]),
+  instruction: z.string(),
+  files: z.record(z.string(), z.string()),
+  success: z.string(),
+  compliance: z.string(),
+  reference: z.string(),
+  violation: z.string(),
+})
+const planSchema = z.object({
+  tasks: z.array(planTaskSchema).catch([]),
+  provider: z.object({ kind: z.string(), model: z.string() }).nullable().catch(null),
+  shown: z
+    .object({
+      trials: z.number(),
+      estimate: z.object({ lowUsd: z.number(), highUsd: z.number() }).nullable(),
+      capUsd: z.number(),
+      maxTokens: z.number(),
+      proofs: z.record(z.string(), proofSchema),
+      kept: z.array(
+        z.object({
+          id: z.number(),
+          slug: z.string(),
+          rule: z.object({ slot: z.string(), rule: z.string() }),
+          instruction: z.string(),
+          proof: proofSchema.nullable(),
+        }),
+      ),
+      ownRules: z.record(z.string(), z.string()),
+    })
+    .nullable()
+    .catch(null),
+})
+
+export type PlanProof = z.output<typeof proofSchema>
+
+/** A rule a task grades: a ready-made one by its slot and id, the owner's own by its text. */
+export type PlanRule =
+  { kind: 'ready'; slot: string; rule: string } | { kind: 'own'; text: string | null }
+
+export type PlanScript = 'success' | 'compliance' | 'reference' | 'violation'
+
+/** A task of a plan as its card shows it: everything that runs, nothing cut. */
+export interface PlanTask {
+  id: string
+  rule: PlanRule
+  instruction: string
+  files: { path: string; content: string }[]
+  scripts: Record<PlanScript, string>
+  proof: PlanProof | null
+}
+
+/** A kept task the plan runs again, with the proof it was kept with. */
+export interface KeptPlanTask {
+  id: number
+  slug: string
+  rule: PlanRule
+  instruction: string
+  proof: PlanProof | null
+}
+
+export interface ConventionPlan {
+  provider: { kind: string; model: string } | null
+  /** Null for a card proposed before the server kept these. */
+  run: {
+    trials: number
+    estimate: { lowUsd: number; highUsd: number } | null
+    capUsd: number
+    maxTokens: number
+  } | null
+  tasks: PlanTask[]
+  kept: KeptPlanTask[]
+}
+
+/** A rule as a trial names it (`own` and its id for an own rule), named for the card. */
+export function namedRule(slot: string, rule: string, ownRules: Record<string, string>): PlanRule {
+  return slot === 'own'
+    ? { kind: 'own', text: Object.hasOwn(ownRules, rule) ? ownRules[rule] : null }
+    : { kind: 'ready', slot, rule }
+}
+
+/**
+ * What a `plan_convention_test` card shows: the provider, the run's size and cost, each new task
+ * in full with its proof, and the kept tasks with theirs. What does not read is left out.
+ */
+export function conventionPlan(input: Record<string, unknown>): ConventionPlan {
+  const parsed = planSchema.safeParse(input)
+  if (!parsed.success) return { provider: null, run: null, tasks: [], kept: [] }
+  const { tasks, provider, shown } = parsed.data
+  const ownRules = shown?.ownRules ?? {}
+  return {
+    provider,
+    run: shown && {
+      trials: shown.trials,
+      estimate: shown.estimate,
+      capUsd: shown.capUsd,
+      maxTokens: shown.maxTokens,
+    },
+    tasks: tasks.map((task) => ({
+      id: task.id,
+      rule:
+        task.rule.kind === 'ready'
+          ? task.rule
+          : namedRule('own', String(task.rule.ruleId), ownRules),
+      instruction: task.instruction,
+      files: Object.entries(task.files).map(([path, content]) => ({ path, content })),
+      scripts: {
+        success: task.success,
+        compliance: task.compliance,
+        reference: task.reference,
+        violation: task.violation,
+      },
+      proof: shown && Object.hasOwn(shown.proofs, task.id) ? shown.proofs[task.id] : null,
+    })),
+    kept: (shown?.kept ?? []).map((task) => ({
+      id: task.id,
+      slug: task.slug,
+      rule: namedRule(task.rule.slot, task.rule.rule, ownRules),
+      instruction: task.instruction,
+      proof: task.proof,
+    })),
+  }
 }

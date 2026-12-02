@@ -27,6 +27,13 @@ export function useEvalFormat() {
           maximumFractionDigits: 2,
         }),
       integer: (value: number) => formatValue(value, locale, { format: 'integer' }),
+      // A change of rate (from 0 to 1) as signed points: "+67 %", "0 %".
+      change: (value: number) =>
+        new Intl.NumberFormat(locale, {
+          style: 'percent',
+          signDisplay: 'exceptZero',
+          maximumFractionDigits: 0,
+        }).format(value),
       // A plain date (`YYYY-MM-DD`) is read as UTC: written in UTC, it stays the same day.
       day: (date: string) =>
         new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(
