@@ -288,6 +288,7 @@ export default class AssistantMessagesController {
           read,
           repository,
           web: { searches: 0 },
+          provider: { kind: provider.kind, model: provider.model },
         })
       ).filter((tool) => tool.kind === AssistantToolKind.Read && tool.name !== SEARCH_WEB)
       // The project is what its code, maps and repository are read from.
@@ -412,7 +413,7 @@ export default class AssistantMessagesController {
       user,
       conversation,
       model: built.model,
-      providerKind: provider.kind,
+      provider: { kind: provider.kind, model: provider.model },
       message,
       locale,
       // A brief is about its project: the page the model works from.

@@ -96,21 +96,25 @@ export async function actionTools(
       inputSchema,
       kind: action.kind,
       run: (input) =>
-        followed(name, context, async () => {
+        followed(name, context, async (shown) => {
           const problem = action.problem?.(input)
           if (problem) return problem
           const subject = await action.subject(input, user)
           if (subject === TARGET_NOT_FOUND) return NOT_FOUND_SENTENCE
           const current = await action.currentProblem(input, user)
           if (current) return current
+          // Once, here: never asked again on accept.
+          const proposal = await action.atProposal(input, user, shown)
+          if ('problem' in proposal) return proposal.problem
+          const stored = action.input.parse(proposal.input) as Record<string, unknown>
           proposals.push({
             name,
-            input: action.input.parse(input) as Record<string, unknown>,
+            input: stored,
             subject,
             status: ActionStatus.Pending,
             result: null,
             failure: null,
-            ...(await currentState(action, input, user)),
+            ...(await currentState(action, stored, user)),
           })
           return null
         }),

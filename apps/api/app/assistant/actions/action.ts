@@ -8,6 +8,7 @@ import type {
 } from '#app/assistant/constants/assistant'
 import type AssistantFile from '#app/assistant/models/assistant-file'
 import type { RepositorySession } from '#app/assistant/services/repository-session'
+import type { ProviderKind } from '#app/llm-connections/constants/llm-connections'
 import type User from '#app/users/models/user'
 
 /*
@@ -69,7 +70,12 @@ export type ActionContext = {
   repository: RepositorySession
   /** How many web searches the message ran (a count for the reply's note, never a query). */
   web: { searches: number }
+  /** The provider of the message (its kind and model, never a credential). */
+  provider: { kind: ProviderKind; model: string }
 }
+
+/** What `atProposal` says of a proposal: why not, or the input to store. */
+type AtProposal<T> = { problem: string } | { input: T }
 
 type ActionBase<S extends z.ZodType> = {
   name: string
@@ -118,6 +124,16 @@ export type WriteActionDefinition<S extends z.ZodType> = ActionBase<S> & {
   before?(input: z.output<S>, user: User): Promise<string | null>
   /** What the action takes with it (a deletion's content, a generation dropped), as it is now. */
   impact?(input: z.output<S>, user: User): Promise<ImpactCounts>
+  /**
+   * Asked once, when the model proposes the action (after `currentProblem`), never on accept: it
+   * may read the message's context (its conversation, its provider). A `problem` is told to the
+   * model and nothing is proposed; an `input` is what is stored (parsed with `input` again).
+   */
+  atProposal?(
+    input: z.output<S>,
+    user: User,
+    context: ActionContext,
+  ): Promise<AtProposal<z.output<S>>>
   /** Runs inside the transaction (`client`) that stores the action's new status. */
   apply(input: z.output<S>, user: User, client: TransactionClientContract): Promise<ActionApplied>
 }
@@ -136,6 +152,7 @@ export type AssistantAction =
       currentProblem(input: unknown, user: User): Promise<string | null>
       before(input: unknown, user: User): Promise<string | null>
       impact(input: unknown, user: User): Promise<ImpactCounts>
+      atProposal(input: unknown, user: User, context: ActionContext): Promise<AtProposal<unknown>>
       apply(input: unknown, user: User, client: TransactionClientContract): Promise<ActionApplied>
     })
 
@@ -161,6 +178,10 @@ export function writeAction<S extends z.ZodType>(
       (await definition.before?.(definition.input.parse(input), user)) ?? null,
     impact: async (input, user) =>
       (await definition.impact?.(definition.input.parse(input), user)) ?? {},
+    atProposal: async (input, user, context) => {
+      const parsed = definition.input.parse(input)
+      return (await definition.atProposal?.(parsed, user, context)) ?? { input: parsed }
+    },
     apply: (input, user, client) => definition.apply(definition.input.parse(input), user, client),
   }
 }

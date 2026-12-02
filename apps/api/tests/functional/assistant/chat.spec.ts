@@ -325,7 +325,7 @@ test.group('Assistant - messages about no architecture, streamed', (group) => {
         user,
         conversation,
         model: streaming(toolCallingModel([{ hang: true }])),
-        providerKind: 'mistral',
+        provider: { kind: 'mistral', model: 'mistral-small-latest' },
         message: chat.message,
         locale: 'en',
         page: undefined,
