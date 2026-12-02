@@ -308,16 +308,28 @@ test.group('Convention tests - the lines of a generated task', (group) => {
     })
   })
 
-  test('a script printing 5 MB is cut to 2_000 bytes', ({ assert }) => {
+  test('a script printing 5 MB is cut to the cap, its exit code kept', ({ assert }) => {
     const { base, envs } = setUp({ 'a.txt': 'a\n' })
+    // The loop goes on printing once the cap is reached: the cut must not kill it (SIGPIPE, 141).
+    const loud = 'for i in $(seq 100000); do echo xxxxxxxxxx; done; exit 0'
     const graded = grade(envs, base, {
       'success.sh': 'yes x | head -c 5000000; exit 0',
-      'compliance.sh': 'exit 0',
+      'compliance.sh': loud,
     })
     assert.equal(graded.status, 0, graded.stderr)
     const answer = JSON.parse(graded.stdout)
-    assert.equal(answer.success.output.length, 2_000)
+    assert.equal(answer.success.output.length, CONVENTION_EVAL_LIMITS.scriptOutputMaxBytes)
     assert.equal(answer.success.code, 0)
+    assert.equal(answer.compliance.output.length, CONVENTION_EVAL_LIMITS.scriptOutputMaxBytes)
+    assert.equal(answer.compliance.code, 0)
+
+    const { envs: solveEnvs } = setUp({ 'a.txt': 'a\n' })
+    const solved = bash(SOLVE, {
+      ...solveEnvs,
+      SOLUTION_SCRIPT: 'for i in $(seq 10000); do echo xxxxxxxxxx; done; exit 0',
+    })
+    assert.equal(solved.status, 0)
+    assert.equal(solved.stdout.length, CONVENTION_EVAL_LIMITS.shellOutputMaxBytes)
   })
 
   test('scriptGrade reads an exit code, never a timeout or an unknown one', ({ assert }) => {

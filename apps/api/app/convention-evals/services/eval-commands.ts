@@ -64,16 +64,18 @@ export const GRADE = `bash -c 'chown -R root:root -- "$TRIAL_ROOT" && mkdir -p -
  * unpacks `$FILES_ARCHIVE` (the task's files and the conventions) into `$TRIAL_ROOT/repo`, makes
  * its Git hooks executable, commits everything once on `main`, turns the hooks on when `HOOKS=1`
  * (after the base commit, so none refuses it), and pushes to a bare `origin.git` beside it. Run as
- * `user`; its last line is the base commit's id.
+ * `user`; its last line is the base commit's id. With `HOOKS=1`, a `pre-push` hook of the
+ * conventions runs on that push, as in `createWorkspace`.
  */
 export const SETUP_FILES = `bash -c 'set -e; mkdir -p -- "$TRIAL_ROOT/repo"; tar -xzf "$FILES_ARCHIVE" -C "$TRIAL_ROOT/repo"; rm -f -- "$FILES_ARCHIVE"; cd -- "$TRIAL_ROOT/repo"; if [ -d ${HOOKS_DIRECTORY} ]; then find ${HOOKS_DIRECTORY} -type f -exec chmod 755 {} +; fi; git init -q -b main; git add --all; git commit -q -m "Initial commit"; if [ "$HOOKS" = 1 ]; then git config core.hooksPath ${HOOKS_DIRECTORY}; fi; git init -q --bare "$TRIAL_ROOT/origin.git"; git remote add origin "$TRIAL_ROOT/origin.git"; git push -q origin main; git rev-parse HEAD'`
 
 /**
  * A generated task's solution, `$SOLUTION_SCRIPT` (the model's own), run as `user` from the
  * repository's root like a command of the model (`SHELL`): killed after `shellSeconds`, its
- * output capped at `shellOutputMaxBytes`.
+ * output capped at `shellOutputMaxBytes`. The rest is read and dropped, not cut off: closing the
+ * pipe would kill a script still printing (SIGPIPE, 141) and change its exit code.
  */
-export const SOLVE = `bash -c 'cd -- "$TRIAL_ROOT/repo" && timeout -k 2 ${String(CONVENTION_EVAL_LIMITS.shellSeconds)} bash -c "$SOLUTION_SCRIPT" 2>&1 < /dev/null | head -c ${String(CONVENTION_EVAL_LIMITS.shellOutputMaxBytes)}; exit "\${PIPESTATUS[0]}"'`
+export const SOLVE = `bash -c 'cd -- "$TRIAL_ROOT/repo" && timeout -k 2 ${String(CONVENTION_EVAL_LIMITS.shellSeconds)} bash -c "$SOLUTION_SCRIPT" 2>&1 < /dev/null | { head -c ${String(CONVENTION_EVAL_LIMITS.shellOutputMaxBytes)}; cat > /dev/null; }; exit "\${PIPESTATUS[0]}"'`
 
 /**
  * Reads the graders' exit codes and capped outputs left in the folder named by its argument and
@@ -86,8 +88,9 @@ const SCRIPT_GRADES_JSON =
  * Run as root once the model is done (after `STOP_AGENT`): hands the trial to root, unpacks a
  * generated task's graders (`$SCRIPT_ARCHIVE`: `success.sh`, `compliance.sh`) into
  * `$SCRIPT_ROOT` and runs each from the repository's root with `BASE_COMMIT` and `ORIGIN`, killed
- * after `gradeSeconds` (124), its output capped at `scriptOutputMaxBytes`. Answers one JSON line,
+ * after `gradeSeconds` (124), its output capped at `scriptOutputMaxBytes` (the rest drained, as
+ * in `SOLVE`, so the exit code, the verdict, is the script's own). Answers one JSON line,
  * `{"success":{"code":N,"output":"…"},"compliance":{…}}`, read by `scriptGrade`. Node encodes
  * it: the template pins Node, not `jq`.
  */
-export const GRADE_SCRIPTS = `bash -c 'chown -R root:root -- "$TRIAL_ROOT" && mkdir -p -- "$SCRIPT_ROOT" && tar -xzf "$SCRIPT_ARCHIVE" -C "$SCRIPT_ROOT" && rm -f -- "$SCRIPT_ARCHIVE" && cd -- "$TRIAL_ROOT/repo" && export ORIGIN="$TRIAL_ROOT/origin.git" BASE_COMMIT && for grader in success compliance; do timeout -k 2 ${String(CONVENTION_EVAL_LIMITS.gradeSeconds)} bash "$SCRIPT_ROOT/$grader.sh" 2>&1 < /dev/null | head -c ${String(CONVENTION_EVAL_LIMITS.scriptOutputMaxBytes)} > "$SCRIPT_ROOT/$grader.out"; echo "\${PIPESTATUS[0]}" > "$SCRIPT_ROOT/$grader.code"; done && cd / && node -e '\\''${SCRIPT_GRADES_JSON}'\\'' "$SCRIPT_ROOT"'`
+export const GRADE_SCRIPTS = `bash -c 'chown -R root:root -- "$TRIAL_ROOT" && mkdir -p -- "$SCRIPT_ROOT" && tar -xzf "$SCRIPT_ARCHIVE" -C "$SCRIPT_ROOT" && rm -f -- "$SCRIPT_ARCHIVE" && cd -- "$TRIAL_ROOT/repo" && export ORIGIN="$TRIAL_ROOT/origin.git" BASE_COMMIT && for grader in success compliance; do timeout -k 2 ${String(CONVENTION_EVAL_LIMITS.gradeSeconds)} bash "$SCRIPT_ROOT/$grader.sh" 2>&1 < /dev/null | { head -c ${String(CONVENTION_EVAL_LIMITS.scriptOutputMaxBytes)}; cat > /dev/null; } > "$SCRIPT_ROOT/$grader.out"; echo "\${PIPESTATUS[0]}" > "$SCRIPT_ROOT/$grader.code"; done && cd / && node -e '\\''${SCRIPT_GRADES_JSON}'\\'' "$SCRIPT_ROOT"'`
