@@ -1,5 +1,5 @@
-import { BaseModel, column, hasMany } from '@adonisjs/lucid/orm'
-import type { HasMany } from '@adonisjs/lucid/types/relations'
+import { BaseModel, column, hasMany, manyToMany } from '@adonisjs/lucid/orm'
+import type { HasMany, ManyToMany } from '@adonisjs/lucid/types/relations'
 import type { DateTime } from 'luxon'
 import type {
   EvalAgent,
@@ -7,6 +7,7 @@ import type {
   EvalPath,
   EvalRunStatus,
 } from '#app/convention-evals/constants/convention-evals'
+import ConventionEvalTask from '#app/convention-evals/models/convention-eval-task'
 import ConventionEvalTrial from '#app/convention-evals/models/convention-eval-trial'
 import { usdColumn as usd } from '#app/convention-evals/models/usd-column'
 import type { ProviderKind } from '#app/llm-connections/constants/llm-connections'
@@ -95,4 +96,12 @@ export default class ConventionEvalRun extends BaseModel {
 
   @hasMany(() => ConventionEvalTrial, { foreignKey: 'runId' })
   declare trials: HasMany<typeof ConventionEvalTrial>
+
+  /** The assistant's tasks this run used; none for a run of the hand-written tasks alone. */
+  @manyToMany(() => ConventionEvalTask, {
+    pivotTable: 'convention_eval_run_tasks',
+    pivotForeignKey: 'run_id',
+    pivotRelatedForeignKey: 'task_id',
+  })
+  declare tasks: ManyToMany<typeof ConventionEvalTask>
 }

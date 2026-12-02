@@ -9,7 +9,7 @@ export const PROOF_TTL_MS = 6 * 60 * 60 * 1000
 const verdict = z.enum(Object.values(Verdict))
 const gradeSchema = z.object({ verdict, reason: z.string() })
 const gradesSchema = z.object({ success: gradeSchema, compliance: gradeSchema }).nullable()
-const taskProofSchema = z.object({
+export const taskProofSchema = z.object({
   holds: z.boolean(),
   untouched: verdict.nullable(),
   reference: gradesSchema,

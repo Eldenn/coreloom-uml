@@ -447,6 +447,15 @@ export class CodeReviewSchema extends BaseModel {
   declare userId: number
 }
 
+export class ConventionEvalRunTaskSchema extends BaseModel {
+  static $columns = ['runId', 'taskId'] as const
+  $columns = ConventionEvalRunTaskSchema.$columns
+  @column({ isPrimary: true })
+  declare runId: number
+  @column()
+  declare taskId: number
+}
+
 export class ConventionEvalRunSchema extends BaseModel {
   static $columns = ['agent', 'agentConfigId', 'cacheWriteTokens', 'cachedInputTokens', 'capUsd', 'catalogVersion', 'configRevision', 'costUsd', 'createdAt', 'endedAt', 'estimateHighUsd', 'estimateLowUsd', 'failureReason', 'id', 'inputTokens', 'model', 'outputTokens', 'path', 'pricesCheckedOn', 'providerKind', 'startedAt', 'status', 'trialCount', 'updatedAt', 'userId'] as const
   $columns = ConventionEvalRunSchema.$columns
@@ -515,8 +524,39 @@ export class ConventionEvalSettingSchema extends BaseModel {
   declare updatedAt: DateTime
 }
 
+export class ConventionEvalTaskSchema extends BaseModel {
+  static $columns = ['agentConfigId', 'agentConfigRuleId', 'createdAt', 'id', 'proof', 'retiredAt', 'ruleId', 'ruleSlot', 'ruleTextHash', 'slug', 'task', 'updatedAt', 'userId'] as const
+  $columns = ConventionEvalTaskSchema.$columns
+  @column()
+  declare agentConfigId: number
+  @column()
+  declare agentConfigRuleId: number | null
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare proof: any
+  @column.dateTime()
+  declare retiredAt: DateTime | null
+  @column()
+  declare ruleId: string | null
+  @column()
+  declare ruleSlot: string | null
+  @column()
+  declare ruleTextHash: string | null
+  @column()
+  declare slug: string
+  @column()
+  declare task: any
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare userId: number
+}
+
 export class ConventionEvalTrialSchema extends BaseModel {
-  static $columns = ['attempt', 'cacheWriteTokens', 'cachedInputTokens', 'complianceReason', 'complianceVerdict', 'condition', 'costUsd', 'createdAt', 'durationMs', 'errorReason', 'id', 'inputTokens', 'output', 'outputTokens', 'ruleId', 'ruleSlot', 'runId', 'successReason', 'successVerdict', 'taskId'] as const
+  static $columns = ['attempt', 'cacheWriteTokens', 'cachedInputTokens', 'complianceReason', 'complianceVerdict', 'condition', 'costUsd', 'createdAt', 'durationMs', 'errorReason', 'generatedTaskId', 'id', 'inputTokens', 'output', 'outputTokens', 'ruleId', 'ruleSlot', 'runId', 'successReason', 'successVerdict', 'taskId'] as const
   $columns = ConventionEvalTrialSchema.$columns
   @column()
   declare attempt: number
@@ -538,6 +578,8 @@ export class ConventionEvalTrialSchema extends BaseModel {
   declare durationMs: number
   @column()
   declare errorReason: string | null
+  @column()
+  declare generatedTaskId: number | null
   @column({ isPrimary: true })
   declare id: number
   @column()

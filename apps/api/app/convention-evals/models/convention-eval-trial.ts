@@ -18,6 +18,10 @@ export default class ConventionEvalTrial extends BaseModel {
   @column()
   declare taskId: string
 
+  /** The assistant's task this trial graded, null for a hand-written task (or once it is deleted). */
+  @column()
+  declare generatedTaskId: number | null
+
   @column()
   declare ruleSlot: string
 
