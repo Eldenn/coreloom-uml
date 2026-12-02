@@ -123,12 +123,19 @@ export async function planEval(
   if ('notFound' in resolved) return resolved
   const capUsd = await evalCapUsd()
   const refusal = refusalOf({ count, provider, resolved, estimate, path: route.path, capUsd })
+  // Every rule a task grades, once each: an own rule under `OWN_RULE_SLOT`.
+  const rules: { slot: string; rule: string }[] = []
+  for (const rule of [
+    ...held.filter((item) => tasks.some((task) => sameRule(task.rule, item))),
+    ...generated.map((task) => trialRule(task.rule)),
+  ]) {
+    if (!rules.some((item) => sameRule(item, rule)))
+      rules.push({ slot: rule.slot, rule: rule.rule })
+  }
   return {
     ...route,
     label: EVAL_AGENT_LABELS[route.agent],
-    rules: held
-      .filter((rule) => tasks.some((task) => sameRule(task.rule, rule)))
-      .map(({ slot, rule }) => ({ slot, rule })),
+    rules,
     tasks: [
       ...tasks.map((task) => ({
         id: task.id,

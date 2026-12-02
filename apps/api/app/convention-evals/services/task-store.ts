@@ -121,14 +121,17 @@ const readable = (row: ConventionEvalTask) => row.task !== null && row.proof !==
 
 /**
  * Every kept task of `config`, oldest first, with its state. A task whose own rule was deleted
- * reads `rule_gone` and is retired here, its only write.
+ * reads `rule_gone` and is retired here, its only write (in `client` when one is given).
  */
 export async function taskStates(
   config: AgentConfig,
+  client?: TransactionClientContract,
 ): Promise<{ row: ConventionEvalTask; state: TaskState }[]> {
-  const rows = await ConventionEvalTask.query().where('agentConfigId', config.id).orderBy('id')
-  const ready = await heldReady(config.id)
-  const own = await ownRules(config.id)
+  const rows = await ConventionEvalTask.query({ client })
+    .where('agentConfigId', config.id)
+    .orderBy('id')
+  const ready = await heldReady(config.id, client)
+  const own = await ownRules(config.id, client)
   const lost: number[] = []
   const states = rows.map((row): { row: ConventionEvalTask; state: TaskState } => {
     if (row.retiredAt) return { row, state: 'retired' }
@@ -145,7 +148,10 @@ export async function taskStates(
     return { row, state: readable(row) ? 'active' : 'to_review' }
   })
   if (lost.length > 0) {
-    await ConventionEvalTask.query().whereIn('id', lost).whereNull('retiredAt').update(retireNow())
+    await ConventionEvalTask.query({ client })
+      .whereIn('id', lost)
+      .whereNull('retiredAt')
+      .update(retireNow())
   }
   return states
 }

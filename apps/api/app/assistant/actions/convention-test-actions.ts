@@ -25,7 +25,11 @@ import {
   TARGET_NOT_FOUND,
   writeAction,
 } from '#app/assistant/actions/action'
-import { ActionFailure, AssistantResultKind } from '#app/assistant/constants/assistant'
+import {
+  ActionFailure,
+  ActionImpact,
+  AssistantResultKind,
+} from '#app/assistant/constants/assistant'
 import {
   CONVENTION_EVAL_BUSY,
   REFUSAL_MESSAGES,
@@ -126,9 +130,25 @@ const problemOf = (planned: Awaited<ReturnType<typeof runPlan>>) =>
   'problem' in planned ? planned.problem : null
 
 /** The active tasks named, or null when one of them is not. */
-async function chosenTasks(config: AgentConfig, ids: readonly number[] | undefined) {
-  const chosen = await activeTasks(config, ids)
+async function chosenTasks(
+  config: AgentConfig,
+  ids: readonly number[] | undefined,
+  client?: TransactionClientContract,
+) {
+  const chosen = await activeTasks(config, ids, client)
   return ids && chosen.length !== new Set(ids).size ? null : chosen
+}
+
+/** The kept tasks still active that a plan's new tasks replace: the same id, retired by `storeTasks`. */
+function replacedTasks(configId: number, tasks: readonly GeneratedTask[]) {
+  return ConventionEvalTask.query()
+    .where('agentConfigId', configId)
+    .whereNull('retiredAt')
+    .whereIn(
+      'slug',
+      tasks.map((task) => task.id),
+    )
+    .orderBy('id')
 }
 
 /** Thrown inside the run's savepoint so the tasks it stored go with it. */
@@ -274,7 +294,17 @@ export const CONVENTION_TEST_ACTIONS: readonly AssistantAction[] = [
     subject: ({ agentConfigId }, user) => configName(agentConfigId, user),
     // The provider is checked when proposed (`atProposal`) and accepted (`apply`), never as sent.
     currentProblem: (input, user) => planProblem(input, user),
-    // The revision, the new tasks as proven and the kept ones as stored: any change makes it stale.
+    // A new task with the id of an active one retires it: the card says so.
+    destructive: (_before, impact) => (impact[ActionImpact.ReplacedConventionTasks] ?? 0) > 0,
+    async impact({ agentConfigId, tasks }, user) {
+      const config = await findOwnedAgentConfig(agentConfigId, user)
+      if (!config) return {}
+      return {
+        [ActionImpact.ReplacedConventionTasks]: (await replacedTasks(config.id, tasks)).length,
+      }
+    },
+    // The revision, the new tasks as proven, the kept ones and the ones they replace as stored:
+    // any change makes it stale.
     async before({ agentConfigId, tasks, keep }, user) {
       const config = await findOwnedAgentConfig(agentConfigId, user)
       if (!config) return null
@@ -282,10 +312,12 @@ export const CONVENTION_TEST_ACTIONS: readonly AssistantAction[] = [
         .where('agentConfigId', config.id)
         .whereIn('id', keep ?? [])
         .orderBy('id')
+      const replaced = await replacedTasks(config.id, tasks)
       return sha256([
         config.revision,
         tasks.map(taskFingerprint),
         kept.map((row) => [row.id, row.ruleTextHash]),
+        replaced.map((row) => [row.id, row.ruleTextHash]),
       ])
     },
     async atProposal(input, user, context) {
@@ -313,7 +345,7 @@ export const CONVENTION_TEST_ACTIONS: readonly AssistantAction[] = [
         if (!proof?.holds) return { failure: ActionFailure.Invalid, message: PROVE_FIRST }
         items.push({ task, proof })
       }
-      const kept = await chosenTasks(config, input.keep ?? [])
+      const kept = await chosenTasks(config, input.keep ?? [], client)
       if (!kept) return { failure: ActionFailure.Conflict, message: NOT_ACTIVE }
       try {
         // One savepoint: a run refused takes the tasks it would have kept with it.
@@ -358,7 +390,7 @@ export const CONVENTION_TEST_ACTIONS: readonly AssistantAction[] = [
       const config = await findOwnedAgentConfig(input.agentConfigId, user, client)
       if (!config) return { failure: ActionFailure.NotFound }
       if (!input.provider) return { failure: ActionFailure.Invalid, message: NO_CONTEXT }
-      const chosen = await chosenTasks(config, input.taskIds)
+      const chosen = await chosenTasks(config, input.taskIds, client)
       if (!chosen) return { failure: ActionFailure.Conflict, message: NOT_ACTIVE }
       return startRun(config, input.provider, user, chosen, client)
     },

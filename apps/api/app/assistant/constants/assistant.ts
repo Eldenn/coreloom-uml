@@ -173,6 +173,8 @@ export const ActionImpact = {
   Suggestions: 'suggestions',
   /** The findings of a conformance review. */
   Findings: 'findings',
+  /** The kept convention tasks a plan retires, replaced by its new tasks of the same id. */
+  ReplacedConventionTasks: 'replacedConventionTasks',
 } as const
 export type ActionImpact = (typeof ActionImpact)[keyof typeof ActionImpact]
 

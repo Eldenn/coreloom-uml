@@ -4,6 +4,7 @@
  * E2B is swapped for `FakeEvalSandboxes` and the job's dispatch is stubbed.
  */
 import db from '@adonisjs/lucid/services/db'
+import redis from '@adonisjs/redis/services/main'
 import { type GeneratedTask, Polarity, taskFingerprint, Verdict } from '@coreloom-uml/catalog/evals'
 import { test } from '@japa/runner'
 import AgentConfig from '#app/agent-configs/models/agent-config'
@@ -17,14 +18,24 @@ import AssistantConversation from '#app/assistant/models/assistant-conversation'
 import AssistantMessage from '#app/assistant/models/assistant-message'
 import { ActionDecision, answerAction } from '#app/assistant/services/assistant-actions'
 import { RepositorySession } from '#app/assistant/services/repository-session'
+import { CONVENTION_EVAL_BUSY } from '#app/convention-evals/constants/convention-evals'
 import type { TaskProof } from '#app/convention-evals/constants/task-proof'
 import ConventionEvalRun from '#app/convention-evals/models/convention-eval-run'
 import ConventionEvalTask from '#app/convention-evals/models/convention-eval-task'
 import { GRADE_SCRIPTS, SETUP_FILES, SOLVE } from '#app/convention-evals/services/eval-commands'
+import { acquireEvalLock } from '#app/convention-evals/services/eval-lock'
+import { type EvalPlan, fixedTasksOf, planEval } from '#app/convention-evals/services/eval-plan'
 import { readProof, recordProof } from '#app/convention-evals/services/proof-store'
 import { storeTasks } from '#app/convention-evals/services/task-store'
+import { deleteApiKey } from '#app/llm-connections/services/llm-api-keys'
 import type User from '#app/users/models/user'
-import { freeLock, makeUser, stubDispatch, turnOn } from '#tests/helpers/convention-evals'
+import {
+  freeLock,
+  lockIsFree,
+  makeUser,
+  stubDispatch,
+  turnOn,
+} from '#tests/helpers/convention-evals'
 import { FakeEvalSandboxes } from '#tests/helpers/fake-eval-sandbox'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
 
@@ -84,14 +95,20 @@ async function setup() {
 }
 
 /** Calls one tool as the loop does, in the conversation: its answer and what it proposed. */
-async function call(user: User, conversationId: number, name: string, input: unknown) {
+async function call(
+  user: User,
+  conversationId: number,
+  name: string,
+  input: unknown,
+  provider: ActionContext['provider'] = PROVIDER,
+) {
   const proposals: StoredAction[] = []
   const context: ActionContext = {
     conversationId,
     read: async () => '',
     repository: new RepositorySession(user, conversationId),
     web: { searches: 0 },
-    provider: PROVIDER,
+    provider,
   }
   const tool = (await actionTools(user, proposals, context)).find((item) => item.name === name)
   if (!tool) throw new Error(`${name} is not offered`)
@@ -99,21 +116,27 @@ async function call(user: User, conversationId: number, name: string, input: unk
 }
 
 /** Stores the proposals as an assistant message and accepts the first, the job stubbed. */
-async function accept(user: User, conversationId: number, proposals: StoredAction[]) {
+async function accept(
+  user: User,
+  conversationId: number,
+  proposals: StoredAction[],
+  options: { dispatchFails?: boolean } = {},
+) {
   const message = await AssistantMessage.create({
     conversationId,
     role: AssistantRole.Assistant,
     content: 'Proposed.',
     actions: proposals,
   })
-  const stub = stubDispatch()
+  const stub = stubDispatch(options.dispatchFails)
   try {
     const outcome = await answerAction(
       ActionDecision.Accept,
       { conversationId, messageId: message.id, index: 0 },
       user,
     )
-    return { outcome, sent: stub.sent }
+    await message.refresh()
+    return { outcome, sent: stub.sent, stored: message.actions?.[0] }
   } finally {
     stub.restore()
   }
@@ -330,5 +353,222 @@ test.group('Assistant actions - convention tests', (group) => {
       assert.lengthOf(proposals, 0)
     }
     assert.lengthOf(fake.created, 0)
+  })
+
+  test('a plan replacing an active task says so and is destructive', async ({ assert }) => {
+    const { user, config, conversation } = await setup()
+    await keep(config, [task('fix-sum')])
+    const item = task('fix-sum', READY, 'Fix the sum, again.')
+    await recordProof(conversation.id, taskFingerprint(item), PROOF)
+
+    const { proposals } = await call(user, conversation.id, 'plan_convention_test', {
+      agentConfigId: config.id,
+      tasks: [item],
+    })
+
+    assert.lengthOf(proposals, 1)
+    assert.deepEqual(proposals[0]?.impact, { replacedConventionTasks: 1 })
+    assert.isTrue(proposals[0]?.destructive)
+  })
+
+  test('a task stored with a new slug between proposal and accept makes it changed', async ({
+    assert,
+  }) => {
+    const { user, config, conversation } = await setup()
+    const item = task('fix-new')
+    await recordProof(conversation.id, taskFingerprint(item), PROOF)
+    const { proposals } = await call(user, conversation.id, 'plan_convention_test', {
+      agentConfigId: config.id,
+      tasks: [item],
+    })
+    assert.isFalse(proposals[0]?.destructive)
+
+    await keep(config, [task('fix-new', READY, 'Another fix.')])
+    const { outcome, sent } = await accept(user, conversation.id, proposals)
+
+    assert.equal((outcome as { conflict: { code: string } }).conflict.code, 'changed')
+    assert.lengthOf(sent, 0)
+  })
+
+  test('openai-codex is refused to prove, plan and rerun', async ({ assert }) => {
+    const { user, config, conversation } = await setup()
+    const item = task('fix-sum')
+    await recordProof(conversation.id, taskFingerprint(item), PROOF)
+    const codex = { kind: 'openai-codex', model: 'gpt-5.5' } as const
+
+    for (const [name, input] of [
+      ['prove_convention_task', { agentConfigId: config.id, task: item }],
+      ['plan_convention_test', { agentConfigId: config.id, tasks: [item] }],
+      ['rerun_convention_test', { agentConfigId: config.id }],
+    ] as const) {
+      const { answer, proposals } = await call(user, conversation.id, name, input, codex)
+      assert.include(String(answer), 'ChatGPT subscription', name)
+      assert.lengthOf(proposals, 0)
+    }
+    assert.lengthOf(fake.created, 0)
+  })
+
+  test('a busy account is refused at proposal and at accept', async ({ assert }) => {
+    const { user, config, conversation } = await setup()
+    const item = task('fix-sum')
+    await recordProof(conversation.id, taskFingerprint(item), PROOF)
+    const plan = { agentConfigId: config.id, tasks: [item] }
+    try {
+      assert.isTrue(await acquireEvalLock(user.id, 'harness', 'another-run'))
+      const refused = await call(user, conversation.id, 'plan_convention_test', plan)
+      assert.equal(refused.answer, CONVENTION_EVAL_BUSY.error.message)
+      assert.lengthOf(refused.proposals, 0)
+
+      await freeLock(user.id)
+      const { proposals } = await call(user, conversation.id, 'plan_convention_test', plan)
+      assert.lengthOf(proposals, 1)
+      await acquireEvalLock(user.id, 'harness', 'another-run')
+      const { outcome, stored, sent } = await accept(user, conversation.id, proposals)
+
+      assert.properties(outcome, ['failed'])
+      assert.equal(stored?.status, ActionStatus.Failed)
+      assert.equal(stored?.failure, 'conflict')
+      assert.lengthOf(sent, 0)
+      // Refused in the savepoint: nothing it would have kept stays.
+      assert.lengthOf(await ConventionEvalTask.query().where('agentConfigId', config.id), 0)
+      assert.lengthOf(await ConventionEvalRun.query().where('agentConfigId', config.id), 0)
+    } finally {
+      await freeLock(user.id)
+    }
+  })
+
+  test('a slot taken once the accept committed fails the action as unavailable', async ({
+    assert,
+  }) => {
+    const { user, config, conversation } = await setup()
+    const item = task('fix-sum')
+    await recordProof(conversation.id, taskFingerprint(item), PROOF)
+    const { proposals } = await call(user, conversation.id, 'plan_convention_test', {
+      agentConfigId: config.id,
+      tasks: [item],
+    })
+    // The slot is taken after `apply` read it free: only `afterCommit` finds it held.
+    const exists = redis.exists.bind(redis)
+    redis.exists = (async () => 0) as typeof redis.exists
+    try {
+      await acquireEvalLock(user.id, 'harness', 'another-run')
+      const { outcome, stored, sent } = await accept(user, conversation.id, proposals)
+
+      assert.equal((outcome as { failed: { code: string } }).failed.code, 'unavailable')
+      assert.equal(stored?.status, ActionStatus.Failed)
+      assert.equal(stored?.failure, 'unavailable')
+      assert.isNull(stored?.result)
+      assert.lengthOf(sent, 0)
+      // The run it created is gone; the tasks it kept stay kept.
+      assert.lengthOf(await ConventionEvalRun.query().where('agentConfigId', config.id), 0)
+      assert.lengthOf(await ConventionEvalTask.query().where('agentConfigId', config.id), 1)
+    } finally {
+      redis.exists = exists
+      await freeLock(user.id)
+    }
+  })
+
+  test('a job that cannot be queued leaves the run failed and the slot free', async ({
+    assert,
+  }) => {
+    const { user, config, conversation } = await setup()
+    const item = task('fix-sum')
+    await recordProof(conversation.id, taskFingerprint(item), PROOF)
+    const { proposals } = await call(user, conversation.id, 'plan_convention_test', {
+      agentConfigId: config.id,
+      tasks: [item],
+    })
+    try {
+      const { stored } = await accept(user, conversation.id, proposals, { dispatchFails: true })
+
+      assert.equal(stored?.failure, 'unavailable')
+      const run = await ConventionEvalRun.query().where('agentConfigId', config.id).firstOrFail()
+      assert.equal(run.status, 'failed')
+      assert.isTrue(await lockIsFree(user.id))
+    } finally {
+      await freeLock(user.id)
+    }
+  })
+
+  test('a plan refused at accept keeps none of its tasks', async ({ assert }) => {
+    const { user, config, conversation } = await setup()
+    const item = task('fix-sum')
+    await recordProof(conversation.id, taskFingerprint(item), PROOF)
+    const { proposals } = await call(user, conversation.id, 'plan_convention_test', {
+      agentConfigId: config.id,
+      tasks: [item],
+    })
+    assert.lengthOf(proposals, 1)
+
+    await deleteApiKey(user, PROVIDER.kind)
+    const { outcome, stored, sent } = await accept(user, conversation.id, proposals)
+
+    assert.properties(outcome, ['failed'])
+    assert.equal(stored?.failure, 'conflict')
+    assert.lengthOf(sent, 0)
+    assert.lengthOf(await ConventionEvalTask.query().where('agentConfigId', config.id), 0)
+    assert.lengthOf(await ConventionEvalRun.query().where('agentConfigId', config.id), 0)
+  })
+
+  test('a kept task of another configuration is not active here', async ({ assert }) => {
+    const { user, config, conversation } = await setup()
+    const second = await AgentConfig.create({
+      userId: user.id,
+      projectId: null,
+      name: 'Backoffice',
+      targets: ['generic'],
+      revision: 1,
+    })
+    await AgentConfigReadyRule.create({
+      agentConfigId: second.id,
+      slot: READY.slot,
+      rule: READY.rule,
+      value: null,
+    })
+    const [elsewhere] = await keep(second, [task('fix-sum')])
+    if (!elsewhere) throw new Error('nothing stored')
+
+    const { answer, proposals } = await call(user, conversation.id, 'plan_convention_test', {
+      agentConfigId: config.id,
+      tasks: [],
+      keep: [elsewhere.id],
+    })
+
+    assert.equal(answer, 'A task named is not an active task of these conventions.')
+    assert.lengthOf(proposals, 0)
+  })
+
+  test('rerun refuses a retired task', async ({ assert }) => {
+    const { user, config, conversation } = await setup()
+    const [row] = await keep(config, [task('fix-sum')])
+    if (!row) throw new Error('nothing stored')
+    row.retiredAt = row.createdAt
+    await row.save()
+
+    const { answer, proposals } = await call(user, conversation.id, 'rerun_convention_test', {
+      agentConfigId: config.id,
+      taskIds: [row.id],
+    })
+
+    assert.equal(answer, 'A task named is not an active task of these conventions.')
+    assert.lengthOf(proposals, 0)
+  })
+
+  test("the plan names the rules the assistant's tasks grade", async ({ assert }) => {
+    const { user, config, own } = await setup()
+
+    const plan = await planEval(config, PROVIDER, user, {
+      fixed: await fixedTasksOf(config),
+      generated: [
+        { task: task('verb-names', { kind: 'own', ruleId: own.id }) },
+        { task: task('fix-sum') },
+      ],
+    })
+
+    assert.notProperty(plan, 'notFound')
+    assert.deepEqual((plan as EvalPlan).rules, [
+      { slot: READY.slot, rule: READY.rule },
+      { slot: 'own', rule: String(own.id) },
+    ])
   })
 })

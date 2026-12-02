@@ -33,8 +33,9 @@ const dispatchJob: Dispatch = (data) => RunConventionEvalJob.dispatch(data)
 export async function activeTasks(
   config: AgentConfig,
   ids?: readonly number[],
+  client?: TransactionClientContract,
 ): Promise<ConventionEvalTask[]> {
-  return (await taskStates(config))
+  return (await taskStates(config, client))
     .filter(({ row, state }) => state === 'active' && (!ids || ids.includes(row.id)))
     .map(({ row }) => row)
 }

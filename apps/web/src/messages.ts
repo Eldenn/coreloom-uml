@@ -1754,6 +1754,8 @@ export const en = {
       suggestions: (n: number) =>
         `${String(n)} ${n === 1 ? 'proposed diagram' : 'proposed diagrams'}`,
       findings: (n: number) => `${String(n)} ${n === 1 ? 'finding' : 'findings'}`,
+      replacedConventionTasks: (n: number) =>
+        `${String(n)} ${n === 1 ? 'kept convention task replaced' : 'kept convention tasks replaced'}`,
     },
     actionChanged: 'This changed since it was proposed. Read the card again before you accept.',
     becomes: 'becomes',
@@ -3969,6 +3971,8 @@ export const fr: Messages = {
       suggestions: (n: number) =>
         `${String(n)} ${n <= 1 ? 'diagramme proposé' : 'diagrammes proposés'}`,
       findings: (n: number) => `${String(n)} ${n <= 1 ? 'constat' : 'constats'}`,
+      replacedConventionTasks: (n: number) =>
+        `${String(n)} ${n <= 1 ? 'tâche de test remplacée' : 'tâches de test remplacées'}`,
     },
     actionChanged: 'Ceci a changé depuis la proposition. Relisez la carte avant d’accepter.',
     becomes: 'devient',
