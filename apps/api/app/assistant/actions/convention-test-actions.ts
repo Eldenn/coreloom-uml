@@ -422,8 +422,8 @@ export const CONVENTION_TEST_ACTIONS: readonly AssistantAction[] = [
       if (refusesCodex(context)) return CODEX_REFUSED
       if (!(await ruleHeld(config, task.rule))) return RULE_NOT_HELD
       context.show?.({ detail: task.id })
-      // The proof's own deadline bounds it: no other signal.
-      const proof: TaskProof = await proveTask(task, user.id)
+      // Its own deadline bounds it, and the loop's end (time limit, the owner's Stop) stops it.
+      const proof: TaskProof = await proveTask(task, user.id, { signal: context.signal })
       if (proof.holds) await recordProof(context.conversationId, taskFingerprint(task), proof)
       return proof
     },

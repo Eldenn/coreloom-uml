@@ -104,6 +104,7 @@ async function call(
   name: string,
   input: unknown,
   provider: ActionContext['provider'] = PROVIDER,
+  signal?: AbortSignal,
 ) {
   const proposals: StoredAction[] = []
   const context: ActionContext = {
@@ -115,7 +116,7 @@ async function call(
   }
   const tool = (await actionTools(user, proposals, context)).find((item) => item.name === name)
   if (!tool) throw new Error(`${name} is not offered`)
-  return { answer: await tool.run(input), proposals }
+  return { answer: await tool.run(input, signal), proposals }
 }
 
 /** Stores the proposals as an assistant message and accepts the first, the job stubbed. */
@@ -194,6 +195,33 @@ test.group('Assistant actions - convention tests', (group) => {
     assert.propertyVal(answer, 'holds', true)
     const proof = await readProof(conversation.id, taskFingerprint(item))
     assert.deepEqual(proof, answer as TaskProof)
+  })
+
+  test("a proof stops with the loop: the tool's signal kills its sandboxes", async ({ assert }) => {
+    const { user, config, conversation } = await setup()
+    fake.restore()
+    fake = new FakeEvalSandboxes({
+      answer: (command) => {
+        if (command === SETUP_FILES) return { exitCode: 0, output: `${'a'.repeat(40)}\n` }
+        // The solutions never end: only the signal stops the proof.
+        if (command === SOLVE) return new Promise(() => {})
+        return undefined
+      },
+    }).install()
+
+    const started = Date.now()
+    const { answer } = await call(
+      user,
+      conversation.id,
+      'prove_convention_task',
+      { agentConfigId: config.id, task: task('fix-sum') },
+      PROVIDER,
+      AbortSignal.timeout(200),
+    )
+
+    assert.isBelow(Date.now() - started, 2_000)
+    assert.propertyVal(answer, 'problem', 'time_limit')
+    assert.sameMembers(fake.killed, ['sbx-1', 'sbx-2', 'sbx-3'])
   })
 
   test('a plan whose task was not proven is refused', async ({ assert }) => {
