@@ -106,8 +106,8 @@ const totalsOf = (trials: readonly Trial[]) => ({
 })
 
 /**
- * The newest finished run of the same configuration, before `run`, that ran exactly these tasks,
- * and how its `full` rates changed since.
+ * The newest finished run of the same configuration, before `run`, that ran exactly these tasks
+ * with the same provider and model, and how its `full` rates changed since.
  */
 async function previousOf(
   run: ConventionEvalRun,
@@ -119,6 +119,8 @@ async function previousOf(
   if (fingerprints.length === 0 || active.includes(run.status)) return null
   const runs = await ConventionEvalRun.query()
     .where('agentConfigId', run.agentConfigId)
+    .where('providerKind', run.providerKind)
+    .where('model', run.model)
     .where('status', EvalRunStatus.Done)
     .where('id', '<', run.id)
     .orderBy('id', 'desc')

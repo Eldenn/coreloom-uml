@@ -70,14 +70,20 @@ async function keep(config: AgentConfig, task: GeneratedTask): Promise<Conventio
   return row as ConventionEvalTask
 }
 
-function makeRun(config: AgentConfig, status: EvalRunStatus = EvalRunStatus.Done) {
+function makeRun(
+  config: AgentConfig,
+  status: EvalRunStatus = EvalRunStatus.Done,
+  provider: Pick<ConventionEvalRun, 'providerKind' | 'model'> = {
+    providerKind: 'mistral',
+    model: 'mistral-small-2603',
+  },
+) {
   return ConventionEvalRun.create({
     userId: config.userId,
     agentConfigId: config.id,
     path: 'harness',
     agent: 'harness',
-    providerKind: 'mistral',
-    model: 'mistral-small-2603',
+    ...provider,
     status,
     failureReason: null,
     capUsd: 5,
@@ -262,5 +268,21 @@ test.group('Convention tests - the report', () => {
     assert.deepEqual(report.previous?.delta, { success: 0, compliance: 1 })
     // The first run of those tasks has none.
     assert.isNull((await conventionReport(older)).previous)
+  })
+
+  test('previous is a run of the same provider and model only', async ({ assert }) => {
+    const { config } = await setup()
+    const withProvider = async (providerKind: ConventionEvalRun['providerKind'], model: string) => {
+      const run = await makeRun(config, EvalRunStatus.Done, { providerKind, model })
+      await trials(run, fixed, 'full', [pass()])
+      return run
+    }
+    const sameProvider = await withProvider('mistral', 'mistral-small-2603')
+    // The same tasks with another model, then another provider: never a reference.
+    await withProvider('mistral', 'mistral-large-2603')
+    await withProvider('anthropic', 'mistral-small-2603')
+    const current = await withProvider('mistral', 'mistral-small-2603')
+
+    assert.equal((await conventionReport(current)).previous?.runId, sameProvider.id)
   })
 })

@@ -399,7 +399,7 @@ export const CONVENTION_TEST_ACTIONS: readonly AssistantAction[] = [
   readAction({
     name: 'read_convention_test',
     description:
-      "Reads the results of one convention test of the owner's agent conventions (its run id, as an accepted plan or rerun links it): per task the rule, the instruction, whether its proof held, the share of trials that did the task (`success`) and followed the rule (`compliance`) without the conventions (`none`) and with them (`full`), the graders' reasons, the tasks left out and why, the totals, and the change since the last finished run of the same tasks. Read it when the owner asks how a test went, and explain what the conventions changed.",
+      "Reads the results of one convention test of the owner's agent conventions (its run id, as an accepted plan or rerun links it): per task the rule, the instruction, whether its proof held, the share of trials that did the task (`success`) and followed the rule (`compliance`) without the conventions (`none`) and with them (`full`), the graders' reasons, the tasks left out and why, the totals, and the change since the last finished run of the same tasks with the same provider and model. Read it when the owner asks how a test went, and explain what the conventions changed.",
     input: z.object({ runId: idInput() }),
     kind: AssistantToolKind.Read,
     available,

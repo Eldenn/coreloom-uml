@@ -2255,7 +2255,7 @@ export const en = {
       totals: 'In all',
       totalsText: (trials: number, errors: number) =>
         `${enNumber(trials)} ${trials === 1 ? 'trial' : 'trials'}, ${enNumber(errors)} of them not graded`,
-      previousTitle: 'Since the last test of the same tasks',
+      previousTitle: 'Since the last test of the same tasks with the same model',
       previousText: (success: string, compliance: string) =>
         `With your conventions: task done ${success}, rule followed ${compliance}.`,
       openPrevious: 'Open that test',
@@ -4568,7 +4568,7 @@ export const fr: Messages = {
       totals: 'En tout',
       totalsText: (trials: number, errors: number) =>
         `${frNumber(trials)} essai${trials > 1 ? 's' : ''}, dont ${frNumber(errors)} sans note`,
-      previousTitle: 'Depuis le dernier test des mêmes tâches',
+      previousTitle: 'Depuis le dernier test des mêmes tâches avec le même modèle',
       previousText: (success: string, compliance: string) =>
         `Avec vos conventions : tâche faite ${success}, règle suivie ${compliance}.`,
       openPrevious: 'Ouvrir ce test',
