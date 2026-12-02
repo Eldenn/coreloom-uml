@@ -2,6 +2,7 @@ import redis from '@adonisjs/redis/services/main'
 import { type GeneratedTask, Polarity, taskFingerprint } from '@coreloom-uml/catalog/evals'
 import { test } from '@japa/runner'
 import { EVAL_SANDBOX_PATHS } from '#app/convention-evals/constants/eval-sandbox'
+import type { TaskProof } from '#app/convention-evals/constants/task-proof'
 import {
   GRADE_SCRIPTS,
   SETUP_FILES,
@@ -15,7 +16,7 @@ import {
   readProof,
   recordProof,
 } from '#app/convention-evals/services/proof-store'
-import { proveTask, type TaskProof } from '#app/convention-evals/services/task-proof'
+import { proveTask } from '#app/convention-evals/services/task-proof'
 import { openFilesSandbox } from '#app/convention-evals/services/trial-sandbox'
 import { FakeEvalSandboxes } from '#tests/helpers/fake-eval-sandbox'
 

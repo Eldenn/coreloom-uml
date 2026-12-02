@@ -14,12 +14,13 @@ import { test } from '@japa/runner'
 import AgentConfig from '#app/agent-configs/models/agent-config'
 import AgentConfigReadyRule from '#app/agent-configs/models/agent-config-ready-rule'
 import AgentConfigRule from '#app/agent-configs/models/agent-config-rule'
+import type { TaskProof } from '#app/convention-evals/constants/task-proof'
 import ConventionEvalTask from '#app/convention-evals/models/convention-eval-task'
-import type { TaskProof } from '#app/convention-evals/services/task-proof'
 import {
   ruleTextHash,
   storeTasks,
   TaskStoreError,
+  TaskStoreRefusal,
   taskStates,
 } from '#app/convention-evals/services/task-store'
 import { makeUser } from '#tests/helpers/convention-evals'
@@ -159,26 +160,46 @@ test.group('Convention tests - storing the assistant tasks', () => {
     assert.equal(await stateOf(config, row.id), 'to_review')
   })
 
-  test('refuses a rule the configuration does not hold, and storing past the limit', async ({
+  test('a proof that no longer parses reads to_review', async ({ assert }) => {
+    const { config } = await makeConfig()
+    const row = await storeOne(config, task('fix-sum', READY))
+    await db
+      .from('convention_eval_tasks')
+      .where('id', row.id)
+      .update({ proof: JSON.stringify({ holds: 'yes' }) })
+
+    assert.equal(await stateOf(config, row.id), 'to_review')
+  })
+
+  test('refuses an unheld rule, a slug twice in one batch and storing past the limit', async ({
     assert,
   }) => {
     const { config } = await makeConfig()
-    await assert.rejects(
-      () =>
-        store(config, [
-          task('fix-sum', { kind: 'ready', slot: 'git.commit-messages', rule: 'free' }),
-        ]),
-      TaskStoreError,
+    const refusal = async (tasks: GeneratedTask[]) => {
+      try {
+        await store(config, tasks)
+      } catch (error) {
+        if (error instanceof TaskStoreError) return error.reason
+        throw error
+      }
+      return null
+    }
+    assert.equal(
+      await refusal([task('fix-sum', { kind: 'ready', slot: READY.slot, rule: 'free' })]),
+      TaskStoreRefusal.RuleNotHeld,
     )
-    await assert.rejects(
-      () => store(config, [task('verb-names', { kind: 'own', ruleId: 999_999 })]),
-      TaskStoreError,
+    assert.equal(
+      await refusal([task('verb-names', { kind: 'own', ruleId: 999_999 })]),
+      TaskStoreRefusal.RuleNotHeld,
     )
-
+    assert.equal(
+      await refusal([task('fix-sum', READY), task('fix-sum', READY, 'Again.')]),
+      TaskStoreRefusal.DuplicateSlug,
+    )
     const many = Array.from({ length: GENERATED_TASK_LIMITS.perConfig + 1 }, (_, index) =>
       task(`task-${String(index)}`, READY),
     )
-    await assert.rejects(() => store(config, many), TaskStoreError)
+    assert.equal(await refusal(many), TaskStoreRefusal.TooMany)
     assert.lengthOf(await ConventionEvalTask.query().where('agentConfigId', config.id), 0)
   })
 })

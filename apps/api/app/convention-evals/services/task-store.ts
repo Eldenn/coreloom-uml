@@ -9,13 +9,12 @@ import AgentConfig from '#app/agent-configs/models/agent-config'
 import AgentConfigReadyRule from '#app/agent-configs/models/agent-config-ready-rule'
 import AgentConfigRule from '#app/agent-configs/models/agent-config-rule'
 import { heldReadyRules } from '#app/agent-configs/serializers/agent-config-serializer'
+import { type TaskProof, taskProofSchema } from '#app/convention-evals/constants/task-proof'
 import ConventionEvalTask from '#app/convention-evals/models/convention-eval-task'
-import { taskProofSchema } from '#app/convention-evals/services/proof-store'
-import type { TaskProof } from '#app/convention-evals/services/task-proof'
 
 /**
  * Where a kept task stands: `active` runs again; `to_review` waits for a new proof (its own rule's
- * text changed, or the stored task no longer reads); `rule_gone` is skipped, its rule no longer
+ * text changed, or the stored task or proof no longer reads); `rule_gone` is skipped, its rule no longer
  * held; `retired` was replaced, retired on request or lost its own rule.
  */
 export type TaskState = 'active' | 'to_review' | 'rule_gone' | 'retired'
@@ -25,6 +24,8 @@ export const TaskStoreRefusal = {
   RuleNotHeld: 'rule_not_held',
   /** The configuration would hold more than `GENERATED_TASK_LIMITS.perConfig` active tasks. */
   TooMany: 'too_many',
+  /** Two tasks of one batch share a slug: which one to keep is not ours to guess. */
+  DuplicateSlug: 'duplicate_slug',
 } as const
 export type TaskStoreRefusal = (typeof TaskStoreRefusal)[keyof typeof TaskStoreRefusal]
 
@@ -71,6 +72,9 @@ export async function storeTasks(
   const ready = await heldReady(config.id, trx)
   const own = await ownRules(config.id, trx)
   const stored: ConventionEvalTask[] = []
+  if (new Set(tasks.map(({ task }) => task.id)).size !== tasks.length) {
+    throw new TaskStoreError(TaskStoreRefusal.DuplicateSlug)
+  }
   for (const item of tasks) {
     const task = generatedTaskSchema.parse(item.task)
     const proof = taskProofSchema.parse(item.proof)
@@ -112,6 +116,9 @@ export async function storeTasks(
   return stored
 }
 
+/** Whether the stored task and its proof still read: either one lost waits for a new proof. */
+const readable = (row: ConventionEvalTask) => row.task !== null && row.proof !== null
+
 /**
  * Every kept task of `config`, oldest first, with its state. A task whose own rule was deleted
  * reads `rule_gone` and is retired here, its only write.
@@ -129,13 +136,13 @@ export async function taskStates(
       const rule = row.agentConfigRuleId === null ? undefined : own.get(row.agentConfigRuleId)
       if (row.agentConfigRuleId === null) lost.push(row.id)
       if (!rule) return { row, state: 'rule_gone' }
-      if (!row.task || ruleTextHash(rule.text) !== row.ruleTextHash) {
+      if (!readable(row) || ruleTextHash(rule.text) !== row.ruleTextHash) {
         return { row, state: 'to_review' }
       }
       return { row, state: 'active' }
     }
     if (!ready.has(`${row.ruleSlot} ${row.ruleId}`)) return { row, state: 'rule_gone' }
-    return { row, state: row.task ? 'active' : 'to_review' }
+    return { row, state: readable(row) ? 'active' : 'to_review' }
   })
   if (lost.length > 0) {
     await ConventionEvalTask.query().whereIn('id', lost).whereNull('retiredAt').update(retireNow())

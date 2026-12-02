@@ -13,6 +13,7 @@ import {
   PROOF_LIMITS,
 } from '#app/convention-evals/constants/convention-evals'
 import { EVAL_SANDBOX_PATHS } from '#app/convention-evals/constants/eval-sandbox'
+import { ProofProblem, type TaskProof } from '#app/convention-evals/constants/task-proof'
 import {
   BASE_ENVS,
   GRADE_SCRIPTS,
@@ -22,32 +23,6 @@ import {
 import { packFolder } from '#app/convention-evals/services/grader-bundle'
 import { SecretFilter } from '#app/convention-evals/services/output-filter'
 import { openFilesSandbox, scriptGrade } from '#app/convention-evals/services/trial-sandbox'
-
-export const ProofProblem = {
-  /** A sandbox could not be opened, set up or handed to the graders. */
-  Unavailable: 'unavailable',
-  /** A grader gave no verdict (a timeout, an exit code it may not answer, no answer at all). */
-  GradingFailed: 'grading_failed',
-  /** A reason held a secret: every output is dropped. */
-  Leaked: 'leaked',
-  /** The whole proof passed `PROOF_LIMITS.totalMs`: the solutions or graders must be faster. */
-  TimeLimit: 'time_limit',
-} as const
-export type ProofProblem = (typeof ProofProblem)[keyof typeof ProofProblem]
-
-/**
- * Whether a generated task tells its two solutions apart: the reference passes both graders, the
- * violation passes `success` and fails `compliance`. `untouched` is `compliance` on the workspace
- * as given: informational only, null when its sandbox failed, and never part of `holds` or
- * `problem`, which are about the reference and the violation alone.
- */
-export type TaskProof = {
-  holds: boolean
-  untouched: Verdict | null
-  reference: TrialGrades | null
-  violation: TrialGrades | null
-  problem: ProofProblem | null
-}
 
 /** A grader may rewrite the codes the root-written line carries: read as untrusted. */
 const graderSchema = z.object({

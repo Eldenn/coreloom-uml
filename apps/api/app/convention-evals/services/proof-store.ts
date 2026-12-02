@@ -1,21 +1,8 @@
 import redis from '@adonisjs/redis/services/main'
-import { Verdict } from '@coreloom-uml/catalog/evals'
-import { z } from 'zod'
-import { ProofProblem, type TaskProof } from '#app/convention-evals/services/task-proof'
+import { type TaskProof, taskProofSchema } from '#app/convention-evals/constants/task-proof'
 
 /** How long a conversation's proofs stay readable after the last one was written. */
 export const PROOF_TTL_MS = 6 * 60 * 60 * 1000
-
-const verdict = z.enum(Object.values(Verdict))
-const gradeSchema = z.object({ verdict, reason: z.string() })
-const gradesSchema = z.object({ success: gradeSchema, compliance: gradeSchema }).nullable()
-export const taskProofSchema = z.object({
-  holds: z.boolean(),
-  untouched: verdict.nullable(),
-  reference: gradesSchema,
-  violation: gradesSchema,
-  problem: z.enum(Object.values(ProofProblem)).nullable(),
-})
 
 /** One hash per conversation: a task's fingerprint to its proof. */
 export function proofKey(conversationId: number): string {

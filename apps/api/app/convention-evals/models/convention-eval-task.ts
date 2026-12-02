@@ -1,8 +1,7 @@
 import { BaseModel, column } from '@adonisjs/lucid/orm'
 import { type GeneratedTask, generatedTaskSchema } from '@coreloom-uml/catalog/evals'
 import type { DateTime } from 'luxon'
-import { taskProofSchema } from '#app/convention-evals/services/proof-store'
-import type { TaskProof } from '#app/convention-evals/services/task-proof'
+import { type TaskProof, taskProofSchema } from '#app/convention-evals/constants/task-proof'
 
 /** Stored as JSON, read back through `schema`: null when the stored value no longer parses. */
 const checked = <T>(schema: { safeParse: (value: unknown) => { data?: T } }) => ({
