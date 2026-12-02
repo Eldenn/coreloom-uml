@@ -9,6 +9,7 @@ import {
 import { AGENT_CONFIG_ACTIONS } from '#app/assistant/actions/agent-config-actions'
 import { ARCHITECTURE_ACTIONS } from '#app/assistant/actions/architecture-actions'
 import { CODE_MAP_ACTIONS } from '#app/assistant/actions/code-map-actions'
+import { CONVENTION_TEST_ACTIONS } from '#app/assistant/actions/convention-test-actions'
 import { DESIGN_ACTIONS } from '#app/assistant/actions/design-actions'
 import { FILE_ACTIONS } from '#app/assistant/actions/file-actions'
 import { PROJECT_ACTIONS } from '#app/assistant/actions/project-actions'
@@ -25,6 +26,7 @@ export const ASSISTANT_ACTIONS: readonly AssistantAction[] = [
   ...ARCHITECTURE_ACTIONS,
   ...AGENT_CONFIG_ACTIONS,
   ...CODE_MAP_ACTIONS,
+  ...CONVENTION_TEST_ACTIONS,
   ...DESIGN_ACTIONS,
   ...SKILL_ACTIONS,
   ...WATCH_ACTIONS,

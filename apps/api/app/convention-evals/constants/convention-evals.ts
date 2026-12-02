@@ -90,6 +90,16 @@ export const EvalRefusal = {
 } as const
 export type EvalRefusal = (typeof EvalRefusal)[keyof typeof EvalRefusal]
 
+/** What the screen (or the assistant's model) is told when the plan refuses a run. */
+export const REFUSAL_MESSAGES: Readonly<Record<EvalRefusal, string>> = {
+  [EvalRefusal.NoTestableRule]: 'None of the ready-made rules held can be tested yet.',
+  [EvalRefusal.NoCredential]: 'This provider has no saved key or connected subscription.',
+  [EvalRefusal.ProviderSettings]: 'These provider settings cannot be called.',
+  [EvalRefusal.OverCap]: 'Even the lower estimate of this test passes its cost cap.',
+  [EvalRefusal.CliPathUnavailable]:
+    'This test runs your key in a sandbox, which is not available yet.',
+}
+
 export const CONVENTION_EVAL_LIMITS = {
   /** Trials of each task and condition (k). */
   attempts: 3,

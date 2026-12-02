@@ -1,6 +1,4 @@
 import type { HttpContext } from '@adonisjs/core/http'
-import app from '@adonisjs/core/services/app'
-import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import {
   AGENT_CONFIG_NOT_FOUND,
   findOwnedAgentConfig,
@@ -9,7 +7,7 @@ import {
   CONVENTION_EVAL_BUSY,
   CONVENTION_EVAL_RUN_NOT_FOUND,
   CONVENTION_EVALS_NOT_FOUND,
-  EvalRefusal,
+  REFUSAL_MESSAGES,
 } from '#app/convention-evals/constants/convention-evals'
 import ConventionEvalRun from '#app/convention-evals/models/convention-eval-run'
 import {
@@ -17,8 +15,8 @@ import {
   serializeConventionEvalTrial,
 } from '#app/convention-evals/serializers/convention-eval-serializer'
 import { type EvalPlan, planEval } from '#app/convention-evals/services/eval-plan'
-import EvalSandboxes from '#app/convention-evals/services/eval-sandbox'
 import { startConventionEval } from '#app/convention-evals/services/eval-start'
+import { conventionEvalsAvailable } from '#app/convention-evals/services/evals-available'
 import {
   listConventionEvalsInput,
   planConventionEvalInput,
@@ -30,26 +28,11 @@ import type {
   ConventionEvalRunListOutput,
   ConventionEvalStartOutput,
 } from '#app/convention-evals/validators/convention-evals-output'
-import { isFeatureEnabled } from '#app/feature-flags/services/feature-flags'
 import { SUBSCRIPTION_NOT_FOUND } from '#app/llm-connections/constants/llm-connections'
 import { paginate } from '#app/shared/pagination/paginate'
-import type User from '#app/users/models/user'
-
-/** What the screen is told when the plan refuses a run. */
-const REFUSAL_MESSAGES: Readonly<Record<EvalRefusal, string>> = {
-  [EvalRefusal.NoTestableRule]: 'None of the ready-made rules held can be tested yet.',
-  [EvalRefusal.NoCredential]: 'This provider has no saved key or connected subscription.',
-  [EvalRefusal.ProviderSettings]: 'These provider settings cannot be called.',
-  [EvalRefusal.OverCap]: 'Even the lower estimate of this test passes its cost cap.',
-  [EvalRefusal.CliPathUnavailable]:
-    'This test runs your key in a sandbox, which is not available yet.',
-}
 
 /** Behind the `convention-evals` flag and E2B: 404 to anyone without either. */
-async function available(user: User): Promise<boolean> {
-  if (!(await app.container.make(EvalSandboxes)).configured()) return false
-  return isFeatureEnabled(FeatureFlagKey.ConventionEvals, user)
-}
+const available = conventionEvalsAvailable
 
 const planOutput = (plan: EvalPlan): ConventionEvalPlanOutput => ({
   path: plan.path,
