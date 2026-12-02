@@ -791,6 +791,25 @@ router
 
 /*
 |--------------------------------------------------------------------------
+| Export and import: the account's design work as one file
+|--------------------------------------------------------------------------
+|
+| `exports` answers a JSON file of the caller's projects, architectures (views and milestones),
+| agent conventions, requirements and decisions, or of the ones the body names; `imports` reads
+| such a file and creates everything in it as new work, never changing what exists. No share
+| link, access code, key, token or generated file is ever in the file. Session only.
+*/
+router
+  .post('/exports', [() => import('#app/transfers/controllers/exports-controller'), 'store'])
+  .as('exports.store')
+  .use(middleware.auth())
+router
+  .post('/imports', [() => import('#app/transfers/controllers/imports-controller'), 'store'])
+  .as('imports.store')
+  .use(middleware.auth())
+
+/*
+|--------------------------------------------------------------------------
 | Architectures and their diagrams (reference user-owned resource — copy this for new domains)
 |--------------------------------------------------------------------------
 */

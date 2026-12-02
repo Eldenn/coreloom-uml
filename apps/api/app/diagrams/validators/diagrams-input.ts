@@ -6,7 +6,8 @@ import {
   DIAGRAM_TITLE_MAX_LENGTH,
 } from '#app/diagrams/constants/diagram'
 
-const titleInput = () => vine.string().trim().minLength(1).maxLength(DIAGRAM_TITLE_MAX_LENGTH)
+export const titleInput = () =>
+  vine.string().trim().minLength(1).maxLength(DIAGRAM_TITLE_MAX_LENGTH)
 /** A diagram as text: kept as typed (no trim), so problem line numbers match the input. */
 const sourceInput = () => vine.string().maxLength(DIAGRAM_SOURCE_MAX_LENGTH)
 

@@ -5,9 +5,9 @@ import {
   REQUIREMENT_PRIORITIES,
 } from '#app/requirements/constants/requirement'
 
-const statementInput = () =>
+export const statementInput = () =>
   vine.string().trim().minLength(1).maxLength(REQUIREMENT_LIMITS.statementLength)
-const measureInput = () =>
+export const measureInput = () =>
   vine.string().trim().maxLength(REQUIREMENT_LIMITS.measureLength).nullable()
 
 /** `POST /projects/:id/requirements` */

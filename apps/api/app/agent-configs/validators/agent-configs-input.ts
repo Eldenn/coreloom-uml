@@ -41,7 +41,7 @@ import { RESEARCH_REQUEST_MAX_LENGTH } from '#app/research/constants/research'
 import { isWebUrl } from '#app/research/services/page-text'
 
 /** No input may contain a managed-block marker: it could open or close a block in a file. */
-const withoutMarkers = vine.createRule(
+export const withoutMarkers = vine.createRule(
   (value: unknown, _options: undefined, field: FieldContext) => {
     if (typeof value === 'string' && value.includes(MARKER_PREFIX)) {
       field.report(
@@ -60,14 +60,15 @@ const webUrl = vine.createRule((value: unknown, _options: undefined, field: Fiel
   }
 })
 
-const catalogId = () => vine.string().trim().minLength(1).maxLength(AGENT_CATALOG_ID_MAX_LENGTH)
+export const catalogId = () =>
+  vine.string().trim().minLength(1).maxLength(AGENT_CATALOG_ID_MAX_LENGTH)
 
-const nameInput = () =>
+export const nameInput = () =>
   vine.string().trim().minLength(1).maxLength(AGENT_CONFIG_NAME_MAX_LENGTH).use(withoutMarkers())
 const projectIdInput = () => vine.number().withoutDecimals().min(1)
-const targetsInput = () =>
+export const targetsInput = () =>
   vine.array(vine.enum(TARGETS)).minLength(1).maxLength(TARGETS.length).distinct()
-const notesInput = () =>
+export const notesInput = () =>
   vine.string().maxLength(AGENT_NOTES_MAX_LENGTH).use(withoutMarkers()).nullable()
 
 /**
@@ -163,7 +164,7 @@ export const updateAgentReadyRulesInput = vine.create(
   }),
 )
 
-const ruleText = () =>
+export const ruleText = () =>
   vine.string().trim().minLength(1).maxLength(AGENT_RULE_TEXT_MAX_LENGTH).use(withoutMarkers())
 
 /** `POST /agent-configs/:id/rules` */
@@ -196,7 +197,7 @@ const roleLines = () => vine.array(roleLine()).maxLength(ROLE_LIST_MAX)
  * A role's fields: shape, lengths and markers only. The controller checks the whole role
  * against the catalog's `roleSchema` (folders, rights that need another), a 422 otherwise.
  */
-const roleFields = () => ({
+export const roleFields = () => ({
   slug: vine.string().trim().maxLength(ROLE_SLUG_MAX_LENGTH).regex(ROLE_SLUG),
   name: vine.string().trim().minLength(1).maxLength(ROLE_NAME_MAX_LENGTH).use(withoutMarkers()),
   description: vine

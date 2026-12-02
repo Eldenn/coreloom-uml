@@ -4,8 +4,8 @@ import {
   PROJECT_NAME_MAX_LENGTH,
 } from '#app/projects/constants/limits'
 
-const nameInput = () => vine.string().trim().minLength(1).maxLength(PROJECT_NAME_MAX_LENGTH)
-const descriptionInput = () =>
+export const nameInput = () => vine.string().trim().minLength(1).maxLength(PROJECT_NAME_MAX_LENGTH)
+export const descriptionInput = () =>
   vine.string().trim().maxLength(PROJECT_DESCRIPTION_MAX_LENGTH).nullable()
 
 /** `POST /projects` */

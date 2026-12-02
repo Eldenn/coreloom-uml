@@ -307,6 +307,12 @@ export interface ApiDefinition {
       index: typeof routes['watch.articles.index']
     }
   }
+  exports: {
+    store: typeof routes['exports.store']
+  }
+  imports: {
+    store: typeof routes['imports.store']
+  }
   mcp: typeof routes['mcp']
   assistant: {
     conversations: {

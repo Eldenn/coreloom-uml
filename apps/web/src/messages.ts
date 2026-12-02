@@ -1115,6 +1115,45 @@ export const en = {
       reset: 'Reset',
     },
   },
+  transfers: {
+    title: 'Import and export',
+    description:
+      'Your projects, architectures (views and milestones), requirements, decisions and agent conventions as one file. A file never holds a share link, an access code, a key or a generated file.',
+    export: 'Export…',
+    exporting: 'Reading your work…',
+    import: 'Import a file',
+    pickExport: 'What goes in the file',
+    pickImport: 'What to import from this file',
+    importHint:
+      'Everything is added as new work: nothing you already have is changed or replaced. Architectures arrive private.',
+    projects: 'Projects',
+    architectures: 'Architectures outside any project',
+    agentConfigs: 'Agent conventions outside any project',
+    all: 'All',
+    empty: 'There is nothing to export yet.',
+    projectDetail: (architectures: number, records: number, conventions: boolean) =>
+      `${architectures === 1 ? '1 architecture' : `${architectures} architectures`}, ${
+        records === 1 ? '1 requirement or decision' : `${records} requirements and decisions`
+      }${conventions ? ', agent conventions' : ''}`,
+    views: (count: number) => (count === 1 ? '1 view' : `${count} views`),
+    download: 'Download the file',
+    importSubmit: 'Import',
+    importing: 'Importing…',
+    cancel: 'Cancel',
+    unreadable: 'This file is not an export of this application.',
+    exportFailed: 'The export failed.',
+    importFailed: 'The import failed.',
+    imported: (projects: number, architectures: number, agentConfigs: number) =>
+      `Imported: ${projects === 1 ? '1 project' : `${projects} projects`}, ${
+        architectures === 1 ? '1 architecture' : `${architectures} architectures`
+      }, ${agentConfigs === 1 ? '1 set of agent conventions' : `${agentConfigs} sets of agent conventions`}.`,
+    skippedSkills: (slugs: string[]) =>
+      `Skills this instance does not serve were left out: ${slugs.join(', ')}.`,
+    skippedRecords: (count: number) =>
+      `${count === 1 ? '1 requirement or decision was' : `${count} requirements and decisions were`} left out: they are not enabled on this account.`,
+    skippedRoles: (count: number) =>
+      `${count === 1 ? '1 role was' : `${count} roles were`} left out: roles are not enabled on this account.`,
+  },
   settings: {
     title: 'Settings',
     description: 'Your account and how the app looks.',
@@ -3283,6 +3322,45 @@ export const fr: Messages = {
       looped: 'Une boucle de transitions sans événement a été arrêtée.',
       reset: 'Réinitialiser',
     },
+  },
+  transfers: {
+    title: 'Import et export',
+    description:
+      'Vos projets, architectures (vues et jalons), exigences, décisions et conventions d’agents dans un seul fichier. Un fichier ne contient jamais de lien de partage, de code d’accès, de clé ni de fichier généré.',
+    export: 'Exporter…',
+    exporting: 'Lecture de votre travail…',
+    import: 'Importer un fichier',
+    pickExport: 'Ce qui va dans le fichier',
+    pickImport: 'Ce qu’il faut importer de ce fichier',
+    importHint:
+      'Tout est ajouté comme nouveau travail : rien de ce que vous avez déjà n’est modifié ni remplacé. Les architectures arrivent privées.',
+    projects: 'Projets',
+    architectures: 'Architectures hors projet',
+    agentConfigs: 'Conventions d’agents hors projet',
+    all: 'Tout',
+    empty: 'Il n’y a encore rien à exporter.',
+    projectDetail: (architectures: number, records: number, conventions: boolean) =>
+      `${architectures <= 1 ? `${architectures} architecture` : `${architectures} architectures`}, ${
+        records <= 1 ? `${records} exigence ou décision` : `${records} exigences et décisions`
+      }${conventions ? ', conventions d’agents' : ''}`,
+    views: (count: number) => (count <= 1 ? `${count} vue` : `${count} vues`),
+    download: 'Télécharger le fichier',
+    importSubmit: 'Importer',
+    importing: 'Import en cours…',
+    cancel: 'Annuler',
+    unreadable: 'Ce fichier n’est pas un export de cette application.',
+    exportFailed: 'L’export a échoué.',
+    importFailed: 'L’import a échoué.',
+    imported: (projects: number, architectures: number, agentConfigs: number) =>
+      `Importé : ${projects <= 1 ? `${projects} projet` : `${projects} projets`}, ${
+        architectures <= 1 ? `${architectures} architecture` : `${architectures} architectures`
+      }, ${agentConfigs <= 1 ? `${agentConfigs} jeu de conventions d’agents` : `${agentConfigs} jeux de conventions d’agents`}.`,
+    skippedSkills: (slugs: string[]) =>
+      `Des skills que cette instance ne sert pas ont été laissés de côté : ${slugs.join(', ')}.`,
+    skippedRecords: (count: number) =>
+      `${count <= 1 ? `${count} exigence ou décision a été laissée` : `${count} exigences et décisions ont été laissées`} de côté : elles ne sont pas activées sur ce compte.`,
+    skippedRoles: (count: number) =>
+      `${count <= 1 ? `${count} rôle a été laissé` : `${count} rôles ont été laissés`} de côté : les rôles ne sont pas activés sur ce compte.`,
   },
   settings: {
     title: 'Réglages',
