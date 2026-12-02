@@ -822,6 +822,18 @@ const routes = {
     tokens: [{"old":"/admin/watch/blocked-sites/:id","type":0,"val":"admin","end":""},{"old":"/admin/watch/blocked-sites/:id","type":0,"val":"watch","end":""},{"old":"/admin/watch/blocked-sites/:id","type":0,"val":"blocked-sites","end":""},{"old":"/admin/watch/blocked-sites/:id","type":1,"val":"id","end":""}],
     types: placeholder as Registry['admin.watch.blocked_sites.destroy']['types'],
   },
+  'exports.store': {
+    methods: ["POST"],
+    pattern: '/exports',
+    tokens: [{"old":"/exports","type":0,"val":"exports","end":""}],
+    types: placeholder as Registry['exports.store']['types'],
+  },
+  'imports.store': {
+    methods: ["POST"],
+    pattern: '/imports',
+    tokens: [{"old":"/imports","type":0,"val":"imports","end":""}],
+    types: placeholder as Registry['imports.store']['types'],
+  },
   'architectures.index': {
     methods: ["GET","HEAD"],
     pattern: '/architectures',

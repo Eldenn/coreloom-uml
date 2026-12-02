@@ -1639,6 +1639,30 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/watch/controllers/admin-watch-controller').default['unblockSite']>>>
     }
   }
+  'exports.store': {
+    methods: ["POST"]
+    pattern: '/exports'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/transfers/validators/transfers-input').exportInput)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#app/transfers/validators/transfers-input').exportInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/transfers/controllers/exports-controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/transfers/controllers/exports-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'imports.store': {
+    methods: ["POST"]
+    pattern: '/imports'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/transfers/validators/transfers-input').importInput)>|InferInput<(typeof import('#app/transfers/validators/transfers-input').bundleInput)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#app/transfers/validators/transfers-input').importInput)>|InferInput<(typeof import('#app/transfers/validators/transfers-input').bundleInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/transfers/controllers/imports-controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/transfers/controllers/imports-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'architectures.index': {
     methods: ["GET","HEAD"]
     pattern: '/architectures'

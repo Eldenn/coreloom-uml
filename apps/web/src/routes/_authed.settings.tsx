@@ -20,6 +20,7 @@ import { client } from '@/lib/client'
 import { useFeature } from '@/lib/feature-flags'
 import { useT } from '@/lib/locale'
 import { LlmProviderSection } from '@/llm/llm-provider-section'
+import { ImportExportSection } from '@/transfers/import-export-section'
 import { WebSearchSection } from '@/web-search/web-search-section'
 
 export const Route = createFileRoute('/_authed/settings')({
@@ -52,6 +53,7 @@ function SettingsPage() {
       )}
       <ApiTokensSection />
       <LlmProviderSection />
+      <ImportExportSection />
       {user.isAdmin && codeMaps ? <GithubAppSection /> : null}
       {user.isAdmin ? <WebSearchSection /> : null}
       {user.isAdmin && conventionEvals ? <EvalSettingsSection /> : null}

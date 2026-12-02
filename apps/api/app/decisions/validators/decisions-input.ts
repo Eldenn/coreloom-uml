@@ -11,11 +11,12 @@ import {
 } from '#app/decisions/constants/decision'
 import { llmCallFields } from '#app/llm/validators/llm-input'
 
-const titleInput = () => vine.string().trim().minLength(1).maxLength(DECISION_LIMITS.titleLength)
-const textInput = () => vine.string().trim().maxLength(DECISION_LIMITS.textLength).nullable()
+export const titleInput = () =>
+  vine.string().trim().minLength(1).maxLength(DECISION_LIMITS.titleLength)
+export const textInput = () => vine.string().trim().maxLength(DECISION_LIMITS.textLength).nullable()
 const optionTextInput = () =>
   vine.string().trim().maxLength(DECISION_LIMITS.optionTextLength).nullable()
-const optionsInput = () =>
+export const optionsInput = () =>
   vine
     .array(
       vine.object({
@@ -26,7 +27,7 @@ const optionsInput = () =>
     )
     .minLength(1)
     .maxLength(DECISION_LIMITS.options)
-const chosenInput = () =>
+export const chosenInput = () =>
   vine.string().trim().minLength(1).maxLength(DECISION_LIMITS.optionNameLength).nullable()
 const idInput = () => vine.number().withoutDecimals().min(1)
 const idsInput = () => vine.array(idInput()).maxLength(DECISION_LIMITS.links).distinct()

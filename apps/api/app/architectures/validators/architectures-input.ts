@@ -6,8 +6,9 @@ import {
 import { ARCHITECTURE_VISIBILITIES } from '#app/architectures/constants/visibility'
 import { DIAGRAM_KINDS, DIAGRAM_TITLE_MAX_LENGTH } from '#app/diagrams/constants/diagram'
 
-const titleInput = () => vine.string().trim().minLength(1).maxLength(ARCHITECTURE_TITLE_MAX_LENGTH)
-const descriptionInput = () =>
+export const titleInput = () =>
+  vine.string().trim().minLength(1).maxLength(ARCHITECTURE_TITLE_MAX_LENGTH)
+export const descriptionInput = () =>
   vine.string().trim().maxLength(ARCHITECTURE_DESCRIPTION_MAX_LENGTH).nullable()
 const projectIdInput = () => vine.number().withoutDecimals().min(1)
 
