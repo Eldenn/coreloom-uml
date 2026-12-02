@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  clashes,
   GENERATED_TASK_LIMITS,
   type GeneratedTask,
   generatedTaskSchema,
@@ -59,6 +60,25 @@ describe('generatedTaskSchema', () => {
 
   it('refuses a path under a reserved file', () => {
     refused(['AGENTS.md/x', '.claude/settings.json/x', '.dependency-cruiser.cjs/x'])
+  })
+
+  it('refuses a task with no file', () => {
+    expect(accepts(withFiles({}))).toBe(false)
+  })
+
+  it('refuses a path that is a folder of another path of the task', () => {
+    expect(accepts(withFiles({ src: 'x', 'src/a.js': 'y' }))).toBe(false)
+    expect(accepts(withFiles({ 'src/a.js': 'y', 'src/a.js/b': 'x' }))).toBe(false)
+    // A shared prefix is not a folder.
+    expect(accepts(withFiles({ src: 'x', 'srcs/a.js': 'y' }))).toBe(true)
+  })
+
+  it('clashes names a path, a path under it and one of its folders, never a shared prefix', () => {
+    expect(clashes('a', 'a')).toBe(true)
+    expect(clashes('a/b', 'a')).toBe(true)
+    expect(clashes('a', 'a/b')).toBe(true)
+    expect(clashes('ab', 'a')).toBe(false)
+    expect(clashes('a', 'ab/c')).toBe(false)
   })
 
   it('refuses a trailing slash', () => {

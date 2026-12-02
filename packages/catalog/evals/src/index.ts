@@ -5,6 +5,7 @@
  */
 export { EVAL_TASKS } from '../tasks/index.ts'
 export {
+  clashes,
   GENERATED_TASK_LIMITS,
   type GeneratedRule,
   type GeneratedTask,

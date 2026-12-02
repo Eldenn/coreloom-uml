@@ -1,5 +1,5 @@
 import { AGENTS_FILE, Target } from '@coreloom-uml/catalog'
-import { trialRule, workspaceFiles } from '@coreloom-uml/catalog/evals'
+import { clashes, trialRule, workspaceFiles } from '@coreloom-uml/catalog/evals'
 import { LlmCallError, type ProviderSettings } from '@coreloom-uml/llm'
 import { Job } from '@nemoventures/adonis-jobs'
 import type { BullJobsOptions } from '@nemoventures/adonis-jobs/types'
@@ -258,10 +258,6 @@ export default class RunConventionEvalJob extends Job<RunConventionEvalJobData, 
     )
   }
 }
-
-/** Whether `path` is `other`, under it, or one of its folders. */
-const clashes = (path: string, other: string) =>
-  path === other || path.startsWith(`${other}/`) || other.startsWith(`${path}/`)
 
 /** The first of a task's files that would clash with a rendered convention file, or null. */
 export function clashingPath(

@@ -84,9 +84,9 @@ const RESERVED_PATHS: readonly string[] = [
   ...TEMPLATE_PATHS.map((path) => path.split('/')[0] as string),
 ]
 
-/** Whether `path` is `reserved`, under it, or one of its folders. */
-const clashes = (path: string, reserved: string) =>
-  path === reserved || path.startsWith(`${reserved}/`) || reserved.startsWith(`${path}/`)
+/** Whether `path` is `other`, under it, or one of its folders: both cannot be files at once. */
+export const clashes = (path: string, other: string) =>
+  path === other || path.startsWith(`${other}/`) || other.startsWith(`${path}/`)
 
 const bytes = (text: string) => new TextEncoder().encode(text).length
 
@@ -117,13 +117,22 @@ export const generatedTaskSchema = z
     instruction: z.string().min(1).max(2_000),
     files: z.record(z.string(), z.string()).check((ctx) => {
       const entries = Object.entries(ctx.value)
+      if (entries.length === 0) {
+        ctx.issues.push({ code: 'custom', message: 'no file', input: ctx.value })
+      }
       if (entries.length > GENERATED_TASK_LIMITS.files) {
         ctx.issues.push({ code: 'custom', message: 'too many files', input: ctx.value })
       }
+      const paths = entries.map(([path]) => path)
       for (const [path, content] of entries) {
         const problem = pathProblem(path)
         if (problem)
           ctx.issues.push({ code: 'custom', message: problem, input: path, path: [path] })
+        // A file cannot also be a folder of another file of the task.
+        if (paths.some((other) => other.startsWith(`${path}/`))) {
+          const message = 'path is a folder of another file'
+          ctx.issues.push({ code: 'custom', message, input: path, path: [path] })
+        }
         if (bytes(content) > GENERATED_TASK_LIMITS.fileBytes) {
           ctx.issues.push({ code: 'custom', message: 'file too large', input: path, path: [path] })
         }
