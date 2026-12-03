@@ -20,7 +20,7 @@ import {
   SOLVE,
 } from '#app/convention-evals/services/eval-commands'
 import { costOf, priceOf } from '#app/convention-evals/services/eval-cost'
-import { routeOf, tasksFor, testableRules } from '#app/convention-evals/services/eval-plan'
+import { routeOf, tasksFor } from '#app/convention-evals/services/eval-plan'
 import { buildGraderArchive } from '#app/convention-evals/services/grader-bundle'
 import { packWorkspace, scriptGrade } from '#app/convention-evals/services/trial-sandbox'
 
@@ -81,13 +81,7 @@ test.group('Convention tests - paths and prices', () => {
     assert.closeTo(trial, 0.1048, 0.0001)
   })
 
-  test('the testable rules are those the tasks grade', ({ assert }) => {
-    assert.deepEqual(
-      testableRules()
-        .map((rule) => `${rule.slot}:${rule.rule}`)
-        .sort(),
-      [...new Set(EVAL_TASKS.map((task) => `${task.rule.slot}:${task.rule.rule}`))].sort(),
-    )
+  test('the tasks of a configuration are those that grade a rule it holds', ({ assert }) => {
     assert.lengthOf(tasksFor([{ slot: 'tooling.package-manager', rule: 'pnpm' }]), 2)
     assert.lengthOf(tasksFor([{ slot: 'tooling.package-manager', rule: 'npm' }]), 0)
   })

@@ -26,8 +26,8 @@ export type ConventionEvalPlanOutput = {
   maxTokens: number
   /** Why it cannot run, or null. */
   refusal: EvalRefusal | null
-  /** Every rule a task grades today. */
-  testable: { slot: string; rule: string }[]
+  /** The configuration's kept tasks that can run now: the screen plans and starts with them. */
+  keptTaskIds: number[]
 }
 
 /** The instance's cap as the admin screen shows it, with the bounds a new one must fit. */

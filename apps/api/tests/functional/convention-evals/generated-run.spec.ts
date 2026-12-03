@@ -301,6 +301,9 @@ test.group('Convention tests - the assistant tasks', (group) => {
     const alone = await plan()
     alone.assertStatus(200)
     assert.equal(alone.body().refusal, 'no_testable_rule')
+    // The kept tasks the screen plans and starts with, whatever was asked.
+    assert.deepEqual(alone.body().keptTaskIds, [row.id])
+    assert.notProperty(alone.body(), 'testable')
 
     const withTasks = await plan([row.id])
     withTasks.assertStatus(200)
