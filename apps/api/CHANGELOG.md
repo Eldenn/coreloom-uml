@@ -1,5 +1,18 @@
 # @coreloom-uml/api
 
+## 0.3.0
+
+### Minor Changes
+
+- ff9a3fd: Settings can export the account's design work (projects, architectures with their views and milestones, requirements, decisions, agent conventions) as one JSON file, item by item, and import such a file as new work.
+- 8ef8ce7: The assistant can design convention tests for your agent conventions: it writes a task per rule, proves in a sandbox that its graders tell a compliant solution from a violation, and proposes a test plan you accept before it runs. Kept tasks run again on demand, and each test has a report per rule, with and without the conventions, which the assistant can read and explain.
+- 150bd90: The ready-made roles now come from every division of agency-agents (design, product, security, testing, game development, marketing, sales…), not only its engineering agents: 283 roles instead of 66. A CEO role of our own joins them: it frames requests, sets priorities, hands the work to the other roles and reports, without writing anything.
+
+### Patch Changes
+
+- 2ceeb0f: "Test these conventions" plans and starts with the assistant's kept tasks too, and with nothing to test it says the assistant designs the tests instead of listing the few rules the hand-written tasks grade.
+- 825bd4b: The assistant tracks implicit state transitions when it reads code: a status, flag or phase field the code sets directly is drawn where it happens, looked for while exploring the repository, and checked by the conformance review.
+
 ## 0.2.0
 
 ### Minor Changes
