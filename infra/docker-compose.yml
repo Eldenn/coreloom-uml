@@ -195,7 +195,10 @@ services:
       MAIL_FROM_ADDRESS: no-reply@localhost
       E2B_API_KEY: '${E2B_API_KEY:?start with --env-file apps/api/.env}'
       E2B_API_URL: http://host.docker.internal:3000
-      E2B_SANDBOX_URL: http://host.docker.internal:3002
+      # An address, never a name: E2B's sandbox proxy reads the sandbox from the Host header and
+      # refuses (400 "invalid host") any name but localhost. 172.17.0.1 is the host on Docker's
+      # default bridge; set E2B_SANDBOX_HOST_IP when yours differs (Docker Desktop).
+      E2B_SANDBOX_URL: 'http://${E2B_SANDBOX_HOST_IP:-172.17.0.1}:3002'
       CONVENTION_EVALS_DIR: /runs
       CLAUDE_CODE_HOME: /data/claude
     extra_hosts:
