@@ -1,5 +1,6 @@
 import { renderRoleBody } from '../render/role.ts'
 import { deniedRights } from '../roles/matrix.ts'
+import { deniedTools } from '../roles/tools.ts'
 import { Target } from '../targets.ts'
 import type { TargetTemplate } from './types.ts'
 
@@ -19,10 +20,12 @@ export const generic: TargetTemplate = {
         content: renderRoleBody(role, {
           checks: context.checks,
           instructionRights: deniedRights(role),
+          instructionTools: deniedTools(role, context.tools),
         }),
       },
     ],
     launch: null,
     enforced: [],
+    enforcedTools: [],
   }),
 }

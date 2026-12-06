@@ -1,0 +1,135 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`tools of a role, per target > renders a role file for each kind of choice 1`] = `
+{
+  "files": [
+    "Read and follow AGENTS.md at the repository root; this file only adds your role.
+
+## Mission
+
+Implement the change.
+
+## Forbidden
+
+- You must not push to any remote.
+
+## Done when
+
+- \`pnpm test\` passes.
+",
+    "name = "implementer"
+description = "Implements a change."
+developer_instructions = "Read and follow AGENTS.md at the repository root; this file only adds your role.\\n\\n## Mission\\n\\nImplement the change.\\n\\n## Forbidden\\n\\n- You must not push to any remote.\\n\\n## Done when\\n\\n- \`pnpm test\` passes."
+",
+    "---
+name: "implementer"
+description: "Implements a change."
+tools: Read, Grep, Glob, Edit, Write, NotebookEdit, Bash, WebFetch, WebSearch, mcp__github__*, mcp__docs__*, mcp__coreloom-uml__*
+---
+
+Read and follow AGENTS.md at the repository root; this file only adds your role.
+
+## Mission
+
+Implement the change.
+
+## Forbidden
+
+- You must not push to any remote.
+
+## Done when
+
+- \`pnpm test\` passes.
+",
+    "Read and follow AGENTS.md at the repository root; this file only adds your role.
+
+## Mission
+
+Implement the change.
+
+## Forbidden
+
+- You must not push to any remote.
+- You must not use **Docs** (MCP server \`docs\`).
+- You must not call **Billing API** (HTTP API at <https://billing.example.com/v1>).
+- You must not use **Coreloom UML** (MCP server \`coreloom-uml\`).
+
+## Done when
+
+- \`pnpm test\` passes.
+",
+    "name = "narrow"
+description = "Implements a change."
+developer_instructions = "Read and follow AGENTS.md at the repository root; this file only adds your role.\\n\\n## Mission\\n\\nImplement the change.\\n\\n## Forbidden\\n\\n- You must not push to any remote.\\n- You must not use **Docs** (MCP server \`docs\`).\\n- You must not call **Billing API** (HTTP API at <https://billing.example.com/v1>).\\n- You must not use **Coreloom UML** (MCP server \`coreloom-uml\`).\\n\\n## Done when\\n\\n- \`pnpm test\` passes."
+",
+    "---
+name: "narrow"
+description: "Implements a change."
+tools: Read, Grep, Glob, Edit, Write, NotebookEdit, Bash, WebFetch, WebSearch, mcp__github__*
+---
+
+Read and follow AGENTS.md at the repository root; this file only adds your role.
+
+## Mission
+
+Implement the change.
+
+## Forbidden
+
+- You must not push to any remote.
+- You must not use **Docs** (MCP server \`docs\`).
+- You must not call **Billing API** (HTTP API at <https://billing.example.com/v1>).
+- You must not use **Coreloom UML** (MCP server \`coreloom-uml\`).
+
+## Done when
+
+- \`pnpm test\` passes.
+",
+    "Read and follow AGENTS.md at the repository root; this file only adds your role.
+
+## Mission
+
+Implement the change.
+
+## Forbidden
+
+- You must not edit or create files.
+- You must not run commands.
+- You must not commit.
+- You must not push to any remote.
+- You must not access the network.
+- You must not use **GitHub** (MCP server \`github\`).
+- You must not use **Docs** (MCP server \`docs\`).
+- You must not call **Billing API** (HTTP API at <https://billing.example.com/v1>).
+- You must not use **Coreloom UML** (MCP server \`coreloom-uml\`).
+",
+    "name = "reader"
+description = "Implements a change."
+developer_instructions = "Read and follow AGENTS.md at the repository root; this file only adds your role.\\n\\n## Mission\\n\\nImplement the change.\\n\\n## Forbidden\\n\\n- You must not edit or create files.\\n- You must not run commands, except to read the repository.\\n- You must not commit.\\n- You must not push to any remote.\\n- You must not access the network.\\n- You must not use **GitHub** (MCP server \`github\`).\\n- You must not use **Docs** (MCP server \`docs\`).\\n- You must not call **Billing API** (HTTP API at <https://billing.example.com/v1>).\\n- You must not use **Coreloom UML** (MCP server \`coreloom-uml\`)."
+",
+    "---
+name: "reader"
+description: "Implements a change."
+tools: Read, Grep, Glob
+---
+
+Read and follow AGENTS.md at the repository root; this file only adds your role.
+
+## Mission
+
+Implement the change.
+",
+  ],
+  "launches": [
+    null,
+    "codex --sandbox workspace-write -c sandbox_workspace_write.network_access=true "Act as the agent defined in .codex/agents/implementer.toml."",
+    "claude --agent implementer",
+    null,
+    "codex --sandbox workspace-write -c sandbox_workspace_write.network_access=true -c mcp_servers.docs.enabled=false -c mcp_servers.coreloom-uml.enabled=false "Act as the agent defined in .codex/agents/narrow.toml."",
+    "claude --agent narrow",
+    null,
+    "codex --sandbox read-only -c web_search=disabled -c mcp_servers.github.enabled=false -c mcp_servers.docs.enabled=false -c mcp_servers.coreloom-uml.enabled=false "Act as the agent defined in .codex/agents/reader.toml."",
+    "claude --agent reader",
+  ],
+}
+`;

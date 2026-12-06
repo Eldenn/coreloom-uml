@@ -16,7 +16,8 @@
  * what it says is checked by hand, by starting the container (see `src/render/sandbox.ts`).
  * For the roles, no session is started: that Codex acts as the agent file it is asked to read,
  * that it gets no web search with `web_search=disabled` (`codex debug prompt-input` does not print
- * that tool) and that a `claude --agent` session has only the tools its file lists are not
+ * that tool), that it starts no server turned off with `mcp_servers.<name>.enabled=false`, and
+ * that a `claude --agent` session has only the tools its file lists, MCP servers included, are not
  * covered. Neither tool has a command that reports a role file it refuses (`claude doctor` and
  * `claude agents` do not read them): both drop it from the roles they list, which is what is read.
  */
@@ -171,6 +172,7 @@ const role = (slug: string, rights: Role['rights']): Role => ({
   done: { commands: [], text: 'The review is posted.' },
   escalation: null,
   source: null,
+  tools: null,
 })
 /** In a project whose own settings let the assistant write. */
 const staffed = render('disagree', [
@@ -181,6 +183,16 @@ const withRoles = write('roles', staffed.files)
 /** With an MCP server that needs no value and the built-in one. */
 const withTools = write('tools', render('disagree', [], TOOLS).files)
 const withBrokenRole = write('broken-role', staffed.files)
+/** Roles that may use some of the attached tools: `fetcher` the remote server only. */
+const tooled = render(
+  'disagree',
+  [
+    { ...role('fetcher', ['read', 'network']), tools: ['docs'] },
+    { ...role('checker', ['read', 'run-checks']), tools: [] },
+  ],
+  TOOLS,
+)
+const withRoleTools = write('role-tools', tooled.files)
 
 describe.skipIf(CODEX === null)('Codex', () => {
   const RULES = '.codex/rules/coreloom-uml.rules'
@@ -292,6 +304,28 @@ describe.skipIf(CODEX === null)('Codex', () => {
       expect(() =>
         codex(withRoles, '-c', 'web_search=sometimes', 'debug', 'prompt-input', 'hello'),
       ).toThrow(/unknown variant `sometimes`/)
+    })
+
+    it('takes the launch command that turns off the servers a role may not use', {
+      timeout: 60_000,
+    }, () => {
+      trust(withRoleTools)
+      const launch = tooled.roles.find((item) => item.target === 'codex' && item.slug === 'checker')
+      const options = /^codex (.+?) "/.exec(launch?.launch ?? '')?.[1]?.split(' ') ?? []
+      expect(options).toContain('mcp_servers.docs.enabled=false')
+      expect(options).toContain('mcp_servers.coreloom-uml.enabled=false')
+      // Codex refuses a value of the wrong type, so it reads the key of a server of the file.
+      expect(() =>
+        codex(
+          withRoleTools,
+          '-c',
+          'mcp_servers.docs.enabled="sometimes"',
+          'debug',
+          'prompt-input',
+          'hello',
+        ),
+      ).toThrow()
+      expect(codex(withRoleTools, ...options, 'debug', 'prompt-input', 'hello')).toContain('hello')
     })
 
     it('reads each agent file, and leaves out one it cannot read', { timeout: 60_000 }, () => {
@@ -435,6 +469,13 @@ describe('Claude Code', () => {
           .exec(stdout + stderr)?.[1]
           ?.split(', ')
       }
+
+      it('loads an agent file that names MCP servers', { timeout: 60_000 }, () => {
+        expect(frontmatter(withRoleTools, '.claude/agents/fetcher.md').tools).toBe(
+          'Read, Grep, Glob, WebFetch, WebSearch, mcp__docs__*',
+        )
+        expect(agents(withRoleTools)).toEqual(expect.arrayContaining(['fetcher', 'checker']))
+      })
 
       it('loads each agent file, and leaves out one it cannot read', { timeout: 60_000 }, () => {
         expect(agents(withRoles)).toEqual(expect.arrayContaining(['reviewer', 'code-checker']))

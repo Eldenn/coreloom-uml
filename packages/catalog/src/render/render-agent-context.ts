@@ -1,6 +1,13 @@
 import { type AppliedSlot, acceptedLines, acceptedProblem } from '../ready-rules.ts'
 import { roleMatrix } from '../roles/matrix.ts'
-import { type Right, type RightStatus, type Role, roleSchema } from '../roles/role.ts'
+import {
+  type Right,
+  type RightStatus,
+  type Role,
+  type RoleInput,
+  roleSchema,
+} from '../roles/role.ts'
+import { type RoleToolStatus, roleToolMatrix } from '../roles/tools.ts'
 import type { AcceptedRule, RulePack } from '../schemas.ts'
 import { Section, sectionOrder } from '../sections.ts'
 import { PACKAGE_MANAGERS, splitCommands } from '../targets/commands.ts'
@@ -58,7 +65,7 @@ export type AgentContextInput = {
    * In the order they are rendered in; a role that does not fit `roleSchema` is left out, and so
    * is one whose slug an earlier role has.
    */
-  roles: readonly Role[]
+  roles: readonly RoleInput[]
   /**
    * The tools attached, in the order they are rendered in; a tool that does not fit
    * `agentToolSchema` is left out, and so is one whose slug an earlier tool has. Absent from
@@ -94,6 +101,8 @@ export type AgentContextRole = {
   /** The command that starts the tool as this role; `null` when the tool has none. */
   launch: string | null
   matrix: Record<Right, RightStatus>
+  /** What becomes of each tool attached to the configuration, in their order. */
+  tools: RoleToolStatus[]
 }
 
 export type AgentContextOutput = {
@@ -249,6 +258,7 @@ export function renderAgentContext(input: AgentContextInput): AgentContextOutput
         target,
         launch: rendered.launch,
         matrix: roleMatrix(role, rendered.enforced),
+        tools: roleToolMatrix(role, tools, rendered.enforcedTools),
       })
     }
   }

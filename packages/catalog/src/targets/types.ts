@@ -46,6 +46,11 @@ export type RoleRender = {
   launch: string | null
   /** The rights the role lacks that the tool itself refuses for that launch. */
   enforced: readonly Right[]
+  /**
+   * The slugs of the configuration's tools the role may not use (`deniedTools`) that the tool
+   * itself refuses for that launch.
+   */
+  enforcedTools: readonly string[]
 }
 
 /**
