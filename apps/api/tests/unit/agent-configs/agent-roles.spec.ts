@@ -101,6 +101,7 @@ test.group('Agent configs - role serializer', () => {
       rights: ['read', 'run-checks'],
       escalation: null,
       source,
+      tools: ['github'],
       createdAt: date,
       updatedAt: date,
     })
@@ -110,6 +111,7 @@ test.group('Agent configs - role serializer', () => {
       rights: ['read', 'run-checks'],
       escalation: null,
       source,
+      tools: ['github'],
       createdAt: '2026-11-13T10:00:00.000Z',
       updatedAt: '2026-11-13T10:00:00.000Z',
     })

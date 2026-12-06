@@ -13,7 +13,9 @@ import {
   TOOL_INSTRUCTIONS_MAX_LENGTH,
   TOOL_LIST_MAX,
   TOOL_NAME_MAX_LENGTH,
+  TOOL_SLUG,
   TOOL_SLUG_MAX_LENGTH,
+  TOOLS_MAX,
   ToolKind,
 } from '@coreloom-uml/catalog'
 import { IMPORT_ORIGINS } from '@coreloom-uml/llm'
@@ -221,6 +223,12 @@ export const roleFields = () => ({
     .object({ commands: roleLines().optional(), text: roleLine().nullable().optional() })
     .optional(),
   escalation: roleLine().nullable().optional(),
+  /** Slugs of the configuration's tools; `null` (the default) means all of them. */
+  tools: vine
+    .array(vine.string().trim().maxLength(TOOL_SLUG_MAX_LENGTH).regex(TOOL_SLUG))
+    .maxLength(TOOLS_MAX)
+    .nullable()
+    .optional(),
 })
 
 /** `POST /agent-configs/:id/roles` without `preset`: a role written by the owner. */

@@ -22,6 +22,7 @@ const ROLE: Role = {
   done: { commands: ['pnpm test'], text: 'Every finding has a location.' },
   escalation: 'Ask the owner when a finding is unclear.',
   source: { preset: 'code-reviewer', commit: 'a'.repeat(40) },
+  tools: null,
 }
 
 async function makeConfig() {

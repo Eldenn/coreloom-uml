@@ -43,6 +43,10 @@ export default class AgentConfigRole extends BaseModel {
   @column(json)
   declare source: Role['source']
 
+  /** Slugs of the configuration's tools; `null` means all of them (`roleTools`). */
+  @column(json)
+  declare tools: string[] | null
+
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
 
@@ -62,6 +66,7 @@ export default class AgentConfigRole extends BaseModel {
       done: this.done,
       escalation: this.escalation,
       source: this.source,
+      tools: this.tools ?? null,
     }
   }
 }

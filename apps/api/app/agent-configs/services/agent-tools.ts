@@ -10,6 +10,7 @@ import {
   ToolSource,
 } from '@coreloom-uml/catalog'
 import type AgentConfig from '#app/agent-configs/models/agent-config'
+import AgentConfigRole from '#app/agent-configs/models/agent-config-role'
 import AgentConfigTool from '#app/agent-configs/models/agent-config-tool'
 import { pruneToolValues } from '#app/agent-configs/services/agent-tool-secrets'
 import {
@@ -148,6 +149,26 @@ function isSlugClash(error: unknown) {
   return error instanceof Error && 'code' in error && error.code === PgErrorCode.UniqueViolation
 }
 
+/**
+ * Keeps the roles that list a tool in step with it: renamed from `from` to `to`, or left out when
+ * `to` is `null`. A role that listed only that tool then lists none, never all of them.
+ */
+async function retargetRoleTools(
+  config: AgentConfig,
+  from: string,
+  to: string | null,
+  client: TransactionClientContract,
+) {
+  const roles = await AgentConfigRole.query({ client })
+    .where('agentConfigId', config.id)
+    .whereNotNull('tools')
+  for (const role of roles) {
+    if (!role.tools?.includes(from)) continue
+    role.tools = role.tools.flatMap((slug) => (slug !== from ? [slug] : to === null ? [] : [to]))
+    await role.useTransaction(client).save()
+  }
+}
+
 /** A slug clash raced past the in-transaction check is a conflict too. */
 async function slugSafe(run: () => Promise<ToolOutcome>): Promise<ToolOutcome> {
   try {
@@ -252,6 +273,9 @@ export function updateTool(
 
       await tool.useTransaction(trx).merge(AgentConfigTool.columnsOf(checked.tool)).save()
       await pruneToolValues(tool, trx)
+      if (checked.tool.slug !== stored.slug) {
+        await retargetRoleTools(config, stored.slug, checked.tool.slug, trx)
+      }
       await bumpRevision(config, trx)
       return { config, tool }
     }),
@@ -272,6 +296,7 @@ export function removeTool(
     if (!tool) return AGENT_TOOL_NOT_FOUND
 
     await tool.useTransaction(trx).delete()
+    await retargetRoleTools(config, tool.slug, null, trx)
     await bumpRevision(config, trx)
     return null
   })
