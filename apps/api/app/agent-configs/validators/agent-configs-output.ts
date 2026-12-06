@@ -1,6 +1,7 @@
 import type {
   AgentContextFile,
   AgentContextRole,
+  AgentTool,
   Localized,
   Recommendation,
   Role,
@@ -69,6 +70,32 @@ export type AgentRuleOutput = {
 
 export type AgentRoleOutput = Role & { id: number; createdAt: string; updatedAt: string }
 
+/** A variable of a tool that has a value: never the value, its last characters only. */
+export type AgentToolValueOutput = { name: string; hint: string; updatedAt: string }
+
+/**
+ * A tool of a configuration, with the variables that have a value (`values`); a required variable
+ * missing from it keeps the server from starting through `coreloom-uml mcp run`.
+ */
+export type AgentToolOutput = AgentTool & {
+  id: number
+  values: AgentToolValueOutput[]
+  createdAt: string
+  updatedAt: string
+}
+
+/**
+ * `GET /agent-configs/:id/generations/:generationId/tools/:slug/launch` (the CLI's
+ * `coreloom-uml mcp run`, a key with the `secrets` ability only): the tool as that generation froze
+ * it, and the values of its variables, by name. `missing` lists the required variables without a
+ * value: the CLI starts nothing then.
+ */
+export type AgentToolLaunchOutput = {
+  tool: AgentTool
+  values: Record<string, string>
+  missing: string[]
+}
+
 /** A ready-made role, without its mission. */
 /** `GET /agent-configs/:id/roles/suggestions` (`suggestRoles`). */
 export type RoleSuggestionsOutput = { suggestions: RoleSuggestion[] }
@@ -114,6 +141,8 @@ export type AgentGenerationSummaryOutput = {
 
 /** A generation with its files: what the CLI writes into a repository. */
 export type AgentGenerationOutput = AgentGenerationSummaryOutput & {
+  /** The conventions it belongs to: what the CLI's manifest names once pulled by project. */
+  agentConfigId: number
   files: AgentContextFile[]
   recommendations: Recommendation[]
   skills: AgentGenerationSkills & { held: string[] }
@@ -172,6 +201,8 @@ export type AgentConfigDetailOutput = AgentConfigOutput & {
   rules: AgentRuleOutput[]
   /** In id order. */
   roles: AgentRoleOutput[]
+  /** In id order. */
+  tools: AgentToolOutput[]
   /** The skills it holds (`pull` installs them), by name. */
   skills: AgentHeldSkillOutput[]
   latestGeneration: AgentGenerationSummaryOutput | null

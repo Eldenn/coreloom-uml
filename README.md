@@ -342,7 +342,9 @@ hashed in `auth_access_tokens`; the secret is shown once, at creation.
 
 - Each key is named, has a `read` and/or `write` ability, and expires after
   1 to 365 days or never. `GET` needs `read`, every other method `write`
-  (403 otherwise).
+  (403 otherwise). A key with the `secrets` ability (given alone, never with
+  another) reads the values of the agent tools' variables and nothing else: it
+  is the CLI's key for `coreloom-uml mcp run`.
 - Only the `/projects`, `/agent-configs`, `/architectures`, `/rule-packs`, `/role-presets`,
   `/code-maps`, `/code-map-suggestions` and `GET /skills…` routes, and `/mcp`, accept a key
   (`middleware.auth({ guards: ['web', 'api'] })` + `middleware.tokenAbility()`).
@@ -595,6 +597,14 @@ role (a mission, the folders it works in, its rights), written out or from a rea
 (`/role-presets`, from agency-agents at a pinned commit); `GET …/roles/suggestions` suggests the
 ones sharing topics with the rules held. Each role is rendered once per target tool that can run
 one; a right is enforced only when the tool refuses it by itself, an instruction otherwise.
+
+**Tools** (behind `agent-tools`): `POST|PATCH|DELETE /agent-configs/:id/tools[/:toolId]` attaches
+an MCP server or an HTTP API, typed by the owner (`{ tool }`) or built in (`{ builtin:
+'coreloom-uml' }`), and every generation writes it into each target's MCP settings.
+`PUT|DELETE …/tools/:toolId/values/:name` (session only) saves the value of one of its variables,
+sealed with `AGENT_SECRETS_ENCRYPTION_KEYS` and never shown again; only the CLI reads it back,
+from `GET …/generations/:generationId/tools/:slug/launch` with a `secrets` key, over HTTPS, each
+time `coreloom-uml mcp run` starts that server. No file ever holds a value.
 
 **Convention tests** (behind `convention-evals`, with `E2B_API_KEY` and the `convention-evals`
 worker): `POST /agent-configs/:id/evals` (202) runs the rendered files against a coding task in

@@ -1212,6 +1212,8 @@ test.group('Agent configs - API tokens', (group) => {
       .headers(bearer(secret))
     latest.assertStatus(200)
     assert.equal(latest.body().generation.id, generation.id)
+    // What the CLI's manifest names from then on, the launch route of `mcp run` included.
+    assert.equal(latest.body().generation.agentConfigId, config.id)
 
     const none = await client
       .get(`/projects/${bare.id}/agent-config/generations/latest`)

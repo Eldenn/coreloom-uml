@@ -81,6 +81,7 @@ services:
       LLM_ALLOWED_BASE_URLS: '${LLM_ALLOWED_BASE_URLS:-}'
       # Keys of the encrypter that seals every stored LLM secret (keys, subscriptions).
       LLM_KEYS_ENCRYPTION_KEYS: '${LLM_KEYS_ENCRYPTION_KEYS:-}'
+      AGENT_SECRETS_ENCRYPTION_KEYS: '${AGENT_SECRETS_ENCRYPTION_KEYS:-}'
       # Short-lived folders of the `claude` binary's launches (subscriptions are in the DB).
       CLAUDE_CODE_HOME: /data/claude
       FRONTEND_URL: '${SERVICE_URL_WEB}'

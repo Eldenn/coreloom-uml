@@ -3,6 +3,7 @@ import {
   type AgentContextFile,
   type AgentContextOutput,
   type AgentContextProject,
+  type AgentTool,
   CATALOG_VERSION,
   type ComputedAffinities,
   heldTopics,
@@ -42,6 +43,11 @@ export type AgentConfigInputs = {
   targets: Target[]
   /** In id order; generations stored before roles hold none. */
   roles?: Role[]
+  /**
+   * In id order, frozen with the generation: `coreloom-uml mcp run` starts a server as the
+   * generation it pulled describes it. Generations stored before tools hold none.
+   */
+  tools?: AgentTool[]
 }
 
 /**
@@ -113,6 +119,7 @@ export async function currentInputs(config: AgentConfig): Promise<AgentConfigInp
   await config.load('readyRules', (query) => query.orderBy('id', 'asc'))
   await config.load('rules', (query) => query.orderBy('position', 'asc').orderBy('id', 'asc'))
   await config.load('roles', (query) => query.orderBy('id', 'asc'))
+  await config.load('tools', (query) => query.orderBy('id', 'asc'))
   return {
     project: await projectContext(config),
     ready: heldReadyRules(config.readyRules),
@@ -120,6 +127,7 @@ export async function currentInputs(config: AgentConfig): Promise<AgentConfigInp
     notes: config.notes,
     targets: [...config.targets],
     roles: config.roles.map((role) => role.toRole()),
+    tools: config.tools.map((tool) => tool.toTool()),
   }
 }
 
@@ -138,6 +146,7 @@ export function render(inputs: StoredAgentConfigInputs): AgentContextOutput {
     notes: inputs.notes,
     targets: inputs.targets,
     roles: inputs.roles ?? [],
+    tools: inputs.tools ?? [],
   })
 }
 
