@@ -241,12 +241,24 @@ export interface ApiDefinition {
       update: typeof routes['agent_configs.roles.update']
       destroy: typeof routes['agent_configs.roles.destroy']
     }
+    tools: {
+      store: typeof routes['agent_configs.tools.store']
+      update: typeof routes['agent_configs.tools.update']
+      destroy: typeof routes['agent_configs.tools.destroy']
+      values: {
+        save: typeof routes['agent_configs.tools.values.save']
+        destroy: typeof routes['agent_configs.tools.values.destroy']
+      }
+    }
     generations: {
       store: typeof routes['agent_configs.generations.store']
       index: typeof routes['agent_configs.generations.index']
       latest: typeof routes['agent_configs.generations.latest']
       show: typeof routes['agent_configs.generations.show']
       skillFiles: typeof routes['agent_configs.generations.skill_files']
+      tools: {
+        launch: typeof routes['agent_configs.generations.tools.launch']
+      }
     }
     proposals: {
       store: typeof routes['agent_configs.proposals.store']

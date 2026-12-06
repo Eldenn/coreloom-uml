@@ -1,6 +1,12 @@
 import router from '@adonisjs/core/services/router'
 import { middleware } from '#start/kernel'
-import { apiTokenThrottle, authThrottle, llmThrottle, terminalThrottle } from '#start/limiter'
+import {
+  agentToolValuesThrottle,
+  apiTokenThrottle,
+  authThrottle,
+  llmThrottle,
+  terminalThrottle,
+} from '#start/limiter'
 
 /*
 |--------------------------------------------------------------------------
@@ -98,6 +104,8 @@ const projectsController = () => import('#app/projects/controllers/projects-cont
 const agentConfigController = () => import('#app/agent-configs/controllers/agent-config-controller')
 const agentRulesController = () =>
   import('#app/agent-configs/controllers/agent-config-rules-controller')
+const agentToolsController = () =>
+  import('#app/agent-configs/controllers/agent-config-tools-controller')
 const agentRolesController = () =>
   import('#app/agent-configs/controllers/agent-config-roles-controller')
 const agentGenerationsController = () =>
@@ -419,6 +427,14 @@ router
     router
       .delete('/:id/roles/:roleId', [agentRolesController, 'destroy'])
       .as('agent_configs.roles.destroy')
+    // Behind the `agent-tools` flag: 404 while it is off for the caller.
+    router.post('/:id/tools', [agentToolsController, 'store']).as('agent_configs.tools.store')
+    router
+      .patch('/:id/tools/:toolId', [agentToolsController, 'update'])
+      .as('agent_configs.tools.update')
+    router
+      .delete('/:id/tools/:toolId', [agentToolsController, 'destroy'])
+      .as('agent_configs.tools.destroy')
     router
       .post('/:id/generations', [agentGenerationsController, 'store'])
       .as('agent_configs.generations.store')
@@ -440,8 +456,41 @@ router
   .where('id', router.matchers.number())
   .where('ruleId', router.matchers.number())
   .where('roleId', router.matchers.number())
+  .where('toolId', router.matchers.number())
   .where('generationId', router.matchers.number())
   .use([middleware.auth({ guards: ['web', 'api'] }), middleware.tokenAbility(), apiTokenThrottle])
+
+/*
+|--------------------------------------------------------------------------
+| Values of the agent tools' variables (behind `agent-tools`)
+|--------------------------------------------------------------------------
+| The owner saves them with the session only; only the CLI reads them back,
+| with a key holding the `secrets` ability alone, when `coreloom-uml mcp run`
+| starts a server of the generation it pulled.
+*/
+router
+  .group(() => {
+    router
+      .put('/:id/tools/:toolId/values/:name', [agentToolsController, 'saveValue'])
+      .as('agent_configs.tools.values.save')
+    router
+      .delete('/:id/tools/:toolId/values/:name', [agentToolsController, 'destroyValue'])
+      .as('agent_configs.tools.values.destroy')
+  })
+  .prefix('/agent-configs')
+  .where('id', router.matchers.number())
+  .where('toolId', router.matchers.number())
+  .use(middleware.auth())
+
+router
+  .get('/agent-configs/:id/generations/:generationId/tools/:slug/launch', [
+    () => import('#app/agent-configs/controllers/agent-tool-launch-controller'),
+    'show',
+  ])
+  .as('agent_configs.generations.tools.launch')
+  .where('id', router.matchers.number())
+  .where('generationId', router.matchers.number())
+  .use([middleware.auth({ guards: ['api'] }), agentToolValuesThrottle])
 
 /*
 |--------------------------------------------------------------------------

@@ -18,6 +18,7 @@ export const FeatureFlagKey = {
   WebSearch: 'web-search',
   TechWatch: 'tech-watch',
   ComputedSkillAffinities: 'computed-skill-affinities',
+  AgentTools: 'agent-tools',
 } as const
 
 export type FeatureFlagKey = (typeof FeatureFlagKey)[keyof typeof FeatureFlagKey]
@@ -143,6 +144,14 @@ export const FEATURE_FLAGS: readonly FeatureFlagDeclaration[] = [
     description:
       'Suggests skills to agent conventions from the similarity of their texts with the rules held, and no longer from a shared tag alone.',
     tags: ['skills'],
+    defaultState: OFF,
+  },
+  {
+    key: FeatureFlagKey.AgentTools,
+    name: 'Agent tools',
+    description:
+      "Tools in agent conventions: MCP servers and HTTP APIs written into each coding tool's settings, with the values they need stored encrypted. Keep off until the CLI starts servers with `coreloom-uml mcp run`.",
+    tags: ['agents'],
     defaultState: OFF,
   },
 ]

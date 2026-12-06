@@ -1,5 +1,6 @@
 import {
   MARKER_PREFIX,
+  PackageRegistry,
   RIGHTS,
   ROLE_DESCRIPTION_MAX_LENGTH,
   ROLE_LINE_MAX_LENGTH,
@@ -9,6 +10,11 @@ import {
   ROLE_SLUG,
   ROLE_SLUG_MAX_LENGTH,
   RULE_VALUE_MAX_LENGTH,
+  TOOL_INSTRUCTIONS_MAX_LENGTH,
+  TOOL_LIST_MAX,
+  TOOL_NAME_MAX_LENGTH,
+  TOOL_SLUG_MAX_LENGTH,
+  ToolKind,
 } from '@coreloom-uml/catalog'
 import { IMPORT_ORIGINS } from '@coreloom-uml/llm'
 import vine from '@vinejs/vine'
@@ -31,6 +37,7 @@ import {
   AgentProposalSource,
   TARGETS,
 } from '#app/agent-configs/constants/agent-config'
+import { AGENT_TOOL_VALUE_MAX_LENGTH } from '#app/agent-configs/constants/agent-tools'
 import {
   PROPOSAL_SOURCE_TITLE_MAX_LENGTH,
   PROPOSAL_SOURCE_URL_MAX_LENGTH,
@@ -233,6 +240,78 @@ export const updateAgentRoleInput = (() => {
     }),
   )
 })()
+
+/** `POST /agent-configs/:id/tools` with a built-in tool, by its slug. */
+export const createAgentToolFromBuiltinInput = vine.create(vine.object({ builtin: catalogId() }))
+
+const toolText = (max: number) => vine.string().maxLength(max).use(withoutMarkers())
+
+/**
+ * A tool's fields: shape and lengths only. The service keeps those of the tool's kind and checks
+ * the whole tool against the catalog's `agentToolSchema` (URLs, exact versions, variables named by
+ * the headers), a 422 otherwise.
+ */
+export const toolFields = () => ({
+  slug: vine.string().trim().maxLength(TOOL_SLUG_MAX_LENGTH),
+  name: toolText(TOOL_NAME_MAX_LENGTH),
+  instructions: toolText(TOOL_INSTRUCTIONS_MAX_LENGTH).nullable().optional(),
+  env: vine
+    .array(
+      vine.object({
+        name: vine.string().maxLength(100),
+        description: toolText(TOOL_INSTRUCTIONS_MAX_LENGTH).nullable(),
+        required: vine.boolean(),
+      }),
+    )
+    .maxLength(TOOL_LIST_MAX)
+    .optional(),
+  headers: vine
+    .array(
+      vine.object({
+        name: vine.string().maxLength(100),
+        env: vine.string().maxLength(100),
+        /** Left out for none: VineJS reads an empty string as missing. */
+        prefix: vine.string().maxLength(50).optional(),
+      }),
+    )
+    .maxLength(TOOL_LIST_MAX)
+    .optional(),
+  package: vine
+    .object({
+      registryType: vine.enum(Object.values(PackageRegistry)),
+      identifier: vine.string().maxLength(200),
+      version: vine.string().maxLength(100),
+    })
+    .nullable()
+    .optional(),
+  command: vine.string().maxLength(200).nullable().optional(),
+  args: vine.array(toolText(500)).maxLength(TOOL_LIST_MAX).optional(),
+  url: vine.string().maxLength(2000).nullable().optional(),
+  openapiUrl: vine.string().maxLength(2000).nullable().optional(),
+})
+
+/**
+ * `POST /agent-configs/:id/tools` with a tool the owner typed (always `custom`). The tool sits
+ * under `tool`: a top-level `headers` key would be read as the request's own headers.
+ */
+export const createAgentToolInput = vine.create(
+  vine.object({ tool: vine.object({ kind: vine.enum(Object.values(ToolKind)), ...toolFields() }) }),
+)
+
+/** `PATCH /agent-configs/:id/tools/:toolId`: omitted fields are left as is; never the kind. */
+export const updateAgentToolInput = (() => {
+  const { slug, name, ...optional } = toolFields()
+  return vine.create(
+    vine.object({
+      tool: vine.object({ slug: slug.optional(), name: name.optional(), ...optional }),
+    }),
+  )
+})()
+
+/** `PUT /agent-configs/:id/tools/:toolId/values/:name`: one variable's value, never shown again. */
+export const agentToolValueInput = vine.create(
+  vine.object({ value: vine.string().minLength(1).maxLength(AGENT_TOOL_VALUE_MAX_LENGTH) }),
+)
 
 /**
  * `POST /agent-configs/:id/proposals`: the user's provider, and what the model reads (`from`):

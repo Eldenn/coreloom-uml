@@ -120,6 +120,62 @@ export class AgentConfigSkillSchema extends BaseModel {
   declare skillId: number
 }
 
+export class AgentConfigToolValueSchema extends BaseModel {
+  static $columns = ['agentConfigToolId', 'createdAt', 'id', 'name', 'sealedValue', 'updatedAt', 'valueHint'] as const
+  $columns = AgentConfigToolValueSchema.$columns
+  @column()
+  declare agentConfigToolId: number
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare name: string
+  @column()
+  declare sealedValue: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare valueHint: string
+}
+
+export class AgentConfigToolSchema extends BaseModel {
+  static $columns = ['agentConfigId', 'args', 'command', 'createdAt', 'env', 'headers', 'id', 'instructions', 'kind', 'name', 'openapiUrl', 'package', 'slug', 'source', 'updatedAt', 'url'] as const
+  $columns = AgentConfigToolSchema.$columns
+  @column()
+  declare agentConfigId: number
+  @column()
+  declare args: any
+  @column()
+  declare command: string | null
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare env: any
+  @column()
+  declare headers: any
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare instructions: string | null
+  @column()
+  declare kind: string
+  @column()
+  declare name: string
+  @column()
+  declare openapiUrl: string | null
+  @column()
+  declare package: any | null
+  @column()
+  declare slug: string
+  @column()
+  declare source: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare url: string | null
+}
+
 export class AgentConfigSchema extends BaseModel {
   static $columns = ['createdAt', 'id', 'name', 'notes', 'projectId', 'revision', 'targets', 'updatedAt', 'userId'] as const
   $columns = AgentConfigSchema.$columns

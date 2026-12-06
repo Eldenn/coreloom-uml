@@ -7,6 +7,12 @@ export const llmKeysList = (env.get('LLM_KEYS_ENCRYPTION_KEYS') ?? '')
   .map((key) => key.trim())
   .filter(Boolean)
 
+/** The keys of `AGENT_SECRETS_ENCRYPTION_KEYS`, comma-separated; empty when it is not set. */
+export const agentSecretsKeysList = (env.get('AGENT_SECRETS_ENCRYPTION_KEYS') ?? '')
+  .split(',')
+  .map((key) => key.trim())
+  .filter(Boolean)
+
 /**
  * The dedicated encrypter for every stored LLM secret (saved keys, ChatGPT tokens, Claude
  * subscriptions): separate from `APP_KEY` so rotating one never breaks the other. The first key
@@ -28,6 +34,21 @@ const encryptionConfig = defineConfig({
       keys:
         llmKeysList.length > 0
           ? llmKeysList
+          : env.get('NODE_ENV') === 'production'
+            ? []
+            : [env.get('APP_KEY')],
+    }),
+    /**
+     * The values of the agent tools' variables (`agent_config_tool_values`), separate from both
+     * keys above, rotated the same way. Development and test fall back to `APP_KEY`; production
+     * without its keys has none, so saving or reading a value answers 503
+     * (`agentSecretsProblem`) while everything else runs.
+     */
+    agentSecrets: drivers.aes256gcm({
+      id: 'agts',
+      keys:
+        agentSecretsKeysList.length > 0
+          ? agentSecretsKeysList
           : env.get('NODE_ENV') === 'production'
             ? []
             : [env.get('APP_KEY')],

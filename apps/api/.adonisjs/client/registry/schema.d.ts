@@ -955,6 +955,42 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-config-roles-controller').default['destroy']>>>
     }
   }
+  'agent_configs.tools.store': {
+    methods: ["POST"]
+    pattern: '/agent-configs/:id/tools'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').createAgentToolFromBuiltinInput)>|InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').createAgentToolInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').createAgentToolFromBuiltinInput)>|InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').createAgentToolInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-config-tools-controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-config-tools-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'agent_configs.tools.update': {
+    methods: ["PATCH"]
+    pattern: '/agent-configs/:id/tools/:toolId'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').updateAgentToolInput)>>
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; toolId: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').updateAgentToolInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-config-tools-controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-config-tools-controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'agent_configs.tools.destroy': {
+    methods: ["DELETE"]
+    pattern: '/agent-configs/:id/tools/:toolId'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; toolId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-config-tools-controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-config-tools-controller').default['destroy']>>>
+    }
+  }
   'agent_configs.generations.store': {
     methods: ["POST"]
     pattern: '/agent-configs/:id/generations'
@@ -1013,6 +1049,42 @@ export interface Registry {
       query: {}
       response: ExtractResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-config-generations-controller').default['skillFiles']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-config-generations-controller').default['skillFiles']>>>
+    }
+  }
+  'agent_configs.tools.values.save': {
+    methods: ["PUT"]
+    pattern: '/agent-configs/:id/tools/:toolId/values/:name'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').agentToolValueInput)>>
+      paramsTuple: [ParamValue, ParamValue, ParamValue]
+      params: { id: ParamValue; toolId: ParamValue; name: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').agentToolValueInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-config-tools-controller').default['saveValue']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-config-tools-controller').default['saveValue']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'agent_configs.tools.values.destroy': {
+    methods: ["DELETE"]
+    pattern: '/agent-configs/:id/tools/:toolId/values/:name'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue, ParamValue]
+      params: { id: ParamValue; toolId: ParamValue; name: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-config-tools-controller').default['destroyValue']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-config-tools-controller').default['destroyValue']>>>
+    }
+  }
+  'agent_configs.generations.tools.launch': {
+    methods: ["GET","HEAD"]
+    pattern: '/agent-configs/:id/generations/:generationId/tools/:slug/launch'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue, ParamValue]
+      params: { id: ParamValue; generationId: ParamValue; slug: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-tool-launch-controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-tool-launch-controller').default['show']>>>
     }
   }
   'agent_configs.proposals.store': {
