@@ -21,6 +21,8 @@ export function describeSource(source: Source): string {
 /** `GET /agent-configs/:id/generations/latest`, reduced to what the CLI reads. */
 export type Generation = {
   id: number
+  /** The conventions it belongs to, which `mcp run` names; older APIs send none. */
+  agentConfigId: number | null
   revision: number
   catalogVersion: string
   files: AgentContextFile[]
@@ -108,6 +110,10 @@ export async function fetchLatestGeneration(options: {
     }
     return {
       ...generation,
+      agentConfigId:
+        Number.isSafeInteger(generation.agentConfigId) && (generation.agentConfigId ?? 0) > 0
+          ? generation.agentConfigId
+          : null,
       recommendations: Array.isArray(generation.recommendations) ? generation.recommendations : [],
       skills: {
         compatible: Array.isArray(generation.skills?.compatible)

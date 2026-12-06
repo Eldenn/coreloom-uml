@@ -8,6 +8,7 @@ import { MANIFEST_FILE, type ManifestFile, readManifest } from './manifest.ts'
 import { resolveSafePath } from './paths.ts'
 import { isJson, locateBlock } from './plan.ts'
 import { API_KEY_ENV, resolveApiKey, resolveApiUrl } from './settings.ts'
+import { toolsStatus } from './tools-status.ts'
 
 export const FileState = {
   Unchanged: 'unchanged',
@@ -32,6 +33,8 @@ export type StatusOptions = {
   check?: boolean
   /** With `check`: print one JSON object instead of text. */
   json?: boolean
+  /** Not with `check`: add the variables the attached APIs read to `.env.example`. */
+  envExample?: boolean
 }
 
 async function fileState(root: string, file: ManifestFile): Promise<FileState> {
@@ -94,12 +97,14 @@ export async function status(options: StatusOptions): Promise<ExitCode> {
   const apiKey = await resolveApiKey(env)
   if (!apiKey) {
     if (check) throw new CliError(`No API key: set ${API_KEY_ENV} to check the latest generation.`)
+    if (options.envExample) throw new CliError(`No API key: set ${API_KEY_ENV} to list the tools.`)
     log('\nNo API key: cannot check for a newer generation.')
     return ExitCode.Ok
   }
   let latestId: number
+  let apiUrl: string
   try {
-    const apiUrl = resolveApiUrl(options.apiUrl, manifest.apiUrl, env)
+    apiUrl = resolveApiUrl(options.apiUrl, manifest.apiUrl, env)
     const latest = await fetchLatestGeneration({
       apiUrl,
       apiKey,
@@ -117,7 +122,25 @@ export async function status(options: StatusOptions): Promise<ExitCode> {
     io.warn(`\nCould not check for a newer generation: ${error.message}`)
     return ExitCode.Ok
   }
-  if (!check) return ExitCode.Ok
+  if (!check) {
+    if (!('configId' in manifest)) return ExitCode.Ok
+    try {
+      await toolsStatus({
+        root: cwd,
+        io,
+        apiUrl,
+        apiKey,
+        configId: manifest.configId,
+        env,
+        ...(options.envExample && { envExample: true }),
+        ...(options.fetch && { fetch: options.fetch }),
+      })
+    } catch (error) {
+      if (options.envExample || !(error instanceof CliError)) throw error
+      io.warn(`\nCould not list the tools: ${error.message}`)
+    }
+    return ExitCode.Ok
+  }
 
   const states = new Set(files.map((file) => file.state))
   let exitCode: ExitCode = ExitCode.Ok

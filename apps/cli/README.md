@@ -80,6 +80,14 @@ name the CLI did not write, is only replaced or deleted after a confirmation (or
 like a block edited by hand. A Codex role sets the sandbox the agent runs in, so writing one is
 confirmed too.
 
+**Tools.** When the conventions hold tools (MCP servers, HTTP APIs), the generation declares the
+servers in each tool's settings: `.mcp.json` (Claude Code and GitHub Copilot), `.cursor/mcp.json`,
+`.codex/config.toml` (as `mcp_servers.<slug> = { … }` lines in the block) and
+`.gemini/settings.json`. No value is ever written: a server that needs one (a token, a key) is
+declared as `coreloom-uml mcp run <slug>` (below), which reads its values from your instance each
+time it starts. An HTTP API is described in `AGENTS.md` only; the agent reads its token from the
+environment it runs in (see `status --env-example`).
+
 Requires Node.js 22 or newer.
 
 ## Quick start
@@ -134,12 +142,18 @@ configuration's tools: the approved copy that was served when the generation was
 page shows, asking before a file is replaced. A skill that had no such copy then, or whose copy is no
 longer served, is reported and the exit code is 1; the files are written anyway.
 
-### `status [--api-url <url>]`
+### `status [--api-url <url>] [--env-example]`
 
 For each file of the last pull: `unchanged`, `block edited`, `file edited` (a role file that no
 longer holds what the last pull wrote), `keys edited` (a JSON settings file that lost an entry the
 last pull wrote), `block missing` or `file missing`.
-With an API key at hand, also says whether a newer generation exists. Never writes.
+With an API key at hand, also says whether a newer generation exists and, for each tool the
+conventions hold now, what it lacks, names only: `no value` (a server's required variable has no
+value in the Tools card, so it does not start), `not in env` (an API's variable is not set in this
+environment), and whether the secrets key `mcp run` needs is stored. Never writes, except with
+`--env-example`, which adds the variables the APIs read to `.env.example`, names only, after a
+comment naming their tool (a name the file already lists, even commented out, is not added again).
+The servers' variables never go there: they are never in the environment.
 
 ### `check [--api-url <url>] [--json]`
 
@@ -306,11 +320,39 @@ deleted, and replacing or deleting a file there is asked first (`--yes` does wit
 without a terminal it stops). Every path is checked like `pull`'s, and a symbolic link in the
 folder is refused.
 
-### `config set-key`
+### `mcp run <slug>`
+
+What the coding tools' settings start a server that needs values with; you do not run it yourself.
+From the current folder or the closest one above that holds `.coreloom-uml.json`, it asks the API
+for the server as the pulled generation froze it and for the values of its variables, then:
+
+- a local server (a pinned npm, PyPI or OCI package, or a custom command) is started with the
+  values in its own environment, wired to the coding tool's standard input and output (`npx`,
+  `uvx` or Docker must be installed; a container gets each value with `-e NAME`);
+- a remote server is reached over Streamable HTTP: the CLI bridges standard input and output to
+  it and adds the headers built from the values (Coreloom UML's own server is the instance's
+  `/mcp`). Redirects are not followed.
+
+The values stay in memory: nothing is written on disk, and neither the coding tool nor the agent
+ever has them in its environment. Without the API (offline, a revoked key, a value missing in the
+Tools card), the server does not start and the reason is printed on standard error, which the
+coding tools show in their MCP logs. Every read is logged by the instance, variable names only.
+
+It needs a key of its own, stored with `config set-key --secrets`.
+
+### `config set-key [--secrets [--api-url <url>]]`
 
 Reads an API key (hidden in a terminal, or from standard input) and stores it in
 `$XDG_CONFIG_HOME/coreloom-uml/config.json` (`~/.config/coreloom-uml/config.json` by default),
 readable by you only. `CORELOOM_UML_API_KEY` takes precedence over it.
+
+With `--secrets`, it stores instead the key `mcp run` reads tool values with: create it on your
+account page with the `secrets` ability, which is given alone. It is stored with the API it is
+for (`--api-url`, `CORELOOM_UML_API_URL`, or the manifest's), HTTPS only (or `localhost`), and is
+never sent to another one, even if `.coreloom-uml.json` names another API. It is never read from
+`CORELOOM_UML_API_KEY`: the coding tool, and so the agent, sees its environment. The agent can
+still read files you can read, this one included: in a sandboxed container, where the key is not
+mounted, the servers that need values do not start.
 
 ## Settings
 
@@ -318,6 +360,7 @@ readable by you only. `CORELOOM_UML_API_KEY` takes precedence over it.
 | -------- | ---------------------------------------------------------------------------- |
 | API URL  | `--api-url`, `CORELOOM_UML_API_URL`, `.coreloom-uml.json`. No default.       |
 | API key  | `CORELOOM_UML_API_KEY`, then the config file. Never an argument.             |
+| Secrets key | `mcp run` only: the config file (`config set-key --secrets`), never the environment. |
 | Source   | `--config` or `--project`, then `.coreloom-uml.json`.                        |
 | Project  | `map push`, `check --conformance`: `--project`, then the manifest's project. |
 

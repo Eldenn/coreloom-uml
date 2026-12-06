@@ -342,7 +342,7 @@ function toolValues(
     title: 'Tool values',
     body: [
       `${run.map((tool) => `\`${tool.slug}\``).join(', ')} ${run.length > 1 ? 'start' : 'starts'} through \`${MCP_RUN_COMMAND} mcp run <tool>\`: the Coreloom UML CLI asks your instance for ${variables.map((name) => `\`${name}\``).join(', ')} each time the server starts, keeps them in memory and hands them to that server only. No value is written in a file, and none is in the environment of your coding tool.`,
-      `Install the CLI on your machine (\`npm install --global @coreloom-uml/cli\`), enter the values in the Tools card of these conventions, then store an API key with the \`secrets\` ability, created on your account page, with \`${MCP_RUN_COMMAND} config set-key\`: not in \`CORELOOM_UML_API_KEY\`, which your coding tool would see. Without the API, these servers do not start.`,
+      `Install the CLI on your machine (\`npm install --global @coreloom-uml/cli\`), enter the values in the Tools card of these conventions, then store an API key with the \`secrets\` ability, created on your account page, with \`${MCP_RUN_COMMAND} config set-key --secrets\` (it is sent to this instance only): not in \`CORELOOM_UML_API_KEY\`, which your coding tool would see. Without the API, these servers do not start.`,
       ...(container
         ? [
             'The development container gets no key from your machine: in it, these servers do not start unless you store a key there too, which the assistant could then read.',
