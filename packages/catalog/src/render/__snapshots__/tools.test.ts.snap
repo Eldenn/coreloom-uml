@@ -1,0 +1,46 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`attached tools > lists every tool in a Tools section of AGENTS.md, just before the notes 1`] = `
+"<!-- coreloom-uml:begin · managed block, edits inside it are replaced on the next pull -->
+## Project
+
+This repository is **Shop**.
+
+## Workflow
+
+- Ask before any structural decision (new dependency, new pattern, data model or public API change).
+
+## Tooling
+
+- Before handing back, run: pnpm test.
+
+## Tools
+
+The MCP servers below are declared in each coding tool's settings in this repository. A server that needs a token or a key starts through \`coreloom-uml mcp run\`, which fetches it when the server starts: it is never in this repository or in your environment, so do not look for it, and ask the person when a server cannot start.
+
+The HTTP APIs below are yours to call. Their token is read from the environment variable named: never print it, log it, write it to a file or send it to any other host, and ask the person when it is not set.
+
+- **GitHub** (MCP server \`github\`). Read issues and pull requests; never \\*merge\\* one.
+- **Docs** (MCP server \`docs\`).
+- **Billing API** (HTTP API at <https://billing.example.com/v1>, described by <https://billing.example.com/v1/openapi.json>). Read invoices; never create one. Send \`Authorization: Bearer $BILLING_TOKEN\`.
+- **Coreloom UML** (MCP server \`coreloom-uml\`). Read the current diagrams and conventions before changing code a diagram describes and, with code maps, how the code matches them and which processes no diagram documents.
+
+## Project notes
+
+The notes below were written by the project owner.
+
+Deploys go through staging.
+<!-- coreloom-uml:end -->
+"
+`;
+
+exports[`attached tools > writes the Codex servers as dotted keys in the managed block, after the policy 1`] = `
+"# coreloom-uml:begin · managed block, edits inside it are replaced on the next pull
+approval_policy = "on-request"
+sandbox_mode = "workspace-write"
+mcp_servers.github = { command = "coreloom-uml", args = ["mcp", "run", "github"] }
+mcp_servers.docs = { url = "https://mcp.docs.example.com/mcp" }
+mcp_servers.coreloom-uml = { command = "coreloom-uml", args = ["mcp", "run", "coreloom-uml"] }
+# coreloom-uml:end
+"
+`;

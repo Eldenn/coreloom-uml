@@ -4,8 +4,17 @@ import { renderRoleBody } from '../render/role.ts'
 import { deniedRights } from '../roles/matrix.ts'
 import type { Right, Role } from '../roles/role.ts'
 import { Target } from '../targets.ts'
+import { type McpServer, mcpServers } from '../tools.ts'
 import { PACKAGE_MANAGERS } from './commands.ts'
-import { MCP_KEY_ENV, MCP_SERVER_NAME, MCP_SERVER_URL, mcpRecommendation } from './mcp.ts'
+import {
+  hasServers,
+  liveAccess,
+  MCP_KEY_ENV,
+  MCP_SERVER_NAME,
+  MCP_SERVER_URL,
+  mcpRecommendation,
+  serversIntro,
+} from './mcp.ts'
 import type {
   RoleContext,
   RoleRender,
@@ -40,7 +49,12 @@ const READ_ONLY_RULE = 'ask-before-writing'
  * matches. Rules name commands only: reading a file such as `.env` cannot be forbidden.
  *
  * MCP page read 2026-11-11: a `[mcp_servers.<name>]` table in `~/.codex/config.toml` with `url`
- * and `bearer_token_env_var` (`codex mcp add` shows no option for a bearer token).
+ * and `bearer_token_env_var` (`codex mcp add` shows no option for a bearer token). Read again
+ * 2026-12-05: a trusted project's `.codex/config.toml` takes `[mcp_servers.<name>]` too, a local
+ * server as `command` + `args`, a remote one as `url`. The CLI keeps its block at the top of the
+ * file, before any table, so the servers are written as dotted keys holding inline tables
+ * (`mcp_servers.<name> = { … }`): a table header would swallow the keys the user writes after
+ * the block, and the user may still add `[mcp_servers.<other>]` tables below it.
  *
  * Approvals and authentication pages read 2026-11-12: when a container is the security boundary,
  * Codex is run with full access inside it, so that it does not try to add its own sandbox, which
@@ -124,36 +138,59 @@ export const codex: TargetTemplate = {
       'run `printenv OPENAI_API_KEY | codex login --with-api-key`, or `codex login --device-auth`',
     unattended: 'codex --dangerously-bypass-approvals-and-sandbox',
   },
-  settings: (context) => [
-    ...(context.autonomy === null
-      ? []
-      : [
-          {
-            path: '.codex/config.toml',
-            content: wrapManagedBlock(
-              `approval_policy = "on-request"\nsandbox_mode = "${readOnly(context) ? 'read-only' : 'workspace-write'}"`,
-              HASH_MARKERS,
-            ),
-          },
-        ]),
-    rulesFile(context),
-  ],
+  settings: (context) => [...configFile(context), rulesFile(context)],
   role: renderRole,
   recommendations: (context) => [
     {
       title: 'Codex project settings',
-      body: `Codex loads ${context.autonomy === null ? '' : '`.codex/config.toml` and '}\`${RULES_PATH}\` only in a project you trust, and reads rules when it starts. The rules forbid \`git push --force\`, \`rm -rf\` and the other package managers${
+      body: `Codex loads ${configFile(context).length === 0 ? '' : `\`${CONFIG_PATH}\` and `}\`${RULES_PATH}\` only in a project you trust, and reads rules when it starts. The rules forbid \`git push --force\`, \`rm -rf\` and the other package managers${
         allowedChecks(context).length > 0
           ? ', and let your checks run outside the sandbox without asking'
           : ''
       }. A rule matches the first words of a command only (\`git push origin main --force\` gets through) and cannot stop a file such as \`.env\` from being read.`,
     },
-    mcpRecommendation(
-      'Then add to `~/.codex/config.toml`:',
-      'toml',
-      `[mcp_servers.${MCP_SERVER_NAME}]\nurl = "${MCP_SERVER_URL}"\nbearer_token_env_var = "${MCP_KEY_ENV}"`,
+    ...(hasServers(context)
+      ? [{ title: 'MCP servers', body: serversIntro(context, CONFIG_PATH) }]
+      : []),
+    ...liveAccess(
+      context,
+      mcpRecommendation(
+        'Then add to `~/.codex/config.toml`:',
+        'toml',
+        `[mcp_servers.${MCP_SERVER_NAME}]\nurl = "${MCP_SERVER_URL}"\nbearer_token_env_var = "${MCP_KEY_ENV}"`,
+      ),
     ),
   ],
+}
+
+const CONFIG_PATH = '.codex/config.toml'
+
+/** One server as a TOML inline table, on one line: a slug is a bare key. */
+function tomlServer(server: McpServer): string {
+  const table =
+    server.transport === 'http'
+      ? `url = ${tomlString(server.url)}`
+      : [
+          `command = ${tomlString(server.command)}`,
+          ...(server.args.length > 0 ? [`args = [${server.args.map(tomlString).join(', ')}]`] : []),
+        ].join(', ')
+  return `mcp_servers.${server.name} = { ${table} }`
+}
+
+/** The autonomy rule's policy, then the servers; nothing when neither is held. */
+function configFile(context: TargetContext): TargetSettings[] {
+  const lines = [
+    ...(context.autonomy === null
+      ? []
+      : [
+          'approval_policy = "on-request"',
+          `sandbox_mode = "${readOnly(context) ? 'read-only' : 'workspace-write'}"`,
+        ]),
+    ...mcpServers(context.tools).map(tomlServer),
+  ]
+  return lines.length === 0
+    ? []
+    : [{ path: CONFIG_PATH, content: wrapManagedBlock(lines.join('\n'), HASH_MARKERS) }]
 }
 
 const RULES_PATH = '.codex/rules/coreloom-uml.rules'

@@ -1,5 +1,6 @@
 import type { Right, Role } from '../roles/role.ts'
 import type { Target } from '../targets.ts'
+import type { AgentTool } from '../tools.ts'
 
 /** Advice the renderer cannot write as a file (a setting, a choice to make by hand). */
 export type Recommendation = {
@@ -17,6 +18,11 @@ export type TargetContext = {
   otherPackageManagers: string[]
   /** The `workflow.autonomy` rule held (`disagree`, `agree`, `ask-before-writing`), or `null`. */
   autonomy: string | null
+  /**
+   * The tools attached to the configuration, parsed (`parseTools`): each tool's MCP file declares
+   * their servers (`mcpServers`), never a value.
+   */
+  tools: readonly AgentTool[]
 }
 
 /**

@@ -23,6 +23,7 @@ const context: RoleContext = {
   checks: ['pnpm test'],
   otherPackageManagers: [],
   autonomy: null,
+  tools: [],
   container: false,
 }
 

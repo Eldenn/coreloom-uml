@@ -742,7 +742,7 @@ describe('renderAgentContext', () => {
     for (const item of mcp) expect(item.body).not.toContain('clu_')
     for (const item of mcp) expect(item.body).toContain('`get_code_conformance`')
     expect(mcp[4]?.body).toContain('gemini mcp add --scope user ')
-    // A recommendation only: no MCP settings file is rendered.
+    // Without an attached tool, a recommendation only: no MCP settings file is rendered.
     expect(files.some((file) => file.path.includes('mcp'))).toBe(false)
   })
 
