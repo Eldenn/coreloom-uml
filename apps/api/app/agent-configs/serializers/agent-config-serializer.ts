@@ -1,5 +1,6 @@
 import {
   isAppliedRule,
+  parseTools,
   RULE_PACKS,
   type RulePack,
   ruleSections,
@@ -122,6 +123,7 @@ export function serializeAgentGeneration(generation: AgentConfigGeneration): Age
     skills: { ...generation.skills, held: generation.skills.held ?? [] },
     targets: generation.inputs.targets,
     roles: generation.roles,
+    tools: parseTools(generation.inputs.tools ?? []),
   }
 }
 

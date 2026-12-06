@@ -1,4 +1,4 @@
-// A configuration: where its files stand (impact), the rules, roles and skills it holds, the
+// A configuration: where its files stand (impact), the rules, roles, tools and skills it holds, the
 // project notes and the coding tools, with "Generate" as the main action.
 import { FileTextIcon, SparklesIcon, Trash2Icon } from 'lucide-react'
 import * as React from 'react'
@@ -8,6 +8,7 @@ import { AgentConfigEvals } from '@/agent-configs/agent-config-evals'
 import { AgentConfigRoles } from '@/agent-configs/agent-config-roles'
 import { AgentConfigRules } from '@/agent-configs/agent-config-rules'
 import { AgentConfigSkills } from '@/agent-configs/agent-config-skills'
+import { AgentConfigTools } from '@/agent-configs/agent-config-tools'
 import { useTargetOptions } from '@/agent-configs/catalog'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
@@ -60,6 +61,7 @@ export function AgentConfigSummary({
   onDeleted: () => void
 }) {
   const roles = useFeature('agent-roles')
+  const tools = useFeature('agent-tools')
 
   return (
     <div className="flex flex-col gap-6">
@@ -71,6 +73,7 @@ export function AgentConfigSummary({
       />
       <AgentConfigRules configId={configId} config={config} packs={packs} onBrowse={onBrowse} />
       {roles && <AgentConfigRoles configId={configId} config={config} />}
+      {tools && <AgentConfigTools configId={configId} config={config} />}
       <AgentConfigSkills configId={configId} config={config} />
       <AgentConfigEvals configId={configId} packs={packs} run={run} />
       <div className="grid items-start gap-6 lg:grid-cols-2">
