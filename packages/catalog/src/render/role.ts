@@ -1,4 +1,5 @@
 import { RIGHTS, type Right, ROLE_LINE_MAX_LENGTH, type Role } from '../roles/role.ts'
+import { type AgentTool, ToolKind } from '../tools.ts'
 import { blockMarkdown, inlineMarkdown, stripMarkers } from './markdown.ts'
 
 /** What a tool that reads files with commands adds to the two phrases that would forbid reading. */
@@ -17,11 +18,24 @@ const RIGHT_PHRASES: Record<Exclude<Right, 'read'>, string> = {
   network: 'access the network',
 }
 
+/** As the `Tools` section of AGENTS.md names a tool. */
+const TOOL_NAME_MAX_LENGTH = 300
+
+/** How a tool the role may not use, and the tool running it does not refuse, reads after "You must not". */
+function toolPhrase(tool: AgentTool): string {
+  const name = inlineMarkdown(tool.name, TOOL_NAME_MAX_LENGTH) || tool.slug
+  return tool.kind === ToolKind.Api
+    ? `call **${name}** (HTTP API at <${tool.url}>)`
+    : `use **${name}** (MCP server \`${tool.slug}\`)`
+}
+
 /**
  * The Markdown every tool's role file shares, without block markers and without a final line
  * break. `checks` are the commands the repository runs: a done command outside them is left out,
  * and so is every done command of a role without `run-checks`.
  * `instructionRights` are the rights the role lacks and the tool does not refuse by itself.
+ * `instructionTools` are the configuration's tools the role may not use and the tool does not
+ * refuse by itself, as AGENTS.md lists them.
  * `readsWithCommands` is for a tool whose only way to read a file is a command: a role that runs
  * no check, or only the checks, still has to read.
  */
@@ -30,6 +44,7 @@ export function renderRoleBody(
   options: {
     checks: readonly string[]
     instructionRights: readonly Right[]
+    instructionTools?: readonly AgentTool[]
     readsWithCommands?: boolean
   },
 ): string {
@@ -51,6 +66,7 @@ export function renderRoleBody(
     ...RIGHTS.flatMap((right) =>
       right !== 'read' && stated.includes(right) ? [`You must not ${phrase(right)}.`] : [],
     ),
+    ...(options.instructionTools ?? []).map((tool) => `You must not ${toolPhrase(tool)}.`),
   ]
   const done = [
     ...commands.map((command) => `\`${stripMarkers(command)}\` passes.`),

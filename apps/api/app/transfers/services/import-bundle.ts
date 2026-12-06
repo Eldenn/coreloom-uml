@@ -165,7 +165,9 @@ async function importAgentConfig(run: Run, projectId: number | null, bundle: Age
   if (run.flags.roles) {
     for (const role of bundle.roles) {
       // A role of the file carries its `source` (the preset it was copied from): kept as it is.
-      const outcome = refused(await createRole(config.id, user, role, trx))
+      // Tools do not travel: a role that listed some lists none, rather than all of them.
+      const tools = role.tools === undefined || role.tools === null ? null : []
+      const outcome = refused(await createRole(config.id, user, { ...role, tools }, trx))
       if ('conflict' in outcome) refuse(`${bundle.name}: two roles have the slug "${role.slug}".`)
     }
   } else {

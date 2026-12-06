@@ -597,6 +597,16 @@ export const en = {
       'A refused right is blocked by the tool only when its documentation says so; otherwise the role’s text asks the agent not to use it.',
     matrixCaption: (name: string) => `Rights of ${name} in each tool`,
     matrixRight: 'Right',
+    matrixTool: 'Tool',
+    matrixToolsCaption: (name: string) => `Tools of ${name} in each coding tool`,
+    toolsField: 'Tools',
+    toolsHint:
+      'The convention’s tools this role may use. Without the network right, a role gets no remote server and no API.',
+    allTools: 'All the tools',
+    allToolsHint: 'Those added later too.',
+    toolNeedsNetwork: 'Needs the network right.',
+    toolsValue: (tools: string) => `Tools: ${tools}`,
+    noTools: 'No tool',
     status: {
       granted: 'Allowed',
       enforced: 'Blocked by the tool',
@@ -3061,6 +3071,16 @@ export const fr: Messages = {
       'Un droit refusé n’est bloqué par l’outil que si sa documentation l’établit ; sinon le texte du rôle demande à l’agent de ne pas s’en servir.',
     matrixCaption: (name: string) => `Droits de ${name} dans chaque outil`,
     matrixRight: 'Droit',
+    matrixTool: 'Outil',
+    matrixToolsCaption: (name: string) => `Outils de ${name} dans chaque outil de code`,
+    toolsField: 'Outils',
+    toolsHint:
+      'Les outils de la convention que ce rôle peut utiliser. Sans le droit réseau, un rôle n’a ni serveur distant ni API.',
+    allTools: 'Tous les outils',
+    allToolsHint: 'Y compris ceux ajoutés plus tard.',
+    toolNeedsNetwork: 'Demande le droit réseau.',
+    toolsValue: (tools: string) => `Outils : ${tools}`,
+    noTools: 'Aucun outil',
     status: {
       granted: 'Autorisé',
       enforced: 'Bloqué par l’outil',

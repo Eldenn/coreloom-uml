@@ -59,6 +59,8 @@ export interface RoleFields {
   forbidden: string[]
   done: { commands: string[]; text: string | null }
   escalation: string | null
+  /** Slugs of the configuration's tools; `null` means all of them. Left out, the list stays. */
+  tools?: string[] | null
 }
 
 /** Writes answer with the role and the impact: the configuration is read again. */

@@ -8,7 +8,10 @@ import { Button } from '@/components/ui/button'
 import { DialogFooter } from '@/components/ui/dialog'
 import { useAppForm } from '@/components/ui/form'
 import { toast } from '@/components/ui/sonner'
+import type { AgentConfig } from '@/lib/agent-configs'
 import {
+  ALL_TOOLS,
+  isRemoteTool,
   type Right,
   RIGHTS,
   ROLE_DESCRIPTION_MAX_LENGTH,
@@ -22,6 +25,8 @@ import {
   slugify,
   splitLines,
   toggleRight,
+  toolsToValue,
+  valueToTools,
 } from '@/lib/agent-role-fields'
 import {
   type AgentRole,
@@ -31,6 +36,8 @@ import {
   useUpdateRole,
 } from '@/lib/agent-roles'
 import { useT } from '@/lib/locale'
+
+type AttachedTool = AgentConfig['tools'][number]
 
 /** The rights after a checkbox group change: the one right that moved, with what it implies. */
 function settleRights(before: readonly Right[], after: readonly Right[]): Right[] {
@@ -83,6 +90,7 @@ function useRoleSchema() {
     doneCommands: lines,
     doneText: optionalLine,
     escalation: optionalLine,
+    tools: z.array(z.string()),
   })
 }
 
@@ -99,6 +107,7 @@ const EMPTY_VALUES: RoleValues = {
   doneCommands: '',
   doneText: '',
   escalation: '',
+  tools: [ALL_TOOLS],
 }
 
 function toValues(role: AgentRole | null): RoleValues {
@@ -114,10 +123,12 @@ function toValues(role: AgentRole | null): RoleValues {
     doneCommands: role.done.commands.join('\n'),
     doneText: role.done.text ?? '',
     escalation: role.escalation ?? '',
+    tools: toolsToValue(role.tools),
   }
 }
 
-function toFields(value: RoleValues): RoleFields {
+/** The tools are sent only when the field is shown: otherwise the stored list stays. */
+function toFields(value: RoleValues, withTools: boolean): RoleFields {
   return {
     name: value.name.trim(),
     slug: value.slug.trim(),
@@ -128,6 +139,7 @@ function toFields(value: RoleValues): RoleFields {
     forbidden: splitLines(value.forbidden),
     done: { commands: splitLines(value.doneCommands), text: value.doneText.trim() || null },
     escalation: value.escalation.trim() || null,
+    ...(withTools && { tools: valueToTools(value.tools) }),
   }
 }
 
@@ -142,14 +154,41 @@ function useRightOptions() {
   }))
 }
 
+/**
+ * The tools as cards, after "All the tools", which unticks the others; a remote tool is greyed out
+ * while the role lacks the network right, since it would not get it anyway.
+ */
+function useToolOptions(tools: readonly AttachedTool[], network: boolean) {
+  const t = useT()
+  return [
+    {
+      value: ALL_TOOLS,
+      title: t.roles.allTools,
+      description: t.roles.allToolsHint,
+      exclusive: true,
+    },
+    ...tools.map((tool) => {
+      const offline = !network && isRemoteTool(tool)
+      return {
+        value: tool.slug,
+        title: tool.name,
+        description: offline ? t.roles.toolNeedsNetwork : t.tools.kinds[tool.kind],
+        disabled: offline,
+      }
+    }),
+  ]
+}
+
 /** The form of one role, saved through the API: a new role, or a change to a stored one. */
 function useRoleForm({
   configId,
   role,
+  withTools,
   onDone,
 }: {
   configId: number
   role: AgentRole | null
+  withTools: boolean
   onDone: () => void
 }) {
   const t = useT()
@@ -161,7 +200,7 @@ function useRoleForm({
     validators: { onSubmit: schema },
     onSubmit: async ({ value }) => {
       try {
-        const fields = toFields(value)
+        const fields = toFields(value, withTools)
         if (role) await update.mutateAsync({ roleId: role.id, ...fields })
         else await create.mutateAsync(fields)
         toast.success(t.roles.saved)
@@ -173,23 +212,76 @@ function useRoleForm({
   })
 }
 
+/** The rights, and the tools they leave the role: a remote tool needs the network right. */
+function RightsAndTools({
+  form,
+  initialRights,
+  tools,
+}: {
+  form: ReturnType<typeof useRoleForm>
+  initialRights: Right[]
+  tools: readonly AttachedTool[]
+}) {
+  const t = useT()
+  const rights = React.useRef<Right[]>(initialRights)
+  const [network, setNetwork] = React.useState(() => initialRights.includes('network'))
+  const rightOptions = useRightOptions()
+  const toolOptions = useToolOptions(tools, network)
+  return (
+    <>
+      <form.AppField
+        name="rights"
+        listeners={{
+          onChange: ({ value }) => {
+            const settled = settleRights(rights.current, value)
+            rights.current = settled
+            setNetwork(settled.includes('network'))
+            if (settled.join() !== value.join()) form.setFieldValue('rights', settled)
+          },
+        }}
+      >
+        {(field) => (
+          <field.CheckboxCardField
+            label={t.roles.rights}
+            description={t.roles.rightsHint}
+            orientation="horizontal"
+            options={rightOptions}
+          />
+        )}
+      </form.AppField>
+      {tools.length > 0 && (
+        <form.AppField name="tools">
+          {(field) => (
+            <field.CheckboxCardField
+              label={t.roles.toolsField}
+              description={t.roles.toolsHint}
+              orientation="horizontal"
+              options={toolOptions}
+            />
+          )}
+        </form.AppField>
+      )}
+    </>
+  )
+}
+
 export function RoleForm({
   configId,
   role,
+  tools,
   onDone,
 }: {
   configId: number
   /** `null` for a new role. */
   role: AgentRole | null
+  /** The configuration's tools; none hides the field. */
+  tools: readonly AttachedTool[]
   onDone: () => void
 }) {
   const t = useT()
-  const form = useRoleForm({ configId, role, onDone })
+  const form = useRoleForm({ configId, role, withTools: tools.length > 0, onDone })
   // A new role's identifier follows its name until the user types one.
   const slugEdited = React.useRef(role !== null)
-  const rights = React.useRef<Right[]>(toValues(role).rights)
-
-  const rightOptions = useRightOptions()
 
   return (
     <form
@@ -250,25 +342,7 @@ export function RoleForm({
             />
           )}
         </form.AppField>
-        <form.AppField
-          name="rights"
-          listeners={{
-            onChange: ({ value }) => {
-              const settled = settleRights(rights.current, value)
-              rights.current = settled
-              if (settled.join() !== value.join()) form.setFieldValue('rights', settled)
-            },
-          }}
-        >
-          {(field) => (
-            <field.CheckboxCardField
-              label={t.roles.rights}
-              description={t.roles.rightsHint}
-              orientation="horizontal"
-              options={rightOptions}
-            />
-          )}
-        </form.AppField>
+        <RightsAndTools form={form} initialRights={toValues(role).rights} tools={tools} />
         <form.AppField name="scope">
           {(field) => (
             <field.TagsField

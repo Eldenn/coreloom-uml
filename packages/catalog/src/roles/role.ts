@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { FOLDER_PATH } from '../render/architecture-boundaries.ts'
+import { TOOL_SLUG, TOOL_SLUG_MAX_LENGTH, TOOLS_MAX } from '../tools.ts'
 
 /** What a role may let its agent do. A tool enforces some of them; the others stay instructions. */
 export const Right = {
@@ -62,7 +63,15 @@ export type Role = {
   escalation: string | null
   /** The ready-made role it was copied from, and the agency-agents commit it was copied at. */
   source: { preset: string; commit: string } | null
+  /**
+   * The slugs of the configuration's tools the role may use, without duplicate; `null` means all
+   * of them (`roleTools`). A slug no tool of the configuration has is ignored when rendering.
+   */
+  tools: string[] | null
 }
+
+/** A role as `roleSchema` takes it: stored before tools existed, a role has no `tools`. */
+export type RoleInput = Omit<Role, 'tools'> & { tools?: string[] | null }
 
 const slug = z.string().max(ROLE_SLUG_MAX_LENGTH).regex(ROLE_SLUG)
 
@@ -89,7 +98,7 @@ const REQUIRED_BY: readonly (readonly [Right, Right])[] = [
   [Right.Push, Right.Commit],
 ]
 
-export const roleSchema: z.ZodType<Role> = z
+export const roleSchema: z.ZodType<Role, RoleInput> = z
   .object({
     slug,
     name: oneLine.max(ROLE_NAME_MAX_LENGTH),
@@ -107,6 +116,11 @@ export const roleSchema: z.ZodType<Role> = z
       .object({ preset: slug, commit: z.string().regex(/^[0-9a-f]{40}$/) })
       .strict()
       .nullable(),
+    tools: z
+      .array(z.string().max(TOOL_SLUG_MAX_LENGTH).regex(TOOL_SLUG))
+      .max(TOOLS_MAX)
+      .nullable()
+      .default(null),
   })
   .strict()
   .superRefine((role, ctx) => {
@@ -121,6 +135,9 @@ export const roleSchema: z.ZodType<Role> = z
       if (rights.has(right) && !rights.has(needed)) {
         ctx.addIssue({ code: 'custom', path: ['rights'], message: `${right} needs ${needed}` })
       }
+    }
+    if (role.tools !== null && new Set(role.tools).size !== role.tools.length) {
+      ctx.addIssue({ code: 'custom', path: ['tools'], message: 'A tool is listed twice' })
     }
   })
   .transform((role) => ({ ...role, rights: RIGHTS.filter((right) => role.rights.includes(right)) }))

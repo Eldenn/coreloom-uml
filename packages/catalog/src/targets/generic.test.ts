@@ -17,6 +17,7 @@ const reviewer: Role = {
   done: { commands: ['pnpm test', 'pnpm deploy'], text: null },
   escalation: null,
   source: null,
+  tools: null,
 }
 
 const context: RoleContext = {

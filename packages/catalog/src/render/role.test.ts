@@ -15,6 +15,7 @@ const minimal: Role = {
   done: { commands: [], text: null },
   escalation: null,
   source: null,
+  tools: null,
 }
 
 const full: Role = {
