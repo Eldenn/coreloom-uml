@@ -244,6 +244,17 @@ export const updateAgentRoleInput = (() => {
 /** `POST /agent-configs/:id/tools` with a built-in tool, by its slug. */
 export const createAgentToolFromBuiltinInput = vine.create(vine.object({ builtin: catalogId() }))
 
+/**
+ * `POST /agent-configs/:id/tools` with a tool of the catalog (`GET /tools`), by its id: its newest
+ * approved version, under its own slug unless `slug` names another.
+ */
+export const createAgentToolFromCatalogInput = vine.create(
+  vine.object({
+    catalogTool: vine.number().withoutDecimals().min(1),
+    slug: vine.string().trim().maxLength(TOOL_SLUG_MAX_LENGTH).optional(),
+  }),
+)
+
 const toolText = (max: number) => vine.string().maxLength(max).use(withoutMarkers())
 
 /**

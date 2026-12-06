@@ -696,6 +696,36 @@ const routes = {
     tokens: [{"old":"/skills/:slug/copy","type":0,"val":"skills","end":""},{"old":"/skills/:slug/copy","type":1,"val":"slug","end":""},{"old":"/skills/:slug/copy","type":0,"val":"copy","end":""}],
     types: placeholder as Registry['skills.copy']['types'],
   },
+  'tools.index': {
+    methods: ["GET","HEAD"],
+    pattern: '/tools',
+    tokens: [{"old":"/tools","type":0,"val":"tools","end":""}],
+    types: placeholder as Registry['tools.index']['types'],
+  },
+  'admin.tools.index': {
+    methods: ["GET","HEAD"],
+    pattern: '/admin/tools',
+    tokens: [{"old":"/admin/tools","type":0,"val":"admin","end":""},{"old":"/admin/tools","type":0,"val":"tools","end":""}],
+    types: placeholder as Registry['admin.tools.index']['types'],
+  },
+  'admin.tools.refresh': {
+    methods: ["POST"],
+    pattern: '/admin/tools/refresh',
+    tokens: [{"old":"/admin/tools/refresh","type":0,"val":"admin","end":""},{"old":"/admin/tools/refresh","type":0,"val":"tools","end":""},{"old":"/admin/tools/refresh","type":0,"val":"refresh","end":""}],
+    types: placeholder as Registry['admin.tools.refresh']['types'],
+  },
+  'admin.tools.update': {
+    methods: ["PATCH"],
+    pattern: '/admin/tools/:id',
+    tokens: [{"old":"/admin/tools/:id","type":0,"val":"admin","end":""},{"old":"/admin/tools/:id","type":0,"val":"tools","end":""},{"old":"/admin/tools/:id","type":1,"val":"id","end":""}],
+    types: placeholder as Registry['admin.tools.update']['types'],
+  },
+  'admin.tool_versions.update': {
+    methods: ["PATCH"],
+    pattern: '/admin/tool-versions/:id',
+    tokens: [{"old":"/admin/tool-versions/:id","type":0,"val":"admin","end":""},{"old":"/admin/tool-versions/:id","type":0,"val":"tool-versions","end":""},{"old":"/admin/tool-versions/:id","type":1,"val":"id","end":""}],
+    types: placeholder as Registry['admin.tool_versions.update']['types'],
+  },
   'admin.skill_versions.index': {
     methods: ["GET","HEAD"],
     pattern: '/admin/skill-versions',

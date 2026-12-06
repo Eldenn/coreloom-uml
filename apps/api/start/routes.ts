@@ -706,6 +706,45 @@ router
   .use([middleware.auth({ guards: ['web', 'api'] }), middleware.tokenAbility(), apiTokenThrottle])
 
 /*
+|--------------------------------------------------------------------------
+| Tool catalog (read-only, shared by every account, behind `agent-tools`)
+|--------------------------------------------------------------------------
+|
+| Servers of the official MCP registry that the weekly read keeps and that
+| an admin approved (see `app/tools`): what `POST /agent-configs/:id/tools`
+| attaches with `{ catalogTool }`.
+*/
+router
+  .get('/tools', [() => import('#app/tools/controllers/tools-controller'), 'index'])
+  .as('tools.index')
+  .use([middleware.auth({ guards: ['web', 'api'] }), middleware.tokenAbility(), apiTokenThrottle])
+
+/*
+| What the admin does to the tool catalog: list every tool where it stands, read the registry
+| now, block a tool or allow it again, and approve or reject a version. Other accounts get a 404.
+| `refresh` comes before `/:id`.
+*/
+const adminToolsController = () => import('#app/tools/controllers/admin-tools-controller')
+router
+  .group(() => {
+    router.get('/', [adminToolsController, 'index']).as('index')
+    router.post('/refresh', [adminToolsController, 'refresh']).as('refresh')
+    router.patch('/:id', [adminToolsController, 'update']).as('update')
+  })
+  .prefix('/admin/tools')
+  .as('admin.tools')
+  .where('id', /^[0-9]+$/)
+  .use([middleware.auth(), middleware.admin()])
+router
+  .patch('/admin/tool-versions/:id', [
+    () => import('#app/tools/controllers/admin-tool-versions-controller'),
+    'update',
+  ])
+  .as('admin.tool_versions.update')
+  .where('id', /^[0-9]+$/)
+  .use([middleware.auth(), middleware.admin()])
+
+/*
 | The copies of skills' files the weekly search made: the admin reads each one (with its diff
 | against the previous approved copy) and approves or rejects it. Only an approved copy is ever
 | installed. Other accounts get a 404.

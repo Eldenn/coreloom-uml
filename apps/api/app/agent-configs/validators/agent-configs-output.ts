@@ -79,6 +79,8 @@ export type AgentToolValueOutput = { name: string; hint: string; updatedAt: stri
  */
 export type AgentToolOutput = AgentTool & {
   id: number
+  /** For a tool of the catalog: the server's name in the MCP registry and the version attached. */
+  registry: { name: string; version: string } | null
   values: AgentToolValueOutput[]
   createdAt: string
   updatedAt: string

@@ -140,7 +140,7 @@ export class AgentConfigToolValueSchema extends BaseModel {
 }
 
 export class AgentConfigToolSchema extends BaseModel {
-  static $columns = ['agentConfigId', 'args', 'command', 'createdAt', 'env', 'headers', 'id', 'instructions', 'kind', 'name', 'openapiUrl', 'package', 'slug', 'source', 'updatedAt', 'url'] as const
+  static $columns = ['agentConfigId', 'args', 'command', 'createdAt', 'env', 'headers', 'id', 'instructions', 'kind', 'name', 'openapiUrl', 'package', 'registryName', 'registryVersion', 'slug', 'source', 'updatedAt', 'url'] as const
   $columns = AgentConfigToolSchema.$columns
   @column()
   declare agentConfigId: number
@@ -166,6 +166,10 @@ export class AgentConfigToolSchema extends BaseModel {
   declare openapiUrl: string | null
   @column()
   declare package: any | null
+  @column()
+  declare registryName: string | null
+  @column()
+  declare registryVersion: string | null
   @column()
   declare slug: string
   @column()
@@ -1223,6 +1227,83 @@ export class SkillSchema extends BaseModel {
   declare updatedAt: DateTime
   @column()
   declare url: string
+}
+
+export class ToolRegistryReadSchema extends BaseModel {
+  static $columns = ['complete', 'error', 'finishedAt', 'id', 'report', 'since', 'startedAt'] as const
+  $columns = ToolRegistryReadSchema.$columns
+  @column()
+  declare complete: boolean
+  @column()
+  declare error: string | null
+  @column.dateTime()
+  declare finishedAt: DateTime | null
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare report: any | null
+  @column.dateTime()
+  declare since: DateTime | null
+  @column.dateTime()
+  declare startedAt: DateTime
+}
+
+export class ToolVersionSchema extends BaseModel {
+  static $columns = ['createdAt', 'definition', 'id', 'problem', 'reviewReason', 'reviewedAt', 'reviewedBy', 'status', 'toolId', 'updatedAt', 'version'] as const
+  $columns = ToolVersionSchema.$columns
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare definition: any | null
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare problem: string | null
+  @column()
+  declare reviewReason: string | null
+  @column.dateTime()
+  declare reviewedAt: DateTime | null
+  @column()
+  declare reviewedBy: number | null
+  @column()
+  declare status: string
+  @column()
+  declare toolId: number
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare version: string
+}
+
+export class ToolSchema extends BaseModel {
+  static $columns = ['blocked', 'blockedReason', 'createdAt', 'description', 'id', 'latestVersion', 'registryName', 'registryStatus', 'registryUpdatedAt', 'repositoryUrl', 'title', 'updatedAt', 'websiteUrl'] as const
+  $columns = ToolSchema.$columns
+  @column()
+  declare blocked: boolean
+  @column()
+  declare blockedReason: string | null
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare description: string | null
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare latestVersion: string
+  @column()
+  declare registryName: string
+  @column()
+  declare registryStatus: string
+  @column.dateTime()
+  declare registryUpdatedAt: DateTime
+  @column()
+  declare repositoryUrl: string | null
+  @column()
+  declare title: string | null
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare websiteUrl: string | null
 }
 
 export class UserSchema extends BaseModel {

@@ -98,6 +98,14 @@ export interface ApiDefinition {
       show: typeof routes['admin.convention_evals.show']
       update: typeof routes['admin.convention_evals.update']
     }
+    tools: {
+      index: typeof routes['admin.tools.index']
+      refresh: typeof routes['admin.tools.refresh']
+      update: typeof routes['admin.tools.update']
+    }
+    toolVersions: {
+      update: typeof routes['admin.tool_versions.update']
+    }
     skillVersions: {
       index: typeof routes['admin.skill_versions.index']
       store: typeof routes['admin.skill_versions.store']
@@ -313,6 +321,9 @@ export interface ApiDefinition {
     events: typeof routes['skills.events']
     show: typeof routes['skills.show']
     copy: typeof routes['skills.copy']
+  }
+  tools: {
+    index: typeof routes['tools.index']
   }
   watch: {
     articles: {

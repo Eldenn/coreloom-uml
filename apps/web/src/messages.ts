@@ -30,6 +30,7 @@ export const en = {
   jobs: {
     names: {
       RefreshSkillsJob: 'Skills catalog search',
+      RefreshToolsJob: 'Tool catalog read from the MCP registry',
       ScanSkillVersionJob: 'Scan of a skill copy',
       CaptureSkillVersionJob: 'Sync of a skill',
       ClassifySkillTopicsJob: 'Tagging of the skills',
@@ -2283,6 +2284,7 @@ export const fr: Messages = {
   jobs: {
     names: {
       RefreshSkillsJob: 'Recherche du catalogue de skills',
+      RefreshToolsJob: 'Lecture du registre MCP pour le catalogue d’outils',
       ScanSkillVersionJob: 'Scan d’une copie de skill',
       CaptureSkillVersionJob: 'Synchro d’un skill',
       ClassifySkillTopicsJob: 'Classement des skills par thème',

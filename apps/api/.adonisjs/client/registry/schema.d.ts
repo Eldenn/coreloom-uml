@@ -959,10 +959,10 @@ export interface Registry {
     methods: ["POST"]
     pattern: '/agent-configs/:id/tools'
     types: {
-      body: ExtractBody<InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').createAgentToolFromBuiltinInput)>|InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').createAgentToolInput)>>
+      body: ExtractBody<InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').createAgentToolFromBuiltinInput)>|InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').createAgentToolFromCatalogInput)>|InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').createAgentToolInput)>>
       paramsTuple: [ParamValue]
       params: { id: ParamValue }
-      query: ExtractQuery<InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').createAgentToolFromBuiltinInput)>|InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').createAgentToolInput)>>
+      query: ExtractQuery<InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').createAgentToolFromBuiltinInput)>|InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').createAgentToolFromCatalogInput)>|InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').createAgentToolInput)>>
       response: ExtractResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-config-tools-controller').default['store']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-config-tools-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
@@ -1385,6 +1385,66 @@ export interface Registry {
       query: ExtractQueryForGet<InferInput<(typeof import('#app/skills/validators/skills-input').skillCopyInput)>>
       response: ExtractResponse<Awaited<ReturnType<import('#app/skills/controllers/skills-controller').default['copy']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/skills/controllers/skills-controller').default['copy']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'tools.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/tools'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: ExtractQueryForGet<InferInput<(typeof import('#app/tools/validators/tools-input').listToolsInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/tools/controllers/tools-controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/tools/controllers/tools-controller').default['index']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'admin.tools.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/admin/tools'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: ExtractQueryForGet<InferInput<(typeof import('#app/tools/validators/tools-input').listAdminToolsInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/tools/controllers/admin-tools-controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/tools/controllers/admin-tools-controller').default['index']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'admin.tools.refresh': {
+    methods: ["POST"]
+    pattern: '/admin/tools/refresh'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/tools/controllers/admin-tools-controller').default['refresh']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/tools/controllers/admin-tools-controller').default['refresh']>>>
+    }
+  }
+  'admin.tools.update': {
+    methods: ["PATCH"]
+    pattern: '/admin/tools/:id'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/tools/validators/tools-input').blockToolInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/tools/validators/tools-input').blockToolInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/tools/controllers/admin-tools-controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/tools/controllers/admin-tools-controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'admin.tool_versions.update': {
+    methods: ["PATCH"]
+    pattern: '/admin/tool-versions/:id'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/tools/validators/tools-input').reviewToolVersionInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/tools/validators/tools-input').reviewToolVersionInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/tools/controllers/admin-tool-versions-controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/tools/controllers/admin-tool-versions-controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
   'admin.skill_versions.index': {
