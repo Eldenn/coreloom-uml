@@ -288,16 +288,46 @@ export type McpServer = { name: string } & (
   | { transport: 'http'; url: string }
 )
 
-/** The command and arguments that start a published package, without anything else installed. */
-function packageCommand({ registryType, identifier, version }: ToolPackage) {
+/**
+ * The command and arguments that start a published package, without anything else installed. A
+ * container only sees the variables `docker run` is told to pass on (`-e NAME`, whose value
+ * Docker reads from its own environment), so `env` lists the ones it gets.
+ */
+function packageCommand(
+  { registryType, identifier, version }: ToolPackage,
+  env: readonly string[],
+) {
   switch (registryType) {
     case PackageRegistry.Npm:
       return { command: 'npx', args: ['-y', `${identifier}@${version}`] }
     case PackageRegistry.Pypi:
       return { command: 'uvx', args: [`${identifier}==${version}`] }
     case PackageRegistry.Oci:
-      return { command: 'docker', args: ['run', '-i', '--rm', `${identifier}:${version}`] }
+      return {
+        command: 'docker',
+        args: [
+          'run',
+          '-i',
+          '--rm',
+          ...env.flatMap((name) => ['-e', name]),
+          `${identifier}:${version}`,
+        ],
+      }
   }
+}
+
+/**
+ * How a local server starts: its package, or its custom command, then its fixed arguments.
+ * `env`: the variables it is started with, which a container must be told to pass on.
+ */
+export function serverCommand(
+  tool: Extract<AgentTool, { kind: typeof ToolKind.McpStdio }>,
+  env: readonly string[] = [],
+): { command: string; args: string[] } {
+  const start = tool.package
+    ? packageCommand(tool.package, env)
+    : { command: tool.command ?? '', args: [] }
+  return { command: start.command, args: [...start.args, ...tool.args] }
 }
 
 /** Whether the server needs values: then only `coreloom-uml mcp run` starts it. */
@@ -321,17 +351,7 @@ export function mcpServers(tools: readonly AgentTool[]): McpServer[] {
     if (tool.kind === ToolKind.McpHttp) {
       return tool.url === null ? [] : [{ name: tool.slug, transport: 'http', url: tool.url }]
     }
-    const start = tool.package
-      ? packageCommand(tool.package)
-      : { command: tool.command ?? '', args: [] }
-    return [
-      {
-        name: tool.slug,
-        transport: 'stdio',
-        command: start.command,
-        args: [...start.args, ...tool.args],
-      },
-    ]
+    return [{ name: tool.slug, transport: 'stdio', ...serverCommand(tool) }]
   })
 }
 

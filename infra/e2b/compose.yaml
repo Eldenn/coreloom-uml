@@ -4,7 +4,9 @@
 # Local divergence to keep on re-copy: four ports published on 127.0.0.1 are moved off the ones
 # the dev stack (`infra/docker-compose.yml`) and other local stacks commonly hold, together with
 # every `127.0.0.1:<port>` that reads them: postgres 5432 -> 15432, redis 6379 -> 16379,
-# clickhouse 9000 -> 19000 and 8123 -> 18123.
+# clickhouse 9000 -> 19000 and 8123 -> 18123. The three ports the host network serves the SDK and
+# the browser on are moved the same way, off the ones local development servers take by default:
+# api 3000 -> 13000, dashboard 3001 -> 13001 and client-proxy 3002 -> 13002.
 # Second local divergence to keep on re-copy: envd logs each process it starts with its
 # environment and each input sent to it, and Vector stores every line in ClickHouse
 # `sandbox_logs`. The `redact_process_requests` transform of `configs.vector-config`, between
@@ -487,7 +489,7 @@ services:
         export SANDBOX_ACCESS_TOKEN_HASH_SEED="$${SANDBOX_ACCESS_TOKEN_HASH_SEED:-$$GEN_SANDBOX_ACCESS_TOKEN_HASH_SEED}"
         exec ./api "$$@"
       - api
-    command: ["--port", "3000"]
+    command: ["--port", "13000"]
     depends_on:
       api-secrets:
         condition: service_completed_successfully
@@ -496,7 +498,7 @@ services:
       orchestrator:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/health >/dev/null"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:13000/health >/dev/null"]
       interval: 10s
       timeout: 3s
       retries: 30
@@ -518,17 +520,17 @@ services:
     restart: unless-stopped
     network_mode: host
     environment:
-      PORT: "3001"
+      PORT: "13001"
       HOSTNAME: 0.0.0.0
       PUBLIC_E2B_DOMAIN: localhost
-      E2B_INFRA_API_URL: http://127.0.0.1:3000
-      PUBLIC_SANDBOX_URL: http://${E2B_DASHBOARD_HOST:-localhost}:3002
+      E2B_INFRA_API_URL: http://127.0.0.1:13000
+      PUBLIC_SANDBOX_URL: http://${E2B_DASHBOARD_HOST:-localhost}:13002
       DASHBOARD_COOKIE_SECURE: "false"
     depends_on:
       api:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:13001/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 10s
       timeout: 5s
       retries: 30
@@ -544,7 +546,7 @@ services:
       ENVIRONMENT: local
       REDIS_URL: 127.0.0.1:16379
       API_INTERNAL_GRPC_ADDRESS: 127.0.0.1:5009
-      PROXY_PORT: "3002"
+      PROXY_PORT: "13002"
       HEALTH_PORT: "3003"
       OTEL_COLLECTOR_GRPC_ENDPOINT: ${E2B_OTEL_COLLECTOR_GRPC_ENDPOINT:-}
     depends_on:
@@ -605,7 +607,7 @@ services:
         while :; do
           key="$$(cat /run/e2b/team-api-key 2>/dev/null)"
           if [ -n "$$key" ] && [ "$$key" != "$$last" ]; then
-            printf 'export E2B_API_KEY=%s\nexport E2B_API_URL=http://%s:3000\nexport E2B_SANDBOX_URL=http://%s:3002\nexport E2B_DASHBOARD_URL=http://%s:3001\n' "$$key" "$$E2B_HOST" "$$E2B_HOST" "$$E2B_HOST" > /run/e2b/sdk.env
+            printf 'export E2B_API_KEY=%s\nexport E2B_API_URL=http://%s:13000\nexport E2B_SANDBOX_URL=http://%s:13002\nexport E2B_DASHBOARD_URL=http://%s:13001\n' "$$key" "$$E2B_HOST" "$$E2B_HOST" "$$E2B_HOST" > /run/e2b/sdk.env
             if [ -z "$$last" ]; then
               echo "E2B stack is up. Point the SDK at it (this install's own key). Open E2B_DASHBOARD_URL in a browser and paste E2B_API_KEY into its key form."
             else
@@ -626,7 +628,7 @@ services:
     restart: "no"
     network_mode: host
     environment:
-      E2B_API_URL: http://127.0.0.1:3000
+      E2B_API_URL: http://127.0.0.1:13000
       FORCE_REBUILD: ${FORCE_REBUILD:-0}
     volumes:
       - seed-state:/run/e2b
@@ -656,8 +658,8 @@ services:
     restart: "no"
     network_mode: host
     environment:
-      E2B_API_URL: http://127.0.0.1:3000
-      E2B_SANDBOX_URL: http://127.0.0.1:3002
+      E2B_API_URL: http://127.0.0.1:13000
+      E2B_SANDBOX_URL: http://127.0.0.1:13002
     volumes:
       - seed-state:/run/e2b
     depends_on:

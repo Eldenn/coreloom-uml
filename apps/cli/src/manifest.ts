@@ -1,5 +1,5 @@
-import { readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { access, readFile, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import type { Source } from './api.ts'
 import { CliError } from './errors.ts'
 
@@ -74,4 +74,22 @@ export async function writeManifest(root: string, manifest: Manifest): Promise<v
     `${JSON.stringify({ ...manifest, files }, null, 2)}\n`,
     'utf8',
   )
+}
+
+/**
+ * The closest folder from `cwd` up that holds the manifest: a coding tool may start a server from
+ * a subfolder of the repository. `null` when none does.
+ */
+export async function findManifestRoot(cwd: string): Promise<string | null> {
+  let folder = cwd
+  for (;;) {
+    try {
+      await access(join(folder, MANIFEST_FILE))
+      return folder
+    } catch {
+      const parent = dirname(folder)
+      if (parent === folder) return null
+      folder = parent
+    }
+  }
 }

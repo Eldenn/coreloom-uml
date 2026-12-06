@@ -143,6 +143,8 @@ export type AgentGenerationSummaryOutput = {
 
 /** A generation with its files: what the CLI writes into a repository. */
 export type AgentGenerationOutput = AgentGenerationSummaryOutput & {
+  /** The conventions it belongs to: what the CLI's manifest names once pulled by project. */
+  agentConfigId: number
   files: AgentContextFile[]
   recommendations: Recommendation[]
   skills: AgentGenerationSkills & { held: string[] }

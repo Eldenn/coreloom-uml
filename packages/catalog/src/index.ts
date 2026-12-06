@@ -179,6 +179,7 @@ export {
   needsValues,
   PackageRegistry,
   parseTools,
+  serverCommand,
   TOOL_ENV_NAME,
   TOOL_INSTRUCTIONS_MAX_LENGTH,
   TOOL_LIST_MAX,

@@ -4,6 +4,7 @@ import { checkConformance } from './check-conformance.ts'
 import { CliError, type ExitCode } from './errors.ts'
 import { terminalIo } from './io.ts'
 import { mapPush } from './map-push.ts'
+import { mcpRun } from './mcp-run.ts'
 import { pull } from './pull.ts'
 import { setKey } from './set-key.ts'
 import { API_KEY_ENV, API_URL_ENV } from './settings.ts'
@@ -14,7 +15,7 @@ import { status } from './status.ts'
 declare const __CLI_VERSION__: string
 
 /** Runs a command and turns a `CliError` into its message and exit code. */
-async function run(command: () => Promise<ExitCode>) {
+async function run(command: () => Promise<ExitCode | number>) {
   try {
     process.exitCode = await command()
   } catch (error) {
@@ -69,14 +70,24 @@ const pullCommand = defineCommand({
 })
 
 const statusCommand = defineCommand({
-  meta: { name: 'status', description: 'Compare the managed blocks with the last pull' },
-  args: { 'api-url': apiUrlArg },
+  meta: {
+    name: 'status',
+    description: 'Compare the managed blocks with the last pull, and list what the tools lack',
+  },
+  args: {
+    'api-url': apiUrlArg,
+    'env-example': {
+      type: 'boolean',
+      description: 'Add the variables the attached APIs read to .env.example (names only)',
+    },
+  },
   run: ({ args }) =>
     run(() =>
       status({
         cwd: process.cwd(),
         io: terminalIo(),
         ...(args['api-url'] ? { apiUrl: args['api-url'] } : {}),
+        envExample: args['env-example'] === true,
       }),
     ),
 })
@@ -157,7 +168,49 @@ const configCommand = defineCommand({
         name: 'set-key',
         description: `Store an API key read on standard input (${API_KEY_ENV} takes precedence)`,
       },
-      run: () => run(() => setKey({ io: terminalIo() })),
+      args: {
+        secrets: {
+          type: 'boolean',
+          description:
+            'Store the key "mcp run" reads tool values with (the secrets ability alone), for one API only',
+        },
+        'api-url': {
+          type: 'string',
+          description: `With --secrets: the API it is for (or ${API_URL_ENV}, or the manifest's)`,
+          valueHint: 'url',
+        },
+      },
+      run: ({ args }) =>
+        run(() =>
+          setKey({
+            io: terminalIo(),
+            cwd: process.cwd(),
+            secrets: args.secrets === true,
+            ...(args['api-url'] ? { apiUrl: args['api-url'] } : {}),
+          }),
+        ),
+    }),
+  },
+})
+
+const mcpCommand = defineCommand({
+  meta: { name: 'mcp', description: 'Start the MCP servers the agent conventions declare' },
+  subCommands: {
+    run: defineCommand({
+      meta: {
+        name: 'run',
+        description:
+          "Start a tool's MCP server with its values, read from the API when it starts and kept in memory (what the coding tools' settings run)",
+      },
+      args: {
+        slug: {
+          type: 'positional',
+          description: 'The tool, as the settings name it',
+          required: true,
+        },
+      },
+      run: ({ args }) =>
+        run(() => mcpRun({ cwd: process.cwd(), slug: args.slug, io: terminalIo() })),
     }),
   },
 })
@@ -263,6 +316,7 @@ const main = defineCommand({
     check: checkCommand,
     config: configCommand,
     map: mapCommand,
+    mcp: mcpCommand,
     skills: skillsCommand,
   },
 })
