@@ -2,7 +2,9 @@ import { oneLine, stripMarkers, wellFormed } from '../render/markdown.ts'
 import { renderRoleBody } from '../render/role.ts'
 import { deniedRights } from '../roles/matrix.ts'
 import type { Right, Role } from '../roles/role.ts'
+import { deniedTools, roleTools } from '../roles/tools.ts'
 import { Target } from '../targets.ts'
+import { mcpServers, ToolKind } from '../tools.ts'
 import {
   jsonServers,
   liveAccess,
@@ -95,6 +97,15 @@ const DEFAULT_DENY = [
  * person, or skipped in the container. `permissionMode: dontAsk` is still written for a role
  * that runs checks without the shell (it holds when the agent runs as a subagent), but no right
  * is called enforced because of it.
+ *
+ * Tools of a role. Subagents page read again 2026-12-06: "The `tools` and `disallowedTools` fields
+ * also take entries for a whole MCP server", `mcp__<server>__*` in `tools` giving "every tool from
+ * one server", and a subagent otherwise inherits "the built-in tools and MCP tools available in
+ * the main conversation". So the list names the servers of the tools the role may use: without
+ * them a role could use none, since `tools` is an allowlist. A server left out is refused like a
+ * right, by (a), and with `Bash` nothing is enforced for the same reason: a command can start the
+ * server, `coreloom-uml mcp run` included. An API is called with `WebFetch` or a command, so a
+ * denied API is refused only when the role has neither.
  */
 export const claudeCode: TargetTemplate = {
   target: Target.ClaudeCode,
@@ -178,8 +189,10 @@ function settingsFile({ checks, otherPackageManagers }: TargetContext): TargetSe
 }
 
 /** The agent file a role becomes, and what the session `claude --agent` starts refuses by itself. */
-function renderRole(role: Role, { checks, container }: RoleContext): RoleRender {
+function renderRole(role: Role, { checks, container, tools: attached }: RoleContext): RoleRender {
   const has = (right: Right) => role.rights.includes(right)
+  // A server name holds no double underscore (`TOOL_SLUG`), so `__*` takes exactly its tools.
+  const servers = mcpServers(roleTools(role, attached)).map((server) => `mcp__${server.name}__*`)
   const tools = [
     'Read',
     'Grep',
@@ -187,9 +200,16 @@ function renderRole(role: Role, { checks, container }: RoleContext): RoleRender 
     ...(has('write') ? ['Edit', 'Write', 'NotebookEdit'] : []),
     ...(has('run-checks') ? ['Bash'] : []),
     ...(has('network') ? ['WebFetch', 'WebSearch'] : []),
+    ...servers,
   ]
   // Without `Bash` the tool list leaves no way to do what the role lacks; with it, see (b) above.
   const enforced = has('run-checks') ? [] : deniedRights(role)
+  const denied = deniedTools(role, attached)
+  const enforcedTools = has('run-checks')
+    ? []
+    : denied
+        .filter((tool) => tool.kind !== ToolKind.Api || !has('network'))
+        .map((tool) => tool.slug)
   const frontmatter = [
     // A JSON string is a YAML double-quoted scalar: a slug such as `true` or `123` stays a string,
     // and nothing in a description can end the block. Half a surrogate pair is replaced, as
@@ -202,6 +222,7 @@ function renderRole(role: Role, { checks, container }: RoleContext): RoleRender 
   const body = renderRoleBody(role, {
     checks,
     instructionRights: deniedRights(role).filter((right) => !enforced.includes(right)),
+    instructionTools: denied.filter((tool) => !enforcedTools.includes(tool.slug)),
   })
 
   return {
@@ -213,6 +234,7 @@ function renderRole(role: Role, { checks, container }: RoleContext): RoleRender 
     ],
     launch: `claude --agent ${role.slug}${container ? ' --dangerously-skip-permissions' : ''}`,
     enforced,
+    enforcedTools,
   }
 }
 

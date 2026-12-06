@@ -13,6 +13,7 @@ import {
 import * as React from 'react'
 
 import { RoleMatrixCard } from '@/agent-configs/agent-config-role-matrix'
+import { GenerationToolsCard } from '@/agent-configs/agent-config-tool-files'
 import { useLocalized } from '@/agent-configs/catalog'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -118,6 +119,9 @@ export function AgentConfigGeneration({
   const index = list.findIndex((g) => g.id === generationId)
   const previousId = index < 0 ? null : (list.at(index + 1)?.id ?? null)
   const previous = useGeneration(configId, previousId)
+  // The file the viewer shows: the tools card opens one there too.
+  const [selected, setSelected] = React.useState<string | null>(null)
+  const filesRef = React.useRef<HTMLDivElement>(null)
 
   const back = (
     <Button variant="ghost" className="w-fit" onClick={onBack}>
@@ -170,7 +174,14 @@ export function AgentConfigGeneration({
           </label>
         )}
       </div>
-      <FilesCard configId={configId} generation={current} />
+      <div ref={filesRef} tabIndex={-1} className="scroll-mt-4 outline-none">
+        <FilesCard
+          configId={configId}
+          generation={current}
+          selected={selected}
+          onSelectedChange={setSelected}
+        />
+      </div>
       <ChangesCard
         current={current}
         previous={previousId === null ? null : (previous.data ?? undefined)}
@@ -197,13 +208,31 @@ export function AgentConfigGeneration({
         </Card>
       )}
       <RoleMatrixCard configId={configId} generation={current} />
+      <GenerationToolsCard
+        generation={current}
+        onShowFile={(path) => {
+          setSelected(path)
+          filesRef.current?.scrollIntoView({ block: 'start' })
+          filesRef.current?.focus({ preventScroll: true })
+        }}
+      />
       <SkillsCard skills={current.skills} onChooseSkills={onBack} />
       <InstallCard configId={configId} />
     </div>
   )
 }
 
-function FilesCard({ configId, generation }: { configId: number; generation: AgentGeneration }) {
+function FilesCard({
+  configId,
+  generation,
+  selected,
+  onSelectedChange,
+}: {
+  configId: number
+  generation: AgentGeneration
+  selected: string | null
+  onSelectedChange: (path: string) => void
+}) {
   const t = useT()
   const skillFiles = useGenerationSkillFiles(configId, generation.id)
   const files = React.useMemo<ShownFile[]>(
@@ -213,7 +242,6 @@ function FilesCard({ configId, generation }: { configId: number; generation: Age
     ],
     [generation.files, skillFiles.data],
   )
-  const [selected, setSelected] = React.useState(files.at(0)?.path ?? null)
   const file = files.find((f) => f.path === selected) ?? files.at(0)
   const nodes = React.useMemo(
     () => fileTree(files, t.agents.fileKinds),
@@ -237,7 +265,7 @@ function FilesCard({ configId, generation }: { configId: number; generation: Age
           selectionMode="single"
           selected={file?.path ?? null}
           onSelectedChange={(id) => {
-            if (!id.startsWith('dir:')) setSelected(id)
+            if (!id.startsWith('dir:')) onSelectedChange(id)
           }}
         />
         {file && (

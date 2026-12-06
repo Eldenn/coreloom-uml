@@ -1,5 +1,6 @@
 import {
   isAppliedRule,
+  parseTools,
   RULE_PACKS,
   type RulePack,
   ruleSections,
@@ -88,6 +89,10 @@ export function serializeAgentTool(tool: AgentConfigTool): AgentToolOutput {
   return {
     id: tool.id,
     ...tool.toTool(),
+    registry:
+      tool.registryName && tool.registryVersion
+        ? { name: tool.registryName, version: tool.registryVersion }
+        : null,
     values: values.map((value) => ({
       name: value.name,
       hint: value.valueHint,
@@ -119,6 +124,7 @@ export function serializeAgentGeneration(generation: AgentConfigGeneration): Age
     skills: { ...generation.skills, held: generation.skills.held ?? [] },
     targets: generation.inputs.targets,
     roles: generation.roles,
+    tools: parseTools(generation.inputs.tools ?? []),
   }
 }
 

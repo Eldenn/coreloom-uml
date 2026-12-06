@@ -10,6 +10,7 @@ import {
   ToolSource,
 } from '@coreloom-uml/catalog'
 import type AgentConfig from '#app/agent-configs/models/agent-config'
+import AgentConfigRole from '#app/agent-configs/models/agent-config-role'
 import AgentConfigTool from '#app/agent-configs/models/agent-config-tool'
 import { pruneToolValues } from '#app/agent-configs/services/agent-tool-secrets'
 import {
@@ -19,6 +20,7 @@ import {
   findOwnedAgentConfig,
 } from '#app/agent-configs/services/owned-agent-config'
 import { PgErrorCode } from '#app/shared/database/pg-error'
+import { attachableTool } from '#app/tools/services/tools-catalog'
 import type User from '#app/users/models/user'
 
 /*
@@ -56,6 +58,21 @@ export const TOO_MANY_TOOLS = {
 export const BUILTIN_TOOL_FIXED = {
   error: { message: 'A built-in tool only takes new instructions.' },
 } as const
+
+export const CATALOG_TOOL_FIXED = {
+  error: { message: 'A tool of the catalog only takes new instructions.' },
+} as const
+
+export const NOT_IN_CATALOG = {
+  error: { message: 'Not a tool of the catalog that can be attached.' },
+} as const
+
+/** A tool of the catalog, by its id, under another slug when `slug` is given. */
+export type CatalogToolChoice = { catalogTool: number; slug?: string }
+
+function isCatalogChoice(from: CatalogToolChoice | CustomToolFields): from is CatalogToolChoice {
+  return 'catalogTool' in from && typeof from.catalogTool === 'number'
+}
 
 export function unknownBuiltin(slug: string): Refusal {
   return { error: { message: `Unknown built-in tool: ${slug}` } }
@@ -132,6 +149,26 @@ function isSlugClash(error: unknown) {
   return error instanceof Error && 'code' in error && error.code === PgErrorCode.UniqueViolation
 }
 
+/**
+ * Keeps the roles that list a tool in step with it: renamed from `from` to `to`, or left out when
+ * `to` is `null`. A role that listed only that tool then lists none, never all of them.
+ */
+async function retargetRoleTools(
+  config: AgentConfig,
+  from: string,
+  to: string | null,
+  client: TransactionClientContract,
+) {
+  const roles = await AgentConfigRole.query({ client })
+    .where('agentConfigId', config.id)
+    .whereNotNull('tools')
+  for (const role of roles) {
+    if (!role.tools?.includes(from)) continue
+    role.tools = role.tools.flatMap((slug) => (slug !== from ? [slug] : to === null ? [] : [to]))
+    await role.useTransaction(client).save()
+  }
+}
+
 /** A slug clash raced past the in-transaction check is a conflict too. */
 async function slugSafe(run: () => Promise<ToolOutcome>): Promise<ToolOutcome> {
   try {
@@ -142,11 +179,14 @@ async function slugSafe(run: () => Promise<ToolOutcome>): Promise<ToolOutcome> {
   }
 }
 
-/** Attaches a built-in tool or one the owner typed (`POST …/tools`). */
+/**
+ * Attaches a built-in tool, a tool of the catalog (its newest approved version, with the version
+ * recorded) or one the owner typed (`POST …/tools`).
+ */
 export function createTool(
   configId: number,
   user: User,
-  from: { builtin: string } | CustomToolFields,
+  from: { builtin: string } | CatalogToolChoice | CustomToolFields,
   client?: TransactionClientContract,
 ): Promise<ToolOutcome> {
   return slugSafe(() =>
@@ -155,10 +195,20 @@ export function createTool(
       if (!config) return { notFound: AGENT_CONFIG_NOT_FOUND }
 
       let candidate: unknown
+      let registry: { registryName: string; registryVersion: string } | null = null
       if ('builtin' in from) {
         const builtin = BUILTIN_TOOLS.find((tool) => tool.slug === from.builtin)
         if (!builtin) return { refused: unknownBuiltin(String(from.builtin)) }
         candidate = builtin
+      } else if (isCatalogChoice(from)) {
+        const found = await attachableTool(from.catalogTool, trx)
+        if (!found) return { refused: NOT_IN_CATALOG }
+        candidate = {
+          ...found.version.definition,
+          source: ToolSource.Registry,
+          slug: from.slug ?? found.version.definition.slug,
+        }
+        registry = { registryName: found.tool.registryName, registryVersion: found.version.version }
       } else {
         const built = toolCandidate(from.kind as ToolKind, ToolSource.Custom, from)
         if ('refused' in built) return built
@@ -172,7 +222,7 @@ export function createTool(
       if (tools.some((item) => item.slug === checked.tool.slug)) return { conflict: true }
 
       const tool = await AgentConfigTool.create(
-        { ...AgentConfigTool.columnsOf(checked.tool), agentConfigId: config.id },
+        { ...AgentConfigTool.columnsOf(checked.tool), ...registry, agentConfigId: config.id },
         { client: trx },
       )
       await bumpRevision(config, trx)
@@ -183,8 +233,8 @@ export function createTool(
 
 /**
  * Changes a tool (`PATCH …/tools/:toolId`): omitted fields keep their value, and the kind and the
- * source never change; the whole tool is checked again. A built-in tool only takes new
- * instructions. The values of variables the tool no longer lists are deleted.
+ * source never change; the whole tool is checked again. A built-in tool and a tool of the catalog
+ * only take new instructions (the admin approved the rest). The values of variables the tool no longer lists are deleted.
  */
 export function updateTool(
   configId: number,
@@ -203,12 +253,14 @@ export function updateTool(
 
       const stored = tool.toTool()
       if (
-        stored.source === ToolSource.Builtin &&
+        stored.source !== ToolSource.Custom &&
         Object.entries(changes).some(
           ([key, value]) => value !== undefined && key !== 'instructions',
         )
       ) {
-        return { refused: BUILTIN_TOOL_FIXED }
+        return {
+          refused: stored.source === ToolSource.Builtin ? BUILTIN_TOOL_FIXED : CATALOG_TOOL_FIXED,
+        }
       }
       const built = toolCandidate(stored.kind, stored.source, changes, stored)
       if ('refused' in built) return built
@@ -221,6 +273,9 @@ export function updateTool(
 
       await tool.useTransaction(trx).merge(AgentConfigTool.columnsOf(checked.tool)).save()
       await pruneToolValues(tool, trx)
+      if (checked.tool.slug !== stored.slug) {
+        await retargetRoleTools(config, stored.slug, checked.tool.slug, trx)
+      }
       await bumpRevision(config, trx)
       return { config, tool }
     }),
@@ -241,6 +296,7 @@ export function removeTool(
     if (!tool) return AGENT_TOOL_NOT_FOUND
 
     await tool.useTransaction(trx).delete()
+    await retargetRoleTools(config, tool.slug, null, trx)
     await bumpRevision(config, trx)
     return null
   })

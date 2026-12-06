@@ -64,6 +64,13 @@ export default class AgentConfigTool extends BaseModel {
   @column()
   declare openapiUrl: string | null
 
+  /** For a tool of the catalog: the server's registry name and the version attached. */
+  @column()
+  declare registryName: string | null
+
+  @column()
+  declare registryVersion: string | null
+
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
 

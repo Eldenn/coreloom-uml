@@ -24,6 +24,7 @@ import { AGENT_TOOLS_NOT_FOUND, agentToolsEnabled } from '#app/agent-configs/ser
 import {
   agentToolValueInput,
   createAgentToolFromBuiltinInput,
+  createAgentToolFromCatalogInput,
   createAgentToolInput,
   updateAgentToolInput,
 } from '#app/agent-configs/validators/agent-configs-input'
@@ -35,7 +36,8 @@ const AGENT_TOOL_VARIABLE_NOT_FOUND = {
 const AGENT_TOOL_VALUE_NOT_FOUND = { error: { message: 'No value saved' } } as const
 
 /**
- * Tools of a configuration: a built-in one (Coreloom UML's MCP server) or one the owner types,
+ * Tools of a configuration: a built-in one (Coreloom UML's MCP server), one of the catalog (an
+ * approved version of a server of the official MCP registry) or one the owner types,
  * and the values of their variables, which the owner saves here and only the CLI reads back
  * (`AgentToolLaunchController`).
  */
@@ -48,7 +50,9 @@ export default class AgentConfigToolsController {
     const input =
       'builtin' in body
         ? await request.validateUsing(createAgentToolFromBuiltinInput)
-        : (await request.validateUsing(createAgentToolInput)).tool
+        : 'catalogTool' in body
+          ? await request.validateUsing(createAgentToolFromCatalogInput)
+          : (await request.validateUsing(createAgentToolInput)).tool
 
     const result = await createTool(params.id, user, input)
     if ('notFound' in result) return response.notFound(result.notFound)

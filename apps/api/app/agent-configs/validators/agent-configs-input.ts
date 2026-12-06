@@ -13,7 +13,9 @@ import {
   TOOL_INSTRUCTIONS_MAX_LENGTH,
   TOOL_LIST_MAX,
   TOOL_NAME_MAX_LENGTH,
+  TOOL_SLUG,
   TOOL_SLUG_MAX_LENGTH,
+  TOOLS_MAX,
   ToolKind,
 } from '@coreloom-uml/catalog'
 import { IMPORT_ORIGINS } from '@coreloom-uml/llm'
@@ -221,6 +223,12 @@ export const roleFields = () => ({
     .object({ commands: roleLines().optional(), text: roleLine().nullable().optional() })
     .optional(),
   escalation: roleLine().nullable().optional(),
+  /** Slugs of the configuration's tools; `null` (the default) means all of them. */
+  tools: vine
+    .array(vine.string().trim().maxLength(TOOL_SLUG_MAX_LENGTH).regex(TOOL_SLUG))
+    .maxLength(TOOLS_MAX)
+    .nullable()
+    .optional(),
 })
 
 /** `POST /agent-configs/:id/roles` without `preset`: a role written by the owner. */
@@ -243,6 +251,17 @@ export const updateAgentRoleInput = (() => {
 
 /** `POST /agent-configs/:id/tools` with a built-in tool, by its slug. */
 export const createAgentToolFromBuiltinInput = vine.create(vine.object({ builtin: catalogId() }))
+
+/**
+ * `POST /agent-configs/:id/tools` with a tool of the catalog (`GET /tools`), by its id: its newest
+ * approved version, under its own slug unless `slug` names another.
+ */
+export const createAgentToolFromCatalogInput = vine.create(
+  vine.object({
+    catalogTool: vine.number().withoutDecimals().min(1),
+    slug: vine.string().trim().maxLength(TOOL_SLUG_MAX_LENGTH).optional(),
+  }),
+)
 
 const toolText = (max: number) => vine.string().maxLength(max).use(withoutMarkers())
 

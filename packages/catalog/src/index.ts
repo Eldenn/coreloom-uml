@@ -98,8 +98,16 @@ export {
   ROLE_SLUG,
   ROLE_SLUG_MAX_LENGTH,
   type Role,
+  type RoleInput,
   roleSchema,
 } from './roles/role.ts'
+export {
+  deniedTools,
+  isRemoteTool,
+  type RoleToolStatus,
+  roleToolMatrix,
+  roleTools,
+} from './roles/tools.ts'
 export { findRuleGroup, RULE_PACKS } from './rule-packs/index.ts'
 export {
   ACCEPTED_AUDIT_RISKS,

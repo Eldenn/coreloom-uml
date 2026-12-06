@@ -232,5 +232,6 @@ export function presetRole(preset: RolePreset, checks: readonly string[]): Role 
     done: { commands: checks.slice(0, ROLE_LIST_MAX), text: null },
     escalation: null,
     source: isOwnPreset(preset.slug) ? null : { preset: preset.slug, commit: AGENCY_AGENTS_COMMIT },
+    tools: null,
   }
 }

@@ -65,6 +65,11 @@ interface ApiKeyScope {
   value: string
   label: string
   description?: string
+  /**
+   * Given alone: ticking it clears the other scopes, and ticking another clears it. Not ticked
+   * when the dialog opens. For a key that must not do anything else, such as reading secrets.
+   */
+  exclusive?: boolean
 }
 
 interface ApiKeyInput {
@@ -88,7 +93,12 @@ function CreateKeyDialog({
   const [open, setOpen] = React.useState(false)
   const [secret, setSecret] = React.useState<string | null>(null)
   const form = useAppForm({
-    defaultValues: { name: '', scopes: scopes.map((s) => s.value), expiry: '90' },
+    // Every scope but the exclusive ones, which are only ever ticked on purpose.
+    defaultValues: {
+      name: '',
+      scopes: scopes.filter((s) => !s.exclusive).map((s) => s.value),
+      expiry: '90',
+    },
     validators: {
       onChange: z.object({
         name: z.string().trim().min(1, t.nameRequired),

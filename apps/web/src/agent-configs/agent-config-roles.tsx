@@ -42,7 +42,7 @@ import { Popconfirm } from '@/components/ui/popconfirm'
 import { toast } from '@/components/ui/sonner'
 import { Spinner } from '@/components/ui/spinner'
 import type { AgentConfig } from '@/lib/agent-configs'
-import { presetRank, ROLES_MAX } from '@/lib/agent-role-fields'
+import { presetRank, ROLES_MAX, roleToolSlugs } from '@/lib/agent-role-fields'
 import {
   type AgentRole,
   roleErrorMessage,
@@ -52,6 +52,7 @@ import {
   useRolePresets,
   useRoleSuggestions,
 } from '@/lib/agent-roles'
+import { useFeature } from '@/lib/feature-flags'
 import { useT } from '@/lib/locale'
 import { topicLabel } from '@/skills/skill-values'
 
@@ -64,6 +65,8 @@ export function AgentConfigRoles({ configId, config }: { configId: number; confi
   const [picking, setPicking] = React.useState(false)
   const addRef = React.useRef<HTMLButtonElement>(null)
   const full = config.roles.length >= ROLES_MAX
+  // Without the flag, roles keep their stored tools and the form does not show them.
+  const tools = useFeature('agent-tools') ? config.tools : []
 
   return (
     <Card>
@@ -111,6 +114,7 @@ export function AgentConfigRoles({ configId, config }: { configId: number; confi
                 key={role.id}
                 configId={configId}
                 role={role}
+                tools={tools}
                 onEdit={() => {
                   setDraft({ role })
                 }}
@@ -128,6 +132,7 @@ export function AgentConfigRoles({ configId, config }: { configId: number; confi
       />
       <RoleDialog
         configId={configId}
+        tools={tools}
         draft={draft}
         onClose={() => {
           setDraft(null)
@@ -137,14 +142,28 @@ export function AgentConfigRoles({ configId, config }: { configId: number; confi
   )
 }
 
+/** The names of the tools the role gets, as the catalog renders them. */
+function RoleTools({ role, tools }: { role: AgentRole; tools: AgentConfig['tools'] }) {
+  const t = useT()
+  const slugs = roleToolSlugs(role, tools)
+  const names = tools.filter((tool) => slugs.includes(tool.slug)).map((tool) => tool.name)
+  return (
+    <p className="m-0 text-[13px] text-muted-foreground">
+      {names.length > 0 ? t.roles.toolsValue(names.join(', ')) : t.roles.noTools}
+    </p>
+  )
+}
+
 function RoleItem({
   configId,
   role,
+  tools,
   onEdit,
   onDeleted,
 }: {
   configId: number
   role: AgentRole
+  tools: AgentConfig['tools']
   onEdit: () => void
   onDeleted: () => void
 }) {
@@ -179,6 +198,7 @@ function RoleItem({
             : t.roles.wholeRepository}
           {role.source && <> · {t.roles.fromPreset(role.source.preset)}</>}
         </p>
+        {tools.length > 0 && <RoleTools role={role} tools={tools} />}
       </ItemContent>
       <ItemActions>
         <Button variant="ghost" size="sm" aria-label={t.roles.editRole(role.name)} onClick={onEdit}>
@@ -351,10 +371,12 @@ function PresetPicker({
 
 function RoleDialog({
   configId,
+  tools,
   draft,
   onClose,
 }: {
   configId: number
+  tools: AgentConfig['tools']
   draft: RoleDraft | null
   onClose: () => void
 }) {
@@ -373,7 +395,13 @@ function RoleDialog({
           <DialogDescription>{t.roles.formHint}</DialogDescription>
         </DialogHeader>
         {draft !== null && (
-          <RoleForm key={role?.id ?? 'new'} configId={configId} role={role} onDone={onClose} />
+          <RoleForm
+            key={role?.id ?? 'new'}
+            configId={configId}
+            role={role}
+            tools={tools}
+            onDone={onClose}
+          />
         )}
       </DialogContent>
     </Dialog>

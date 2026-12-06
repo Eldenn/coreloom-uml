@@ -1,6 +1,6 @@
 // What each tool does with each role of a generation: the command that starts it, and for every
-// right whether the role has it, the tool refuses it by itself, or only the role's text asks the
-// agent not to use it.
+// right and every tool of the configuration whether the role has it, the coding tool refuses it by
+// itself, or only the role's text asks the agent not to use it.
 import { BanIcon, CheckIcon, MessageSquareTextIcon } from 'lucide-react'
 
 import {
@@ -31,6 +31,8 @@ const STATUS_BADGE = {
   enforced: { variant: 'secondary', icon: <BanIcon aria-hidden /> },
   instruction: { variant: 'warning', icon: <MessageSquareTextIcon aria-hidden /> },
 } as const satisfies Record<RightStatus, { variant: string; icon: React.ReactNode }>
+
+type ToolStatus = GenerationRole['tools'][number]
 
 function StatusBadge({ status }: { status: RightStatus }) {
   const t = useT()
@@ -64,6 +66,9 @@ export function RoleMatrixCard({
   const groups = bySlug(generation.roles)
   const nameOf = (slug: string) =>
     config.data?.config.roles.find((role) => role.slug === slug)?.name ?? slug
+  // The tools the generation froze, for their names.
+  const toolName = (slug: string) =>
+    generation.tools.find((tool) => tool.slug === slug)?.name ?? slug
 
   return (
     <Card>
@@ -84,7 +89,7 @@ export function RoleMatrixCard({
                 </span>
               </AccordionTrigger>
               <AccordionContent>
-                <RoleMatrix name={nameOf(slug)} targets={targets} />
+                <RoleMatrix name={nameOf(slug)} targets={targets} toolName={toolName} />
               </AccordionContent>
             </AccordionItem>
           ))}
@@ -94,8 +99,20 @@ export function RoleMatrixCard({
   )
 }
 
-function RoleMatrix({ name, targets }: { name: string; targets: GenerationRole[] }) {
+function RoleMatrix({
+  name,
+  targets,
+  toolName,
+}: {
+  name: string
+  targets: GenerationRole[]
+  toolName: (slug: string) => string
+}) {
   const t = useT()
+  // Every target lists the same tools in the same order. A generation stored before tools has no
+  // `tools` on its roles, whatever the type says.
+  const statuses = (target: GenerationRole): readonly ToolStatus[] | undefined => target.tools
+  const tools = (targets[0] ? (statuses(targets[0]) ?? []) : []).map((tool) => tool.slug)
   const launched = targets.filter((target) => target.launch !== null)
   const unlaunched = targets.filter((target) => target.launch === null)
   return (
@@ -129,6 +146,40 @@ function RoleMatrix({ name, targets }: { name: string; targets: GenerationRole[]
           </TableBody>
         </Table>
       </div>
+      {tools.length > 0 && (
+        <div className="overflow-x-auto">
+          <Table>
+            <TableCaption className="sr-only">{t.roles.matrixToolsCaption(name)}</TableCaption>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col">{t.roles.matrixTool}</TableHead>
+                {targets.map((target) => (
+                  <TableHead key={target.target} scope="col">
+                    {t.agents.targetNames[target.target]}
+                  </TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {tools.map((slug) => (
+                <TableRow key={slug}>
+                  <TableHead scope="row" className="font-normal text-foreground">
+                    {toolName(slug)}
+                  </TableHead>
+                  {targets.map((target) => {
+                    const status = statuses(target)?.find((tool) => tool.slug === slug)?.status
+                    return (
+                      <TableCell key={target.target}>
+                        {status && <StatusBadge status={status} />}
+                      </TableCell>
+                    )
+                  })}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
       {launched.map((target) => (
         <div key={target.target} className="flex min-w-0 flex-col gap-1.5">
           <p className="m-0 text-[13px] text-muted-foreground">

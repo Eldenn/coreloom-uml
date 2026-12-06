@@ -599,12 +599,34 @@ ones sharing topics with the rules held. Each role is rendered once per target t
 one; a right is enforced only when the tool refuses it by itself, an instruction otherwise.
 
 **Tools** (behind `agent-tools`): `POST|PATCH|DELETE /agent-configs/:id/tools[/:toolId]` attaches
-an MCP server or an HTTP API, typed by the owner (`{ tool }`) or built in (`{ builtin:
-'coreloom-uml' }`), and every generation writes it into each target's MCP settings.
+an MCP server or an HTTP API, typed by the owner (`{ tool }`), built in (`{ builtin:
+'coreloom-uml' }`) or taken from the tool catalog (`{ catalogTool: <id>, slug? }`, below), and
+every generation writes it into each target's MCP settings.
 `PUT|DELETE …/tools/:toolId/values/:name` (session only) saves the value of one of its variables,
 sealed with `AGENT_SECRETS_ENCRYPTION_KEYS` and never shown again; only the CLI reads it back,
 from `GET …/generations/:generationId/tools/:slug/launch` with a `secrets` key, over HTTPS, each
 time `coreloom-uml mcp run` starts that server. No file ever holds a value.
+
+The **tool catalog** (`app/tools/`) is fed by a weekly read of the
+[official MCP registry](https://registry.modelcontextprotocol.io) (`RefreshToolsJob`, Monday
+07:00 UTC, no key needed): the whole registry the first time, then only what changed since the
+last complete read. It keeps the latest version of every server and turns it into a tool: a
+remote server over streamable HTTP first, else an npm, PyPI or OCI package started over standard
+input and output, pinned to its version, with the variables and headers it declares (never a
+value). A version nothing can start as rendered (SSE, `.mcpb` bundles, runtime arguments, a URL
+with variables…) is kept with the reason. Every new version waits for the admin, who approves or
+rejects it (`PATCH /admin/tool-versions/:id`) or blocks a whole server (`PATCH /admin/tools/:id`),
+from `GET /admin/tools` (filtered by `state`: `attachable`, `pending`, `unsupported`, `rejected`,
+`blocked`). Owners see only the approved ones (`GET /tools`) and attach the newest approved
+version, which their convention keeps until they attach it again; such a tool only takes new
+instructions.
+
+```bash
+node ace tools:setup                            # schedule the weekly read when TOOLS_REFRESH_ENABLED=true
+node ace tools:refresh                          # read the registry now
+node ace tools:review <registry name>           # approve its latest version (--reject, --reason "…")
+node ace tools:block <registry name> --reason "…"  # keep it from being attached (--unblock to undo)
+```
 
 **Convention tests** (behind `convention-evals`, with `E2B_API_KEY` and the `convention-evals`
 worker): `POST /agent-configs/:id/evals` (202) runs the rendered files against a coding task in
