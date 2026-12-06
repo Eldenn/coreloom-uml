@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
-import { presetRank, slugify, splitLines, toggleRight } from '@/lib/agent-role-fields'
+import {
+  ALL_TOOLS,
+  presetRank,
+  roleToolSlugs,
+  slugify,
+  splitLines,
+  toggleRight,
+  toolsToValue,
+  valueToTools,
+} from '@/lib/agent-role-fields'
 
 describe('toggleRight', () => {
   it('adds what a ticked right needs', () => {
@@ -59,5 +68,37 @@ describe('presetRank', () => {
   it('needs every word, in any order', () => {
     expect(presetRank('Backend Architect backend-architect', 'architect back')).toBe(2)
     expect(presetRank('Backend Architect backend-architect', 'backend mobile')).toBe(0)
+  })
+})
+
+describe('roleToolSlugs', () => {
+  const tools = [
+    { slug: 'github', kind: 'mcp-stdio' },
+    { slug: 'docs', kind: 'mcp-http' },
+    { slug: 'billing', kind: 'api' },
+  ] as const
+
+  it('gives every tool to a role that lists none, and keeps the listed ones in order', () => {
+    expect(roleToolSlugs({ rights: ['read', 'network'], tools: null }, tools)).toEqual([
+      'github',
+      'docs',
+      'billing',
+    ])
+    expect(
+      roleToolSlugs({ rights: ['read', 'network'], tools: ['billing', 'github'] }, tools),
+    ).toEqual(['github', 'billing'])
+  })
+
+  it('leaves the remote tools out without the network right', () => {
+    expect(roleToolSlugs({ rights: ['read'], tools: null }, tools)).toEqual(['github'])
+  })
+})
+
+describe('tools field value', () => {
+  it('reads null as every tool and back', () => {
+    expect(toolsToValue(null)).toEqual([ALL_TOOLS])
+    expect(valueToTools([ALL_TOOLS])).toBeNull()
+    expect(valueToTools(['github'])).toEqual(['github'])
+    expect(valueToTools([])).toEqual([])
   })
 })

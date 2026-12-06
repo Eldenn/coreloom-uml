@@ -88,3 +88,34 @@ export function presetRank(value: string, search: string, keywords: readonly str
   const all = `${title} ${keywords.join(' ').toLowerCase()}`
   return words.every((word) => all.includes(word)) ? 1 : 0
 }
+
+/** The value of the tools field that stands for every tool of the configuration (`tools: null`). */
+export const ALL_TOOLS = '*'
+
+interface ToolRef { slug: string; kind: 'mcp-stdio' | 'mcp-http' | 'api' }
+
+/** Whether the agent reaches the tool over the network, as the catalog's `isRemoteTool`. */
+export const isRemoteTool = (tool: Pick<ToolRef, 'kind'>) => tool.kind !== 'mcp-stdio'
+
+/**
+ * The configuration's tools a role may use, in their order, as the catalog's `roleTools`: those it
+ * lists (all when `null`), less the remote ones without the network right.
+ */
+export function roleToolSlugs(
+  role: { rights: readonly Right[]; tools: readonly string[] | null },
+  tools: readonly ToolRef[],
+): string[] {
+  const network = role.rights.includes('network')
+  return tools
+    .filter(
+      (tool) =>
+        (role.tools === null || role.tools.includes(tool.slug)) && (network || !isRemoteTool(tool)),
+    )
+    .map((tool) => tool.slug)
+}
+
+/** The field's value for a role's list, and back: `[ALL_TOOLS]` is `null`. */
+export const toolsToValue = (tools: readonly string[] | null) =>
+  tools === null ? [ALL_TOOLS] : [...tools]
+export const valueToTools = (value: readonly string[]) =>
+  value.includes(ALL_TOOLS) ? null : value.filter((slug) => slug !== ALL_TOOLS)
