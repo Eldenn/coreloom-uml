@@ -34,8 +34,8 @@ Python, no uv, no Harbor, no agent CLI.
   (or with swap encrypted), which is a requirement of the deployment, not something a compose
   file can enforce.
   Locally the worker reaches the self-hosted E2B of `infra/e2b/` on the host: its API through
-  `host.docker.internal` (`E2B_API_URL=http://host.docker.internal:3000`), its sandboxes through
-  the host's address (`E2B_SANDBOX_URL=http://172.17.0.1:3002`, or `E2B_SANDBOX_HOST_IP` when the
+  `host.docker.internal` (`E2B_API_URL=http://host.docker.internal:13000`), its sandboxes through
+  the host's address (`E2B_SANDBOX_URL=http://172.17.0.1:13002`, or `E2B_SANDBOX_HOST_IP` when the
   host is elsewhere), since E2B's sandbox proxy refuses any host name but `localhost`.
 - **Templates**: `templates/<agent>/` (`claude-code`, `codex`), one E2B template per agent. Each is
   Node slim, git, pnpm and that agent's CLI, nothing else, each npm package by the sha512 of
