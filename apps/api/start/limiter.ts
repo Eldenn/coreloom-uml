@@ -1,4 +1,5 @@
 import limiter from '@adonisjs/limiter/services/main'
+import { AGENT_TOOL_VALUE_READS_PER_MINUTE } from '#app/agent-configs/constants/agent-tools'
 import { API_TOKEN_REQUESTS_PER_MINUTE } from '#app/api-tokens/constants/api-token'
 import { TERMINAL_COMMANDS_PER_MINUTE } from '#app/assistant/constants/repository'
 import { LLM_REQUESTS_PER_MINUTE } from '#app/llm/constants/llm'
@@ -22,6 +23,18 @@ export const apiTokenThrottle = limiter.define('api_token', ({ auth }) => {
     .allowRequests(API_TOKEN_REQUESTS_PER_MINUTE)
     .every('1 minute')
     .usingKey(`token_${token.identifier}`)
+})
+
+/**
+ * Per-token throttle on the CLI's reads of the agent tools' values, apart from the token's other
+ * requests: one read per MCP server start.
+ */
+export const agentToolValuesThrottle = limiter.define('agent_tool_values', ({ auth }) => {
+  const token = auth.use('api').getUserOrFail().currentAccessToken
+  return limiter
+    .allowRequests(AGENT_TOOL_VALUE_READS_PER_MINUTE)
+    .every('1 minute')
+    .usingKey(`tool_values_${token.identifier}`)
 })
 
 /**

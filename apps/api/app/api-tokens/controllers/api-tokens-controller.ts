@@ -3,6 +3,8 @@ import {
   API_TOKEN_HINT_LENGTH,
   API_TOKEN_TYPE,
   API_TOKENS_PER_USER_MAX,
+  ApiTokenAbility,
+  SECRETS_ALONE,
 } from '#app/api-tokens/constants/api-token'
 import ApiToken from '#app/api-tokens/models/api-token'
 import { serializeApiToken } from '#app/api-tokens/serializers/api-token-serializer'
@@ -33,6 +35,9 @@ export default class ApiTokensController {
   async store({ request, auth, response }: HttpContext) {
     const { name, abilities, expiresInDays } = await request.validateUsing(createApiTokenInput)
     const user = auth.getUserOrFail()
+    if (abilities.includes(ApiTokenAbility.Secrets) && abilities.length > 1) {
+      return response.unprocessableEntity(SECRETS_ALONE)
+    }
 
     const count = await ApiToken.query()
       .where('userId', user.id)

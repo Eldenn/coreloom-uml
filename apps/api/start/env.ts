@@ -170,6 +170,14 @@ export default await Env.create(new URL('../', import.meta.url), {
   | scanner) is not given it (see `config/encryption.ts`).
   */
   LLM_KEYS_ENCRYPTION_KEYS: Env.schema.string.optional(),
+  /*
+  | The keys of the encrypter that seals the values of the agent tools'
+  | variables (tokens an MCP server or an API needs), comma-separated: the first
+  | encrypts, all decrypt. Separate from APP_KEY and LLM_KEYS_ENCRYPTION_KEYS.
+  | Development and test fall back to APP_KEY. In production without it, saving
+  | or reading a value answers 503; nothing else needs it.
+  */
+  AGENT_SECRETS_ENCRYPTION_KEYS: Env.schema.string.optional(),
 
   /*
   | Claude subscriptions are kept in the database; the `claude` binary (Claude

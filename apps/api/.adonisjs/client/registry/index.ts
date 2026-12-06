@@ -480,6 +480,24 @@ const routes = {
     tokens: [{"old":"/agent-configs/:id/roles/:roleId","type":0,"val":"agent-configs","end":""},{"old":"/agent-configs/:id/roles/:roleId","type":1,"val":"id","end":""},{"old":"/agent-configs/:id/roles/:roleId","type":0,"val":"roles","end":""},{"old":"/agent-configs/:id/roles/:roleId","type":1,"val":"roleId","end":""}],
     types: placeholder as Registry['agent_configs.roles.destroy']['types'],
   },
+  'agent_configs.tools.store': {
+    methods: ["POST"],
+    pattern: '/agent-configs/:id/tools',
+    tokens: [{"old":"/agent-configs/:id/tools","type":0,"val":"agent-configs","end":""},{"old":"/agent-configs/:id/tools","type":1,"val":"id","end":""},{"old":"/agent-configs/:id/tools","type":0,"val":"tools","end":""}],
+    types: placeholder as Registry['agent_configs.tools.store']['types'],
+  },
+  'agent_configs.tools.update': {
+    methods: ["PATCH"],
+    pattern: '/agent-configs/:id/tools/:toolId',
+    tokens: [{"old":"/agent-configs/:id/tools/:toolId","type":0,"val":"agent-configs","end":""},{"old":"/agent-configs/:id/tools/:toolId","type":1,"val":"id","end":""},{"old":"/agent-configs/:id/tools/:toolId","type":0,"val":"tools","end":""},{"old":"/agent-configs/:id/tools/:toolId","type":1,"val":"toolId","end":""}],
+    types: placeholder as Registry['agent_configs.tools.update']['types'],
+  },
+  'agent_configs.tools.destroy': {
+    methods: ["DELETE"],
+    pattern: '/agent-configs/:id/tools/:toolId',
+    tokens: [{"old":"/agent-configs/:id/tools/:toolId","type":0,"val":"agent-configs","end":""},{"old":"/agent-configs/:id/tools/:toolId","type":1,"val":"id","end":""},{"old":"/agent-configs/:id/tools/:toolId","type":0,"val":"tools","end":""},{"old":"/agent-configs/:id/tools/:toolId","type":1,"val":"toolId","end":""}],
+    types: placeholder as Registry['agent_configs.tools.destroy']['types'],
+  },
   'agent_configs.generations.store': {
     methods: ["POST"],
     pattern: '/agent-configs/:id/generations',
@@ -509,6 +527,24 @@ const routes = {
     pattern: '/agent-configs/:id/generations/:generationId/skill-files',
     tokens: [{"old":"/agent-configs/:id/generations/:generationId/skill-files","type":0,"val":"agent-configs","end":""},{"old":"/agent-configs/:id/generations/:generationId/skill-files","type":1,"val":"id","end":""},{"old":"/agent-configs/:id/generations/:generationId/skill-files","type":0,"val":"generations","end":""},{"old":"/agent-configs/:id/generations/:generationId/skill-files","type":1,"val":"generationId","end":""},{"old":"/agent-configs/:id/generations/:generationId/skill-files","type":0,"val":"skill-files","end":""}],
     types: placeholder as Registry['agent_configs.generations.skill_files']['types'],
+  },
+  'agent_configs.tools.values.save': {
+    methods: ["PUT"],
+    pattern: '/agent-configs/:id/tools/:toolId/values/:name',
+    tokens: [{"old":"/agent-configs/:id/tools/:toolId/values/:name","type":0,"val":"agent-configs","end":""},{"old":"/agent-configs/:id/tools/:toolId/values/:name","type":1,"val":"id","end":""},{"old":"/agent-configs/:id/tools/:toolId/values/:name","type":0,"val":"tools","end":""},{"old":"/agent-configs/:id/tools/:toolId/values/:name","type":1,"val":"toolId","end":""},{"old":"/agent-configs/:id/tools/:toolId/values/:name","type":0,"val":"values","end":""},{"old":"/agent-configs/:id/tools/:toolId/values/:name","type":1,"val":"name","end":""}],
+    types: placeholder as Registry['agent_configs.tools.values.save']['types'],
+  },
+  'agent_configs.tools.values.destroy': {
+    methods: ["DELETE"],
+    pattern: '/agent-configs/:id/tools/:toolId/values/:name',
+    tokens: [{"old":"/agent-configs/:id/tools/:toolId/values/:name","type":0,"val":"agent-configs","end":""},{"old":"/agent-configs/:id/tools/:toolId/values/:name","type":1,"val":"id","end":""},{"old":"/agent-configs/:id/tools/:toolId/values/:name","type":0,"val":"tools","end":""},{"old":"/agent-configs/:id/tools/:toolId/values/:name","type":1,"val":"toolId","end":""},{"old":"/agent-configs/:id/tools/:toolId/values/:name","type":0,"val":"values","end":""},{"old":"/agent-configs/:id/tools/:toolId/values/:name","type":1,"val":"name","end":""}],
+    types: placeholder as Registry['agent_configs.tools.values.destroy']['types'],
+  },
+  'agent_configs.generations.tools.launch': {
+    methods: ["GET","HEAD"],
+    pattern: '/agent-configs/:id/generations/:generationId/tools/:slug/launch',
+    tokens: [{"old":"/agent-configs/:id/generations/:generationId/tools/:slug/launch","type":0,"val":"agent-configs","end":""},{"old":"/agent-configs/:id/generations/:generationId/tools/:slug/launch","type":1,"val":"id","end":""},{"old":"/agent-configs/:id/generations/:generationId/tools/:slug/launch","type":0,"val":"generations","end":""},{"old":"/agent-configs/:id/generations/:generationId/tools/:slug/launch","type":1,"val":"generationId","end":""},{"old":"/agent-configs/:id/generations/:generationId/tools/:slug/launch","type":0,"val":"tools","end":""},{"old":"/agent-configs/:id/generations/:generationId/tools/:slug/launch","type":1,"val":"slug","end":""},{"old":"/agent-configs/:id/generations/:generationId/tools/:slug/launch","type":0,"val":"launch","end":""}],
+    types: placeholder as Registry['agent_configs.generations.tools.launch']['types'],
   },
   'agent_configs.proposals.store': {
     methods: ["POST"],

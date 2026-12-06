@@ -18,6 +18,10 @@ export const AGENT_ROLE_NOT_FOUND = { error: { message: 'Role not found' } } as 
 export const AGENT_ROLE_SLUG_TAKEN = {
   error: { message: 'A role with this slug already exists' },
 } as const
+export const AGENT_TOOL_NOT_FOUND = { error: { message: 'Tool not found' } } as const
+export const AGENT_TOOL_SLUG_TAKEN = {
+  error: { message: 'A tool with this slug already exists' },
+} as const
 export const AGENT_GENERATION_NOT_FOUND = { error: { message: 'Generation not found' } } as const
 
 /**
@@ -67,10 +71,27 @@ export async function agentConfigImpact(config: AgentConfig) {
   return computeImpact(config, inputs, await latestGeneration(config))
 }
 
+/**
+ * Loads the tools, in id order, each with the variables that have a value: the name, the hint and
+ * the date only, never the sealed column.
+ */
+export async function loadToolsWithValues(config: AgentConfig) {
+  await config.load('tools', (query) =>
+    query
+      .orderBy('id', 'asc')
+      .preload('values', (values) =>
+        values
+          .select('id', 'agent_config_tool_id', 'name', 'value_hint', 'updated_at')
+          .orderBy('name', 'asc'),
+      ),
+  )
+}
+
 /** The body most endpoints answer with: the configuration in full and its impact. */
 export async function describeAgentConfig(config: AgentConfig) {
   const inputs = await currentInputs(config)
   await config.load('skills', (query) => query.preload('skill'))
+  await loadToolsWithValues(config)
   const latest = await latestGeneration(config)
   return {
     config: serializeAgentConfigDetail(config, latest, await listConfigDiagrams(config)),

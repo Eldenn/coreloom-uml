@@ -1,13 +1,22 @@
 /**
  * What an API token may do on the architectures API. A request that only
- * reads (GET/HEAD) needs `read`; any other method needs `write`.
+ * reads (GET/HEAD) needs `read`; any other method needs `write`. `secrets`
+ * reads the values of the agent tools' variables and nothing else: it is the
+ * CLI's key for `coreloom-uml mcp run`, never given with another ability
+ * (`SECRETS_ALONE`), so the key an agent may see cannot read them.
  */
 export const ApiTokenAbility = {
   Read: 'read',
   Write: 'write',
+  Secrets: 'secrets',
 } as const
 export type ApiTokenAbility = (typeof ApiTokenAbility)[keyof typeof ApiTokenAbility]
 export const API_TOKEN_ABILITIES = Object.values(ApiTokenAbility)
+
+/** Answered (422) to a token asked with `secrets` and another ability. */
+export const SECRETS_ALONE = {
+  error: { message: 'The "secrets" ability is given alone: create a separate token for it.' },
+} as const
 
 /** Shown in clear at the start of every token, so secret scanners can spot it. */
 export const API_TOKEN_PREFIX = 'clu_'

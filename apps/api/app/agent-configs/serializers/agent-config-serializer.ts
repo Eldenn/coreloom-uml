@@ -10,6 +10,7 @@ import type AgentConfigGeneration from '#app/agent-configs/models/agent-config-g
 import type AgentConfigRole from '#app/agent-configs/models/agent-config-role'
 import type AgentConfigRule from '#app/agent-configs/models/agent-config-rule'
 import type AgentConfigSkill from '#app/agent-configs/models/agent-config-skill'
+import type AgentConfigTool from '#app/agent-configs/models/agent-config-tool'
 import type {
   AgentConfigDetailOutput,
   AgentConfigOutput,
@@ -18,6 +19,7 @@ import type {
   AgentReadyRuleOutput,
   AgentRoleOutput,
   AgentRuleOutput,
+  AgentToolOutput,
   RulePackOutput,
 } from '#app/agent-configs/validators/agent-configs-output'
 
@@ -80,6 +82,22 @@ export function serializeAgentRole(role: AgentConfigRole): AgentRoleOutput {
   }
 }
 
+/** Expects `values` preloaded when there may be some (`loadToolsWithValues`). */
+export function serializeAgentTool(tool: AgentConfigTool): AgentToolOutput {
+  const values = tool.$preloaded.values ? tool.values : []
+  return {
+    id: tool.id,
+    ...tool.toTool(),
+    values: values.map((value) => ({
+      name: value.name,
+      hint: value.valueHint,
+      updatedAt: value.updatedAt.toISO() ?? '',
+    })),
+    createdAt: tool.createdAt.toISO() ?? '',
+    updatedAt: tool.updatedAt.toISO() ?? '',
+  }
+}
+
 export function serializeAgentGenerationSummary(
   generation: AgentConfigGeneration,
 ): AgentGenerationSummaryOutput {
@@ -127,8 +145,9 @@ export function byName(rows: AgentConfigSkill[]): AgentConfigSkill[] {
 }
 
 /**
- * Expects `readyRules`, `rules` and `roles` preloaded (`currentInputs` loads them), rules in
- * position order, roles in id order, and `skills` with their `skill`.
+ * Expects `readyRules`, `rules`, `roles` and `tools` preloaded (`currentInputs` loads them), rules
+ * in position order, roles and tools in id order (tools with their `values` for the hints), and
+ * `skills` with their `skill`.
  */
 export function serializeAgentConfigDetail(
   config: AgentConfig,
@@ -141,6 +160,7 @@ export function serializeAgentConfigDetail(
     readyRules: heldReadyRules(config.readyRules),
     rules: config.rules.map(serializeAgentRule),
     roles: config.roles.map(serializeAgentRole),
+    tools: config.tools.map(serializeAgentTool),
     skills: byName(config.skills).map(({ skill }) => ({
       slug: skill.slug,
       name: skill.name,
