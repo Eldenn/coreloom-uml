@@ -19,6 +19,9 @@ import {
   RulePick,
   ruleSections,
   TARGETS,
+  TOOL_SLUG,
+  TOOL_SLUG_MAX_LENGTH,
+  TOOLS_MAX,
   TOPICS,
 } from '@coreloom-uml/catalog'
 import { AssistantToolKind } from '@coreloom-uml/llm'
@@ -150,6 +153,12 @@ const roleFields = {
     .object({ commands: roleLines().optional(), text: roleLine().nullable().optional() })
     .optional(),
   escalation: roleLine().nullable().optional(),
+  /** Slugs of the configuration's tools; `null` means all of them. */
+  tools: z
+    .array(z.string().trim().max(TOOL_SLUG_MAX_LENGTH).regex(TOOL_SLUG))
+    .max(TOOLS_MAX)
+    .nullable()
+    .optional(),
 }
 const roleId = { roleId: idInput() }
 /** Roles exist only while `agent-roles` is on for the user. */

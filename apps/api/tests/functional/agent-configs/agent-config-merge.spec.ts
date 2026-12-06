@@ -190,6 +190,7 @@ test.group('Agent configs - merge', (group) => {
       done: { commands: [], text: null },
       escalation: null,
       source: null,
+      tools: null,
     })
     const source = (id: number, name: string): MergeSource => ({
       id,

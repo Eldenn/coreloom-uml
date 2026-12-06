@@ -5,6 +5,7 @@
 import { useQuery } from '@tanstack/react-query'
 import * as React from 'react'
 
+import { toolKeys } from '@/lib/agent-tools'
 import { assistantKeys } from '@/lib/assistant'
 import { client } from '@/lib/client'
 import { codeMapKeys } from '@/lib/code-maps'
@@ -36,6 +37,8 @@ function refreshedBy(name: string): readonly (readonly unknown[])[] {
       return [skillKeys.all, watchKeys.all]
     case 'RefreshWatchJob':
       return [watchKeys.all]
+    case 'RefreshToolsJob':
+      return [toolKeys.all]
     case 'ImportGithubCodeMapJob':
     case 'FollowGithubPushJob':
       return [codeMapKeys.all, projectKeys.all, githubKeys.follows]

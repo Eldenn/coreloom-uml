@@ -339,6 +339,7 @@ Stop and ask when the task is unclear.
       },
       "slug": "reviewer",
       "target": "generic",
+      "tools": [],
     },
     {
       "launch": "codex --sandbox read-only -c web_search=disabled "Act as the agent defined in .codex/agents/reviewer.toml."",
@@ -353,6 +354,7 @@ Stop and ask when the task is unclear.
       },
       "slug": "reviewer",
       "target": "codex",
+      "tools": [],
     },
     {
       "launch": "claude --agent reviewer",
@@ -367,6 +369,7 @@ Stop and ask when the task is unclear.
       },
       "slug": "reviewer",
       "target": "claude-code",
+      "tools": [],
     },
     {
       "launch": null,
@@ -381,6 +384,7 @@ Stop and ask when the task is unclear.
       },
       "slug": "implementer",
       "target": "generic",
+      "tools": [],
     },
     {
       "launch": "codex --sandbox workspace-write -c sandbox_workspace_write.network_access=false -c web_search=disabled "Act as the agent defined in .codex/agents/implementer.toml."",
@@ -395,6 +399,7 @@ Stop and ask when the task is unclear.
       },
       "slug": "implementer",
       "target": "codex",
+      "tools": [],
     },
     {
       "launch": "claude --agent implementer",
@@ -409,6 +414,7 @@ Stop and ask when the task is unclear.
       },
       "slug": "implementer",
       "target": "claude-code",
+      "tools": [],
     },
   ],
 }

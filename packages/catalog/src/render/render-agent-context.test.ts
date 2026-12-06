@@ -75,6 +75,7 @@ const reviewer: Role = {
   done: { commands: [], text: 'The review is posted.' },
   escalation: null,
   source: null,
+  tools: null,
 }
 
 const implementer: Role = {
@@ -88,6 +89,7 @@ const implementer: Role = {
   done: { commands: ['pnpm test'], text: null },
   escalation: 'Stop and ask when the task is unclear.',
   source: null,
+  tools: null,
 }
 
 const ROLES_INPUT: AgentContextInput = {

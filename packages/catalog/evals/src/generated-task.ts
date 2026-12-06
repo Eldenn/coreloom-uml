@@ -59,6 +59,7 @@ const PROBE_ROLE: Role = {
   done: { commands: [], text: 'Done.' },
   escalation: null,
   source: null,
+  tools: null,
 }
 
 /** Every path a tool's template renders (pointer, settings, roles), whatever the rules held. */

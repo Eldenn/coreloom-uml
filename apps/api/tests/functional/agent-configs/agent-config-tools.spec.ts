@@ -434,6 +434,17 @@ test.group('Agent configs - tools in generations and the CLI launch', (group) =>
       stored.inputs.tools?.map((tool) => tool.slug),
       ['github'],
     )
+
+    // The generation answers the tools it froze, for the screen to show which files declare them.
+    const shown = await client
+      .get(`/agent-configs/${configId}/generations/${stored.id}`)
+      .headers(json)
+      .loginAs(user)
+    shown.assertStatus(200)
+    assert.deepEqual(
+      (shown.body().generation.tools as { slug: string }[]).map((tool) => tool.slug),
+      ['github'],
+    )
   })
 
   test('a tool attached since the latest generation makes it stale', async ({ client, assert }) => {

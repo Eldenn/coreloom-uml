@@ -13,6 +13,7 @@ const role: Role = {
   done: { commands: [], text: null },
   escalation: null,
   source: null,
+  tools: null,
 }
 
 describe('deniedRights', () => {
