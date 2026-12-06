@@ -54,7 +54,7 @@ export class AgentConfigReadyRuleSchema extends BaseModel {
 }
 
 export class AgentConfigRoleSchema extends BaseModel {
-  static $columns = ['agentConfigId', 'createdAt', 'description', 'done', 'escalation', 'forbidden', 'id', 'mission', 'name', 'rights', 'scope', 'slug', 'source', 'updatedAt'] as const
+  static $columns = ['agentConfigId', 'createdAt', 'description', 'done', 'escalation', 'forbidden', 'id', 'mission', 'name', 'rights', 'scope', 'slug', 'source', 'tools', 'updatedAt'] as const
   $columns = AgentConfigRoleSchema.$columns
   @column()
   declare agentConfigId: number
@@ -82,6 +82,8 @@ export class AgentConfigRoleSchema extends BaseModel {
   declare slug: string
   @column()
   declare source: any | null
+  @column()
+  declare tools: any | null
   @column.dateTime({ autoCreate: true, autoUpdate: true })
   declare updatedAt: DateTime
 }

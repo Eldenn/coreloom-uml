@@ -6,6 +6,7 @@ import { AGENT_ROLES_MAX } from '#app/agent-configs/constants/agent-config'
 import type AgentConfig from '#app/agent-configs/models/agent-config'
 import AgentConfigRole from '#app/agent-configs/models/agent-config-role'
 import { currentInputs, inputsChecks } from '#app/agent-configs/services/agent-context'
+import { toolsOf } from '#app/agent-configs/services/agent-tools'
 import {
   AGENT_CONFIG_NOT_FOUND,
   AGENT_ROLE_NOT_FOUND,
@@ -31,11 +32,15 @@ export type RoleOutcome =
   | { config: AgentConfig; role: AgentConfigRole }
 
 /** A role's fields as the routes take them: the lists and `done` may be left out. */
-export type RoleFields = Omit<Role, 'scope' | 'forbidden' | 'done' | 'escalation' | 'source'> & {
+export type RoleFields = Omit<
+  Role,
+  'scope' | 'forbidden' | 'done' | 'escalation' | 'source' | 'tools'
+> & {
   scope?: string[]
   forbidden?: string[]
   done?: { commands?: string[]; text?: string | null }
   escalation?: string | null
+  tools?: string[] | null
 }
 
 export const TOO_MANY_ROLES = {
@@ -67,8 +72,27 @@ export function roleFromFields(fields: RoleFields): unknown {
     forbidden: [],
     escalation: null,
     source: null,
+    tools: null,
     ...fields,
     done: { commands: [], text: null, ...fields.done },
+  }
+}
+
+/** Names the tools a role lists that its configuration does not have; `null` when there is none. */
+async function unknownTools(
+  config: AgentConfig,
+  role: Role,
+  client: TransactionClientContract,
+): Promise<Refusal | null> {
+  if (role.tools === null || role.tools.length === 0) return null
+  const attached = new Set((await toolsOf(config, client)).map((tool) => tool.slug))
+  const unknown = role.tools.filter((slug) => !attached.has(slug))
+  if (unknown.length === 0) return null
+  return {
+    error: {
+      message: 'Invalid role',
+      problems: unknown.map((slug) => `tools: no tool of this configuration is named ${slug}`),
+    },
   }
 }
 
@@ -113,6 +137,8 @@ export function createRole(
       }
       const checked = checkRole(candidate)
       if ('refused' in checked) return checked
+      const unknown = await unknownTools(config, checked.role, trx)
+      if (unknown) return { refused: unknown }
 
       const roles = await rolesOf(config, trx)
       if (roles.length >= AGENT_ROLES_MAX) return { refused: TOO_MANY_ROLES }
@@ -151,6 +177,11 @@ export function updateRole(
       const checked = checkRole({ ...stored, ...fields, done: { ...stored.done, ...fields.done } })
       if ('refused' in checked) return checked
       if (isDeepStrictEqual(checked.role, stored)) return { config, role }
+      // A list kept as it was is not checked again: a merge may have brought slugs of its sources.
+      if (fields.tools !== undefined) {
+        const unknown = await unknownTools(config, checked.role, trx)
+        if (unknown) return { refused: unknown }
+      }
       if (roles.some((item) => item.id !== role.id && item.slug === checked.role.slug)) {
         return { conflict: true }
       }

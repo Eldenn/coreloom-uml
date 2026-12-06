@@ -20,6 +20,7 @@ const minimal: Role = {
   done: { commands: [], text: null },
   escalation: null,
   source: null,
+  tools: null,
 }
 
 const accepts = (overrides: object) => roleSchema.safeParse({ ...minimal, ...overrides }).success

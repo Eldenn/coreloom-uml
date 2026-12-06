@@ -3,6 +3,7 @@ import { oneLine, stripMarkers, wellFormed } from '../render/markdown.ts'
 import { renderRoleBody } from '../render/role.ts'
 import { deniedRights } from '../roles/matrix.ts'
 import type { Right, Role } from '../roles/role.ts'
+import { deniedTools } from '../roles/tools.ts'
 import { Target } from '../targets.ts'
 import { type McpServer, mcpServers } from '../tools.ts'
 import { PACKAGE_MANAGERS } from './commands.ts'
@@ -109,6 +110,13 @@ const READ_ONLY_RULE = 'ask-before-writing'
  *     push; a prefix is all a rule matches, so `git -C . push` gets through; and `apply_patch`
  *     writes files without any command for a rule to see.
  *
+ * Tools of a role. Since an agent file cannot change `mcp_servers`, the launch command turns off
+ * the servers of the tools the role may not use with `-c mcp_servers.<name>.enabled=false`
+ * ("Disable an MCP server without removing its configuration", configuration reference read
+ * 2026-12-06), by (a). That is no more enforced than a right: the session keeps its commands, and
+ * a command can start the server, `coreloom-uml mcp run` included. A denied API is an
+ * instruction too.
+ *
  * So the launch command still picks the narrowest sandbox the rights leave (read-only: "The
  * agent can inspect files, but it can't edit files or run commands without approval"; `.git` is
  * read-only inside a writable workspace), but no right is called enforced because of it.
@@ -203,14 +211,20 @@ const tomlString = (text: string) =>
   JSON.stringify(wellFormed(text)).replaceAll('\u007f', '\\u007F')
 
 /** The custom agent file a role becomes and the command that starts Codex as it; see (d) above. */
-function renderRole(role: Role, { checks, container }: RoleContext): RoleRender {
+function renderRole(role: Role, { checks, container, tools }: RoleContext): RoleRender {
   const has = (right: Right) => role.rights.includes(right)
   const path = `.codex/agents/${role.slug}.toml`
+  const denied = deniedTools(role, tools)
   const body = renderRoleBody(role, {
     checks,
     instructionRights: deniedRights(role),
+    instructionTools: denied,
     readsWithCommands: true,
   })
+  // A slug is a bare TOML key and a word of the shell: nothing to quote.
+  const disabled = mcpServers(denied).map(
+    (server) => ` -c mcp_servers.${server.name}.enabled=false`,
+  )
   const sandbox = container
     ? '--dangerously-bypass-approvals-and-sandbox'
     : has('write')
@@ -229,8 +243,9 @@ function renderRole(role: Role, { checks, container }: RoleContext): RoleRender 
       },
     ],
     // Hosted web search is no command: the sandbox's network setting leaves it on.
-    launch: `codex ${sandbox}${has('network') ? '' : ' -c web_search=disabled'} "Act as the agent defined in ${path}."`,
+    launch: `codex ${sandbox}${has('network') ? '' : ' -c web_search=disabled'}${disabled.join('')} "Act as the agent defined in ${path}."`,
     enforced: [],
+    enforcedTools: [],
   }
 }
 
