@@ -92,7 +92,10 @@ export function presetRank(value: string, search: string, keywords: readonly str
 /** The value of the tools field that stands for every tool of the configuration (`tools: null`). */
 export const ALL_TOOLS = '*'
 
-interface ToolRef { slug: string; kind: 'mcp-stdio' | 'mcp-http' | 'api' }
+interface ToolRef {
+  slug: string
+  kind: 'mcp-stdio' | 'mcp-http' | 'api'
+}
 
 /** Whether the agent reaches the tool over the network, as the catalog's `isRemoteTool`. */
 export const isRemoteTool = (tool: Pick<ToolRef, 'kind'>) => tool.kind !== 'mcp-stdio'
