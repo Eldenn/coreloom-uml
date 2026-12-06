@@ -3,8 +3,22 @@ import { renderRoleBody } from '../render/role.ts'
 import { deniedRights } from '../roles/matrix.ts'
 import type { Right, Role } from '../roles/role.ts'
 import { Target } from '../targets.ts'
-import { MCP_KEY_ENV, MCP_SERVER_NAME, MCP_SERVER_URL, mcpRecommendation } from './mcp.ts'
-import type { RoleContext, RoleRender, TargetContext, TargetTemplate } from './types.ts'
+import {
+  jsonServers,
+  liveAccess,
+  MCP_KEY_ENV,
+  MCP_SERVER_NAME,
+  MCP_SERVER_URL,
+  mcpRecommendation,
+  serversIntro,
+} from './mcp.ts'
+import type {
+  RoleContext,
+  RoleRender,
+  TargetContext,
+  TargetSettings,
+  TargetTemplate,
+} from './types.ts'
 
 /**
  * Denied whatever the rules held. Bash rules match the command as the model writes it, so they stop
@@ -35,7 +49,10 @@ const DEFAULT_DENY = [
  * call).
  *
  * MCP page read 2026-11-11: `claude mcp add --transport http <name> <url> --header "…"`, kept
- * in the local scope (outside the repository) unless `--scope project` is passed.
+ * in the local scope (outside the repository) unless `--scope project` is passed. Read again
+ * 2026-12-05: the project scope is `.mcp.json` at the root, `mcpServers.<name>` with `type`
+ * (`stdio`: `command`, `args`; `http`: `url`), and Claude Code asks before using a server of that
+ * file for the first time.
  *
  * Container and network pages read 2026-11-12: a pinned version is installed with
  * `npm install -g @anthropic-ai/claude-code@X.Y.Z` and `DISABLE_AUTOUPDATER=1`;
@@ -104,7 +121,45 @@ export const claudeCode: TargetTemplate = {
     credential: 'set `ANTHROPIC_API_KEY`, or run `claude` and sign in',
     unattended: 'claude --dangerously-skip-permissions',
   },
-  settings: ({ checks, otherPackageManagers }: TargetContext) => ({
+  settings: (context: TargetContext) => [settingsFile(context), ...mcpFile(context)],
+  role: renderRole,
+  recommendations: (context) => [
+    {
+      title: 'Claude Code settings',
+      body:
+        context.checks.length > 0
+          ? '`.claude/settings.json` denies reading secrets and destructive commands, allows your checks and runs them before Claude Code hands back. The allowed commands apply once you accept the workspace trust dialog.'
+          : '`.claude/settings.json` denies reading secrets and destructive commands.',
+    },
+    ...(mcpFile(context).length > 0
+      ? [
+          {
+            title: 'MCP servers',
+            body: `${serversIntro(context, MCP_FILE)} In an interactive session, Claude Code asks you to approve each server of this file before it uses it.`,
+          },
+        ]
+      : []),
+    ...liveAccess(
+      context,
+      mcpRecommendation(
+        'Then run, from the repository (the key is kept in your local Claude Code settings, not in the repository):',
+        'sh',
+        `claude mcp add --transport http ${MCP_SERVER_NAME} ${MCP_SERVER_URL} --header "Authorization: Bearer $${MCP_KEY_ENV}"`,
+      ),
+    ),
+  ],
+}
+
+/** The project's MCP servers. */
+const MCP_FILE = '.mcp.json'
+
+function mcpFile(context: TargetContext): TargetSettings[] {
+  const servers = jsonServers(context, 'mcpServers', { type: true })
+  return servers ? [{ path: MCP_FILE, content: JSON.stringify(servers, null, 2) }] : []
+}
+
+function settingsFile({ checks, otherPackageManagers }: TargetContext): TargetSettings {
+  return {
     path: '.claude/settings.json',
     content: JSON.stringify(
       {
@@ -119,22 +174,7 @@ export const claudeCode: TargetTemplate = {
       null,
       2,
     ),
-  }),
-  role: renderRole,
-  recommendations: ({ checks }) => [
-    {
-      title: 'Claude Code settings',
-      body:
-        checks.length > 0
-          ? '`.claude/settings.json` denies reading secrets and destructive commands, allows your checks and runs them before Claude Code hands back. The allowed commands apply once you accept the workspace trust dialog.'
-          : '`.claude/settings.json` denies reading secrets and destructive commands.',
-    },
-    mcpRecommendation(
-      'Then run, from the repository (the key is kept in your local Claude Code settings, not in the repository):',
-      'sh',
-      `claude mcp add --transport http ${MCP_SERVER_NAME} ${MCP_SERVER_URL} --header "Authorization: Bearer $${MCP_KEY_ENV}"`,
-    ),
-  ],
+  }
 }
 
 /** The agent file a role becomes, and what the session `claude --agent` starts refuses by itself. */

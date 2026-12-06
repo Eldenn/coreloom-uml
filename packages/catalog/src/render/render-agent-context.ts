@@ -8,6 +8,15 @@ import { TARGET_TEMPLATES } from '../targets/index.ts'
 import type { Recommendation, TargetContext } from '../targets/types.ts'
 import { AGENTS_FILE, AgentFileKind, TARGETS, Target } from '../targets.ts'
 import {
+  type AgentTool,
+  MCP_RUN_COMMAND,
+  mcpServers,
+  needsValues,
+  parseTools,
+  ToolKind,
+  toolHosts,
+} from '../tools.ts'
+import {
   DEPENDENCY_CRUISER_FILE,
   type PackageDiagramShape,
   renderDependencyCruiser,
@@ -50,6 +59,12 @@ export type AgentContextInput = {
    * is one whose slug an earlier role has.
    */
   roles: readonly Role[]
+  /**
+   * The tools attached, in the order they are rendered in; a tool that does not fit
+   * `agentToolSchema` is left out, and so is one whose slug an earlier tool has. Absent from
+   * inputs stored before tools existed.
+   */
+  tools?: readonly AgentTool[]
 }
 
 export type AgentContextFile = {
@@ -134,12 +149,17 @@ export function renderAgentContext(input: AgentContextInput): AgentContextOutput
       )
   }
 
+  const tools = parseTools(input.tools ?? [])
+  const targets = TARGETS.filter((target) => input.targets.includes(target))
+  const declared = targets.some((target) => target !== Target.Generic)
   const markdown = sections
-    .map((section) => renderSection(section, bodies.get(section) ?? [], input))
+    .flatMap((section) => [
+      ...(section === Section.ProjectNotes ? [renderTools(tools, declared)] : []),
+      renderSection(section, bodies.get(section) ?? [], input),
+    ])
     .filter((block): block is string => block !== null)
     .join('\n\n')
 
-  const targets = TARGETS.filter((target) => input.targets.includes(target))
   const files: AgentContextFile[] = [toFile(AGENTS_FILE, AgentFileKind.Generic, markdown)]
   for (const target of targets) {
     const pointer = TARGET_TEMPLATES[target].pointer
@@ -148,10 +168,18 @@ export function renderAgentContext(input: AgentContextInput): AgentContextOutput
     }
   }
 
-  const context = targetContext(input)
+  const context = targetContext(input, tools)
   const container = heldRule(input, 'security.sandbox') === 'container'
   for (const target of targets) {
     for (const settings of [TARGET_TEMPLATES[target].settings?.(context) ?? []].flat()) {
+      // Two tools may read the same file (`.mcp.json`): it is rendered once, as they both write it.
+      const same = files.find((file) => file.path === settings.path)
+      if (same) {
+        if (same.content !== `${settings.content}\n`) {
+          throw new Error(`Two targets render ${settings.path} differently`)
+        }
+        continue
+      }
       files.push({
         path: settings.path,
         kind: AgentFileKind.Settings,
@@ -169,6 +197,8 @@ export function renderAgentContext(input: AgentContextInput): AgentContextOutput
   const recommendations = targets.flatMap((target) =>
     TARGET_TEMPLATES[target].recommendations(context).map((item) => ({ target, ...item })),
   )
+  const values = toolValues(tools, targets, container)
+  if (values) recommendations.push(values)
 
   const gates = renderGates(gatesInput(input, context.checks, boundaries?.command ?? null))
   for (const gate of gates.files) files.push({ ...gate, kind: AgentFileKind.Config })
@@ -179,6 +209,7 @@ export function renderAgentContext(input: AgentContextInput): AgentContextOutput
       targets,
       packageManager: heldRule(input, 'tooling.package-manager'),
       network: heldRule(input, 'security.network'),
+      toolHosts: toolHosts(tools),
     })
     for (const { path, content } of sandbox.files) {
       files.push({
@@ -249,6 +280,76 @@ function collectFragments(input: AgentContextInput): AgentContextFragment[] {
     }
   }
   return fragments
+}
+
+/** Longest tool name and instructions, as written in the `Tools` section. */
+const TOOL_TEXT_MAX_LENGTH = 300
+
+/**
+ * What the agent is told of each tool: when to use it and, for an API, where it is and which
+ * variable holds its token. Never a value: the variables are named only.
+ */
+function renderTools(tools: readonly AgentTool[], declared: boolean): string | null {
+  if (tools.length === 0) return null
+  const servers = tools.filter((tool) => tool.kind !== ToolKind.Api)
+  const apis = tools.filter((tool) => tool.kind === ToolKind.Api)
+  const intro = [
+    ...(servers.length > 0
+      ? [
+          `${declared ? "The MCP servers below are declared in each coding tool's settings in this repository." : 'The MCP servers below are meant for this repository: register them in your coding tool under these names.'}${declared && servers.some(needsValues) ? ` A server that needs a token or a key starts through \`${MCP_RUN_COMMAND} mcp run\`, which fetches it when the server starts: it is never in this repository or in your environment, so do not look for it, and ask the person when a server cannot start.` : ''}`,
+        ]
+      : []),
+    ...(apis.length > 0
+      ? [
+          'The HTTP APIs below are yours to call. Their token is read from the environment variable named: never print it, log it, write it to a file or send it to any other host, and ask the person when it is not set.',
+        ]
+      : []),
+  ]
+  const lines = tools.map((tool) => {
+    const name = inlineMarkdown(tool.name, TOOL_TEXT_MAX_LENGTH) || tool.slug
+    const instructions = tool.instructions
+      ? ` ${inlineMarkdown(tool.instructions, TOOL_TEXT_MAX_LENGTH)}`
+      : ''
+    if (tool.kind !== ToolKind.Api) {
+      return `- **${name}** (MCP server \`${tool.slug}\`).${instructions}`
+    }
+    const schema = tool.openapiUrl ? `, described by <${tool.openapiUrl}>` : ''
+    const headers = tool.headers.map(
+      (header) => `\`${header.name}: ${header.prefix}$${header.env}\``,
+    )
+    const send = headers.length > 0 ? ` Send ${headers.join(', ')}.` : ''
+    return `- **${name}** (HTTP API at <${tool.url}>${schema}).${instructions}${send}`
+  })
+  return [`## ${Section.Tools}`, ...intro, lines.join('\n')].join('\n\n')
+}
+
+/**
+ * How the servers that need values get them, once for every tool: the CLI on the machine, its
+ * key, and what the container does not give it.
+ */
+function toolValues(
+  tools: readonly AgentTool[],
+  targets: readonly Target[],
+  container: boolean,
+): Recommendation | null {
+  const run = tools.filter(
+    (tool) => tool.kind !== ToolKind.Api && needsValues(tool) && mcpServers([tool]).length > 0,
+  )
+  if (run.length === 0 || targets.every((target) => target === Target.Generic)) return null
+  const variables = [...new Set(run.flatMap((tool) => tool.env.map((variable) => variable.name)))]
+  return {
+    target: Target.Generic,
+    title: 'Tool values',
+    body: [
+      `${run.map((tool) => `\`${tool.slug}\``).join(', ')} ${run.length > 1 ? 'start' : 'starts'} through \`${MCP_RUN_COMMAND} mcp run <tool>\`: the Coreloom UML CLI asks your instance for ${variables.map((name) => `\`${name}\``).join(', ')} each time the server starts, keeps them in memory and hands them to that server only. No value is written in a file, and none is in the environment of your coding tool.`,
+      `Install the CLI on your machine (\`npm install --global @coreloom-uml/cli\`), enter the values in the Tools card of these conventions, then store an API key with the \`secrets\` ability, created on your account page, with \`${MCP_RUN_COMMAND} config set-key\`: not in \`CORELOOM_UML_API_KEY\`, which your coding tool would see. Without the API, these servers do not start.`,
+      ...(container
+        ? [
+            'The development container gets no key from your machine: in it, these servers do not start unless you store a key there too, which the assistant could then read.',
+          ]
+        : []),
+    ].join('\n\n'),
+  }
 }
 
 function renderSection(section: string, lines: string[], input: AgentContextInput): string | null {
@@ -341,9 +442,10 @@ export function repositoryChecks(input: Held): string[] {
   return typeof checks === 'string' ? splitCommands(stripMarkers(checks)) : []
 }
 
-function targetContext(input: AgentContextInput): TargetContext {
+function targetContext(input: AgentContextInput, tools: readonly AgentTool[]): TargetContext {
   const packageManager = heldRule(input, 'tooling.package-manager')
   return {
+    tools,
     checks: repositoryChecks(input),
     otherPackageManagers: PACKAGE_MANAGERS.some((manager) => manager === packageManager)
       ? PACKAGE_MANAGERS.filter((manager) => manager !== packageManager)

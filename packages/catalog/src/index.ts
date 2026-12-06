@@ -161,6 +161,31 @@ export {
 } from './targets/types.ts'
 export { AGENT_FILE_KINDS, AGENTS_FILE, AgentFileKind, TARGETS, Target } from './targets.ts'
 export {
+  type AgentTool,
+  agentToolSchema,
+  CORELOOM_UML_KEY_ENV,
+  CORELOOM_UML_TOOL,
+  MCP_RUN_COMMAND,
+  type McpServer,
+  mcpServers,
+  needsValues,
+  PackageRegistry,
+  parseTools,
+  TOOL_ENV_NAME,
+  TOOL_INSTRUCTIONS_MAX_LENGTH,
+  TOOL_LIST_MAX,
+  TOOL_NAME_MAX_LENGTH,
+  TOOL_SLUG,
+  TOOL_SLUG_MAX_LENGTH,
+  TOOLS_MAX,
+  type ToolEnv,
+  type ToolHeader,
+  ToolKind,
+  type ToolPackage,
+  ToolSource,
+  toolHosts,
+} from './tools.ts'
+export {
   isTopic,
   SLOT_PREFIX_TOPICS,
   SLOT_TOPICS,

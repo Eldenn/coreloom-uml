@@ -56,18 +56,25 @@ export type SandboxInput = {
   packageManager?: string
   /** The `security.network` rule held, if any. */
   network?: string
+  /**
+   * The hosts the attached tools reach (`toolHosts`): host names checked by `agentToolSchema`
+   * and `toolHosts`, which hold nothing the script could read as anything but a name.
+   */
+  toolHosts?: readonly string[]
 }
 
 /**
- * The hosts the firewall lets through, by name: the tools' own, then the package registry unless
- * the assistant may never use the network. No rule opens the firewall: `open` gets the same
- * list as `registry`, and more hosts are added by hand in the script.
+ * The hosts the firewall lets through, by name: the package registry and the hosts of the
+ * attached tools (remote MCP servers, APIs, PyPI for a Python server) unless the assistant may
+ * never use the network, then the coding tools' own. No rule opens the firewall: `open` gets the
+ * same list as `registry`, and more hosts are added by hand in the script.
  */
-export function sandboxHosts({ targets, packageManager, network }: SandboxInput) {
+export function sandboxHosts({ targets, packageManager, network, toolHosts = [] }: SandboxInput) {
   const tools = sandboxTools(targets).flatMap((tool) => tool.hosts)
   const offline = network === 'none'
   const registries = offline ? [] : (REGISTRIES[packageManager ?? ''] ?? [NPM_REGISTRY])
-  return { domains: [...new Set([...registries, ...tools])], github: !offline }
+  const attached = offline ? [] : toolHosts
+  return { domains: [...new Set([...registries, ...attached, ...tools])], github: !offline }
 }
 
 const sandboxTools = (targets: readonly Target[]) =>

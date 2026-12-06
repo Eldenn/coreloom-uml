@@ -10,6 +10,8 @@ export const Section = {
   Testing: 'Testing',
   Workflow: 'Workflow',
   Tooling: 'Tooling',
+  /** The attached tools: MCP servers and APIs, rendered just before `Project notes`. */
+  Tools: 'Tools',
   ProjectNotes: 'Project notes',
 } as const
 
@@ -25,12 +27,17 @@ export const SHARED_SECTIONS: readonly string[] = [
 ]
 
 /** Sections only the renderer writes: no group and no pack may declare them. */
-export const RESERVED_SECTIONS: readonly string[] = [Section.Project, Section.ProjectNotes]
+export const RESERVED_SECTIONS: readonly string[] = [
+  Section.Project,
+  Section.Tools,
+  Section.ProjectNotes,
+]
 
 /**
  * The sections these packs give, in render order: `Project`,
  * `Architecture`, `Working style`, the packs' own sections (in pack order, without duplicates),
- * `Testing`, `Workflow`, `Tooling`, then `Project notes`.
+ * `Testing`, `Workflow`, `Tooling`, then `Project notes`. `Tools` is not one of them: the
+ * renderer writes it from the attached tools, never from a rule, just before `Project notes`.
  */
 export function sectionOrder(packs: readonly { sections: readonly string[] }[]): string[] {
   const own: string[] = []

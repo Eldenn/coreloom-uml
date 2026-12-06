@@ -11,6 +11,7 @@ import {
   TARGET_TEMPLATES,
 } from '../../src/index.ts'
 import { DEVCONTAINER_FILE } from '../../src/render/sandbox.ts'
+import { CORELOOM_UML_TOOL } from '../../src/tools.ts'
 import { Polarity } from './task.ts'
 
 /**
@@ -42,6 +43,7 @@ const EVERYTHING_HELD = {
   checks: ['true'],
   otherPackageManagers: ['npm'],
   autonomy: 'agree',
+  tools: [CORELOOM_UML_TOOL],
   container: true,
 }
 

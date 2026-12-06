@@ -40,6 +40,8 @@ import { parse as parseYaml } from 'yaml'
 import {
   type AcceptedRule,
   type AgentContextFile,
+  type AgentTool,
+  CORELOOM_UML_TOOL,
   type Role,
   RULE_PACKS,
   renderAgentContext,
@@ -74,8 +76,21 @@ afterAll(() => rmSync(tmp, { recursive: true, force: true }))
 const held = (slot: string, rule: string, value?: string): AcceptedRule =>
   value === undefined ? { slot, rule } : { slot, rule, value }
 
+/** A remote server that needs no value, beside the built-in one, which starts through the CLI. */
+const DOCS: AgentTool = {
+  kind: 'mcp-http',
+  slug: 'docs',
+  name: 'Docs',
+  source: 'registry',
+  instructions: null,
+  env: [],
+  url: 'https://mcp.docs.example.com/mcp',
+  headers: [],
+}
+const TOOLS = [DOCS, CORELOOM_UML_TOOL]
+
 /** Renders for every tool with settings, with this `workflow.autonomy` rule held. */
-function render(autonomy: string, roles: Role[] = []) {
+function render(autonomy: string, roles: Role[] = [], tools: AgentTool[] = []) {
   return renderAgentContext({
     project: {
       name: 'Shop',
@@ -113,6 +128,7 @@ function render(autonomy: string, roles: Role[] = []) {
     notes: null,
     targets: ['claude-code', 'codex', 'gemini-cli'],
     roles,
+    tools,
   })
 }
 
@@ -162,6 +178,8 @@ const staffed = render('disagree', [
   role('code-checker', ['read', 'run-checks']),
 ])
 const withRoles = write('roles', staffed.files)
+/** With an MCP server that needs no value and the built-in one. */
+const withTools = write('tools', render('disagree', [], TOOLS).files)
 const withBrokenRole = write('broken-role', staffed.files)
 
 describe.skipIf(CODEX === null)('Codex', () => {
@@ -473,6 +491,31 @@ describe('Claude Code', () => {
   })
 })
 
+describe.skipIf(CLAUDE === null)('Claude Code MCP servers', () => {
+  const configDir = join(tmp, 'claude-mcp-config')
+  mkdirSync(configDir)
+  /** `claude mcp list` reads `.mcp.json` and, for servers waiting for approval, starts none. */
+  const list = (root: string) =>
+    spawnSync(CLAUDE as string, ['mcp', 'list'], {
+      cwd: root,
+      env: { ...process.env, CLAUDE_CONFIG_DIR: configDir, DISABLE_AUTOUPDATER: '1' },
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: 30_000,
+    })
+
+  it('reads every server of the project file, and waits for approval before starting one', {
+    timeout: 60_000,
+  }, () => {
+    const { stdout, status } = list(withTools)
+    expect(status).toBe(0)
+    expect(stdout).toMatch(
+      /^docs: https:\/\/mcp\.docs\.example\.com\/mcp \(HTTP\) - .*Pending approval/m,
+    )
+    expect(stdout).toMatch(/^coreloom-uml: coreloom-uml mcp run coreloom-uml - .*Pending approval/m)
+  })
+})
+
 describe('Gemini CLI', () => {
   // Vendored from Gemini CLI, commit 62bab5b232c15b925d31e655ce844ab939c882b7 (2026-11-06):
   // https://github.com/google-gemini/gemini-cli/blob/62bab5b232c15b925d31e655ce844ab939c882b7/schemas/settings.schema.json
@@ -487,6 +530,13 @@ describe('Gemini CLI', () => {
     ])
     expect(validate({ tools: { allowed: 'run_shell_command(pnpm lint)' } })).toBe(false)
     expect(validate({ tool: {} })).toBe(false)
+  })
+
+  it('renders MCP servers the published schema accepts', () => {
+    const settings = JSON.parse(read(withTools, '.gemini/settings.json'))
+    expect(validate(settings), JSON.stringify(validate.errors)).toBe(true)
+    expect(Object.keys(settings.mcpServers)).toEqual(['docs', 'coreloom-uml'])
+    expect(validate({ mcpServers: { docs: { httpUrl: 42 } } })).toBe(false)
   })
 })
 
