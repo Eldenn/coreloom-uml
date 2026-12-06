@@ -15,7 +15,14 @@ export function userConfigPath(env: NodeJS.ProcessEnv = process.env): string {
   return join(base, 'coreloom-uml', 'config.json')
 }
 
-type UserConfig = { apiKey?: string }
+/**
+ * `apiKey`: the key `pull`, `status`, `map push`… use (`read`, `write`). `secretsKey`: the key
+ * `mcp run` reads tool values with, which holds the `secrets` ability alone and is never read
+ * from the environment, where the coding tool, and so the agent, would see it. `secretsApiUrl`:
+ * the only API it is ever sent to, recorded with it, since the manifest that names the API sits
+ * in the repository, where anyone who can commit could change it.
+ */
+type UserConfig = { apiKey?: string; secretsKey?: string; secretsApiUrl?: string }
 
 async function readUserConfig(env: NodeJS.ProcessEnv): Promise<UserConfig> {
   let text: string
@@ -50,12 +57,38 @@ export function assertApiKey(key: string): void {
   }
 }
 
+/**
+ * The key `mcp run` reads tool values with and the API it was stored for: from the configuration
+ * file only, never from the environment.
+ */
+export async function resolveSecretsKey(
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{ key: string; apiUrl: string } | null> {
+  const config = await readUserConfig(env)
+  const key = config.secretsKey?.trim()
+  const apiUrl = config.secretsApiUrl?.trim()
+  return key && apiUrl ? { key, apiUrl: normalizeApiUrl(apiUrl) } : null
+}
+
 /** Writes the key to the configuration file, readable by its owner only. */
 export async function storeApiKey(key: string, env: NodeJS.ProcessEnv = process.env) {
+  return storeUserConfig(key, { apiKey: key }, env)
+}
+
+/** Writes the secrets key with the only API URL it may be sent to. */
+export async function storeSecretsKey(
+  key: string,
+  apiUrl: string,
+  env: NodeJS.ProcessEnv = process.env,
+) {
+  return storeUserConfig(key, { secretsKey: key, secretsApiUrl: apiUrl }, env)
+}
+
+async function storeUserConfig(key: string, entries: UserConfig, env: NodeJS.ProcessEnv) {
   assertApiKey(key)
   const path = userConfigPath(env)
   await mkdir(dirname(path), { recursive: true, mode: 0o700 })
-  const config = { ...(await readUserConfig(env)), apiKey: key }
+  const config = { ...(await readUserConfig(env)), ...entries }
   await writeFile(path, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 })
   // `mode` only applies when the file is created.
   await chmod(path, 0o600)

@@ -113,6 +113,7 @@ export function serializeAgentGenerationSummary(
 export function serializeAgentGeneration(generation: AgentConfigGeneration): AgentGenerationOutput {
   return {
     ...serializeAgentGenerationSummary(generation),
+    agentConfigId: generation.agentConfigId,
     files: generation.files,
     recommendations: generation.recommendations,
     skills: { ...generation.skills, held: generation.skills.held ?? [] },

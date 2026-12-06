@@ -289,7 +289,9 @@ export async function pull(options: PullOptions): Promise<ExitCode> {
   }
   const next: Manifest = {
     apiUrl,
-    ...source,
+    // Pulled by its project, the manifest names the conventions themselves from now on, which
+    // `mcp run` asks for.
+    ...(generation.agentConfigId ? { configId: generation.agentConfigId } : source),
     generationId: generation.id,
     revision: generation.revision,
     files,

@@ -1,5 +1,5 @@
 import { mkdtemp, rm } from 'node:fs/promises'
-import { createServer, type Server } from 'node:http'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,6 +8,8 @@ import type { Generation } from '../src/api.ts'
 import type { Io } from '../src/io.ts'
 
 export const API_KEY = 'clu_fixture-key'
+/** The key with the `secrets` ability alone, which only the launch route takes. */
+export const SECRETS_KEY = 'clu_fixture-secrets'
 
 export function file(path: string, body: string) {
   const block = wrapManagedBlock(body)
@@ -42,6 +44,7 @@ export function roleFile(path: string, content: string) {
 export function generation(id: number, files: Generation['files']): Generation {
   return {
     id,
+    agentConfigId: null,
     revision: id,
     catalogVersion: '0.2.0',
     files,
@@ -69,6 +72,12 @@ export class FixtureApi {
   copies: Record<string, unknown> = {}
   /** Answer every request with this status instead (401, 403, 302…). */
   status: number | null = null
+  /** The tools `GET /agent-configs/3` lists, as the API serializes them. */
+  tools: unknown[] = []
+  /** What the launch route answers, by slug: a body, or a status with an error. */
+  launches: Record<string, unknown> = {}
+  /** Takes `/mcp` requests, when set (the built-in server). */
+  onMcp: ((request: IncomingMessage, response: ServerResponse) => void) | null = null
   readonly requests: { url: string; authorization: string | undefined }[] = []
   private server: Server | null = null
   url = ''
@@ -87,6 +96,22 @@ export class FixtureApi {
           { location: 'https://elsewhere.test/' },
         )
       }
+      if (request.url?.startsWith('/mcp') && this.onMcp) return this.onMcp(request, response)
+      const launch = /^\/agent-configs\/3\/generations\/\d+\/tools\/([a-z0-9-]+)\/launch$/.exec(
+        request.url ?? '',
+      )
+      if (launch) {
+        if (request.headers.authorization !== `Bearer ${SECRETS_KEY}`) {
+          return json(403, {
+            error: { message: 'This API token does not have the "secrets" ability.' },
+          })
+        }
+        const found = this.launches[launch[1] ?? '']
+        if (typeof found === 'number') return json(found, { error: { message: 'Unavailable' } })
+        return found
+          ? json(200, found)
+          : json(404, { error: { message: 'This generation starts no server with this slug' } })
+      }
       if (request.headers.authorization !== `Bearer ${API_KEY}`) {
         return json(401, { error: { message: 'Unauthorized' } })
       }
@@ -97,6 +122,8 @@ export class FixtureApi {
           ? json(200, { copy: found })
           : json(404, { error: { message: 'No approved copy of this skill' } })
       }
+      if (request.url === '/agent-configs/3')
+        return json(200, { config: { id: 3, tools: this.tools } })
       const known = [
         '/agent-configs/3/generations/latest',
         '/projects/7/agent-config/generations/latest',
