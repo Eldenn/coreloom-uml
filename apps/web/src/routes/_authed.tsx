@@ -19,6 +19,7 @@ import {
   PlusIcon,
   SettingsIcon,
   SparklesIcon,
+  WrenchIcon,
 } from 'lucide-react'
 import * as React from 'react'
 
@@ -142,6 +143,11 @@ function useCommands(isAdmin: boolean) {
                 label: t.nav.featureFlags,
                 icon: FlagIcon,
                 onSelect: () => void navigate({ to: '/feature-flags' }),
+              },
+              {
+                label: t.nav.tools,
+                icon: WrenchIcon,
+                onSelect: () => void navigate({ to: '/tools' }),
               },
             ]
           : []),
@@ -278,6 +284,12 @@ function AuthedLayout() {
                       url: '/feature-flags',
                       icon: FlagIcon,
                       isActive: isActive('/feature-flags'),
+                    },
+                    {
+                      title: t.nav.tools,
+                      url: '/tools',
+                      icon: WrenchIcon,
+                      isActive: isActive('/tools'),
                     },
                   ]
                 : []),

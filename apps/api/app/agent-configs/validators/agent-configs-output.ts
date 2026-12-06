@@ -150,6 +150,8 @@ export type AgentGenerationOutput = AgentGenerationSummaryOutput & {
   targets: Target[]
   /** What each target does with each role. */
   roles: AgentContextRole[]
+  /** The tools it was rendered with, as it froze them; none for a generation stored before tools. */
+  tools: AgentTool[]
 }
 
 /** `GET /agent-configs/:id/generations/:generationId/skill-files`: what `pull` installs. */

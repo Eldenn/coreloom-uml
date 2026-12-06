@@ -159,6 +159,7 @@ const API_TOKENS_QUERY_KEY = ['account', 'api-tokens'] as const
 /** API keys (tokens) for scripts and agents: listed, created (secret shown once) and revoked. */
 function ApiTokensSection() {
   const t = useT()
+  const agentTools = useFeature('agent-tools')
   const queryClient = useQueryClient()
   const tokens = useQuery({
     queryKey: API_TOKENS_QUERY_KEY,
@@ -170,7 +171,7 @@ function ApiTokensSection() {
       client.api.account.apiTokens.store({
         body: {
           name: input.name,
-          abilities: input.scopes as ('read' | 'write')[],
+          abilities: input.scopes as ('read' | 'write' | 'secrets')[],
           expiresInDays: input.expiresInDays,
         },
       }),
@@ -191,6 +192,18 @@ function ApiTokensSection() {
       scopes={[
         { value: 'read', label: t.settings.scopeRead, description: t.settings.scopeReadHint },
         { value: 'write', label: t.settings.scopeWrite, description: t.settings.scopeWriteHint },
+        // Given alone (the API refuses it with another ability): the CLI's key for the values
+        // of the agent tools' variables, which an agent's own key must never read.
+        ...(agentTools
+          ? [
+              {
+                value: 'secrets',
+                label: t.settings.scopeSecrets,
+                description: t.settings.scopeSecretsHint,
+                exclusive: true,
+              },
+            ]
+          : []),
       ]}
       keys={(tokens.data?.data ?? []).map((token) => ({
         id: String(token.id),
