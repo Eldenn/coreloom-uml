@@ -149,6 +149,16 @@ export default await Env.create(new URL('../', import.meta.url), {
 
   /*
   |--------------------------------------------------------------------------
+  | Tool catalog
+  |--------------------------------------------------------------------------
+  | `node ace tools:setup` (run after the migrations) schedules the weekly read
+  | of the official MCP registry when TOOLS_REFRESH_ENABLED=true. The registry
+  | needs no key.
+  */
+  TOOLS_REFRESH_ENABLED: Env.schema.boolean.optional(),
+
+  /*
+  |--------------------------------------------------------------------------
   | LLM providers (agent conventions: rule proposals, bring your own key)
   |--------------------------------------------------------------------------
   | The server holds no provider key: each request carries the user's. Hosted

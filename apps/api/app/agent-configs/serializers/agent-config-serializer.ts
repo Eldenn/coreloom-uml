@@ -88,6 +88,10 @@ export function serializeAgentTool(tool: AgentConfigTool): AgentToolOutput {
   return {
     id: tool.id,
     ...tool.toTool(),
+    registry:
+      tool.registryName && tool.registryVersion
+        ? { name: tool.registryName, version: tool.registryVersion }
+        : null,
     values: values.map((value) => ({
       name: value.name,
       hint: value.valueHint,
