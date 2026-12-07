@@ -24,7 +24,7 @@ import {
   needsConfirmation,
   planPull,
 } from './plan.ts'
-import { API_KEY_ENV, resolveApiKey, resolveApiUrl } from './settings.ts'
+import { requireApiKey, resolveApiUrl } from './settings.ts'
 import { skillsAdd } from './skills-add.ts'
 
 export type PullOptions = {
@@ -62,19 +62,9 @@ function resolveSource(options: PullOptions, manifest: Manifest | null): Source 
       ? { configId: manifest.configId }
       : { projectId: manifest.projectId }
   throw new CliError(
-    'No configuration yet: pass --config <id> (the id is in the agent conventions page URL).',
+    'No configuration yet: run "coreloom-uml init" to pick one, or pass --config <id> ' +
+      '(the id is in the agent conventions page URL).',
   )
-}
-
-export async function requireApiKey(env: NodeJS.ProcessEnv): Promise<string> {
-  const key = await resolveApiKey(env)
-  if (!key) {
-    throw new CliError(
-      `No API key: export ${API_KEY_ENV}, or store one with "coreloom-uml config set-key". ` +
-        'Create it under Settings, API keys; the read ability is enough.',
-    )
-  }
-  return key
 }
 
 function describe(change: FileChange): string {
@@ -201,8 +191,8 @@ export async function pull(options: PullOptions): Promise<ExitCode> {
   const manifest = await readManifest(cwd)
 
   const source = resolveSource(options, manifest)
-  const apiUrl = resolveApiUrl(options.apiUrl, manifest?.apiUrl, env)
-  const apiKey = await requireApiKey(env)
+  const apiUrl = await resolveApiUrl(options.apiUrl, manifest?.apiUrl, env)
+  const apiKey = await requireApiKey(env, apiUrl)
 
   const generation = await fetchLatestGeneration({
     apiUrl,
@@ -302,6 +292,15 @@ export async function pull(options: PullOptions): Promise<ExitCode> {
     (change) => !skipped.has(change) && change.action !== ChangeAction.Unchanged,
   ).length
   io.log(`\n${written} file(s) written, ${skipped.size} left as they were.`)
+  // The CLI never changes Git's configuration: it says the one line that turns the hooks on.
+  if (
+    changes.some(
+      (change) =>
+        !skipped.has(change) && change.action === ChangeAction.Create && isHook(change.path),
+    )
+  ) {
+    io.log('Git runs these hooks once told to, in each clone: git config core.hooksPath .githooks')
+  }
   printOutcome(io, generation)
   const skills = await installHeldSkills(options, apiUrl, generation)
 

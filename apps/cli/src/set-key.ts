@@ -18,7 +18,7 @@ export type SetKeyOptions = {
 async function secretsApiUrl(options: SetKeyOptions, env: NodeJS.ProcessEnv): Promise<string> {
   const root = options.cwd ? await findManifestRoot(options.cwd) : null
   const manifest = root ? await readManifest(root) : null
-  const apiUrl = resolveApiUrl(options.apiUrl, manifest?.apiUrl, env)
+  const apiUrl = await resolveApiUrl(options.apiUrl, manifest?.apiUrl, env)
   if (!isSecureUrl(apiUrl)) {
     throw new CliError(`Tool values are only read over HTTPS, and ${apiUrl} is not.`)
   }

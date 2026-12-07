@@ -24,7 +24,7 @@ export function isSecureUrl(url: string): boolean {
 }
 
 /** GETs a JSON body with a key, without following redirects (the key never goes elsewhere). */
-async function getJson(
+export async function getJson(
   url: string,
   apiUrl: string,
   key: string,
@@ -44,11 +44,11 @@ async function getJson(
   return { response, body: await response.json().catch(() => null) }
 }
 
-function unexpected(apiUrl: string): CliError {
+export function unexpected(apiUrl: string): CliError {
   return new CliError(`Unexpected answer from ${apiUrl}: is it a Coreloom UML API?`)
 }
 
-function failure(response: Response, body: unknown, apiUrl: string): CliError {
+export function failure(response: Response, body: unknown, apiUrl: string): CliError {
   if (response.status >= 300 && response.status < 400) {
     return new CliError(`${apiUrl} answered with a redirect: pass the API's own URL.`)
   }

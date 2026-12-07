@@ -94,17 +94,18 @@ export async function status(options: StatusOptions): Promise<ExitCode> {
     log(`  ${state.padEnd(14)}${file.path}`)
   }
 
-  const apiKey = await resolveApiKey(env)
+  const knownUrl = await resolveApiUrl(options.apiUrl, manifest.apiUrl, env).catch(() => undefined)
+  const apiKey = await resolveApiKey(env, knownUrl)
   if (!apiKey) {
     if (check) throw new CliError(`No API key: set ${API_KEY_ENV} to check the latest generation.`)
     if (options.envExample) throw new CliError(`No API key: set ${API_KEY_ENV} to list the tools.`)
-    log('\nNo API key: cannot check for a newer generation.')
+    log('\nNo API key: run "coreloom-uml login" to check for a newer generation.')
     return ExitCode.Ok
   }
   let latestId: number
   let apiUrl: string
   try {
-    apiUrl = resolveApiUrl(options.apiUrl, manifest.apiUrl, env)
+    apiUrl = await resolveApiUrl(options.apiUrl, manifest.apiUrl, env)
     const latest = await fetchLatestGeneration({
       apiUrl,
       apiKey,

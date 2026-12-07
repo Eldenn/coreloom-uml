@@ -1,7 +1,10 @@
 import { SKILL_FOLDERS } from '@coreloom-uml/catalog'
 import { defineCommand, runMain } from 'citty'
 import { checkConformance } from './check-conformance.ts'
-import { CliError, type ExitCode } from './errors.ts'
+import { doctor } from './doctor.ts'
+import { CliError, ExitCode } from './errors.ts'
+import { init } from './init.ts'
+import { login, logout } from './instance.ts'
 import { terminalIo } from './io.ts'
 import { mapPush } from './map-push.ts'
 import { mcpRun } from './mcp-run.ts'
@@ -27,9 +30,85 @@ async function run(command: () => Promise<ExitCode | number>) {
 
 const apiUrlArg = {
   type: 'string',
-  description: `Coreloom UML API URL (or ${API_URL_ENV}; remembered in the manifest)`,
+  description: `Coreloom UML API URL (else ${API_URL_ENV}, the manifest's, then the instance of "login")`,
   valueHint: 'url',
 } as const
+
+const loginCommand = defineCommand({
+  meta: {
+    name: 'login',
+    description:
+      'Connect to a Coreloom UML instance: its key is checked, stored for it only, and it becomes the default',
+  },
+  args: {
+    'api-url': {
+      type: 'string',
+      description: `The instance's API URL (or ${API_URL_ENV}; asked when left out)`,
+      valueHint: 'url',
+    },
+  },
+  run: ({ args }) =>
+    run(async () => {
+      await login({
+        io: terminalIo(),
+        ...(args['api-url'] ? { apiUrl: args['api-url'] } : {}),
+      })
+      console.log('Next: in a repository, run "coreloom-uml init".')
+      return ExitCode.Ok
+    }),
+})
+
+const logoutCommand = defineCommand({
+  meta: {
+    name: 'logout',
+    description: "Forget an instance's key (the default instance's unless named)",
+  },
+  args: { 'api-url': apiUrlArg },
+  run: ({ args }) =>
+    run(() =>
+      logout({ io: terminalIo(), ...(args['api-url'] ? { apiUrl: args['api-url'] } : {}) }),
+    ),
+})
+
+const initCommand = defineCommand({
+  meta: {
+    name: 'init',
+    description:
+      'Set this repository up: connect if needed, pick agent conventions from a list, and pull them',
+  },
+  args: {
+    'api-url': apiUrlArg,
+    'dry-run': { type: 'boolean', description: 'Show the plan and the diffs, write nothing' },
+    yes: { type: 'boolean', description: 'Do not ask before writing settings, hooks or workflows' },
+  },
+  run: ({ args }) =>
+    run(() =>
+      init({
+        cwd: process.cwd(),
+        io: terminalIo(),
+        ...(args['api-url'] ? { apiUrl: args['api-url'] } : {}),
+        dryRun: args['dry-run'] === true,
+        yes: args.yes === true,
+      }),
+    ),
+})
+
+const doctorCommand = defineCommand({
+  meta: {
+    name: 'doctor',
+    description:
+      'Check the setup (Node.js, instance, key, repository, Git hooks) and say what to fix',
+  },
+  args: { 'api-url': apiUrlArg },
+  run: ({ args }) =>
+    run(() =>
+      doctor({
+        cwd: process.cwd(),
+        io: terminalIo(),
+        ...(args['api-url'] ? { apiUrl: args['api-url'] } : {}),
+      }),
+    ),
+})
 
 const pullCommand = defineCommand({
   meta: {
@@ -166,7 +245,7 @@ const configCommand = defineCommand({
     'set-key': defineCommand({
       meta: {
         name: 'set-key',
-        description: `Store an API key read on standard input (${API_KEY_ENV} takes precedence)`,
+        description: `Store an API key for any instance, read on standard input (prefer "login"; ${API_KEY_ENV} takes precedence)`,
       },
       args: {
         secrets: {
@@ -311,8 +390,12 @@ const main = defineCommand({
     description: 'Write Coreloom UML agent conventions into a repository and map its code',
   },
   subCommands: {
+    login: loginCommand,
+    init: initCommand,
     pull: pullCommand,
     status: statusCommand,
+    doctor: doctorCommand,
+    logout: logoutCommand,
     check: checkCommand,
     config: configCommand,
     map: mapCommand,

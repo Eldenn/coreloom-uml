@@ -6,7 +6,7 @@ import type { Io } from './io.ts'
 import { readManifest } from './manifest.ts'
 import { type MapPushOptions, parseProjectId, plural, pushCodeMap } from './map-push.ts'
 import type { CommandRunner } from './run-command.ts'
-import { API_KEY_ENV, resolveApiKey, resolveApiUrl } from './settings.ts'
+import { requireApiKey, resolveApiUrl } from './settings.ts'
 
 export type CheckConformanceOptions = {
   cwd: string
@@ -123,14 +123,8 @@ export async function checkConformance(options: CheckConformanceOptions): Promis
     )
   }
   const projectId = parseProjectId(projectRaw)
-  const apiUrl = resolveApiUrl(options.apiUrl, manifest?.apiUrl, env)
-  const apiKey = await resolveApiKey(env)
-  if (!apiKey) {
-    throw new CliError(
-      `No API key: set ${API_KEY_ENV} or run \`coreloom-uml config set-key\` (the key needs ` +
-        `the read ability${options.push ? ', and write for --push' : ''}).`,
-    )
-  }
+  const apiUrl = await resolveApiUrl(options.apiUrl, manifest?.apiUrl, env)
+  const apiKey = await requireApiKey(env, apiUrl, options.push ? 'write' : 'read')
 
   let checkedMap = codeMapId
   if (options.push) {
