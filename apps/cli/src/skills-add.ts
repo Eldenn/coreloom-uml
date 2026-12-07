@@ -6,8 +6,7 @@ import { CliError, ExitCode } from './errors.ts'
 import type { Io } from './io.ts'
 import { readManifest } from './manifest.ts'
 import { resolveSafePath } from './paths.ts'
-import { requireApiKey } from './pull.ts'
-import { resolveApiUrl } from './settings.ts'
+import { requireApiKey, resolveApiUrl } from './settings.ts'
 
 /** `GET /skills/:slug/copy`: the newest copy of a skill the admin approved. */
 export type SkillCopy = {
@@ -214,8 +213,8 @@ export async function skillsAdd(options: SkillsAddOptions): Promise<ExitCode> {
   const env = options.env ?? process.env
   const targets = resolveTargets(options.targets)
   const manifest = await readManifest(cwd)
-  const apiUrl = resolveApiUrl(options.apiUrl, manifest?.apiUrl, env)
-  const apiKey = await requireApiKey(env)
+  const apiUrl = await resolveApiUrl(options.apiUrl, manifest?.apiUrl, env)
+  const apiKey = await requireApiKey(env, apiUrl)
 
   const folders = [...new Set(targets.map((target) => SKILL_FOLDERS[target]))]
   let code: ExitCode = ExitCode.Ok

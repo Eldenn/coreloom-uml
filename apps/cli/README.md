@@ -92,25 +92,51 @@ Requires Node.js 22 or newer.
 
 ## Quick start
 
-1. In the app, under **Settings → API keys**, create a key. The `read` ability is enough.
-2. Make it available to the CLI, without putting it in your shell history:
+1. In the app, under **Settings → API keys**, create a key. The `read` ability is enough
+   (`write` too if you will send code maps).
+2. Connect the CLI to your instance, once per machine:
 
    ```sh
-   export CORELOOM_UML_API_KEY=clu_…        # or store it once:
-   npx @coreloom-uml/cli config set-key      # reads the key, hidden, or from standard input
+   npx @coreloom-uml/cli login      # asks for the API's address and the key (hidden)
    ```
 
 3. At the root of your repository:
 
    ```sh
-   npx @coreloom-uml/cli pull --api-url https://coreloom.example.com/api --config 12
+   npx @coreloom-uml/cli init       # pick the agent conventions from a list, then pull them
    ```
 
-   The id is in the URL of the agent conventions page (`/agent-configs/12`). Both values are
-   remembered in `.coreloom-uml.json`, so later pulls are just `npx @coreloom-uml/cli pull`.
-   Conventions that sit in a project can also be named by the project's id, with `--project`.
+   Commit `.coreloom-uml.json` with the files written. Later, `pull` updates them, `status`
+   compares them, and `doctor` checks the whole setup and says what to fix.
+
+In CI, or to script it, skip `login` and `init`: set `CORELOOM_UML_API_KEY` and run
+`pull --api-url <url> --config <id>` (the id is in the agent conventions page URL,
+`/agent-configs/12`).
 
 ## Commands
+
+### `login [--api-url <url>]`
+
+Asks for the instance's API address (unless given) and an API key (hidden, or read on standard
+input), checks that the instance accepts the key, and stores it in the user configuration file
+for **that instance only**: the CLI never sends it to another. The instance becomes the default,
+used whenever neither a flag, `CORELOOM_UML_API_URL` nor a manifest names one. Log in to several
+instances to switch between them; the last one is the default. `logout [--api-url <url>]`
+forgets one instance's key (revoke it in the app too if it may have leaked).
+
+### `init [--api-url <url>] [--dry-run] [--yes]`
+
+Sets a repository up in one go: logs in first when there is no key for the instance (in a
+terminal), lists the account's agent conventions with their project, and pulls the one you pick
+(the only one, when there is a single one). Without a terminal and with several, it lists their
+ids and stops. A repository that already holds `.coreloom-uml.json` is left alone: run `pull`.
+
+### `doctor [--api-url <url>]`
+
+Checks, one line each, Node.js, the instance, the key and what it opens, the repository's
+manifest and whether a newer generation exists, and whether Git runs the hooks of `.githooks/`,
+and says how to fix each problem. Never writes. Exits with 1 when a check fails (`✖`), 0 otherwise
+(warnings, `!`, included).
 
 ### `pull [--api-url <url>] [--config <id> | --project <id>] [--dry-run] [--yes] [--force]`
 
@@ -344,7 +370,8 @@ It needs a key of its own, stored with `config set-key --secrets`.
 
 Reads an API key (hidden in a terminal, or from standard input) and stores it in
 `$XDG_CONFIG_HOME/coreloom-uml/config.json` (`~/.config/coreloom-uml/config.json` by default),
-readable by you only. `CORELOOM_UML_API_KEY` takes precedence over it.
+readable by you only, for any instance that has no key of its own from `login` (prefer `login`, which
+binds a key to its instance). `CORELOOM_UML_API_KEY` takes precedence over it.
 
 With `--secrets`, it stores instead the key `mcp run` reads tool values with: create it on your
 account page with the `secrets` ability, which is given alone. It is stored with the API it is
@@ -358,8 +385,8 @@ mounted, the servers that need values do not start.
 
 | Setting  | Read from, in order                                                          |
 | -------- | ---------------------------------------------------------------------------- |
-| API URL  | `--api-url`, `CORELOOM_UML_API_URL`, `.coreloom-uml.json`. No default.       |
-| API key  | `CORELOOM_UML_API_KEY`, then the config file. Never an argument.             |
+| API URL  | `--api-url`, `CORELOOM_UML_API_URL`, `.coreloom-uml.json`, then the instance `login` made the default. |
+| API key  | `CORELOOM_UML_API_KEY`, then the key `login` stored for that instance, then the one `config set-key` stored for any. Never an argument. |
 | Secrets key | `mcp run` only: the config file (`config set-key --secrets`), never the environment. |
 | Source   | `--config` or `--project`, then `.coreloom-uml.json`.                        |
 | Project  | `map push`, `check --conformance`: `--project`, then the manifest's project. |

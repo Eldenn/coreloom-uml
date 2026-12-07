@@ -9,7 +9,7 @@ import { obtainGraph, readGraphFile } from './graphify.ts'
 import type { Io } from './io.ts'
 import { readManifest } from './manifest.ts'
 import { type CommandRunner, runCommand } from './run-command.ts'
-import { API_KEY_ENV, resolveApiKey, resolveApiUrl } from './settings.ts'
+import { requireApiKey, resolveApiUrl } from './settings.ts'
 
 const gzipAsync = promisify(gzip)
 
@@ -98,14 +98,8 @@ export async function pushCodeMap(options: MapPushOptions): Promise<StoredCodeMa
   // Everything that can fail fast does, before graphify reads the code.
   let target: { apiUrl: string; apiKey: string } | null = null
   if (!dryRun) {
-    const apiUrl = resolveApiUrl(options.apiUrl, manifest?.apiUrl, env)
-    const apiKey = await resolveApiKey(env)
-    if (!apiKey) {
-      throw new CliError(
-        `No API key: set ${API_KEY_ENV} or run \`coreloom-uml config set-key\` (the key needs ` +
-          'the write ability).',
-      )
-    }
+    const apiUrl = await resolveApiUrl(options.apiUrl, manifest?.apiUrl, env)
+    const apiKey = await requireApiKey(env, apiUrl, 'write')
     target = { apiUrl, apiKey }
   }
   const repositoryUrl = options.repository ? parseRepositoryUrl(options.repository) : undefined

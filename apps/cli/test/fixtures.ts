@@ -74,6 +74,9 @@ export class FixtureApi {
   status: number | null = null
   /** The tools `GET /agent-configs/3` lists, as the API serializes them. */
   tools: unknown[] = []
+  /** What `GET /agent-configs` and `GET /projects` list. */
+  configs: unknown[] = [{ id: 3, name: 'Shop conventions', projectId: 7 }]
+  projects: unknown[] = [{ id: 7, name: 'Shop' }]
   /** What the launch route answers, by slug: a body, or a status with an error. */
   launches: Record<string, unknown> = {}
   /** Takes `/mcp` requests, when set (the built-in server). */
@@ -122,6 +125,10 @@ export class FixtureApi {
           ? json(200, { copy: found })
           : json(404, { error: { message: 'No approved copy of this skill' } })
       }
+      const list = (data: unknown[]) =>
+        json(200, { data, meta: { page: 1, perPage: 100, total: data.length, lastPage: 1 } })
+      if (request.url === '/agent-configs?perPage=100') return list(this.configs)
+      if (request.url === '/projects?perPage=100') return list(this.projects)
       if (request.url === '/agent-configs/3')
         return json(200, { config: { id: 3, tools: this.tools } })
       const known = [
@@ -145,9 +152,16 @@ export class FixtureApi {
 
 /** An `Io` that records what is printed and answers questions from a list. */
 export function recordingIo(
-  options: { interactive?: boolean; answers?: boolean[]; stdin?: string } = {},
+  options: {
+    interactive?: boolean
+    answers?: boolean[]
+    stdin?: string
+    /** What `select` and `text` answer, in order (`null`: cancelled). */
+    picks?: (string | null)[]
+  } = {},
 ) {
   const answers = [...(options.answers ?? [])]
+  const picks = [...(options.picks ?? [])]
   const lines: string[] = []
   const questions: string[] = []
   const io: Io = {
@@ -157,6 +171,14 @@ export function recordingIo(
     async confirm(message) {
       questions.push(message)
       return answers.shift() ?? false
+    },
+    async select(message, choices) {
+      questions.push(`${message} [${choices.map((choice) => choice.label).join(' | ')}]`)
+      return picks.length > 0 ? (picks.shift() ?? null) : null
+    },
+    async text(message, defaultValue) {
+      questions.push(message)
+      return picks.length > 0 ? (picks.shift() ?? null) : (defaultValue ?? null)
     },
     secret: async () => options.stdin ?? '',
     readStdin: async () => options.stdin ?? '',

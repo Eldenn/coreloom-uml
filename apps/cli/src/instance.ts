@@ -1,0 +1,138 @@
+import type { FetchLike } from './api.ts'
+import { CliError, ExitCode } from './errors.ts'
+import type { Io } from './io.ts'
+import {
+  API_URL_ENV,
+  assertApiKey,
+  listInstances,
+  normalizeApiUrl,
+  removeInstance,
+  resolveApiUrl,
+  storeInstance,
+} from './settings.ts'
+import { failure, getJson, isSecureUrl, unexpected } from './tools-api.ts'
+
+/** The most items a list asks for: `PAGINATION_MAX_PER_PAGE` of the API. */
+const PER_PAGE = 100
+
+export type ConfigSummary = { id: number; name: string; projectId: number | null }
+export type ProjectSummary = { id: number; name: string }
+
+export type Connection = { apiUrl: string; apiKey: string; fetch?: FetchLike }
+
+/** One page of a paginated list (`{ data, meta }`), with the refusals said plainly. */
+async function listPage(connection: Connection, path: string): Promise<unknown[]> {
+  const { apiUrl } = connection
+  const { response, body } = await getJson(
+    `${apiUrl}${path}?perPage=${PER_PAGE}`,
+    apiUrl,
+    connection.apiKey,
+    connection.fetch ?? fetch,
+  )
+  if (response.ok) {
+    const data = (body as { data?: unknown } | null)?.data
+    if (!Array.isArray(data)) throw unexpected(apiUrl)
+    return data
+  }
+  switch (response.status) {
+    case 401:
+      throw new CliError(
+        `The API key was refused by ${apiUrl}: it may be expired or revoked. Run "coreloom-uml login" again.`,
+      )
+    case 403:
+      throw new CliError('The API key lacks the read ability.')
+    case 429:
+      throw new CliError('Too many requests: try again in a minute.')
+    default:
+      throw failure(response, body, apiUrl)
+  }
+}
+
+/**
+ * The account's agent conventions, most recently changed first.
+ * ponytail: the first 100 only; page through `meta.lastPage` if an account ever holds more.
+ */
+export async function listConfigs(connection: Connection): Promise<ConfigSummary[]> {
+  return (await listPage(connection, '/agent-configs')).flatMap((item) => {
+    const { id, name, projectId } = (item ?? {}) as Record<string, unknown>
+    return typeof id === 'number' && typeof name === 'string'
+      ? [{ id, name, projectId: typeof projectId === 'number' ? projectId : null }]
+      : []
+  })
+}
+
+/** The account's projects (the first 100), to name the project each configuration sits in. */
+export async function listProjects(connection: Connection): Promise<ProjectSummary[]> {
+  return (await listPage(connection, '/projects')).flatMap((item) => {
+    const { id, name } = (item ?? {}) as Record<string, unknown>
+    return typeof id === 'number' && typeof name === 'string' ? [{ id, name }] : []
+  })
+}
+
+export type LoginOptions = {
+  io: Io
+  apiUrl?: string
+  env?: NodeJS.ProcessEnv
+  fetch?: FetchLike
+}
+
+/** The instance to log in to: the flag, the environment, else asked (the default proposed). */
+async function loginUrl(options: LoginOptions, env: NodeJS.ProcessEnv): Promise<string> {
+  const given = options.apiUrl?.trim() || env[API_URL_ENV]?.trim()
+  if (given) return normalizeApiUrl(given)
+  if (!options.io.interactive) {
+    throw new CliError(`Pass --api-url <url> (or set ${API_URL_ENV}): the address of the API.`)
+  }
+  const { defaultApiUrl } = await listInstances(env)
+  const answer = await options.io.text(
+    'Address of the Coreloom UML API (e.g. https://uml.example.com/api, http://localhost:3333)',
+    defaultApiUrl ?? undefined,
+  )
+  if (!answer?.trim()) throw new CliError('No address given.')
+  return normalizeApiUrl(answer.trim())
+}
+
+/**
+ * `login`: asks for the instance and a key (hidden, or read on standard input), checks that the
+ * key opens that instance, and stores it for that instance only, which becomes the default.
+ * Returns the connection, for `init` to go on with.
+ */
+export async function login(options: LoginOptions): Promise<Connection> {
+  const { io } = options
+  const env = options.env ?? process.env
+  const apiUrl = await loginUrl(options, env)
+  if (!isSecureUrl(apiUrl)) {
+    io.warn(`Warning: ${apiUrl} is not HTTPS, the key would travel in clear.`)
+  }
+  io.log(
+    'Create a key in the app, under Settings, API keys (read is enough; write for "map push").',
+  )
+  const raw = io.interactive ? await io.secret('API key (clu_…)') : await io.readStdin()
+  const apiKey = raw.trim()
+  if (!apiKey) throw new CliError('No key read.')
+  assertApiKey(apiKey)
+
+  const connection = { apiUrl, apiKey, ...(options.fetch && { fetch: options.fetch }) }
+  const configs = await listConfigs(connection)
+  const path = await storeInstance(apiUrl, apiKey, env)
+  io.log(
+    `Connected to ${apiUrl}: ${configs.length} agent convention(s) found. Key stored in ${path}, ` +
+      'for this instance only; it is now the default one.',
+  )
+  return connection
+}
+
+/** `logout`: forgets the key of one instance (the default one unless named). */
+export async function logout(options: {
+  io: Io
+  apiUrl?: string
+  env?: NodeJS.ProcessEnv
+}): Promise<ExitCode> {
+  const env = options.env ?? process.env
+  const apiUrl = await resolveApiUrl(options.apiUrl, undefined, env)
+  if (!(await removeInstance(apiUrl, env))) {
+    throw new CliError(`No key stored for ${apiUrl}.`)
+  }
+  options.io.log(`Key for ${apiUrl} forgotten. Revoke it in the app too if it may have leaked.`)
+  return ExitCode.Ok
+}

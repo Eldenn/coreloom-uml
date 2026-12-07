@@ -352,7 +352,7 @@ describe('refusals', () => {
     const { run, calls } = fakeRunner({ graphify: '0.9.108' })
     const base = { cwd: dir.path, io: recordingIo().io, run, apiUrl: api.url }
     await expect(mapPush({ ...base, env })).rejects.toThrow(/--project <id>/)
-    await expect(mapPush({ ...base, env: {}, project: '7' })).rejects.toThrow(/No API key/)
+    await expect(mapPush({ ...base, env: { XDG_CONFIG_HOME: dir.path }, project: '7' })).rejects.toThrow(/No API key/)
     await expect(mapPush({ ...base, env, project: 'seven' })).rejects.toThrow(/Invalid project/)
     await expect(
       mapPush({ ...base, env, project: '7', repository: 'https://me:pw@github.com/a/b' }),
