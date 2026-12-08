@@ -51,6 +51,55 @@ describe('login', () => {
     expect(await resolveApiKey(env, api.url)).toBeNull()
   })
 
+  it('gets the key through the browser, opening the page and waiting for the answer', async () => {
+    api.logins = [
+      { status: 'pending' },
+      { status: 'approved', secret: API_KEY, abilities: ['read'] },
+    ]
+    const opened: string[][] = []
+    const run: CommandRunner = async (command, args) => {
+      opened.push([command, ...args])
+      return { code: 0, stdout: '', stderr: '' }
+    }
+    const recording = recordingIo({ interactive: true })
+    await login({ io: recording.io, env, apiUrl: api.url, run, client: 'laptop' })
+
+    expect(recording.output()).toMatch(/Your code: ABCD-EFGH/)
+    expect(opened.at(-1)?.at(-1)).toBe('https://uml.test/cli/login?code=ABCD-EFGH')
+    expect(api.loginBodies).toEqual([
+      { client: 'laptop' },
+      { deviceCode: 'device-secret' },
+      { deviceCode: 'device-secret' },
+    ])
+    expect(await resolveApiKey(env, api.url)).toBe(API_KEY)
+  })
+
+  it('says so when the login is denied, and stores nothing', async () => {
+    api.logins = [{ status: 'denied' }]
+    const { io } = recordingIo({ interactive: true })
+    const run: CommandRunner = async () => ({ code: null, stdout: '', stderr: '' })
+    await expect(login({ io, env, apiUrl: api.url, run })).rejects.toThrow(/denied/)
+    expect(await resolveApiKey(env, api.url)).toBeNull()
+  })
+
+  it('takes a pasted key with withToken, or when the instance has no browser login', async () => {
+    api.logins = [{ status: 'denied' }]
+    const pasted = recordingIo({ interactive: true, stdin: API_KEY })
+    await login({ io: pasted.io, env, apiUrl: api.url, withToken: true })
+    expect(api.loginBodies).toEqual([])
+
+    api.logins = null
+    const older = recordingIo({ interactive: true, stdin: API_KEY })
+    await login({
+      io: older.io,
+      env,
+      apiUrl: api.url,
+      run: async () => ({ code: 0, stdout: '', stderr: '' }),
+    })
+    expect(older.output()).toMatch(/no browser login yet/)
+    expect(await resolveApiKey(env, api.url)).toBe(API_KEY)
+  })
+
   it('stores nothing when the instance refuses the key', async () => {
     api.status = 401
     const { io } = recordingIo({ stdin: API_KEY })

@@ -127,6 +127,54 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/auth/controllers/resend-verification-controller').default['handle']>>>
     }
   }
+  'cli_logins.start': {
+    methods: ["POST"]
+    pattern: '/cli/logins'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/cli-logins/validators/cli-logins-input').startCliLoginInput)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#app/cli-logins/validators/cli-logins-input').startCliLoginInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/cli-logins/controllers/cli-logins-controller').default['start']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/cli-logins/controllers/cli-logins-controller').default['start']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'cli_logins.collect': {
+    methods: ["POST"]
+    pattern: '/cli/logins/collect'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/cli-logins/validators/cli-logins-input').collectCliLoginInput)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#app/cli-logins/validators/cli-logins-input').collectCliLoginInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/cli-logins/controllers/cli-logins-controller').default['collect']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/cli-logins/controllers/cli-logins-controller').default['collect']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'cli_logins.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/cli/logins/:userCode'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { userCode: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/cli-logins/controllers/cli-logins-controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/cli-logins/controllers/cli-logins-controller').default['show']>>>
+    }
+  }
+  'cli_logins.answer': {
+    methods: ["PUT"]
+    pattern: '/cli/logins/:userCode'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/cli-logins/validators/cli-logins-input').answerCliLoginInput)>>
+      paramsTuple: [ParamValue]
+      params: { userCode: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/cli-logins/validators/cli-logins-input').answerCliLoginInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/cli-logins/controllers/cli-logins-controller').default['answer']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/cli-logins/controllers/cli-logins-controller').default['answer']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'users.show': {
     methods: ["GET","HEAD"]
     pattern: '/users/:id'

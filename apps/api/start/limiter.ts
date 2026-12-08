@@ -2,6 +2,7 @@ import limiter from '@adonisjs/limiter/services/main'
 import { AGENT_TOOL_VALUE_READS_PER_MINUTE } from '#app/agent-configs/constants/agent-tools'
 import { API_TOKEN_REQUESTS_PER_MINUTE } from '#app/api-tokens/constants/api-token'
 import { TERMINAL_COMMANDS_PER_MINUTE } from '#app/assistant/constants/repository'
+import { CLI_LOGIN_REQUESTS_PER_MINUTE } from '#app/cli-logins/constants/cli-login'
 import { LLM_REQUESTS_PER_MINUTE } from '#app/llm/constants/llm'
 
 /**
@@ -10,6 +11,14 @@ import { LLM_REQUESTS_PER_MINUTE } from '#app/llm/constants/llm'
  */
 export const authThrottle = limiter.define('auth', () => {
   return limiter.allowRequests(10).every('1 minute')
+})
+
+/**
+ * Per-IP throttle on the CLI's browser login, which it starts and polls with no key: room for one
+ * login polled every `CLI_LOGIN_POLL_SECONDS`, far too little to guess a device code.
+ */
+export const cliLoginThrottle = limiter.define('cli_login', () => {
+  return limiter.allowRequests(CLI_LOGIN_REQUESTS_PER_MINUTE).every('1 minute')
 })
 
 /**

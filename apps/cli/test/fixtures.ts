@@ -79,6 +79,13 @@ export class FixtureApi {
   projects: unknown[] = [{ id: 7, name: 'Shop' }]
   /** What the launch route answers, by slug: a body, or a status with an error. */
   launches: Record<string, unknown> = {}
+  /**
+   * The answers of `POST /cli/logins/collect`, one per poll, the last one repeated; null for an
+   * instance with no browser login (404).
+   */
+  logins: unknown[] | null = null
+  /** The bodies the browser login was sent. */
+  readonly loginBodies: unknown[] = []
   /** Takes `/mcp` requests, when set (the built-in server). */
   onMcp: ((request: IncomingMessage, response: ServerResponse) => void) | null = null
   readonly requests: { url: string; authorization: string | undefined }[] = []
@@ -100,6 +107,29 @@ export class FixtureApi {
         )
       }
       if (request.url?.startsWith('/mcp') && this.onMcp) return this.onMcp(request, response)
+      if (request.url?.startsWith('/cli/logins')) {
+        if (!this.logins) return json(404, { error: { message: 'Not found' } })
+        const logins = this.logins
+        let raw = ''
+        request.on('data', (chunk: Buffer) => {
+          raw += chunk.toString('utf8')
+        })
+        request.on('end', () => {
+          this.loginBodies.push(JSON.parse(raw))
+          if (request.url === '/cli/logins') {
+            return json(201, {
+              deviceCode: 'device-secret',
+              userCode: 'ABCD-EFGH',
+              verificationUrl: 'https://uml.test/cli/login?code=ABCD-EFGH',
+              interval: 0,
+              expiresAt: new Date(Date.now() + 60_000).toISOString(),
+            })
+          }
+          const [next] = logins.length > 1 ? logins.splice(0, 1) : logins
+          json(200, next)
+        })
+        return
+      }
       const launch = /^\/agent-configs\/3\/generations\/\d+\/tools\/([a-z0-9-]+)\/launch$/.exec(
         request.url ?? '',
       )

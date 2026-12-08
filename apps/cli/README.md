@@ -92,15 +92,13 @@ Requires Node.js 22 or newer.
 
 ## Quick start
 
-1. In the app, under **Settings → API keys**, create a key. The `read` ability is enough
-   (`write` too if you will send code maps).
-2. Connect the CLI to your instance, once per machine:
+1. Connect the CLI to your instance, once per machine:
 
    ```sh
-   npx @coreloom-uml/cli login      # asks for the API's address and the key (hidden)
+   npx @coreloom-uml/cli login      # asks for the API's address, then opens the browser to approve
    ```
 
-3. At the root of your repository:
+2. At the root of your repository:
 
    ```sh
    npx @coreloom-uml/cli init       # pick the agent conventions from a list, then pull them
@@ -115,10 +113,17 @@ In CI, or to script it, skip `login` and `init`: set `CORELOOM_UML_API_KEY` and 
 
 ## Commands
 
-### `login [--api-url <url>]`
+### `login [--api-url <url>] [--with-token]`
 
-Asks for the instance's API address (unless given) and an API key (hidden, or read on standard
-input), checks that the instance accepts the key, and stores it in the user configuration file
+Asks for the instance's API address (unless given), then shows a code and opens the app's page
+(`/cli/login`), where you check that the page shows the same code and approve, allowing writing or
+not (`write` is for `map push` and `check --push`). The CLI waits meanwhile and gets a new key,
+`read` (and `write` if allowed), valid 90 days and listed with your API keys in the app, where you
+can revoke it. A login unanswered for 10 minutes expires. With `--with-token`, outside a terminal,
+or against an instance that has no browser login yet, it takes a key made in the app instead
+(**Settings → API keys**), typed hidden or read on standard input.
+
+Either way it checks that the instance accepts the key, and stores it in the user configuration file
 for **that instance only**: the CLI never sends it to another. The instance becomes the default,
 used whenever neither a flag, `CORELOOM_UML_API_URL` nor a manifest names one. Log in to several
 instances to switch between them; the last one is the default. `logout [--api-url <url>]`

@@ -66,6 +66,30 @@ const routes = {
     tokens: [{"old":"/auth/resend-verification","type":0,"val":"auth","end":""},{"old":"/auth/resend-verification","type":0,"val":"resend-verification","end":""}],
     types: placeholder as Registry['auth.resend_verification']['types'],
   },
+  'cli_logins.start': {
+    methods: ["POST"],
+    pattern: '/cli/logins',
+    tokens: [{"old":"/cli/logins","type":0,"val":"cli","end":""},{"old":"/cli/logins","type":0,"val":"logins","end":""}],
+    types: placeholder as Registry['cli_logins.start']['types'],
+  },
+  'cli_logins.collect': {
+    methods: ["POST"],
+    pattern: '/cli/logins/collect',
+    tokens: [{"old":"/cli/logins/collect","type":0,"val":"cli","end":""},{"old":"/cli/logins/collect","type":0,"val":"logins","end":""},{"old":"/cli/logins/collect","type":0,"val":"collect","end":""}],
+    types: placeholder as Registry['cli_logins.collect']['types'],
+  },
+  'cli_logins.show': {
+    methods: ["GET","HEAD"],
+    pattern: '/cli/logins/:userCode',
+    tokens: [{"old":"/cli/logins/:userCode","type":0,"val":"cli","end":""},{"old":"/cli/logins/:userCode","type":0,"val":"logins","end":""},{"old":"/cli/logins/:userCode","type":1,"val":"userCode","end":""}],
+    types: placeholder as Registry['cli_logins.show']['types'],
+  },
+  'cli_logins.answer': {
+    methods: ["PUT"],
+    pattern: '/cli/logins/:userCode',
+    tokens: [{"old":"/cli/logins/:userCode","type":0,"val":"cli","end":""},{"old":"/cli/logins/:userCode","type":0,"val":"logins","end":""},{"old":"/cli/logins/:userCode","type":1,"val":"userCode","end":""}],
+    types: placeholder as Registry['cli_logins.answer']['types'],
+  },
   'users.show': {
     methods: ["GET","HEAD"],
     pattern: '/users/:id',

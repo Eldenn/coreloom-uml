@@ -14,6 +14,12 @@ export interface ApiDefinition {
     verifyEmail: typeof routes['auth.verify_email']
     resendVerification: typeof routes['auth.resend_verification']
   }
+  cliLogins: {
+    start: typeof routes['cli_logins.start']
+    collect: typeof routes['cli_logins.collect']
+    show: typeof routes['cli_logins.show']
+    answer: typeof routes['cli_logins.answer']
+  }
   users: {
     show: typeof routes['users.show']
   }
