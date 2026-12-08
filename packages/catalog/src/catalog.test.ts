@@ -56,15 +56,17 @@ describe('the real catalog', () => {
 
   it('holds packs that combine with every other one, each with its own sections', () => {
     expect(RULE_PACKS.map((pack) => pack.id)).toEqual([
+      'engineering-practices',
+      'typescript',
       'frontend-react',
+      'frontend-performance',
       'backend-node',
+      'software-design',
+      'system-design',
       'git-workflow',
       'security',
-      'system-design',
-      'software-design',
       'ai-engineering',
       'ai-agents',
-      'frontend-performance',
     ])
     for (const pack of RULE_PACKS) expect(pack.groups.length).toBeGreaterThanOrEqual(5)
     const own = RULE_PACKS.flatMap((pack) => pack.sections)
@@ -240,7 +242,7 @@ describe('sectionOrder', () => {
   })
 
   it('merges sections in pack order without duplicates', () => {
-    const other = { sections: ['Node', 'TypeScript'] }
+    const other = { sections: ['Node', 'React'] }
     expect(sectionOrder([frontendReact, other]).slice(3, -4)).toEqual([
       ...frontendReact.sections,
       'Node',

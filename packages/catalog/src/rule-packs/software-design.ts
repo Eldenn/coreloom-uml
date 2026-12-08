@@ -17,6 +17,317 @@ export const softwareDesign: RulePack = {
   sections: ['Clean code', 'Design principles', 'Domain model'],
   groups: [
     {
+      slot: 'design.folder-structure',
+      section: 'Architecture',
+      label: {
+        en: 'Source folders are organized:',
+        fr: 'Les dossiers de code sont organisés :',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'by-domain',
+          label: {
+            en: 'By domain or use case (`billing/`, `instances/`)',
+            fr: 'Par domaine ou cas d’usage (`billing/`, `instances/`)',
+          },
+          lines: [
+            'Put a new file in the folder of the domain or use case it serves, next to what changes with it; do not create top-level folders named after a technical type (`controllers/`, `utils/`).',
+          ],
+        },
+        {
+          id: 'by-type',
+          label: {
+            en: 'By technical type (`controllers/`, `services/`, `models/`)',
+            fr: 'Par type technique (`controllers/`, `services/`, `models/`)',
+          },
+          lines: [
+            'Put a new file in the existing folder of its technical type (`controllers/`, `services/`, `models/`) and name it after its domain; do not start a per-domain folder next to them.',
+          ],
+        },
+        {
+          id: 'other',
+          label: {
+            en: 'Another way',
+            fr: 'Autrement',
+          },
+          input: true,
+          lines: [
+            'Source folders are organized this way: {value}; place new files accordingly and do not start another layout.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'design.dependency-rule',
+      section: 'Architecture',
+      label: {
+        en: 'Business code never imports the framework, the ORM or a provider’s client.',
+        fr: 'Le code métier n’importe jamais le framework, l’ORM ni le client d’un fournisseur.',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'agree',
+          lines: [
+            'Entities and use cases import nothing from the framework, the ORM, HTTP or a provider’s SDK: to reach one, declare an interface in the business code and implement it in an adapter.',
+            'Keep business entities apart from ORM models and table shapes, so that the database schema does not dictate the business model.',
+          ],
+        },
+        {
+          id: 'disagree',
+          noAutomaticSuggestion: true,
+          lines: [
+            'Business code may use the framework and the ORM directly; do not add interfaces and mapping layers to hide them, except in front of a detail that is likely to be replaced.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'design.module-imports',
+      section: 'Architecture',
+      label: {
+        en: 'A module imports from another module:',
+        fr: 'Un module importe depuis un autre module :',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'public-entry',
+          label: {
+            en: 'Only through its public entry point',
+            fr: 'Seulement par son point d’entrée public',
+          },
+          lines: [
+            'Import from another module only through its public entry point, never from its internal files; when what you need is not exported, export it there on purpose or ask.',
+          ],
+        },
+        {
+          id: 'any-file',
+          label: {
+            en: 'From any file, as long as there is no cycle',
+            fr: 'Depuis n’importe quel fichier, tant qu’il n’y a pas de cycle',
+          },
+          lines: [
+            'A module may import any file of another one, but never add an import that closes a cycle between two modules.',
+          ],
+        },
+        {
+          id: 'no-rule',
+          label: {
+            en: 'No rule',
+            fr: 'Pas de règle',
+          },
+          lines: [
+            'No import rule is enforced between modules; follow the imports the neighbouring files use and avoid adding a dependency between two modules that do not know each other yet.',
+          ],
+        },
+      ],
+      lines: [
+        'When two modules need each other, do not import both ways: break the cycle with an interface owned by one of them or by moving the shared part to a third module.',
+      ],
+    },
+    {
+      slot: 'design.code-structure',
+      section: 'Architecture',
+      label: {
+        en: 'Inside the code base, the structure is:',
+        fr: 'À l’intérieur du code, la structure est :',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'layered',
+          label: {
+            en: 'Layers (presentation, application, domain, data)',
+            fr: 'En couches (présentation, application, domaine, données)',
+          },
+          lines: [
+            'The code is layered (presentation, application, domain, data): a layer calls only the one below it, never upward or across, and business rules go in the domain layer.',
+            'Do not add a layer or a class that only forwards calls to the next one.',
+          ],
+        },
+        {
+          id: 'hexagonal',
+          label: {
+            en: 'Hexagonal or clean: a domain core, ports and adapters',
+            fr: 'Hexagonale ou clean : un cœur métier, des ports et des adaptateurs',
+          },
+          lines: [
+            'The code is hexagonal: dependencies point toward the domain. Use cases declare ports, adapters (controllers, repositories, clients) implement them, and the domain names no outer layer.',
+          ],
+        },
+        {
+          id: 'feature-modules',
+          label: {
+            en: 'Feature modules, each with its own internals',
+            fr: 'Des modules par fonctionnalité, chacun avec ses internes',
+          },
+          lines: [
+            'The code is split into feature modules: a feature keeps its handlers, logic and data access together; put a change in the module that owns the behaviour and share only through its public interface.',
+          ],
+        },
+        {
+          id: 'framework',
+          label: {
+            en: 'The framework’s default (MVC or similar)',
+            fr: 'Celle du framework par défaut (MVC ou proche)',
+          },
+          lines: [
+            'The code follows the framework’s default structure: put each file where the framework expects it and do not add layers of your own on top.',
+          ],
+        },
+        {
+          id: 'other',
+          label: {
+            en: 'Something else',
+            fr: 'Autre chose',
+          },
+          input: true,
+          lines: [
+            'The code base is structured this way: {value}; place new code accordingly and do not introduce another structure.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'design.events',
+      section: 'Architecture',
+      label: {
+        en: 'When something happens that other parts of the code react to:',
+        fr: 'Quand il se passe quelque chose à quoi d’autres parties du code réagissent :',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'direct-calls',
+          noAutomaticSuggestion: true,
+          label: {
+            en: 'The code calls them directly',
+            fr: 'Le code les appelle directement',
+          },
+          lines: [
+            'Parts of the code call each other directly, so the flow can be read from the caller; do not introduce an event bus, an emitter or an observer unasked.',
+          ],
+        },
+        {
+          id: 'events',
+          label: {
+            en: 'It publishes an event that subscribers handle',
+            fr: 'Il publie un événement que des abonnés traitent',
+          },
+          lines: [
+            'Publish an event named in the past tense for a fact others react to, and add a subscriber instead of a direct call; the publisher never knows its subscribers.',
+            'Write every event handler so that a duplicate or out-of-order event does no harm, carry a correlation id on each event and log it, and unsubscribe what you subscribe.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'design.architecture-patterns',
+      section: 'Architecture',
+      label: {
+        en: 'The code base uses:',
+        fr: 'Le code utilise :',
+      },
+      pick: 'many',
+      rules: [
+        {
+          id: 'cqrs',
+          label: {
+            en: 'CQRS: separate read and write models',
+            fr: 'CQRS : des modèles de lecture et d’écriture séparés',
+          },
+          lines: [
+            'Reads and writes use separate models: a command changes state through the write model and returns no data, a query reads the read model and changes nothing; expect the read side to lag.',
+          ],
+        },
+        {
+          id: 'event-sourcing',
+          label: {
+            en: 'Event sourcing: state rebuilt from stored events',
+            fr: 'Event sourcing : l’état reconstruit à partir d’événements stockés',
+          },
+          lines: [
+            'State is rebuilt from stored events: never edit or delete a stored event, change state only by appending one, and give a changed event shape a new version that old events are upgraded to.',
+          ],
+        },
+        {
+          id: 'plugins',
+          label: {
+            en: 'A small core extended by plugins',
+            fr: 'Un petit noyau étendu par des plugins',
+          },
+          lines: [
+            'Add a feature as a plugin against the existing plugin contract, not in the core; treat that contract as public and never change it without asking.',
+          ],
+        },
+        {
+          id: 'serverless',
+          label: {
+            en: 'Functions run on demand (serverless)',
+            fr: 'Des fonctions exécutées à la demande (serverless)',
+          },
+          lines: [
+            'Handlers run as on-demand functions: keep them short and stateless between calls, do the expensive setup outside the handler, and move work that may exceed the time limit elsewhere.',
+          ],
+        },
+        {
+          id: 'none',
+          noAutomaticSuggestion: true,
+          label: {
+            en: 'None of these',
+            fr: 'Aucun de ceux-là',
+          },
+          alone: true,
+          lines: [
+            'Do not introduce CQRS, event sourcing, a plugin system or on-demand functions unasked: one model serves reads and writes, and state is stored as it is.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'design.business-logic',
+      section: 'Architecture',
+      label: {
+        en: 'The logic of a business action lives in:',
+        fr: 'La logique d’une action métier vit dans :',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'use-cases',
+          label: {
+            en: 'One use case per action (`StartInstance`)',
+            fr: 'Un cas d’usage par action (`StartInstance`)',
+          },
+          lines: [
+            'Write each business action as its own use case that loads, calls the domain and saves, testable without the framework; a controller only validates, calls it and translates the result.',
+          ],
+        },
+        {
+          id: 'services',
+          label: {
+            en: 'A service per resource (`InstanceService`)',
+            fr: 'Un service par ressource (`InstanceService`)',
+          },
+          lines: [
+            'Put the logic of a business action in a method of the service that owns the resource; a controller only validates, calls it and translates the result into a response.',
+          ],
+        },
+        {
+          id: 'handlers',
+          label: {
+            en: 'The handler itself, one procedure per action',
+            fr: 'Le gestionnaire lui-même, une procédure par action',
+          },
+          lines: [
+            'Write a business action as one procedure in its handler that reads, decides and writes; move a rule to a shared function once a second handler needs it, never copy it.',
+          ],
+        },
+      ],
+    },
+    {
       slot: 'design.naming',
       section: 'Clean code',
       label: {
@@ -479,317 +790,6 @@ export const softwareDesign: RulePack = {
           },
           lines: [
             'Import the existing module-level instance of a shared resource; never create a second one, and keep a way to replace it in tests.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'design.folder-structure',
-      section: 'Architecture',
-      label: {
-        en: 'Source folders are organized:',
-        fr: 'Les dossiers de code sont organisés :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'by-domain',
-          label: {
-            en: 'By domain or use case (`billing/`, `instances/`)',
-            fr: 'Par domaine ou cas d’usage (`billing/`, `instances/`)',
-          },
-          lines: [
-            'Put a new file in the folder of the domain or use case it serves, next to what changes with it; do not create top-level folders named after a technical type (`controllers/`, `utils/`).',
-          ],
-        },
-        {
-          id: 'by-type',
-          label: {
-            en: 'By technical type (`controllers/`, `services/`, `models/`)',
-            fr: 'Par type technique (`controllers/`, `services/`, `models/`)',
-          },
-          lines: [
-            'Put a new file in the existing folder of its technical type (`controllers/`, `services/`, `models/`) and name it after its domain; do not start a per-domain folder next to them.',
-          ],
-        },
-        {
-          id: 'other',
-          label: {
-            en: 'Another way',
-            fr: 'Autrement',
-          },
-          input: true,
-          lines: [
-            'Source folders are organized this way: {value}; place new files accordingly and do not start another layout.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'design.dependency-rule',
-      section: 'Architecture',
-      label: {
-        en: 'Business code never imports the framework, the ORM or a provider’s client.',
-        fr: 'Le code métier n’importe jamais le framework, l’ORM ni le client d’un fournisseur.',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'agree',
-          lines: [
-            'Entities and use cases import nothing from the framework, the ORM, HTTP or a provider’s SDK: to reach one, declare an interface in the business code and implement it in an adapter.',
-            'Keep business entities apart from ORM models and table shapes, so that the database schema does not dictate the business model.',
-          ],
-        },
-        {
-          id: 'disagree',
-          noAutomaticSuggestion: true,
-          lines: [
-            'Business code may use the framework and the ORM directly; do not add interfaces and mapping layers to hide them, except in front of a detail that is likely to be replaced.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'design.module-imports',
-      section: 'Architecture',
-      label: {
-        en: 'A module imports from another module:',
-        fr: 'Un module importe depuis un autre module :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'public-entry',
-          label: {
-            en: 'Only through its public entry point',
-            fr: 'Seulement par son point d’entrée public',
-          },
-          lines: [
-            'Import from another module only through its public entry point, never from its internal files; when what you need is not exported, export it there on purpose or ask.',
-          ],
-        },
-        {
-          id: 'any-file',
-          label: {
-            en: 'From any file, as long as there is no cycle',
-            fr: 'Depuis n’importe quel fichier, tant qu’il n’y a pas de cycle',
-          },
-          lines: [
-            'A module may import any file of another one, but never add an import that closes a cycle between two modules.',
-          ],
-        },
-        {
-          id: 'no-rule',
-          label: {
-            en: 'No rule',
-            fr: 'Pas de règle',
-          },
-          lines: [
-            'No import rule is enforced between modules; follow the imports the neighbouring files use and avoid adding a dependency between two modules that do not know each other yet.',
-          ],
-        },
-      ],
-      lines: [
-        'When two modules need each other, do not import both ways: break the cycle with an interface owned by one of them or by moving the shared part to a third module.',
-      ],
-    },
-    {
-      slot: 'design.code-structure',
-      section: 'Architecture',
-      label: {
-        en: 'Inside the code base, the structure is:',
-        fr: 'À l’intérieur du code, la structure est :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'layered',
-          label: {
-            en: 'Layers (presentation, application, domain, data)',
-            fr: 'En couches (présentation, application, domaine, données)',
-          },
-          lines: [
-            'The code is layered (presentation, application, domain, data): a layer calls only the one below it, never upward or across, and business rules go in the domain layer.',
-            'Do not add a layer or a class that only forwards calls to the next one.',
-          ],
-        },
-        {
-          id: 'hexagonal',
-          label: {
-            en: 'Hexagonal or clean: a domain core, ports and adapters',
-            fr: 'Hexagonale ou clean : un cœur métier, des ports et des adaptateurs',
-          },
-          lines: [
-            'The code is hexagonal: dependencies point toward the domain. Use cases declare ports, adapters (controllers, repositories, clients) implement them, and the domain names no outer layer.',
-          ],
-        },
-        {
-          id: 'feature-modules',
-          label: {
-            en: 'Feature modules, each with its own internals',
-            fr: 'Des modules par fonctionnalité, chacun avec ses internes',
-          },
-          lines: [
-            'The code is split into feature modules: a feature keeps its handlers, logic and data access together; put a change in the module that owns the behaviour and share only through its public interface.',
-          ],
-        },
-        {
-          id: 'framework',
-          label: {
-            en: 'The framework’s default (MVC or similar)',
-            fr: 'Celle du framework par défaut (MVC ou proche)',
-          },
-          lines: [
-            'The code follows the framework’s default structure: put each file where the framework expects it and do not add layers of your own on top.',
-          ],
-        },
-        {
-          id: 'other',
-          label: {
-            en: 'Something else',
-            fr: 'Autre chose',
-          },
-          input: true,
-          lines: [
-            'The code base is structured this way: {value}; place new code accordingly and do not introduce another structure.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'design.events',
-      section: 'Architecture',
-      label: {
-        en: 'When something happens that other parts of the code react to:',
-        fr: 'Quand il se passe quelque chose à quoi d’autres parties du code réagissent :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'direct-calls',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'The code calls them directly',
-            fr: 'Le code les appelle directement',
-          },
-          lines: [
-            'Parts of the code call each other directly, so the flow can be read from the caller; do not introduce an event bus, an emitter or an observer unasked.',
-          ],
-        },
-        {
-          id: 'events',
-          label: {
-            en: 'It publishes an event that subscribers handle',
-            fr: 'Il publie un événement que des abonnés traitent',
-          },
-          lines: [
-            'Publish an event named in the past tense for a fact others react to, and add a subscriber instead of a direct call; the publisher never knows its subscribers.',
-            'Write every event handler so that a duplicate or out-of-order event does no harm, carry a correlation id on each event and log it, and unsubscribe what you subscribe.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'design.architecture-patterns',
-      section: 'Architecture',
-      label: {
-        en: 'The code base uses:',
-        fr: 'Le code utilise :',
-      },
-      pick: 'many',
-      rules: [
-        {
-          id: 'cqrs',
-          label: {
-            en: 'CQRS: separate read and write models',
-            fr: 'CQRS : des modèles de lecture et d’écriture séparés',
-          },
-          lines: [
-            'Reads and writes use separate models: a command changes state through the write model and returns no data, a query reads the read model and changes nothing; expect the read side to lag.',
-          ],
-        },
-        {
-          id: 'event-sourcing',
-          label: {
-            en: 'Event sourcing: state rebuilt from stored events',
-            fr: 'Event sourcing : l’état reconstruit à partir d’événements stockés',
-          },
-          lines: [
-            'State is rebuilt from stored events: never edit or delete a stored event, change state only by appending one, and give a changed event shape a new version that old events are upgraded to.',
-          ],
-        },
-        {
-          id: 'plugins',
-          label: {
-            en: 'A small core extended by plugins',
-            fr: 'Un petit noyau étendu par des plugins',
-          },
-          lines: [
-            'Add a feature as a plugin against the existing plugin contract, not in the core; treat that contract as public and never change it without asking.',
-          ],
-        },
-        {
-          id: 'serverless',
-          label: {
-            en: 'Functions run on demand (serverless)',
-            fr: 'Des fonctions exécutées à la demande (serverless)',
-          },
-          lines: [
-            'Handlers run as on-demand functions: keep them short and stateless between calls, do the expensive setup outside the handler, and move work that may exceed the time limit elsewhere.',
-          ],
-        },
-        {
-          id: 'none',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'None of these',
-            fr: 'Aucun de ceux-là',
-          },
-          alone: true,
-          lines: [
-            'Do not introduce CQRS, event sourcing, a plugin system or on-demand functions unasked: one model serves reads and writes, and state is stored as it is.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'design.business-logic',
-      section: 'Architecture',
-      label: {
-        en: 'The logic of a business action lives in:',
-        fr: 'La logique d’une action métier vit dans :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'use-cases',
-          label: {
-            en: 'One use case per action (`StartInstance`)',
-            fr: 'Un cas d’usage par action (`StartInstance`)',
-          },
-          lines: [
-            'Write each business action as its own use case that loads, calls the domain and saves, testable without the framework; a controller only validates, calls it and translates the result.',
-          ],
-        },
-        {
-          id: 'services',
-          label: {
-            en: 'A service per resource (`InstanceService`)',
-            fr: 'Un service par ressource (`InstanceService`)',
-          },
-          lines: [
-            'Put the logic of a business action in a method of the service that owns the resource; a controller only validates, calls it and translates the result into a response.',
-          ],
-        },
-        {
-          id: 'handlers',
-          label: {
-            en: 'The handler itself, one procedure per action',
-            fr: 'Le gestionnaire lui-même, une procédure par action',
-          },
-          lines: [
-            'Write a business action as one procedure in its handler that reads, decides and writes; move a rule to a shared function once a second handler needs it, never copy it.',
           ],
         },
       ],

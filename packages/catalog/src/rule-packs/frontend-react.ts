@@ -1,21 +1,20 @@
 import type { RulePack } from '../schemas.ts'
 
 /**
- * Front end: React and TypeScript: ready-made rules, one group per slot. Never reuse a removed rule id within
+ * Front end with React: ready-made rules, one group per slot. Never reuse a removed rule id within
  * its slot, and bump `CATALOG_VERSION` on any change to a rule, a label or a line.
  */
 export const frontendReact: RulePack = {
   id: 'frontend-react',
   title: {
-    en: 'Front end: React and TypeScript',
-    fr: 'Front : React et TypeScript',
+    en: 'Front end: React',
+    fr: 'Front : React',
   },
   description: {
-    en: 'How you write, test, secure and ship a React and TypeScript front end (markup and accessibility, framework and rendering, server data, tools), and what your coding assistant should do the same way.',
-    fr: 'Comment vous écrivez, testez, sécurisez et livrez un front React et TypeScript (balisage et accessibilité, framework et rendu, données serveur, outils), et ce que votre assistant de code doit faire de la même façon.',
+    en: 'How you build, test, secure and ship a React front end (components and state, markup and accessibility, framework and rendering, server data, front-end tools), and what your coding assistant should do the same way.',
+    fr: 'Comment vous construisez, testez, sécurisez et livrez un front React (composants et état, balisage et accessibilité, framework et rendu, données serveur, outils du front), et ce que votre assistant de code doit faire de la même façon.',
   },
   sections: [
-    'TypeScript',
     'React',
     'HTML, CSS and accessibility',
     'Framework and rendering',
@@ -23,69 +22,6 @@ export const frontendReact: RulePack = {
     'Front-end security',
   ],
   groups: [
-    {
-      slot: 'typescript.any',
-      section: 'TypeScript',
-      label: {
-        en: 'I forbid `any` and type explicitly, even if it means writing more code.',
-        fr: "J'interdis `any` et je type explicitement, quitte à écrire plus de code.",
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'agree',
-          lines: ['Never use `any`; prefer `unknown` with narrowing or an explicit type.'],
-        },
-        {
-          id: 'disagree',
-          lines: [
-            '`any` is acceptable at integration boundaries when typing costs more than it brings; keep it local.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'typescript.strict',
-      section: 'TypeScript',
-      label: {
-        en: 'The project enables `strict: true`:',
-        fr: 'Le projet active `strict: true` :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'all',
-          label: {
-            en: 'Everywhere',
-            fr: 'Partout',
-          },
-          lines: [
-            'The code base is TypeScript `strict`: never loosen compiler options or silence errors with `@ts-ignore`.',
-          ],
-        },
-        {
-          id: 'partial',
-          label: {
-            en: 'In part of the code',
-            fr: 'Sur une partie du code',
-          },
-          lines: [
-            'Strict TypeScript is being adopted: write new and touched code so that it passes `strict`.',
-          ],
-        },
-        {
-          id: 'none',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'Not at all',
-            fr: 'Pas du tout',
-          },
-          lines: [
-            'TypeScript runs without `strict`: do not turn it on as a side effect of another change.',
-          ],
-        },
-      ],
-    },
     {
       slot: 'react.granularity',
       section: 'React',
@@ -217,503 +153,6 @@ export const frontendReact: RulePack = {
           },
           input: true,
           lines: ['Style with {value}; do not add another styling library.'],
-        },
-      ],
-    },
-    {
-      slot: 'testing.levels',
-      section: 'Testing',
-      label: {
-        en: 'The assistant writes tests:',
-        fr: "L'assistant écrit des tests :",
-      },
-      pick: 'many',
-      rules: [
-        {
-          id: 'unit',
-          label: {
-            en: 'Unit',
-            fr: 'Unitaires',
-          },
-          lines: ['Add or update unit tests for every change in logic.'],
-        },
-        {
-          id: 'component',
-          label: {
-            en: 'Component',
-            fr: 'De composants',
-          },
-          lines: ['Add or update component tests for every change in a component’s behaviour.'],
-        },
-        {
-          id: 'e2e',
-          label: {
-            en: 'End-to-end',
-            fr: 'De bout en bout',
-          },
-          lines: ['Add or update an end-to-end test when a user journey changes.'],
-        },
-        {
-          id: 'none',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'None',
-            fr: 'Aucun',
-          },
-          alone: true,
-          lines: ['Do not write tests unless asked to.'],
-        },
-      ],
-    },
-    {
-      slot: 'style.comments',
-      section: 'Working style',
-      label: {
-        en: 'A comment explains why, never what the code does.',
-        fr: 'Un commentaire explique le pourquoi, jamais ce que fait le code.',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'agree',
-          lines: ['Comment only to explain why; never restate what the code does.'],
-        },
-        {
-          id: 'disagree',
-          lines: [
-            'Comment non-obvious code, including what it does, so that it reads without its context.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'workflow.changes',
-      section: 'Workflow',
-      label: {
-        en: 'I prefer small, frequent changes to large pull requests.',
-        fr: 'Je préfère des changements petits et fréquents à de grosses PR.',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'agree',
-          lines: [
-            'Keep each change small and focused on one concern; split larger work into steps that each stand alone.',
-          ],
-        },
-        {
-          id: 'disagree',
-          noAutomaticSuggestion: true,
-          lines: [
-            'Deliver a feature as one complete change rather than a series of partial steps.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'workflow.autonomy',
-      section: 'Workflow',
-      label: {
-        en: 'The assistant asks me before a structural decision rather than choosing alone.',
-        fr: "L'assistant me pose une question avant une décision structurante plutôt que de choisir seul.",
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'agree',
-          lines: [
-            'Ask before any structural decision (new dependency, new pattern, data model or public API change).',
-          ],
-        },
-        {
-          // The one rule that also makes Codex start read-only (`targets/codex.ts`).
-          id: 'ask-before-writing',
-          lines: [
-            'Ask before writing to any file, and before any structural decision (new dependency, new pattern, data model or public API change).',
-          ],
-        },
-        {
-          id: 'disagree',
-          lines: [
-            'Make structural decisions yourself when needed, and explain them when handing back.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'tooling.package-manager',
-      section: 'Tooling',
-      label: {
-        en: 'Package manager:',
-        fr: 'Gestionnaire de paquets :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'pnpm',
-          label: {
-            en: 'pnpm',
-            fr: 'pnpm',
-          },
-          lines: [],
-        },
-        {
-          id: 'npm',
-          label: {
-            en: 'npm',
-            fr: 'npm',
-          },
-          lines: [],
-        },
-        {
-          id: 'yarn',
-          label: {
-            en: 'Yarn',
-            fr: 'Yarn',
-          },
-          lines: [],
-        },
-        {
-          id: 'bun',
-          label: {
-            en: 'Bun',
-            fr: 'Bun',
-          },
-          lines: [],
-        },
-      ],
-      lines: ['Use {value} for every install and script; never another package manager.'],
-    },
-    {
-      slot: 'tooling.checks',
-      section: 'Tooling',
-      label: {
-        en: 'Commands to run before handing back (lint, types, tests):',
-        fr: 'Commandes à lancer avant de rendre la main (lint, types, tests) :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'run',
-          input: true,
-          lines: ['Before handing back, run: {value}.'],
-        },
-      ],
-    },
-    {
-      slot: 'frontend.script-loading',
-      section: 'HTML, CSS and accessibility',
-      label: {
-        en: 'No script blocks the parsing of the page: each one is a module, `defer` or `async`.',
-        fr: "Aucun script ne bloque l'analyse de la page : chacun est un module, `defer` ou `async`.",
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'agree',
-          lines: [
-            'Never add a classic blocking `<script>` to the `<head>`: load application code with `type="module"` or `defer`, and use `async` only for an independent script such as analytics, whose execution order is not guaranteed.',
-          ],
-        },
-        {
-          id: 'disagree',
-          noAutomaticSuggestion: true,
-          lines: [
-            'Keep the script tags as the pages already load them; do not convert them to `defer`, `async` or modules as a side effect of another change.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'frontend.animations',
-      section: 'HTML, CSS and accessibility',
-      label: {
-        en: 'An animation only changes `transform` and `opacity`, never a size or a position.',
-        fr: 'Une animation ne change que `transform` et `opacity`, jamais une taille ou une position.',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'agree',
-          lines: [
-            'Animate only `transform` and `opacity`, which the browser composites without layout or paint; never animate `width`, `height`, `top`, `left` or `margin`, and honour `prefers-reduced-motion`.',
-          ],
-        },
-        {
-          id: 'disagree',
-          lines: [
-            'Animating a size or a position is accepted on a small isolated element; never on a list, a table or a container that makes the rest of the page reflow.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'frontend.browser-support',
-      section: 'Framework and rendering',
-      label: {
-        en: 'The front end supports:',
-        fr: 'Le front prend en charge :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'evergreen',
-          label: {
-            en: 'Current versions of evergreen browsers',
-            fr: 'Les versions actuelles des navigateurs à mise à jour continue',
-          },
-          lines: [
-            'Target the current versions of evergreen browsers: use modern JavaScript, CSS and Web APIs directly, and add no polyfill or fallback for old browsers.',
-          ],
-        },
-        {
-          id: 'browserslist',
-          label: {
-            en: 'The browsers of the browserslist configuration',
-            fr: 'Les navigateurs de la configuration browserslist',
-          },
-          lines: [
-            'Supported browsers are listed in the browserslist configuration: check that a JavaScript, CSS or Web API feature is available in all of them before using it, and say when it is not.',
-          ],
-        },
-        {
-          id: 'legacy',
-          label: {
-            en: 'Old browsers too',
-            fr: 'Aussi de vieux navigateurs',
-          },
-          lines: [
-            'Old browsers are supported: before using a recent JavaScript, CSS or Web API feature, check its support and add the polyfill or fallback the project already uses for such cases.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'frontend.semantic-html',
-      section: 'HTML, CSS and accessibility',
-      label: {
-        en: 'I use the native HTML element for the job before a `div` with a role.',
-        fr: "J'utilise l'élément HTML natif qui convient avant un `div` avec un rôle.",
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'agree',
-          lines: [
-            'Use the native element for the job (`button`, `a`, `nav`, `main`, `header`, `table`, `label`): never a clickable `div`, always `type="button"` on a button that does not submit, and an ARIA role only when no native element fits.',
-          ],
-        },
-        {
-          id: 'disagree',
-          lines: [
-            'Generic elements are accepted where the component library needs them; give each interactive one a role, `tabindex="0"` and keyboard handlers for Enter and Space.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'frontend.accessibility',
-      section: 'HTML, CSS and accessibility',
-      label: {
-        en: 'The accessibility level the interface must reach:',
-        fr: "Le niveau d'accessibilité que l'interface doit atteindre :",
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'wcag-aa',
-          label: {
-            en: 'WCAG 2.2 AA',
-            fr: 'WCAG 2.2 AA',
-          },
-          lines: [
-            'Meet WCAG 2.2 AA: contrast of 4.5:1 for text and 3:1 for large text and interface elements, targets of at least 24 x 24 px, a `<label>` for every field, an `aria-label` on every icon button, and no state shown by colour alone.',
-            'Everything must be reachable and usable with the keyboard, in a logical Tab order, with a visible focus: never write `outline: none` without a replacement focus style.',
-          ],
-        },
-        {
-          id: 'basics',
-          label: {
-            en: 'The basics: labels, keyboard, visible focus',
-            fr: 'Les bases : labels, clavier, focus visible',
-          },
-          lines: [
-            'Keep the accessibility basics: a label for every field, an accessible name on every icon button, everything reachable with Tab, and never `outline: none` without a replacement focus style.',
-          ],
-        },
-        {
-          id: 'none',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'No stated goal',
-            fr: 'Aucun objectif fixé',
-          },
-          lines: [
-            'Accessibility has no stated goal here: do not rework markup or add ARIA attributes for it unasked, and never remove the labels, roles or focus styles that exist.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'frontend.css',
-      section: 'HTML, CSS and accessibility',
-      label: {
-        en: 'In its styles, the project:',
-        fr: 'Dans ses styles, le projet :',
-      },
-      pick: 'many',
-      rules: [
-        {
-          id: 'tokens',
-          label: {
-            en: 'Takes colours, spacing and sizes from design tokens',
-            fr: 'Prend couleurs, espacements et tailles dans des design tokens',
-          },
-          lines: [
-            'Take every colour, spacing and font size from the design tokens (CSS variables or the theme configuration); never write a raw hex colour or a one-off pixel value, and add a token when one is missing.',
-          ],
-        },
-        {
-          id: 'flex-grid',
-          label: {
-            en: 'Lays out with flexbox and grid only',
-            fr: 'Met en page avec flexbox et grid uniquement',
-          },
-          lines: [
-            'Lay out with flexbox for one axis and grid for rows and columns together; never floats, tables for layout, or absolute positioning and fixed pixel widths to place page content.',
-          ],
-        },
-        {
-          id: 'mobile-first',
-          label: {
-            en: 'Is written mobile first',
-            fr: "Est écrit d'abord pour mobile",
-          },
-          lines: [
-            'Write styles for the narrow screen first and add wider breakpoints on top with the breakpoints the project defines; check every new screen at phone width.',
-          ],
-        },
-        {
-          id: 'dark-mode',
-          label: {
-            en: 'Has a dark theme',
-            fr: 'A un thème sombre',
-          },
-          lines: [
-            'Every screen has a light and a dark theme: use the theme variables for colours, never a colour that only works on one background, and check both themes after a visual change.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'frontend.runtime-validation',
-      section: 'TypeScript',
-      label: {
-        en: 'Data that enters the front end (API responses, forms, URL, storage) is checked at runtime with:',
-        fr: "Les données qui entrent dans le front (réponses d'API, formulaires, URL, stockage) sont vérifiées à l'exécution avec :",
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'zod',
-          label: {
-            en: 'Zod',
-            fr: 'Zod',
-          },
-          lines: [
-            'Validate data that enters the front end (API responses, form values, URL parameters, storage, environment) with a Zod schema at the boundary, and infer the TypeScript type from the schema; never type such data with `as`.',
-          ],
-        },
-        {
-          id: 'valibot',
-          label: {
-            en: 'Valibot',
-            fr: 'Valibot',
-          },
-          lines: [
-            'Validate data that enters the front end (API responses, form values, URL parameters, storage, environment) with a Valibot schema at the boundary, and infer the TypeScript type from the schema; never type such data with `as`.',
-          ],
-        },
-        {
-          id: 'generated',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'Nothing: types are generated from the API schema',
-            fr: "Rien : les types sont générés depuis le schéma de l'API",
-          },
-          lines: [
-            'API types are generated from the API schema: regenerate them when the API changes, never edit them or redeclare a response type by hand, and do not add a runtime validation library unasked.',
-          ],
-        },
-        {
-          id: 'none',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'Nothing',
-            fr: 'Rien',
-          },
-          lines: [
-            'External data is not validated at runtime: do not add a validation library unasked, but narrow by hand where a wrong shape would break the screen, since a type written with `as` proves nothing about the data.',
-          ],
-        },
-        {
-          id: 'other',
-          label: {
-            en: 'Something else',
-            fr: 'Autre chose',
-          },
-          input: true,
-          lines: [
-            'Validate data that enters the front end with {value} at the boundary; never type such data with `as`.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'typescript.state-modeling',
-      section: 'TypeScript',
-      label: {
-        en: 'A value with several states is a discriminated union, not an object of optional fields and booleans.',
-        fr: 'Une valeur à plusieurs états est une union discriminée, pas un objet de champs optionnels et de booléens.',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'agree',
-          lines: [
-            'Model a value with several states as a discriminated union on a literal field such as `status`, so that a field exists only in the state that has it; narrow on that field, check exhaustiveness with `never`, and never use `as` or `!` to reach a field.',
-          ],
-        },
-        {
-          id: 'disagree',
-          noAutomaticSuggestion: true,
-          lines: [
-            'Keep the object shapes the code base uses, with optional fields and flags; do not rewrite them into discriminated unions unasked.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'frontend.request-cancellation',
-      section: 'Data and API',
-      label: {
-        en: 'A request whose answer is no longer needed is cancelled.',
-        fr: "Une requête dont la réponse n'est plus utile est annulée.",
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'agree',
-          lines: [
-            'Pass an `AbortSignal` to every `fetch` started from a component, a hook or a query function, and abort when the component unmounts or its inputs change, so that a late answer never writes stale state.',
-          ],
-        },
-        {
-          id: 'disagree',
-          noAutomaticSuggestion: true,
-          lines: [
-            'Do not add request cancellation everywhere; at least ignore the answer of a request whose component unmounted or whose inputs changed since it started.',
-          ],
         },
       ],
     },
@@ -874,6 +313,211 @@ export const frontendReact: RulePack = {
           },
           lines: [
             'The app has no error boundary: do not add one unasked, and say so when a change makes a rendering error likely.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'frontend.script-loading',
+      section: 'HTML, CSS and accessibility',
+      label: {
+        en: 'No script blocks the parsing of the page: each one is a module, `defer` or `async`.',
+        fr: "Aucun script ne bloque l'analyse de la page : chacun est un module, `defer` ou `async`.",
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'agree',
+          lines: [
+            'Never add a classic blocking `<script>` to the `<head>`: load application code with `type="module"` or `defer`, and use `async` only for an independent script such as analytics, whose execution order is not guaranteed.',
+          ],
+        },
+        {
+          id: 'disagree',
+          noAutomaticSuggestion: true,
+          lines: [
+            'Keep the script tags as the pages already load them; do not convert them to `defer`, `async` or modules as a side effect of another change.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'frontend.animations',
+      section: 'HTML, CSS and accessibility',
+      label: {
+        en: 'An animation only changes `transform` and `opacity`, never a size or a position.',
+        fr: 'Une animation ne change que `transform` et `opacity`, jamais une taille ou une position.',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'agree',
+          lines: [
+            'Animate only `transform` and `opacity`, which the browser composites without layout or paint; never animate `width`, `height`, `top`, `left` or `margin`, and honour `prefers-reduced-motion`.',
+          ],
+        },
+        {
+          id: 'disagree',
+          lines: [
+            'Animating a size or a position is accepted on a small isolated element; never on a list, a table or a container that makes the rest of the page reflow.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'frontend.semantic-html',
+      section: 'HTML, CSS and accessibility',
+      label: {
+        en: 'I use the native HTML element for the job before a `div` with a role.',
+        fr: "J'utilise l'élément HTML natif qui convient avant un `div` avec un rôle.",
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'agree',
+          lines: [
+            'Use the native element for the job (`button`, `a`, `nav`, `main`, `header`, `table`, `label`): never a clickable `div`, always `type="button"` on a button that does not submit, and an ARIA role only when no native element fits.',
+          ],
+        },
+        {
+          id: 'disagree',
+          lines: [
+            'Generic elements are accepted where the component library needs them; give each interactive one a role, `tabindex="0"` and keyboard handlers for Enter and Space.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'frontend.accessibility',
+      section: 'HTML, CSS and accessibility',
+      label: {
+        en: 'The accessibility level the interface must reach:',
+        fr: "Le niveau d'accessibilité que l'interface doit atteindre :",
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'wcag-aa',
+          label: {
+            en: 'WCAG 2.2 AA',
+            fr: 'WCAG 2.2 AA',
+          },
+          lines: [
+            'Meet WCAG 2.2 AA: contrast of 4.5:1 for text and 3:1 for large text and interface elements, targets of at least 24 x 24 px, a `<label>` for every field, an `aria-label` on every icon button, and no state shown by colour alone.',
+            'Everything must be reachable and usable with the keyboard, in a logical Tab order, with a visible focus: never write `outline: none` without a replacement focus style.',
+          ],
+        },
+        {
+          id: 'basics',
+          label: {
+            en: 'The basics: labels, keyboard, visible focus',
+            fr: 'Les bases : labels, clavier, focus visible',
+          },
+          lines: [
+            'Keep the accessibility basics: a label for every field, an accessible name on every icon button, everything reachable with Tab, and never `outline: none` without a replacement focus style.',
+          ],
+        },
+        {
+          id: 'none',
+          noAutomaticSuggestion: true,
+          label: {
+            en: 'No stated goal',
+            fr: 'Aucun objectif fixé',
+          },
+          lines: [
+            'Accessibility has no stated goal here: do not rework markup or add ARIA attributes for it unasked, and never remove the labels, roles or focus styles that exist.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'frontend.css',
+      section: 'HTML, CSS and accessibility',
+      label: {
+        en: 'In its styles, the project:',
+        fr: 'Dans ses styles, le projet :',
+      },
+      pick: 'many',
+      rules: [
+        {
+          id: 'tokens',
+          label: {
+            en: 'Takes colours, spacing and sizes from design tokens',
+            fr: 'Prend couleurs, espacements et tailles dans des design tokens',
+          },
+          lines: [
+            'Take every colour, spacing and font size from the design tokens (CSS variables or the theme configuration); never write a raw hex colour or a one-off pixel value, and add a token when one is missing.',
+          ],
+        },
+        {
+          id: 'flex-grid',
+          label: {
+            en: 'Lays out with flexbox and grid only',
+            fr: 'Met en page avec flexbox et grid uniquement',
+          },
+          lines: [
+            'Lay out with flexbox for one axis and grid for rows and columns together; never floats, tables for layout, or absolute positioning and fixed pixel widths to place page content.',
+          ],
+        },
+        {
+          id: 'mobile-first',
+          label: {
+            en: 'Is written mobile first',
+            fr: "Est écrit d'abord pour mobile",
+          },
+          lines: [
+            'Write styles for the narrow screen first and add wider breakpoints on top with the breakpoints the project defines; check every new screen at phone width.',
+          ],
+        },
+        {
+          id: 'dark-mode',
+          label: {
+            en: 'Has a dark theme',
+            fr: 'A un thème sombre',
+          },
+          lines: [
+            'Every screen has a light and a dark theme: use the theme variables for colours, never a colour that only works on one background, and check both themes after a visual change.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'frontend.browser-support',
+      section: 'Framework and rendering',
+      label: {
+        en: 'The front end supports:',
+        fr: 'Le front prend en charge :',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'evergreen',
+          label: {
+            en: 'Current versions of evergreen browsers',
+            fr: 'Les versions actuelles des navigateurs à mise à jour continue',
+          },
+          lines: [
+            'Target the current versions of evergreen browsers: use modern JavaScript, CSS and Web APIs directly, and add no polyfill or fallback for old browsers.',
+          ],
+        },
+        {
+          id: 'browserslist',
+          label: {
+            en: 'The browsers of the browserslist configuration',
+            fr: 'Les navigateurs de la configuration browserslist',
+          },
+          lines: [
+            'Supported browsers are listed in the browserslist configuration: check that a JavaScript, CSS or Web API feature is available in all of them before using it, and say when it is not.',
+          ],
+        },
+        {
+          id: 'legacy',
+          label: {
+            en: 'Old browsers too',
+            fr: 'Aussi de vieux navigateurs',
+          },
+          lines: [
+            'Old browsers are supported: before using a recent JavaScript, CSS or Web API feature, check its support and add the polyfill or fallback the project already uses for such cases.',
           ],
         },
       ],
@@ -1115,97 +759,190 @@ export const frontendReact: RulePack = {
       ],
     },
     {
-      slot: 'frontend.bundler',
-      section: 'Tooling',
+      slot: 'frontend.web-components',
+      section: 'Framework and rendering',
       label: {
-        en: 'The front end is built with:',
-        fr: 'Le front est construit avec :',
+        en: 'Web Components (custom elements):',
+        fr: 'Les Web Components (custom elements) :',
       },
       pick: 'one',
       rules: [
         {
-          id: 'vite',
+          id: 'not-used',
+          noAutomaticSuggestion: true,
           label: {
-            en: 'Vite',
-            fr: 'Vite',
+            en: 'Are not used',
+            fr: 'Ne sont pas utilisés',
           },
           lines: [
-            'The build is Vite: put build settings in the existing Vite configuration, import assets through the bundler so that their file names are hashed, and never add a second bundler.',
+            'Do not introduce custom elements or Shadow DOM: build interface parts as components of the framework in use.',
           ],
         },
         {
-          id: 'webpack',
+          id: 'consumed',
           label: {
-            en: 'webpack',
-            fr: 'webpack',
+            en: 'Are used, from a library',
+            fr: 'Sont utilisés, depuis une bibliothèque',
           },
           lines: [
-            'The build is webpack: change the existing configuration and its loaders rather than adding a tool beside it, and do not migrate to another bundler unasked.',
+            'The app uses custom elements from a library: pass rich data as properties rather than attributes, listen to their custom events explicitly, and style them only through the parts and CSS variables they expose.',
           ],
         },
         {
-          id: 'framework',
+          id: 'authored',
           label: {
-            en: 'The build of the framework',
-            fr: 'Le build du framework',
+            en: 'Are written here, to share across frameworks',
+            fr: 'Sont écrits ici, pour être partagés entre frameworks',
           },
           lines: [
-            "The framework's own build is used: configure it through the framework's configuration file only, and never add a bundler or a custom build step beside it.",
+            'Shared widgets are written as custom elements: give them a hyphenated prefixed name, keep markup and styles in Shadow DOM, expose attributes, properties, events, slots and CSS variables as the API, and depend on no framework inside.',
           ],
         },
-        {
-          id: 'other',
-          label: {
-            en: 'Something else',
-            fr: 'Autre chose',
-          },
-          input: true,
-          lines: [
-            'The build is {value}: change its existing configuration and never add a second bundler.',
-          ],
-        },
-      ],
-      lines: [
-        'A passing build does not prove the types: the transpiler strips them unchecked, so run the type checker (`tsc --noEmit` or the project script) as well as the build, and check a build-related change in a production build, not only in the dev server.',
       ],
     },
     {
-      slot: 'frontend.lint-format',
-      section: 'Tooling',
+      slot: 'frontend.service-worker',
+      section: 'Framework and rendering',
       label: {
-        en: 'Linting and formatting are done by:',
-        fr: 'Le lint et la mise en forme sont faits par :',
+        en: 'The app registers a service worker:',
+        fr: "L'appli enregistre un service worker :",
       },
       pick: 'one',
       rules: [
         {
-          id: 'eslint-prettier',
+          id: 'none',
+          noAutomaticSuggestion: true,
           label: {
-            en: 'ESLint and Prettier',
-            fr: 'ESLint et Prettier',
+            en: 'No',
+            fr: 'Non',
           },
           lines: [
-            'ESLint reports problems and Prettier formats: run both on the files you change, never format by hand against Prettier, never add a formatting rule to ESLint, and add no other linter or formatter.',
+            'There is no service worker: do not add one, a web app manifest or offline caching unasked.',
           ],
         },
         {
-          id: 'biome',
+          id: 'shell',
           label: {
-            en: 'Biome',
-            fr: 'Biome',
+            en: 'Yes, to install the app and cache its shell',
+            fr: "Oui, pour installer l'appli et mettre sa coquille en cache",
           },
           lines: [
-            'Biome lints and formats: run it on the files you change and fix what it reports; do not add ESLint, Prettier or their configuration files.',
+            'The service worker caches the application shell only: serve hashed assets cache-first and API calls from the network, never cache live data, and keep the update flow so that a new build replaces the old one instead of leaving clients on a stale bundle.',
           ],
         },
         {
-          id: 'eslint',
+          id: 'offline',
           label: {
-            en: 'ESLint alone',
-            fr: 'ESLint seul',
+            en: 'Yes, and the app works offline with its data',
+            fr: "Oui, et l'appli fonctionne hors ligne avec ses données",
           },
           lines: [
-            'ESLint lints and no formatter runs: fix what it reports, follow the formatting of the surrounding code, and do not reformat lines you do not otherwise change.',
+            'The app works offline: read API data network-first with the cache as fallback, never cache-first, show when data is stale or the app is offline, and keep the update flow so that clients never stay on an old bundle.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'frontend.platforms',
+      section: 'Framework and rendering',
+      label: {
+        en: 'Besides the browser, the front-end code also runs in:',
+        fr: 'En plus du navigateur, le code du front tourne aussi dans :',
+      },
+      pick: 'many',
+      rules: [
+        {
+          id: 'mobile-shell',
+          label: {
+            en: 'A mobile shell (Capacitor, Ionic)',
+            fr: 'Une coque mobile (Capacitor, Ionic)',
+          },
+          lines: [
+            "The app also ships in a mobile web view shell: reach device features through the shell's plugins, behind a check that the platform has them, respect safe-area insets, and keep every screen usable by touch.",
+          ],
+        },
+        {
+          id: 'electron',
+          label: {
+            en: 'Electron',
+            fr: 'Electron',
+          },
+          lines: [
+            'The app also ships in Electron: keep Node access out of the renderer (context isolation on, `nodeIntegration` off), go through the preload bridge for anything native, and validate what crosses it.',
+          ],
+        },
+        {
+          id: 'tauri',
+          label: {
+            en: 'Tauri',
+            fr: 'Tauri',
+          },
+          lines: [
+            'The app also ships in Tauri: call native code only through its commands with the narrowest permissions, and avoid web features that the system web views do not all support.',
+          ],
+        },
+        {
+          id: 'react-native',
+          label: {
+            en: 'A React Native app that shares its logic',
+            fr: 'Une appli React Native qui partage sa logique',
+          },
+          lines: [
+            'Logic is shared with a React Native app: keep shared modules free of DOM, `window` and CSS, and put anything that renders in the platform-specific code.',
+          ],
+        },
+        {
+          id: 'browser-only',
+          noAutomaticSuggestion: true,
+          label: {
+            en: 'Nothing else',
+            fr: 'Rien d’autre',
+          },
+          alone: true,
+          lines: [
+            'The code runs in browsers only: do not add a mobile or desktop shell, and do not abstract browser APIs for another platform.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'frontend.runtime-validation',
+      section: 'Data and API',
+      label: {
+        en: 'Data that enters the front end (API responses, forms, URL, storage) is checked at runtime with:',
+        fr: "Les données qui entrent dans le front (réponses d'API, formulaires, URL, stockage) sont vérifiées à l'exécution avec :",
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'zod',
+          label: {
+            en: 'Zod',
+            fr: 'Zod',
+          },
+          lines: [
+            'Validate data that enters the front end (API responses, form values, URL parameters, storage, environment) with a Zod schema at the boundary, and infer the TypeScript type from the schema; never type such data with `as`.',
+          ],
+        },
+        {
+          id: 'valibot',
+          label: {
+            en: 'Valibot',
+            fr: 'Valibot',
+          },
+          lines: [
+            'Validate data that enters the front end (API responses, form values, URL parameters, storage, environment) with a Valibot schema at the boundary, and infer the TypeScript type from the schema; never type such data with `as`.',
+          ],
+        },
+        {
+          id: 'generated',
+          noAutomaticSuggestion: true,
+          label: {
+            en: 'Nothing: types are generated from the API schema',
+            fr: "Rien : les types sont générés depuis le schéma de l'API",
+          },
+          lines: [
+            'API types are generated from the API schema: regenerate them when the API changes, never edit them or redeclare a response type by hand, and do not add a runtime validation library unasked.',
           ],
         },
         {
@@ -1216,7 +953,7 @@ export const frontendReact: RulePack = {
             fr: 'Rien',
           },
           lines: [
-            'No linter or formatter is set up: follow the style of the surrounding code, do not reformat lines you do not otherwise change, and do not add a tool unasked.',
+            'External data is not validated at runtime: do not add a validation library unasked, but narrow by hand where a wrong shape would break the screen, since a type written with `as` proves nothing about the data.',
           ],
         },
         {
@@ -1227,353 +964,31 @@ export const frontendReact: RulePack = {
           },
           input: true,
           lines: [
-            'Lint and format with {value}: run it on the files you change and add no other linter or formatter.',
+            'Validate data that enters the front end with {value} at the boundary; never type such data with `as`.',
           ],
         },
       ],
     },
     {
-      slot: 'frontend.lint-suppressions',
-      section: 'Tooling',
+      slot: 'frontend.request-cancellation',
+      section: 'Data and API',
       label: {
-        en: 'A lint error is fixed, never silenced with a disable comment.',
-        fr: 'Une erreur de lint se corrige, elle ne se fait jamais taire par un commentaire.',
+        en: 'A request whose answer is no longer needed is cancelled.',
+        fr: "Une requête dont la réponse n'est plus utile est annulée.",
       },
       pick: 'one',
       rules: [
         {
           id: 'agree',
           lines: [
-            'Fix the code a lint rule reports: never add a disable or ignore comment, and never turn a rule off or loosen the configuration to make a change pass.',
+            'Pass an `AbortSignal` to every `fetch` started from a component, a hook or a query function, and abort when the component unmounts or its inputs change, so that a late answer never writes stale state.',
           ],
         },
         {
           id: 'disagree',
-          lines: [
-            'A lint rule may be disabled on one line when following it makes the code worse: put the reason in the same comment, and never disable a rule for a whole file or in the configuration.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'frontend.test-runner',
-      section: 'Testing',
-      label: {
-        en: 'Unit and component tests run with:',
-        fr: 'Les tests unitaires et de composants tournent avec :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'vitest',
-          label: {
-            en: 'Vitest',
-            fr: 'Vitest',
-          },
-          lines: [
-            'Tests run with Vitest: write them like the existing ones (same file naming, same imports or globals), mock with `vi`, and never add Jest or its configuration.',
-          ],
-        },
-        {
-          id: 'jest',
-          label: {
-            en: 'Jest',
-            fr: 'Jest',
-          },
-          lines: [
-            'Tests run with Jest: write them like the existing ones, mock with `jest`, and do not migrate to another runner or add one beside it.',
-          ],
-        },
-        {
-          id: 'none',
           noAutomaticSuggestion: true,
-          label: {
-            en: 'No test runner',
-            fr: 'Aucun lanceur de tests',
-          },
           lines: [
-            'No test runner is installed: do not add one unasked; say which logic would deserve a test.',
-          ],
-        },
-        {
-          id: 'other',
-          label: {
-            en: 'Something else',
-            fr: 'Autre chose',
-          },
-          input: true,
-          lines: [
-            'Tests run with {value}: write them like the existing ones and add no other runner.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'frontend.test-style',
-      section: 'Testing',
-      label: {
-        en: 'A test asserts what the user sees, never the implementation.',
-        fr: "Un test vérifie ce que voit l'utilisateur, jamais l'implémentation.",
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'agree',
-          lines: [
-            'Test through what the user sees and does: find elements by role, label or text, drive them with user events, and assert on what is displayed, including the empty, loading and error states; never assert on internal state or on a call to an internal function.',
-          ],
-        },
-        {
-          id: 'disagree',
-          lines: [
-            'A test may check internals (state, calls to collaborators) when the visible result is hard to reach; prefer a test id to a CSS selector or a class name.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'frontend.test-network',
-      section: 'Testing',
-      label: {
-        en: 'In tests, calls to the API are:',
-        fr: "Dans les tests, les appels à l'API sont :",
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'msw',
-          label: {
-            en: 'Intercepted at the network level (MSW)',
-            fr: 'Interceptés au niveau du réseau (MSW)',
-          },
-          lines: [
-            'In tests, intercept network calls with MSW handlers kept with the existing ones; never mock `fetch` or the API client module, and cover the success, refused and server-error answers of a call.',
-          ],
-        },
-        {
-          id: 'module-mocks',
-          label: {
-            en: 'Replaced by a mock of the API client module',
-            fr: "Remplacés par un mock du module client de l'API",
-          },
-          lines: [
-            'In tests, replace the API client module with a mock as the existing tests do, type the mocked answers with the real response types, and cover the success and error answers of a call.',
-          ],
-        },
-        {
-          id: 'real',
-          label: {
-            en: 'Sent to a real test API',
-            fr: 'Envoyés à une vraie API de test',
-          },
-          lines: [
-            'Tests call a real test API: create the data a test needs and clean it up, never depend on data another test left, and never point a test at a shared or production environment.',
-          ],
-        },
-        {
-          id: 'other',
-          label: {
-            en: 'Something else',
-            fr: 'Autre chose',
-          },
-          input: true,
-          lines: [
-            'In tests, handle calls to the API with {value}, as the existing tests do, and cover the success and error answers of a call.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'frontend.e2e-tool',
-      section: 'Testing',
-      label: {
-        en: 'End-to-end tests run with:',
-        fr: 'Les tests de bout en bout tournent avec :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'playwright',
-          label: {
-            en: 'Playwright',
-            fr: 'Playwright',
-          },
-          lines: [
-            'End-to-end tests run with Playwright: locate by role, label or test id, rely on its auto-waiting assertions and never a fixed `waitForTimeout`, give each test its own data, and keep them for the critical journeys only.',
-          ],
-        },
-        {
-          id: 'cypress',
-          label: {
-            en: 'Cypress',
-            fr: 'Cypress',
-          },
-          lines: [
-            'End-to-end tests run with Cypress: select by role, label or a `data-` test attribute, wait on an assertion or an intercepted request and never a fixed `cy.wait(ms)`, give each test its own data, and keep them for the critical journeys only.',
-          ],
-        },
-        {
-          id: 'none',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'There are none',
-            fr: "Il n'y en a pas",
-          },
-          lines: [
-            'There is no end-to-end suite: do not add a browser test tool unasked; cover the behaviour with component tests instead.',
-          ],
-        },
-        {
-          id: 'other',
-          label: {
-            en: 'Something else',
-            fr: 'Autre chose',
-          },
-          input: true,
-          lines: [
-            'End-to-end tests run with {value}: no fixed waits, its own data for each test, and the critical journeys only.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'frontend.raw-html',
-      section: 'Front-end security',
-      label: {
-        en: 'HTML that comes from a user or from the server is rendered:',
-        fr: "Du HTML qui vient d'un utilisateur ou du serveur est affiché :",
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'never',
-          label: {
-            en: 'Never: as text only',
-            fr: 'Jamais : seulement comme du texte',
-          },
-          lines: [
-            'Never use `dangerouslySetInnerHTML`, `innerHTML` or a ref to inject markup: render every user or server value as text and let React escape it.',
-          ],
-        },
-        {
-          id: 'sanitized',
-          label: {
-            en: 'After sanitising it (DOMPurify or equivalent)',
-            fr: "Après l'avoir assaini (DOMPurify ou équivalent)",
-          },
-          lines: [
-            'Raw HTML reaches the page only through the existing sanitising helper (DOMPurify or equivalent), called right where `dangerouslySetInnerHTML` is used; never inject a string that skipped it, and render everything else as text.',
-          ],
-        },
-        {
-          id: 'own-content',
-          label: {
-            en: 'Only when the project produced it itself',
-            fr: "Seulement quand le projet l'a produit lui-même",
-          },
-          lines: [
-            'Raw HTML is injected only when the project itself produced it (compiled content, static templates): never pass a value that a user or an external service can influence to `dangerouslySetInnerHTML` or `innerHTML`.',
-          ],
-        },
-      ],
-      lines: [
-        'Before putting a URL taken from data into `href` or `src`, check that it is relative or starts with `https:`; never let a `javascript:` URL through, and never build code from data with `eval` or `new Function`.',
-      ],
-    },
-    {
-      slot: 'frontend.token-storage',
-      section: 'Front-end security',
-      label: {
-        en: 'The session or access token is kept:',
-        fr: "Le jeton de session ou d'accès est gardé :",
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'httponly-cookie',
-          label: {
-            en: 'In an `HttpOnly` cookie',
-            fr: 'Dans un cookie `HttpOnly`',
-          },
-          lines: [
-            'The session lives in an `HttpOnly` cookie that scripts cannot read: never store a token in `localStorage`, `sessionStorage` or a readable cookie, send requests with credentials, and keep the `SameSite` or anti-CSRF token protection on every state-changing request.',
-          ],
-        },
-        {
-          id: 'memory',
-          label: {
-            en: 'In memory, renewed through an `HttpOnly` refresh cookie',
-            fr: 'En mémoire, renouvelé par un cookie de rafraîchissement `HttpOnly`',
-          },
-          lines: [
-            'The access token lives in memory only and is renewed through the `HttpOnly` refresh cookie: never write it to `localStorage`, `sessionStorage`, a readable cookie or a URL, and expect it to be gone after a reload.',
-          ],
-        },
-        {
-          id: 'web-storage',
-          label: {
-            en: 'In `localStorage` or `sessionStorage`',
-            fr: 'Dans `localStorage` ou `sessionStorage`',
-          },
-          lines: [
-            'The token is kept in web storage today: do not move it unasked, read and write it through the existing helper only, never log it or put it in a URL, and say that any injected script can read it when you touch that code.',
-          ],
-        },
-        {
-          id: 'none',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'Nowhere: the app has no sign-in',
-            fr: "Nulle part : l'appli n'a pas de connexion",
-          },
-          lines: [
-            'The app has no sign-in: do not add authentication, token handling or storage of credentials unasked.',
-          ],
-        },
-      ],
-      lines: [
-        'Hiding a button or a route is not access control, and CORS only restrains browsers: the server must refuse what the user may not do, so never treat a client-side check as the protection.',
-        'Never put a private key or a secret in front-end code or in a bundled environment variable (`VITE_*`, `NEXT_PUBLIC_*`): everything shipped to the browser is public.',
-      ],
-    },
-    {
-      slot: 'frontend.csp',
-      section: 'Front-end security',
-      label: {
-        en: 'A Content-Security-Policy is served:',
-        fr: 'Une Content-Security-Policy est servie :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'strict',
-          label: {
-            en: 'Strict: no inline script, listed sources only',
-            fr: 'Stricte : aucun script en ligne, seulement les sources listées',
-          },
-          lines: [
-            'A strict Content-Security-Policy is served: never add an inline script, an inline event handler, `eval` or a resource from an unlisted origin; when a new source is truly needed, change the policy in the same change and say so.',
-          ],
-        },
-        {
-          id: 'loose',
-          label: {
-            en: 'With exceptions (`unsafe-inline`, wide sources)',
-            fr: 'Avec des exceptions (`unsafe-inline`, sources larges)',
-          },
-          lines: [
-            'The Content-Security-Policy still allows inline code or wide sources: never rely on that allowance in new code (no inline script or handler, no `eval`), and never widen the policy further without asking.',
-          ],
-        },
-        {
-          id: 'none',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'None',
-            fr: 'Aucune',
-          },
-          lines: [
-            'No Content-Security-Policy is served: do not add one unasked, and still write code that would pass a strict one (no inline script, no inline event handler, no `eval`).',
+            'Do not add request cancellation everywhere; at least ignore the answer of a request whose component unmounted or whose inputs changed since it started.',
           ],
         },
       ],
@@ -1781,189 +1196,185 @@ export const frontendReact: RulePack = {
       ],
     },
     {
-      slot: 'frontend.web-components',
-      section: 'Framework and rendering',
+      slot: 'frontend.raw-html',
+      section: 'Front-end security',
       label: {
-        en: 'Web Components (custom elements):',
-        fr: 'Les Web Components (custom elements) :',
+        en: 'HTML that comes from a user or from the server is rendered:',
+        fr: "Du HTML qui vient d'un utilisateur ou du serveur est affiché :",
       },
       pick: 'one',
       rules: [
         {
-          id: 'not-used',
-          noAutomaticSuggestion: true,
+          id: 'never',
           label: {
-            en: 'Are not used',
-            fr: 'Ne sont pas utilisés',
+            en: 'Never: as text only',
+            fr: 'Jamais : seulement comme du texte',
           },
           lines: [
-            'Do not introduce custom elements or Shadow DOM: build interface parts as components of the framework in use.',
+            'Never use `dangerouslySetInnerHTML`, `innerHTML` or a ref to inject markup: render every user or server value as text and let React escape it.',
           ],
         },
         {
-          id: 'consumed',
+          id: 'sanitized',
           label: {
-            en: 'Are used, from a library',
-            fr: 'Sont utilisés, depuis une bibliothèque',
+            en: 'After sanitising it (DOMPurify or equivalent)',
+            fr: "Après l'avoir assaini (DOMPurify ou équivalent)",
           },
           lines: [
-            'The app uses custom elements from a library: pass rich data as properties rather than attributes, listen to their custom events explicitly, and style them only through the parts and CSS variables they expose.',
+            'Raw HTML reaches the page only through the existing sanitising helper (DOMPurify or equivalent), called right where `dangerouslySetInnerHTML` is used; never inject a string that skipped it, and render everything else as text.',
           ],
         },
         {
-          id: 'authored',
+          id: 'own-content',
           label: {
-            en: 'Are written here, to share across frameworks',
-            fr: 'Sont écrits ici, pour être partagés entre frameworks',
+            en: 'Only when the project produced it itself',
+            fr: "Seulement quand le projet l'a produit lui-même",
           },
           lines: [
-            'Shared widgets are written as custom elements: give them a hyphenated prefixed name, keep markup and styles in Shadow DOM, expose attributes, properties, events, slots and CSS variables as the API, and depend on no framework inside.',
+            'Raw HTML is injected only when the project itself produced it (compiled content, static templates): never pass a value that a user or an external service can influence to `dangerouslySetInnerHTML` or `innerHTML`.',
           ],
         },
       ],
+      lines: [
+        'Before putting a URL taken from data into `href` or `src`, check that it is relative or starts with `https:`; never let a `javascript:` URL through, and never build code from data with `eval` or `new Function`.',
+      ],
     },
     {
-      slot: 'frontend.service-worker',
-      section: 'Framework and rendering',
+      slot: 'frontend.token-storage',
+      section: 'Front-end security',
       label: {
-        en: 'The app registers a service worker:',
-        fr: "L'appli enregistre un service worker :",
+        en: 'The session or access token is kept:',
+        fr: "Le jeton de session ou d'accès est gardé :",
       },
       pick: 'one',
       rules: [
+        {
+          id: 'httponly-cookie',
+          label: {
+            en: 'In an `HttpOnly` cookie',
+            fr: 'Dans un cookie `HttpOnly`',
+          },
+          lines: [
+            'The session lives in an `HttpOnly` cookie that scripts cannot read: never store a token in `localStorage`, `sessionStorage` or a readable cookie, send requests with credentials, and keep the `SameSite` or anti-CSRF token protection on every state-changing request.',
+          ],
+        },
+        {
+          id: 'memory',
+          label: {
+            en: 'In memory, renewed through an `HttpOnly` refresh cookie',
+            fr: 'En mémoire, renouvelé par un cookie de rafraîchissement `HttpOnly`',
+          },
+          lines: [
+            'The access token lives in memory only and is renewed through the `HttpOnly` refresh cookie: never write it to `localStorage`, `sessionStorage`, a readable cookie or a URL, and expect it to be gone after a reload.',
+          ],
+        },
+        {
+          id: 'web-storage',
+          label: {
+            en: 'In `localStorage` or `sessionStorage`',
+            fr: 'Dans `localStorage` ou `sessionStorage`',
+          },
+          lines: [
+            'The token is kept in web storage today: do not move it unasked, read and write it through the existing helper only, never log it or put it in a URL, and say that any injected script can read it when you touch that code.',
+          ],
+        },
         {
           id: 'none',
           noAutomaticSuggestion: true,
           label: {
-            en: 'No',
-            fr: 'Non',
+            en: 'Nowhere: the app has no sign-in',
+            fr: "Nulle part : l'appli n'a pas de connexion",
           },
           lines: [
-            'There is no service worker: do not add one, a web app manifest or offline caching unasked.',
-          ],
-        },
-        {
-          id: 'shell',
-          label: {
-            en: 'Yes, to install the app and cache its shell',
-            fr: "Oui, pour installer l'appli et mettre sa coquille en cache",
-          },
-          lines: [
-            'The service worker caches the application shell only: serve hashed assets cache-first and API calls from the network, never cache live data, and keep the update flow so that a new build replaces the old one instead of leaving clients on a stale bundle.',
-          ],
-        },
-        {
-          id: 'offline',
-          label: {
-            en: 'Yes, and the app works offline with its data',
-            fr: "Oui, et l'appli fonctionne hors ligne avec ses données",
-          },
-          lines: [
-            'The app works offline: read API data network-first with the cache as fallback, never cache-first, show when data is stale or the app is offline, and keep the update flow so that clients never stay on an old bundle.',
+            'The app has no sign-in: do not add authentication, token handling or storage of credentials unasked.',
           ],
         },
       ],
-    },
-    {
-      slot: 'frontend.platforms',
-      section: 'Framework and rendering',
-      label: {
-        en: 'Besides the browser, the front-end code also runs in:',
-        fr: 'En plus du navigateur, le code du front tourne aussi dans :',
-      },
-      pick: 'many',
-      rules: [
-        {
-          id: 'mobile-shell',
-          label: {
-            en: 'A mobile shell (Capacitor, Ionic)',
-            fr: 'Une coque mobile (Capacitor, Ionic)',
-          },
-          lines: [
-            "The app also ships in a mobile web view shell: reach device features through the shell's plugins, behind a check that the platform has them, respect safe-area insets, and keep every screen usable by touch.",
-          ],
-        },
-        {
-          id: 'electron',
-          label: {
-            en: 'Electron',
-            fr: 'Electron',
-          },
-          lines: [
-            'The app also ships in Electron: keep Node access out of the renderer (context isolation on, `nodeIntegration` off), go through the preload bridge for anything native, and validate what crosses it.',
-          ],
-        },
-        {
-          id: 'tauri',
-          label: {
-            en: 'Tauri',
-            fr: 'Tauri',
-          },
-          lines: [
-            'The app also ships in Tauri: call native code only through its commands with the narrowest permissions, and avoid web features that the system web views do not all support.',
-          ],
-        },
-        {
-          id: 'react-native',
-          label: {
-            en: 'A React Native app that shares its logic',
-            fr: 'Une appli React Native qui partage sa logique',
-          },
-          lines: [
-            'Logic is shared with a React Native app: keep shared modules free of DOM, `window` and CSS, and put anything that renders in the platform-specific code.',
-          ],
-        },
-        {
-          id: 'browser-only',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'Nothing else',
-            fr: 'Rien d’autre',
-          },
-          alone: true,
-          lines: [
-            'The code runs in browsers only: do not add a mobile or desktop shell, and do not abstract browser APIs for another platform.',
-          ],
-        },
+      lines: [
+        'Hiding a button or a route is not access control, and CORS only restrains browsers: the server must refuse what the user may not do, so never treat a client-side check as the protection.',
+        'Never put a private key or a secret in front-end code or in a bundled environment variable (`VITE_*`, `NEXT_PUBLIC_*`): everything shipped to the browser is public.',
       ],
     },
     {
-      slot: 'frontend.hosting',
-      section: 'Tooling',
+      slot: 'frontend.csp',
+      section: 'Front-end security',
       label: {
-        en: 'The front end is deployed as:',
-        fr: 'Le front est déployé sous forme de :',
+        en: 'A Content-Security-Policy is served:',
+        fr: 'Une Content-Security-Policy est servie :',
       },
       pick: 'one',
       rules: [
         {
-          id: 'static',
+          id: 'strict',
           label: {
-            en: 'Static files on a CDN or a static host',
-            fr: 'Fichiers statiques sur un CDN ou un hébergeur statique',
+            en: 'Strict: no inline script, listed sources only',
+            fr: 'Stricte : aucun script en ligne, seulement les sources listées',
           },
           lines: [
-            "The front end ships as static files: nothing may need a server at runtime, and a client route must survive a reload through the host's rewrite of unknown paths to `index.html`; check that rewrite when routing changes.",
+            'A strict Content-Security-Policy is served: never add an inline script, an inline event handler, `eval` or a resource from an unlisted origin; when a new source is truly needed, change the policy in the same change and say so.',
           ],
         },
         {
-          id: 'platform',
+          id: 'loose',
           label: {
-            en: 'A platform with serverless or edge functions',
-            fr: 'Une plateforme avec fonctions serverless ou edge',
+            en: 'With exceptions (`unsafe-inline`, wide sources)',
+            fr: 'Avec des exceptions (`unsafe-inline`, sources larges)',
           },
           lines: [
-            "The front end is deployed on a platform with serverless or edge functions: keep functions short and stateless, check that an API exists in that runtime before using a Node one, and keep configuration in the platform's environment settings.",
+            'The Content-Security-Policy still allows inline code or wide sources: never rely on that allowance in new code (no inline script or handler, no `eval`), and never widen the policy further without asking.',
           ],
         },
         {
-          id: 'server',
+          id: 'none',
+          noAutomaticSuggestion: true,
           label: {
-            en: 'Our own server or container',
-            fr: 'Notre propre serveur ou conteneur',
+            en: 'None',
+            fr: 'Aucune',
           },
           lines: [
-            "The front end is served by the project's own server or container: change its configuration (rewrites, headers, runtime settings) in the repository, in the same change as the code that needs it.",
+            'No Content-Security-Policy is served: do not add one unasked, and still write code that would pass a strict one (no inline script, no inline event handler, no `eval`).',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'frontend.test-runner',
+      section: 'Testing',
+      label: {
+        en: 'Unit and component tests run with:',
+        fr: 'Les tests unitaires et de composants tournent avec :',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'vitest',
+          label: {
+            en: 'Vitest',
+            fr: 'Vitest',
+          },
+          lines: [
+            'Tests run with Vitest: write them like the existing ones (same file naming, same imports or globals), mock with `vi`, and never add Jest or its configuration.',
+          ],
+        },
+        {
+          id: 'jest',
+          label: {
+            en: 'Jest',
+            fr: 'Jest',
+          },
+          lines: [
+            'Tests run with Jest: write them like the existing ones, mock with `jest`, and do not migrate to another runner or add one beside it.',
+          ],
+        },
+        {
+          id: 'none',
+          noAutomaticSuggestion: true,
+          label: {
+            en: 'No test runner',
+            fr: 'Aucun lanceur de tests',
+          },
+          lines: [
+            'No test runner is installed: do not add one unasked; say which logic would deserve a test.',
           ],
         },
         {
@@ -1974,7 +1385,135 @@ export const frontendReact: RulePack = {
           },
           input: true,
           lines: [
-            'The front end is deployed with {value}: keep to what that host supports and do not add a second deployment target.',
+            'Tests run with {value}: write them like the existing ones and add no other runner.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'frontend.test-style',
+      section: 'Testing',
+      label: {
+        en: 'A test asserts what the user sees, never the implementation.',
+        fr: "Un test vérifie ce que voit l'utilisateur, jamais l'implémentation.",
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'agree',
+          lines: [
+            'Test through what the user sees and does: find elements by role, label or text, drive them with user events, and assert on what is displayed, including the empty, loading and error states; never assert on internal state or on a call to an internal function.',
+          ],
+        },
+        {
+          id: 'disagree',
+          lines: [
+            'A test may check internals (state, calls to collaborators) when the visible result is hard to reach; prefer a test id to a CSS selector or a class name.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'frontend.test-network',
+      section: 'Testing',
+      label: {
+        en: 'In tests, calls to the API are:',
+        fr: "Dans les tests, les appels à l'API sont :",
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'msw',
+          label: {
+            en: 'Intercepted at the network level (MSW)',
+            fr: 'Interceptés au niveau du réseau (MSW)',
+          },
+          lines: [
+            'In tests, intercept network calls with MSW handlers kept with the existing ones; never mock `fetch` or the API client module, and cover the success, refused and server-error answers of a call.',
+          ],
+        },
+        {
+          id: 'module-mocks',
+          label: {
+            en: 'Replaced by a mock of the API client module',
+            fr: "Remplacés par un mock du module client de l'API",
+          },
+          lines: [
+            'In tests, replace the API client module with a mock as the existing tests do, type the mocked answers with the real response types, and cover the success and error answers of a call.',
+          ],
+        },
+        {
+          id: 'real',
+          label: {
+            en: 'Sent to a real test API',
+            fr: 'Envoyés à une vraie API de test',
+          },
+          lines: [
+            'Tests call a real test API: create the data a test needs and clean it up, never depend on data another test left, and never point a test at a shared or production environment.',
+          ],
+        },
+        {
+          id: 'other',
+          label: {
+            en: 'Something else',
+            fr: 'Autre chose',
+          },
+          input: true,
+          lines: [
+            'In tests, handle calls to the API with {value}, as the existing tests do, and cover the success and error answers of a call.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'frontend.e2e-tool',
+      section: 'Testing',
+      label: {
+        en: 'End-to-end tests run with:',
+        fr: 'Les tests de bout en bout tournent avec :',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'playwright',
+          label: {
+            en: 'Playwright',
+            fr: 'Playwright',
+          },
+          lines: [
+            'End-to-end tests run with Playwright: locate by role, label or test id, rely on its auto-waiting assertions and never a fixed `waitForTimeout`, give each test its own data, and keep them for the critical journeys only.',
+          ],
+        },
+        {
+          id: 'cypress',
+          label: {
+            en: 'Cypress',
+            fr: 'Cypress',
+          },
+          lines: [
+            'End-to-end tests run with Cypress: select by role, label or a `data-` test attribute, wait on an assertion or an intercepted request and never a fixed `cy.wait(ms)`, give each test its own data, and keep them for the critical journeys only.',
+          ],
+        },
+        {
+          id: 'none',
+          noAutomaticSuggestion: true,
+          label: {
+            en: 'There are none',
+            fr: "Il n'y en a pas",
+          },
+          lines: [
+            'There is no end-to-end suite: do not add a browser test tool unasked; cover the behaviour with component tests instead.',
+          ],
+        },
+        {
+          id: 'other',
+          label: {
+            en: 'Something else',
+            fr: 'Autre chose',
+          },
+          input: true,
+          lines: [
+            'End-to-end tests run with {value}: no fixed waits, its own data for each test, and the critical journeys only.',
           ],
         },
       ],
@@ -2055,6 +1594,199 @@ export const frontendReact: RulePack = {
           noAutomaticSuggestion: true,
           lines: [
             'Write library and browser API calls from what you know and let the type checker and the tests catch a wrong one; look an API up only when a check fails.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'frontend.bundler',
+      section: 'Tooling',
+      label: {
+        en: 'The front end is built with:',
+        fr: 'Le front est construit avec :',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'vite',
+          label: {
+            en: 'Vite',
+            fr: 'Vite',
+          },
+          lines: [
+            'The build is Vite: put build settings in the existing Vite configuration, import assets through the bundler so that their file names are hashed, and never add a second bundler.',
+          ],
+        },
+        {
+          id: 'webpack',
+          label: {
+            en: 'webpack',
+            fr: 'webpack',
+          },
+          lines: [
+            'The build is webpack: change the existing configuration and its loaders rather than adding a tool beside it, and do not migrate to another bundler unasked.',
+          ],
+        },
+        {
+          id: 'framework',
+          label: {
+            en: 'The build of the framework',
+            fr: 'Le build du framework',
+          },
+          lines: [
+            "The framework's own build is used: configure it through the framework's configuration file only, and never add a bundler or a custom build step beside it.",
+          ],
+        },
+        {
+          id: 'other',
+          label: {
+            en: 'Something else',
+            fr: 'Autre chose',
+          },
+          input: true,
+          lines: [
+            'The build is {value}: change its existing configuration and never add a second bundler.',
+          ],
+        },
+      ],
+      lines: [
+        'A passing build does not prove the types: the transpiler strips them unchecked, so run the type checker (`tsc --noEmit` or the project script) as well as the build, and check a build-related change in a production build, not only in the dev server.',
+      ],
+    },
+    {
+      slot: 'frontend.lint-format',
+      section: 'Tooling',
+      label: {
+        en: 'Linting and formatting are done by:',
+        fr: 'Le lint et la mise en forme sont faits par :',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'eslint-prettier',
+          label: {
+            en: 'ESLint and Prettier',
+            fr: 'ESLint et Prettier',
+          },
+          lines: [
+            'ESLint reports problems and Prettier formats: run both on the files you change, never format by hand against Prettier, never add a formatting rule to ESLint, and add no other linter or formatter.',
+          ],
+        },
+        {
+          id: 'biome',
+          label: {
+            en: 'Biome',
+            fr: 'Biome',
+          },
+          lines: [
+            'Biome lints and formats: run it on the files you change and fix what it reports; do not add ESLint, Prettier or their configuration files.',
+          ],
+        },
+        {
+          id: 'eslint',
+          label: {
+            en: 'ESLint alone',
+            fr: 'ESLint seul',
+          },
+          lines: [
+            'ESLint lints and no formatter runs: fix what it reports, follow the formatting of the surrounding code, and do not reformat lines you do not otherwise change.',
+          ],
+        },
+        {
+          id: 'none',
+          noAutomaticSuggestion: true,
+          label: {
+            en: 'Nothing',
+            fr: 'Rien',
+          },
+          lines: [
+            'No linter or formatter is set up: follow the style of the surrounding code, do not reformat lines you do not otherwise change, and do not add a tool unasked.',
+          ],
+        },
+        {
+          id: 'other',
+          label: {
+            en: 'Something else',
+            fr: 'Autre chose',
+          },
+          input: true,
+          lines: [
+            'Lint and format with {value}: run it on the files you change and add no other linter or formatter.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'frontend.lint-suppressions',
+      section: 'Tooling',
+      label: {
+        en: 'A lint error is fixed, never silenced with a disable comment.',
+        fr: 'Une erreur de lint se corrige, elle ne se fait jamais taire par un commentaire.',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'agree',
+          lines: [
+            'Fix the code a lint rule reports: never add a disable or ignore comment, and never turn a rule off or loosen the configuration to make a change pass.',
+          ],
+        },
+        {
+          id: 'disagree',
+          lines: [
+            'A lint rule may be disabled on one line when following it makes the code worse: put the reason in the same comment, and never disable a rule for a whole file or in the configuration.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'frontend.hosting',
+      section: 'Tooling',
+      label: {
+        en: 'The front end is deployed as:',
+        fr: 'Le front est déployé sous forme de :',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'static',
+          label: {
+            en: 'Static files on a CDN or a static host',
+            fr: 'Fichiers statiques sur un CDN ou un hébergeur statique',
+          },
+          lines: [
+            "The front end ships as static files: nothing may need a server at runtime, and a client route must survive a reload through the host's rewrite of unknown paths to `index.html`; check that rewrite when routing changes.",
+          ],
+        },
+        {
+          id: 'platform',
+          label: {
+            en: 'A platform with serverless or edge functions',
+            fr: 'Une plateforme avec fonctions serverless ou edge',
+          },
+          lines: [
+            "The front end is deployed on a platform with serverless or edge functions: keep functions short and stateless, check that an API exists in that runtime before using a Node one, and keep configuration in the platform's environment settings.",
+          ],
+        },
+        {
+          id: 'server',
+          label: {
+            en: 'Our own server or container',
+            fr: 'Notre propre serveur ou conteneur',
+          },
+          lines: [
+            "The front end is served by the project's own server or container: change its configuration (rewrites, headers, runtime settings) in the repository, in the same change as the code that needs it.",
+          ],
+        },
+        {
+          id: 'other',
+          label: {
+            en: 'Something else',
+            fr: 'Autre chose',
+          },
+          input: true,
+          lines: [
+            'The front end is deployed with {value}: keep to what that host supports and do not add a second deployment target.',
           ],
         },
       ],
