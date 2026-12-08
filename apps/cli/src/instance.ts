@@ -1,6 +1,8 @@
 import type { FetchLike } from './api.ts'
+import { browserLogin } from './browser-login.ts'
 import { CliError, ExitCode } from './errors.ts'
 import type { Io } from './io.ts'
+import { type CommandRunner, runCommand } from './run-command.ts'
 import {
   API_URL_ENV,
   assertApiKey,
@@ -72,8 +74,16 @@ export async function listProjects(connection: Connection): Promise<ProjectSumma
 export type LoginOptions = {
   io: Io
   apiUrl?: string
+  /** Take a key made by hand instead of approving the login in the browser. */
+  withToken?: boolean
   env?: NodeJS.ProcessEnv
   fetch?: FetchLike
+  /** Opens the browser (swapped in tests). */
+  run?: CommandRunner
+  /** Waits between two polls of the browser login (swapped in tests). */
+  wait?: (ms: number) => Promise<unknown>
+  /** The machine's name the page shows (`os.hostname()`). */
+  client?: string
 }
 
 /** The instance to log in to: the flag, the environment, else asked (the default proposed). */
@@ -92,9 +102,21 @@ async function loginUrl(options: LoginOptions, env: NodeJS.ProcessEnv): Promise<
   return normalizeApiUrl(answer.trim())
 }
 
+/** A key made by hand in the app: typed hidden in a terminal, else read on standard input. */
+async function pastedKey(io: Io): Promise<string> {
+  io.log(
+    'Create a key in the app, under Settings, API keys (read is enough; write for "map push").',
+  )
+  const raw = io.interactive ? await io.secret('API key (clu_…)') : await io.readStdin()
+  const apiKey = raw.trim()
+  if (!apiKey) throw new CliError('No key read.')
+  return apiKey
+}
+
 /**
- * `login`: asks for the instance and a key (hidden, or read on standard input), checks that the
- * key opens that instance, and stores it for that instance only, which becomes the default.
+ * `login`: asks for the instance, gets a key through the browser (in a terminal, unless
+ * `withToken`), else takes one typed hidden or read on standard input, checks that the key opens
+ * that instance, and stores it for that instance only, which becomes the default.
  * Returns the connection, for `init` to go on with.
  */
 export async function login(options: LoginOptions): Promise<Connection> {
@@ -104,12 +126,19 @@ export async function login(options: LoginOptions): Promise<Connection> {
   if (!isSecureUrl(apiUrl)) {
     io.warn(`Warning: ${apiUrl} is not HTTPS, the key would travel in clear.`)
   }
-  io.log(
-    'Create a key in the app, under Settings, API keys (read is enough; write for "map push").',
-  )
-  const raw = io.interactive ? await io.secret('API key (clu_…)') : await io.readStdin()
-  const apiKey = raw.trim()
-  if (!apiKey) throw new CliError('No key read.')
+  let apiKey: string | null = null
+  if (io.interactive && !options.withToken) {
+    apiKey = await browserLogin({
+      apiUrl,
+      io,
+      run: options.run ?? runCommand,
+      ...(options.fetch && { fetch: options.fetch }),
+      ...(options.wait && { wait: options.wait }),
+      ...(options.client && { client: options.client }),
+    })
+    if (!apiKey) io.log(`${apiUrl} offers no browser login yet: paste a key instead.`)
+  }
+  apiKey ??= await pastedKey(io)
   assertApiKey(apiKey)
 
   const connection = { apiUrl, apiKey, ...(options.fetch && { fetch: options.fetch }) }

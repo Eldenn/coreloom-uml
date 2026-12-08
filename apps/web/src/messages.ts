@@ -1113,6 +1113,30 @@ export const en = {
     callbackEmpty: 'GitHub sent nothing back. Start again from the Code tab of a project.',
     backToProjects: 'Back to projects',
   },
+  cliLogin: {
+    title: 'Connect the command line',
+    description: (client: string) =>
+      `"coreloom-uml login", run on ${client}, asks for a key to your account.`,
+    codeLabel: 'Code',
+    check:
+      'Approve only if your terminal shows this very code and you just ran the command yourself.',
+    write: 'Also allow writing',
+    writeHint:
+      'For "map push" and "check --push". Reading is enough to install conventions and skills.',
+    approve: 'Approve',
+    deny: 'Deny',
+    answerFailed: 'The answer could not be sent.',
+    loading: 'Loading the login…',
+    unknown: 'No login waiting',
+    unknownText:
+      'This code is unknown, already answered or expired (after 10 minutes). Run "coreloom-uml login" again.',
+    back: 'Back to projects',
+    approved: 'Command line connected',
+    approvedText:
+      'The terminal gets its key now: you can close this page. The key is listed with your API keys in Settings, where you can revoke it.',
+    denied: 'Login denied',
+    deniedText: 'No key was made. The terminal says so.',
+  },
   githubApp: {
     title: 'GitHub App',
     description:
@@ -3606,6 +3630,30 @@ export const fr: Messages = {
     callbackFailed: 'GitHub n’a pas pu être connecté',
     callbackEmpty: 'GitHub n’a rien renvoyé. Recommencez depuis l’onglet Code d’un projet.',
     backToProjects: 'Retour aux projets',
+  },
+  cliLogin: {
+    title: 'Connecter la ligne de commande',
+    description: (client: string) =>
+      `« coreloom-uml login », lancé sur ${client}, demande une clé de votre compte.`,
+    codeLabel: 'Code',
+    check:
+      'N’approuvez que si votre terminal affiche exactement ce code et que vous venez de lancer la commande vous-même.',
+    write: 'Autoriser aussi l’écriture',
+    writeHint:
+      'Pour « map push » et « check --push ». La lecture suffit pour installer conventions et skills.',
+    approve: 'Approuver',
+    deny: 'Refuser',
+    answerFailed: 'La réponse n’a pas pu être envoyée.',
+    loading: 'Chargement de la connexion…',
+    unknown: 'Aucune connexion en attente',
+    unknownText:
+      'Ce code est inconnu, déjà traité ou expiré (après 10 minutes). Relancez « coreloom-uml login ».',
+    back: 'Retour aux projets',
+    approved: 'Ligne de commande connectée',
+    approvedText:
+      'Le terminal reçoit sa clé : vous pouvez fermer cette page. La clé figure parmi vos clés d’API dans les Réglages, où vous pouvez la révoquer.',
+    denied: 'Connexion refusée',
+    deniedText: 'Aucune clé n’a été créée. Le terminal l’indique.',
   },
   githubApp: {
     title: 'Application GitHub',

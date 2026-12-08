@@ -38,7 +38,7 @@ const loginCommand = defineCommand({
   meta: {
     name: 'login',
     description:
-      'Connect to a Coreloom UML instance: its key is checked, stored for it only, and it becomes the default',
+      'Connect to a Coreloom UML instance: approve in the browser, and its key is stored for it only; it becomes the default',
   },
   args: {
     'api-url': {
@@ -46,12 +46,18 @@ const loginCommand = defineCommand({
       description: `The instance's API URL (or ${API_URL_ENV}; asked when left out)`,
       valueHint: 'url',
     },
+    'with-token': {
+      type: 'boolean',
+      description:
+        'Paste a key made in the app (Settings, API keys) instead of the browser; read on standard input outside a terminal',
+    },
   },
   run: ({ args }) =>
     run(async () => {
       await login({
         io: terminalIo(),
         ...(args['api-url'] ? { apiUrl: args['api-url'] } : {}),
+        ...(args['with-token'] ? { withToken: true } : {}),
       })
       console.log('Next: in a repository, run "coreloom-uml init".')
       return ExitCode.Ok

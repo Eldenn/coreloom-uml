@@ -4,6 +4,7 @@ import {
   agentToolValuesThrottle,
   apiTokenThrottle,
   authThrottle,
+  cliLoginThrottle,
   llmThrottle,
   terminalThrottle,
 } from '#start/limiter'
@@ -76,6 +77,32 @@ router
   .prefix('/auth')
   .as('auth')
   .use(authThrottle)
+
+/*
+|--------------------------------------------------------------------------
+| The CLI's browser login (`app/cli-logins`)
+|--------------------------------------------------------------------------
+|
+| The CLI starts a login and collects its key with no key of its own; the owner
+| answers it from the web page, with the session only.
+*/
+const cliLoginsController = () => import('#app/cli-logins/controllers/cli-logins-controller')
+router
+  .group(() => {
+    router.post('/', [cliLoginsController, 'start']).as('start')
+    router.post('/collect', [cliLoginsController, 'collect']).as('collect')
+  })
+  .prefix('/cli/logins')
+  .as('cli_logins')
+  .use(cliLoginThrottle)
+router
+  .group(() => {
+    router.get('/:userCode', [cliLoginsController, 'show']).as('show')
+    router.put('/:userCode', [cliLoginsController, 'answer']).as('answer')
+  })
+  .prefix('/cli/logins')
+  .as('cli_logins')
+  .use([middleware.auth(), authThrottle])
 
 /*
 |--------------------------------------------------------------------------
