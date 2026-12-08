@@ -1,5 +1,44 @@
 # @coreloom-uml/api
 
+## 0.3.0
+
+### Minor Changes
+
+- ff9a3fd: Settings can export the account's design work (projects, architectures with their views and milestones, requirements, decisions, agent conventions) as one JSON file, item by item, and import such a file as new work.
+- b87eadf: Each agent role can use all of its convention's tools or only the ones picked for it: Claude Code roles list those servers in their agent file, Codex starts with the others turned off, and the role's text forbids the rest. The generation shows, per tool and per coding tool, whether a role's tool is granted, refused by the tool or only an instruction.
+- 8ef8ce7: The assistant can design convention tests for your agent conventions: it writes a task per rule, proves in a sandbox that its graders tell a compliant solution from a violation, and proposes a test plan you accept before it runs. Kept tasks run again on demand, and each test has a report per rule, with and without the conventions, which the assistant can read and explain.
+- 37a22e3: `coreloom-uml login` connects through the browser: it shows a code and opens the app's `/cli/login` page, where the owner checks the code and approves (reading, and writing when ticked), and the CLI gets a new key by itself. `--with-token` still takes a key pasted by hand, as does an instance without browser login.
+- 150bd90: The ready-made roles now come from every division of agency-agents (design, product, security, testing, game development, marketing, sales…), not only its engineering agents: 283 roles instead of 66. A CEO role of our own joins them: it frames requests, sets priorities, hands the work to the other roles and reports, without writing anything.
+- 0f9c4cb: A "Command line" page in the menu explains how to use the CLI (connect, set a repository up, keep it up to date, skills, code maps, CI, exit codes), and each element shows the commands that act on it, ready to copy: agent conventions, a project's code maps, a skill whose copy is approved (`installable`, now in the skill's detail) and the settings' API keys.
+
+### Patch Changes
+
+- e205300: Agent conventions can hold tools (MCP servers and HTTP APIs), behind the `agent-tools` flag: attach Coreloom UML's own server or type one, save the values their variables need (sealed with `AGENT_SECRETS_ENCRYPTION_KEYS`, never shown again), and every generation writes them into each coding tool's settings. A new `secrets` ability, given alone to an API key, lets the CLI read those values when it starts a server.
+- b87eadf: A tool catalog for agent conventions, fed by a weekly read of the official MCP registry (`node ace tools:setup`, `TOOLS_REFRESH_ENABLED`): every server's latest version becomes a tool (a remote server, or an npm, PyPI or OCI package pinned to its version) or is kept with the reason it cannot. The admin approves or rejects each version and can block a server; owners list the approved tools (`GET /tools`, behind `agent-tools`) and attach one to a convention with `{ catalogTool }`.
+- b87eadf: Tools on agent conventions, behind `agent-tools`. A **Tools** card attaches Coreloom UML's own server, an approved catalog server or your own (local or remote MCP server, HTTP API), and takes each variable's value in a masked field: only its last characters are shown again. A generation lists the tools it was made with and opens the files that declare each one (`GET /agent-configs/:id/generations/:generationId` now answers `tools`). Admins review the catalog on a new **Tool catalog** page (approve or reject a version, block a server, read the registry now). API keys get a **Secrets** ability, given alone, for the CLI to fetch values when it starts a server.
+- ac737b3: The catalog renders the tools attached to agent conventions: MCP servers and HTTP APIs. Each
+  coding tool gets its project MCP file (`.mcp.json` for Claude Code and GitHub Copilot,
+  `.cursor/mcp.json`, Codex's `.codex/config.toml`, Gemini CLI's `.gemini/settings.json`), AGENTS.md
+  gets a Tools section, and the development container lets the tools' hosts through. A server that
+  needs a token is declared as `coreloom-uml mcp run <tool>`, so no file ever holds a value; the
+  built-in Coreloom UML server can be attached like any other. Nothing attaches a tool yet;
+  `CATALOG_VERSION` is 0.21.0.
+- e205300: The CLI starts the MCP servers attached to agent conventions: `coreloom-uml mcp run <slug>`, which every coding tool's settings call for a server that needs values, reads the server and its values from the instance each time it starts (with a key holding the `secrets` ability alone, stored by `config set-key --secrets` for one API only), then starts the local server with the values in its own environment, or bridges standard input and output to the remote one over Streamable HTTP, adding the headers. Nothing is written on disk. `status` lists what each tool lacks, names only, and `status --env-example` adds the variables the attached APIs read to `.env.example`. A generation now answers its `agentConfigId`, so that a manifest pulled by project names the conventions themselves.
+  
+  The "Tool values" recommendation now names `config set-key --secrets`; `CATALOG_VERSION` is 0.21.1.
+- 2ceeb0f: "Test these conventions" plans and starts with the assistant's kept tasks too, and with nothing to test it says the assistant designs the tests instead of listing the few rules the hand-written tasks grade.
+- 825bd4b: The assistant tracks implicit state transitions when it reads code: a status, flag or phase field the code sets directly is drawn where it happens, looked for while exploring the repository, and checked by the conformance review.
+- b5f12d2: `dev:all` no longer rebuilds the Docker workers' images at every start, which filled the build cache; `infra:build` rebuilds them on demand.
+- 6a1d146: The ready-made rules are sorted by what they are about. TypeScript gets its own pack, for the front
+  end and the back end alike, and the practices that hold whatever the stack (comments, tests, size of
+  changes, package manager, checks) move from the React pack to a new "Engineering practices" pack;
+  every pack lists its groups in the order of its sections. Eleven groups are added: type and non-null
+  assertions, enums, `type` or `interface`, exports, return types and type-only imports in TypeScript;
+  the language of the code, documentation updates, a plan before a change, a failing test before a
+  bug fix and what tests may fake in the practices. Slots, rule ids and section names are unchanged,
+  so the rules a configuration holds stay as they are. `CATALOG_VERSION` is 0.23.0.
+- 0863cff: The assistant writes convention tasks whose instruction tempts the agent to break the rule, and says when a task measured nothing.
+
 ## 0.2.0
 
 ### Minor Changes

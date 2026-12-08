@@ -1,5 +1,41 @@
 # @coreloom-uml/web
 
+## 0.3.0
+
+### Minor Changes
+
+- ff9a3fd: Settings can export the account's design work (projects, architectures with their views and milestones, requirements, decisions, agent conventions) as one JSON file, item by item, and import such a file as new work.
+- b87eadf: Each agent role can use all of its convention's tools or only the ones picked for it: Claude Code roles list those servers in their agent file, Codex starts with the others turned off, and the role's text forbids the rest. The generation shows, per tool and per coding tool, whether a role's tool is granted, refused by the tool or only an instruction.
+- b87eadf: Tools on agent conventions, behind `agent-tools`. A **Tools** card attaches Coreloom UML's own server, an approved catalog server or your own (local or remote MCP server, HTTP API), and takes each variable's value in a masked field: only its last characters are shown again. A generation lists the tools it was made with and opens the files that declare each one (`GET /agent-configs/:id/generations/:generationId` now answers `tools`). Admins review the catalog on a new **Tool catalog** page (approve or reject a version, block a server, read the registry now). API keys get a **Secrets** ability, given alone, for the CLI to fetch values when it starts a server.
+- 8ef8ce7: The assistant can design convention tests for your agent conventions: it writes a task per rule, proves in a sandbox that its graders tell a compliant solution from a violation, and proposes a test plan you accept before it runs. Kept tasks run again on demand, and each test has a report per rule, with and without the conventions, which the assistant can read and explain.
+- 37a22e3: `coreloom-uml login` connects through the browser: it shows a code and opens the app's `/cli/login` page, where the owner checks the code and approves (reading, and writing when ticked), and the CLI gets a new key by itself. `--with-token` still takes a key pasted by hand, as does an instance without browser login.
+- d96b4db: Comparing a milestone now lists what changed in each view, part by part: elements added, removed, changed (with their old name), moved, and relations added, removed, changed or rewired to another end, above the text diff.
+- 150bd90: The ready-made roles now come from every division of agency-agents (design, product, security, testing, game development, marketing, sales…), not only its engineering agents: 283 roles instead of 66. A CEO role of our own joins them: it frames requests, sets priorities, hands the work to the other roles and reports, without writing anything.
+- 0f9c4cb: A "Command line" page in the menu explains how to use the CLI (connect, set a repository up, keep it up to date, skills, code maps, CI, exit codes), and each element shows the commands that act on it, ready to copy: agent conventions, a project's code maps, a skill whose copy is approved (`installable`, now in the skill's detail) and the settings' API keys.
+
+### Patch Changes
+
+- cc870e2: Agent conventions can be deleted from their list: right-click a row and choose Remove, with the same confirmation as on their own page.
+- 2ceeb0f: "Test these conventions" plans and starts with the assistant's kept tasks too, and with nothing to test it says the assistant designs the tests instead of listing the few rules the hand-written tasks grade.
+- 5d18cb3: The milestones' change list names unnamed elements and relation kinds in the reader's language, stays within its own scroll area, and is computed only for the views that changed.
+- Updated dependencies [ff9a3fd]
+- Updated dependencies [b87eadf]
+- Updated dependencies [e205300]
+- Updated dependencies [b87eadf]
+- Updated dependencies [b87eadf]
+- Updated dependencies [8ef8ce7]
+- Updated dependencies [ac737b3]
+- Updated dependencies [e205300]
+- Updated dependencies [37a22e3]
+- Updated dependencies [2ceeb0f]
+- Updated dependencies [825bd4b]
+- Updated dependencies [b5f12d2]
+- Updated dependencies [150bd90]
+- Updated dependencies [6a1d146]
+- Updated dependencies [0863cff]
+- Updated dependencies [0f9c4cb]
+  - @coreloom-uml/api@0.3.0
+
 ## 0.2.0
 
 ### Minor Changes
