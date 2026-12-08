@@ -14,9 +14,12 @@ name: Changesets
 #   "Version Packages" PR itself gets merged — run scripts/tag-release.mjs
 #   instead: tag the commit vX.Y.Z and push the tag. That tag push is what
 #   triggers release.yml (CI + GitHub Release) and, from there,
-#   deploy-production.yml. Then `@coreloom-uml/cli` (the only public
-#   package, versioned on its own) is published if its version is not on npm
-#   yet, through npm's trusted publishing: GitHub's OIDC token, no npm token
+#   deploy-production.yml.
+# - Either way, `@coreloom-uml/cli` (the only public package, versioned on its
+#   own) is published when the version in apps/cli/package.json is not on npm
+#   yet: that version only changes when a "Version Packages" PR is merged, and
+#   a publish that failed is retried by the next push or a re-run. It goes
+#   through npm's trusted publishing: GitHub's OIDC token, no npm token
 #   stored anywhere. npmjs.com names this file as the package's trusted
 #   publisher (package Settings, Trusted publishing); renaming it, or moving
 #   the publish to another workflow, breaks the publish until that is changed.
@@ -78,7 +81,6 @@ jobs:
       # pnpm pack writes the workspace: versions as real ones; npm publish (11.5.1 or later, Node 26
       # brings it) exchanges the OIDC token for a short-lived one and adds provenance by itself.
       - name: Publish the CLI to npm
-        if: steps.changesets.outputs.hasChangesets == 'false'
         working-directory: apps/cli
         run: |
           version="$(node -p "require('./package.json').version")"
