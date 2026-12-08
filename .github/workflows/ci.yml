@@ -94,6 +94,17 @@ jobs:
 
       - run: pnpm build
 
+      # What npm would publish, installed alone outside the workspace: a bundled import that the
+      # package does not hold, or a missing bin, fails here instead of on the users' machines.
+      - name: Run the CLI from its npm package
+        run: |
+          pack="$(mktemp -d)"
+          (cd apps/cli && npm pack --pack-destination "$pack")
+          cd "$(mktemp -d)"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund "$pack"/coreloom-uml-cli-*.tgz
+          npx --no-install coreloom-uml --help
+
       - name: Validate production compose file
         # The file refuses to load without E2B_API_KEY: a placeholder is enough to check it.
         env:

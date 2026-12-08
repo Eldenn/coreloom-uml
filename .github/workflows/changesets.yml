@@ -14,10 +14,12 @@ name: Changesets
 #   "Version Packages" PR itself gets merged — run scripts/tag-release.mjs
 #   instead: tag the commit vX.Y.Z and push the tag. That tag push is what
 #   triggers release.yml (CI + GitHub Release) and, from there,
-#   deploy-production.yml. Then, when the repository secret NPM_TOKEN is
-#   set, `pnpm changeset publish` publishes `@coreloom-uml/cli` (the only
-#   public package, versioned on its own) if its version is not on npm yet;
-#   without the secret that step is skipped.
+#   deploy-production.yml. Then `@coreloom-uml/cli` (the only public
+#   package, versioned on its own) is published if its version is not on npm
+#   yet, through npm's trusted publishing: GitHub's OIDC token, no npm token
+#   stored anywhere. npmjs.com names this file as the package's trusted
+#   publisher (package Settings, Trusted publishing); renaming it, or moving
+#   the publish to another workflow, breaks the publish until that is changed.
 #
 # Staging (deploy-staging.yml) redeploys on every push to `main` regardless
 # of any of this — it is not gated behind changesets or releases.
@@ -44,6 +46,8 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      # npm's trusted publishing: the OIDC token the CLI is published with.
+      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -71,20 +75,17 @@ jobs:
           commit-message: 'chore: version packages'
           pr-title: 'chore: version packages'
 
-      - name: Check for an npm token
-        id: npm
-        if: steps.changesets.outputs.hasChangesets == 'false'
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: echo "enabled=$([ -n "${NPM_TOKEN}" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-
-      # Publishes every public package whose version is not on npm yet: only the CLI. A no-op on
-      # later pushes, and skipped entirely until NPM_TOKEN exists.
+      # pnpm pack writes the workspace: versions as real ones; npm publish (11.5.1 or later, Node 26
+      # brings it) exchanges the OIDC token for a short-lived one and adds provenance by itself.
       - name: Publish the CLI to npm
-        if: steps.npm.outputs.enabled == 'true'
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        if: steps.changesets.outputs.hasChangesets == 'false'
+        working-directory: apps/cli
         run: |
-          pnpm --filter @coreloom-uml/cli build
-          echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > "${HOME}/.npmrc"
-          pnpm changeset publish --no-git-tag
+          version="$(node -p "require('./package.json').version")"
+          if npm view "@coreloom-uml/cli@${version}" version > /dev/null 2>&1; then
+            echo "@coreloom-uml/cli@${version} is already on npm."
+            exit 0
+          fi
+          pnpm build
+          pnpm pack --pack-destination "${RUNNER_TEMP}"
+          npm publish "${RUNNER_TEMP}/coreloom-uml-cli-${version}.tgz" --access public

@@ -16,7 +16,10 @@ group), the bump type (patch/minor/major), and a one- or two-line summary.
 A change to the CLI picks `@coreloom-uml/cli`: it is the only package
 published to npm and versions on its own (outside the `fixed` group), with its
 own `apps/cli/CHANGELOG.md`; `changesets.yml` publishes it once the "Version
-Packages" PR is merged, when the `NPM_TOKEN` secret exists.
+Packages" PR is merged, through npm's trusted publishing (no npm token: npmjs.com
+names `changesets.yml` as the package's trusted publisher), and skips a version
+already on npm, so a publish that failed is retried by re-running that job. CI
+installs the package npm would publish, outside the workspace, and runs it, so a package that would not start is caught before it ships.
 
 This writes a random-named `.md` file under `.changeset/` — commit it as part
 of the PR. `.github/workflows/require-changeset.yml` fails CI on pull
