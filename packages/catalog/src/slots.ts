@@ -284,6 +284,17 @@ export const SLOTS = {
   'perf.memoization': 'When React memoization is written',
   'perf.long-lists': 'How long lists and tables are rendered',
   'perf.state-placement': 'How close state lives to the components that use it',
+  'typescript.assertions': 'Type assertions and non-null assertions',
+  'typescript.enums': 'Enums or unions of literals',
+  'typescript.type-or-interface': '`type` or `interface` for object shapes',
+  'typescript.exports': 'Named or default exports',
+  'typescript.return-types': 'Return types of exported functions',
+  'typescript.type-imports': 'Type-only imports',
+  'style.code-language': 'Language of identifiers, comments and messages',
+  'style.docs-updates': 'Documentation kept in step with the code',
+  'workflow.planning': 'Plan written before a change',
+  'testing.bug-fixes': 'A failing test before a bug fix',
+  'testing.mocks': 'What tests may replace with a fake',
 } as const satisfies Record<string, string>
 
 export type Slot = keyof typeof SLOTS

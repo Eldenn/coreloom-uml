@@ -45,7 +45,7 @@ function match(
   targets: Skill['targets'] = ['claude-code'],
   diagramKinds: string[] = [],
 ) {
-  return matchSkills({ packs: [frontendReact], ready: ready(held), targets, diagramKinds }, skills)
+  return matchSkills({ packs: RULE_PACKS, ready: ready(held), targets, diagramKinds }, skills)
 }
 
 const strictTyping = skill('strict-typing')
@@ -72,7 +72,7 @@ describe('matchSkills', () => {
     const result = match({ 'typescript.any': 'disagree' }, [strictTyping])
     expect(result.compatible).toEqual([])
     expect(result.conflicting).toHaveLength(1)
-    const group = findRuleGroup([frontendReact], 'typescript.any')
+    const group = findRuleGroup(RULE_PACKS, 'typescript.any')
     const [agree, disagree] = (group?.rules ?? []).map((rule) => rule.lines[0])
     expect(result.conflicting[0]?.reasons).toEqual([
       {
@@ -275,7 +275,7 @@ describe('matchSkills', () => {
     expect(JSON.stringify(match(held, [strictTyping, e2e]))).toBe(JSON.stringify(first))
     const reversed = matchSkills(
       {
-        packs: [frontendReact],
+        packs: RULE_PACKS,
         ready: ready(held).reverse(),
         targets: ['claude-code'],
         diagramKinds: [],
@@ -328,7 +328,7 @@ describe('matchSkills with computed affinities', () => {
   function matchComputed(held: Held, skills: Skill[], affinities: ComputedAffinities) {
     return matchSkills(
       {
-        packs: [frontendReact],
+        packs: RULE_PACKS,
         ready: ready(held),
         targets: ['claude-code'],
         diagramKinds: [],

@@ -219,30 +219,6 @@ export const systemDesign: RulePack = {
       ],
     },
     {
-      slot: 'system.latency-percentiles',
-      section: 'Reliability and performance',
-      label: {
-        en: 'Latency is read as percentiles (p50, p95, p99), never as an average alone.',
-        fr: 'La latence se lit en centiles (p50, p95, p99), jamais en moyenne seule.',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'agree',
-          lines: [
-            'Quote latency as p50, p95 and p99 under a stated load, never as an average alone, and record durations in histograms so percentiles can be computed.',
-          ],
-        },
-        {
-          id: 'disagree',
-          noAutomaticSuggestion: true,
-          lines: [
-            'An average response time is enough to judge performance here; do not add percentile instrumentation unless asked.',
-          ],
-        },
-      ],
-    },
-    {
       slot: 'system.consistency',
       section: 'Scaling and availability',
       label: {
@@ -321,29 +297,6 @@ export const systemDesign: RulePack = {
           },
           lines: [
             'There is no automatic fail-over: do not add replication or clustering unless asked, and say so when a change adds a new single point of failure or a step to a manual restore.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'system.synchronous-chains',
-      section: 'Services and communication',
-      label: {
-        en: 'A request never waits on a chain of synchronous calls to other services.',
-        fr: "Une requête n'attend jamais une chaîne d'appels synchrones à d'autres services.",
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'agree',
-          lines: [
-            'Do not add a synchronous call to another service on a request path when an event or a queued job can do the work: dependencies in series multiply availability (five at 99.9% give about 99.5%) and add up their latency.',
-          ],
-        },
-        {
-          id: 'disagree',
-          lines: [
-            'Synchronous calls between services are accepted; give each one a timeout and handle its failure explicitly instead of letting the request hang.',
           ],
         },
       ],
@@ -459,6 +412,29 @@ export const systemDesign: RulePack = {
       ],
     },
     {
+      slot: 'system.synchronous-chains',
+      section: 'Services and communication',
+      label: {
+        en: 'A request never waits on a chain of synchronous calls to other services.',
+        fr: "Une requête n'attend jamais une chaîne d'appels synchrones à d'autres services.",
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'agree',
+          lines: [
+            'Do not add a synchronous call to another service on a request path when an event or a queued job can do the work: dependencies in series multiply availability (five at 99.9% give about 99.5%) and add up their latency.',
+          ],
+        },
+        {
+          id: 'disagree',
+          lines: [
+            'Synchronous calls between services are accepted; give each one a timeout and handle its failure explicitly instead of letting the request hang.',
+          ],
+        },
+      ],
+    },
+    {
       slot: 'system.service-decomposition',
       section: 'Services and communication',
       label: {
@@ -548,6 +524,293 @@ export const systemDesign: RulePack = {
           },
           lines: [
             'There is a single service: do not add service discovery, a registry or a service mesh unless asked.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'system.service-protocol',
+      section: 'Services and communication',
+      label: {
+        en: 'Between internal services, calls use:',
+        fr: 'Entre services internes, les appels utilisent :',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'rest',
+          label: {
+            en: 'REST over HTTP',
+            fr: 'REST sur HTTP',
+          },
+          lines: [
+            'Internal services call each other with REST over HTTP: reuse the shared HTTP client with keep-alive and a timeout, follow the existing contract, and do not add gRPC or GraphQL between services.',
+          ],
+        },
+        {
+          id: 'grpc',
+          label: {
+            en: 'gRPC',
+            fr: 'gRPC',
+          },
+          lines: [
+            'Internal services call each other with gRPC: change the `.proto` contract first, only by adding fields and never by reusing a field number, regenerate the stubs, and set a deadline on every call; do not add REST calls between services.',
+          ],
+        },
+        {
+          id: 'graphql',
+          label: {
+            en: 'GraphQL',
+            fr: 'GraphQL',
+          },
+          lines: [
+            'Internal services are reached through GraphQL: extend the existing schema, batch nested lookups to avoid one query per item, and keep the depth and cost limits on queries; do not add another protocol between services.',
+          ],
+        },
+        {
+          id: 'messages',
+          label: {
+            en: 'Messages only, no direct call',
+            fr: 'Des messages uniquement, aucun appel direct',
+          },
+          lines: [
+            'Services exchange messages only: never add a direct synchronous call from one service to another; publish an event or send a command on the existing broker.',
+          ],
+        },
+        {
+          id: 'not-applicable',
+          noAutomaticSuggestion: true,
+          label: {
+            en: 'There is only one service',
+            fr: "Il n'y a qu'un seul service",
+          },
+          lines: [
+            'There is a single service: do not add an internal RPC layer or a message broker to split it unless asked.',
+          ],
+        },
+        {
+          id: 'other',
+          label: {
+            en: 'Something else',
+            fr: 'Autre chose',
+          },
+          input: true,
+          lines: [
+            'Internal services talk with {value}; use it for every call between services and do not introduce another protocol.',
+          ],
+        },
+      ],
+      lines: [
+        'Keep one protocol per boundary (public API, internal calls, real-time updates); do not mix a second one into a boundary that already has its own.',
+      ],
+    },
+    {
+      slot: 'system.realtime-push',
+      section: 'Services and communication',
+      label: {
+        en: 'Clients learn about a change on the server through:',
+        fr: 'Les clients apprennent un changement côté serveur par :',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'sse',
+          label: {
+            en: 'Server-Sent Events',
+            fr: 'Server-Sent Events',
+          },
+          lines: [
+            'Push server changes to clients with Server-Sent Events on the existing stream; do not add WebSocket or polling, and remember that an instance holds each open stream, so events must reach every instance.',
+          ],
+        },
+        {
+          id: 'websocket',
+          label: {
+            en: 'WebSocket',
+            fr: 'WebSocket',
+          },
+          lines: [
+            'Push server changes to clients over the existing WebSocket connection; do not add another channel, handle reconnection, and publish events through the shared broker so every instance can deliver them.',
+          ],
+        },
+        {
+          id: 'polling',
+          label: {
+            en: 'Polling',
+            fr: 'Du polling',
+          },
+          lines: [
+            'Clients poll for changes: keep the polled endpoint cheap and cacheable, give it a sensible interval with backoff, and do not add WebSocket or Server-Sent Events unless asked.',
+          ],
+        },
+        {
+          id: 'none',
+          noAutomaticSuggestion: true,
+          label: {
+            en: 'Nothing: they reload',
+            fr: 'Rien : ils rechargent',
+          },
+          lines: [
+            'There is no real-time channel: do not add WebSocket, Server-Sent Events or polling unless asked.',
+          ],
+        },
+        {
+          id: 'other',
+          label: {
+            en: 'Something else',
+            fr: 'Autre chose',
+          },
+          input: true,
+          lines: [
+            'Clients learn about server changes through {value}; use it and do not add another real-time channel.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'system.gateway',
+      section: 'Services and communication',
+      label: {
+        en: 'In front of the services, there is:',
+        fr: 'Devant les services, il y a :',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'gateway',
+          label: {
+            en: 'An API gateway (routing, TLS, authentication)',
+            fr: 'Une passerelle API (routage, TLS, authentification)',
+          },
+          lines: [
+            'An API gateway routes, ends TLS and authenticates: declare a new public route in its configuration, and never put a business rule or a decision in it; it routes and protects, the services decide.',
+          ],
+        },
+        {
+          id: 'bff',
+          label: {
+            en: 'A backend per kind of client (backends for frontends)',
+            fr: 'Un backend par type de client (backends for frontends)',
+          },
+          lines: [
+            'Each kind of client has its own backend: put aggregation and shaping for a screen in the backend of that client, keep business rules in the services behind, and never copy a rule into two of these backends.',
+          ],
+        },
+        {
+          id: 'gateway-and-bff',
+          label: {
+            en: 'A gateway, then a backend per kind of client',
+            fr: 'Une passerelle, puis un backend par type de client',
+          },
+          lines: [
+            'A gateway routes and authenticates, then a backend per kind of client aggregates for its screens: keep business rules in the services behind both, never in the gateway and never copied into two client backends.',
+          ],
+        },
+        {
+          id: 'none',
+          noAutomaticSuggestion: true,
+          label: {
+            en: 'Nothing: clients call the API directly',
+            fr: "Rien : les clients appellent l'API directement",
+          },
+          lines: [
+            'Clients call the API directly: do not add a gateway or a backend per client unless asked.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'system.legacy-migration',
+      section: 'Services and communication',
+      label: {
+        en: 'An older system lives next to this code:',
+        fr: 'Un système plus ancien vit à côté de ce code :',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'strangler-fig',
+          label: {
+            en: 'Yes, and it is replaced route by route behind a facade (strangler fig)',
+            fr: 'Oui, et il est remplacé route par route derrière une façade (strangler fig)',
+          },
+          lines: [
+            'A legacy system is replaced route by route behind a facade: migrate one route at a time and switch it in the facade, never add a feature to the legacy side, and never propose a rewrite of everything at once.',
+          ],
+        },
+        {
+          id: 'anti-corruption-layer',
+          label: {
+            en: 'Yes, and it stays: a translation layer isolates its model',
+            fr: 'Oui, et il reste : une couche de traduction isole son modèle',
+          },
+          lines: [
+            'Reach the older or external system only through its translation layer: never let its names, types or status codes leak into the domain model, and map a new field in that layer.',
+          ],
+        },
+        {
+          id: 'none',
+          noAutomaticSuggestion: true,
+          label: {
+            en: 'No',
+            fr: 'Non',
+          },
+          lines: [
+            'There is no legacy system to migrate: change working code in place and in small steps; do not propose a rewrite or add a facade unless asked.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'system.platform-concerns',
+      section: 'Services and communication',
+      label: {
+        en: 'Outside the application code, the platform provides:',
+        fr: 'En dehors du code applicatif, la plateforme fournit :',
+      },
+      pick: 'many',
+      rules: [
+        {
+          id: 'sidecar-proxy',
+          noAutomaticSuggestion: true,
+          label: {
+            en: 'A sidecar or mesh proxy for outgoing calls (retries, TLS, metrics)',
+            fr: 'Un proxy sidecar ou un maillage pour les appels sortants (retries, TLS, métriques)',
+          },
+          lines: [
+            'A sidecar or mesh proxy handles retries, TLS and metrics of calls between services: do not add retries or TLS for those calls in application code, since two layers of retries multiply the load on a failing service.',
+          ],
+        },
+        {
+          id: 'sidecar-logs',
+          label: {
+            en: 'A sidecar or agent that ships logs and metrics',
+            fr: 'Un sidecar ou un agent qui expédie les logs et les métriques',
+          },
+          lines: [
+            'A sidecar or agent ships logs and metrics: write logs to standard output and expose metrics the existing way; never add a log shipper, a file appender or a vendor client to the application.',
+          ],
+        },
+        {
+          id: 'config-store',
+          label: {
+            en: 'An external configuration store, changed without a deployment',
+            fr: 'Un magasin de configuration externe, modifié sans déploiement',
+          },
+          lines: [
+            'Configuration comes from the external configuration store and can change while the application runs: read a setting through the existing configuration client each time it is needed, never copy it into a constant or a file of the image.',
+          ],
+        },
+        {
+          id: 'none',
+          noAutomaticSuggestion: true,
+          label: {
+            en: 'None of these',
+            fr: 'Rien de cela',
+          },
+          alone: true,
+          lines: [
+            'The platform provides no sidecar or configuration store: configuration is set at deployment, and the application handles its own TLS, retries and log output; do not add a service mesh unless asked.',
           ],
         },
       ],
@@ -847,6 +1110,111 @@ export const systemDesign: RulePack = {
       ],
     },
     {
+      slot: 'system.read-models',
+      section: 'Data and caching',
+      label: {
+        en: 'To fit how data is read and written, the system uses:',
+        fr: 'Pour coller à la façon dont les données sont lues et écrites, le système utilise :',
+      },
+      pick: 'many',
+      rules: [
+        {
+          id: 'cqrs',
+          label: {
+            en: 'Separate write and read models (CQRS)',
+            fr: "Des modèles d'écriture et de lecture séparés (CQRS)",
+          },
+          lines: [
+            'Writes go through commands on the write model and reads through the read model, which may be a little late: never write through a read model, never read your own write from it, and keep CQRS out of plain CRUD areas.',
+          ],
+        },
+        {
+          id: 'event-sourcing',
+          label: {
+            en: 'Event sourcing: the events are the source of truth',
+            fr: 'Event sourcing : les événements sont la source de vérité',
+          },
+          lines: [
+            'State is the projection of an append-only event log: never update or delete a stored event, never change the meaning of an event type; add a new versioned type and keep every old version readable by the projections.',
+          ],
+        },
+        {
+          id: 'materialized-views',
+          label: {
+            en: 'Materialized views or precomputed tables',
+            fr: 'Des vues matérialisées ou des tables précalculées',
+          },
+          lines: [
+            'Expensive, frequent reads come from precomputed views: treat a view as late compared with its source, never write to it by hand, update its refresh or projection when the source shape changes, and keep a way to rebuild it from scratch.',
+          ],
+        },
+        {
+          id: 'index-tables',
+          label: {
+            en: 'Index tables kept next to a key-value store',
+            fr: "Des tables d'index tenues à côté d'un magasin clé-valeur",
+          },
+          lines: [
+            'Lookups on a non-key field go through an index table: update every index table in the same write path as the record it points to, and never scan the main store to search by another field.',
+          ],
+        },
+        {
+          id: 'none',
+          noAutomaticSuggestion: true,
+          label: {
+            en: 'None: one model, read and written',
+            fr: 'Aucun : un seul modèle, lu et écrit',
+          },
+          alone: true,
+          lines: [
+            'One model is read and written: do not introduce CQRS, event sourcing or materialized views unless asked; on simple CRUD they add complexity without gain.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'system.large-transfers',
+      section: 'Data and caching',
+      label: {
+        en: 'A large upload or download goes:',
+        fr: 'Un gros envoi ou téléchargement de fichier passe :',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'signed-url',
+          label: {
+            en: 'Straight to object storage, with a signed, short-lived URL',
+            fr: 'Directement par le stockage objet, avec une URL signée de courte durée',
+          },
+          lines: [
+            'Large files move straight between the client and object storage with a pre-signed URL: sign one object path and one operation, valid 15 minutes or less; never sign a whole bucket or a long-lived URL, and never stream the bytes through the API.',
+          ],
+        },
+        {
+          id: 'through-api',
+          label: {
+            en: 'Through the API',
+            fr: "Par l'API",
+          },
+          lines: [
+            'Files go through the API: stream them to storage without buffering a whole file in memory, enforce a size limit at the boundary, and do not hand out direct storage URLs.',
+          ],
+        },
+        {
+          id: 'not-applicable',
+          noAutomaticSuggestion: true,
+          label: {
+            en: 'Nowhere: there is none',
+            fr: "Nulle part : il n'y en a pas",
+          },
+          lines: [
+            'The system handles no large file: do not add object storage or an upload path unless asked.',
+          ],
+        },
+      ],
+    },
+    {
       slot: 'system.slow-operations',
       section: 'Queues and messaging',
       label: {
@@ -977,411 +1345,6 @@ export const systemDesign: RulePack = {
           },
           lines: [
             'Urgent work has its own queue or priority: send a new job to the queue that matches its urgency, never raise a priority to hide a slow job, and check that low-priority work is still drained.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'system.service-protocol',
-      section: 'Services and communication',
-      label: {
-        en: 'Between internal services, calls use:',
-        fr: 'Entre services internes, les appels utilisent :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'rest',
-          label: {
-            en: 'REST over HTTP',
-            fr: 'REST sur HTTP',
-          },
-          lines: [
-            'Internal services call each other with REST over HTTP: reuse the shared HTTP client with keep-alive and a timeout, follow the existing contract, and do not add gRPC or GraphQL between services.',
-          ],
-        },
-        {
-          id: 'grpc',
-          label: {
-            en: 'gRPC',
-            fr: 'gRPC',
-          },
-          lines: [
-            'Internal services call each other with gRPC: change the `.proto` contract first, only by adding fields and never by reusing a field number, regenerate the stubs, and set a deadline on every call; do not add REST calls between services.',
-          ],
-        },
-        {
-          id: 'graphql',
-          label: {
-            en: 'GraphQL',
-            fr: 'GraphQL',
-          },
-          lines: [
-            'Internal services are reached through GraphQL: extend the existing schema, batch nested lookups to avoid one query per item, and keep the depth and cost limits on queries; do not add another protocol between services.',
-          ],
-        },
-        {
-          id: 'messages',
-          label: {
-            en: 'Messages only, no direct call',
-            fr: 'Des messages uniquement, aucun appel direct',
-          },
-          lines: [
-            'Services exchange messages only: never add a direct synchronous call from one service to another; publish an event or send a command on the existing broker.',
-          ],
-        },
-        {
-          id: 'not-applicable',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'There is only one service',
-            fr: "Il n'y a qu'un seul service",
-          },
-          lines: [
-            'There is a single service: do not add an internal RPC layer or a message broker to split it unless asked.',
-          ],
-        },
-        {
-          id: 'other',
-          label: {
-            en: 'Something else',
-            fr: 'Autre chose',
-          },
-          input: true,
-          lines: [
-            'Internal services talk with {value}; use it for every call between services and do not introduce another protocol.',
-          ],
-        },
-      ],
-      lines: [
-        'Keep one protocol per boundary (public API, internal calls, real-time updates); do not mix a second one into a boundary that already has its own.',
-      ],
-    },
-    {
-      slot: 'system.realtime-push',
-      section: 'Services and communication',
-      label: {
-        en: 'Clients learn about a change on the server through:',
-        fr: 'Les clients apprennent un changement côté serveur par :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'sse',
-          label: {
-            en: 'Server-Sent Events',
-            fr: 'Server-Sent Events',
-          },
-          lines: [
-            'Push server changes to clients with Server-Sent Events on the existing stream; do not add WebSocket or polling, and remember that an instance holds each open stream, so events must reach every instance.',
-          ],
-        },
-        {
-          id: 'websocket',
-          label: {
-            en: 'WebSocket',
-            fr: 'WebSocket',
-          },
-          lines: [
-            'Push server changes to clients over the existing WebSocket connection; do not add another channel, handle reconnection, and publish events through the shared broker so every instance can deliver them.',
-          ],
-        },
-        {
-          id: 'polling',
-          label: {
-            en: 'Polling',
-            fr: 'Du polling',
-          },
-          lines: [
-            'Clients poll for changes: keep the polled endpoint cheap and cacheable, give it a sensible interval with backoff, and do not add WebSocket or Server-Sent Events unless asked.',
-          ],
-        },
-        {
-          id: 'none',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'Nothing: they reload',
-            fr: 'Rien : ils rechargent',
-          },
-          lines: [
-            'There is no real-time channel: do not add WebSocket, Server-Sent Events or polling unless asked.',
-          ],
-        },
-        {
-          id: 'other',
-          label: {
-            en: 'Something else',
-            fr: 'Autre chose',
-          },
-          input: true,
-          lines: [
-            'Clients learn about server changes through {value}; use it and do not add another real-time channel.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'system.measure-first',
-      section: 'Reliability and performance',
-      label: {
-        en: 'A performance change starts from a measurement, never from an intuition about the code.',
-        fr: "Un changement de performance part d'une mesure, jamais d'une intuition sur le code.",
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'agree',
-          lines: [
-            'Before optimising, name the metric that confirms the problem (a latency percentile, queries per request, database CPU), measure it under load, and measure again after the change; never add a cache to hide a chatty or oversized query.',
-          ],
-        },
-        {
-          id: 'disagree',
-          lines: [
-            'An obvious inefficiency may be fixed without a measurement; keep the fix small and say what it is expected to improve.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'system.performance-antipatterns',
-      section: 'Reliability and performance',
-      label: {
-        en: 'Under load, this system has to stay clear of:',
-        fr: 'Sous charge, ce système doit rester à l’écart de :',
-      },
-      pick: 'many',
-      rules: [
-        {
-          id: 'chatty-io',
-          label: {
-            en: 'Many small network or SQL calls per request',
-            fr: 'Beaucoup de petits appels réseau ou SQL par requête',
-          },
-          lines: [
-            'Never issue one network or SQL call per item of a list: batch them, join, or fetch with one wider query, and count the calls a request makes when changing a read path.',
-          ],
-        },
-        {
-          id: 'extraneous-fetching',
-          label: {
-            en: 'Reading more rows or columns than needed',
-            fr: 'Lire plus de lignes ou de colonnes que nécessaire',
-          },
-          lines: [
-            'Select only the columns and rows a request uses: project, filter and paginate in the database, never in application code after loading everything.',
-          ],
-        },
-        {
-          id: 'improper-instantiation',
-          label: {
-            en: 'A client or a connection pool created per request',
-            fr: 'Un client ou un pool de connexions créé à chaque requête',
-          },
-          lines: [
-            'Create HTTP clients, database pools and broker connections once and share them; never build one inside a request handler or a job.',
-          ],
-        },
-        {
-          id: 'busy-database',
-          label: {
-            en: 'Business logic running inside the database',
-            fr: 'De la logique métier exécutée dans la base',
-          },
-          lines: [
-            'Keep processing out of the database: no business logic or formatting in stored procedures, triggers or heavy SQL functions; the database stores and queries, the application computes.',
-          ],
-        },
-        {
-          id: 'busy-front-end',
-          label: {
-            en: 'Heavy work on the servers that answer requests',
-            fr: 'Du travail lourd sur les serveurs qui répondent aux requêtes',
-          },
-          lines: [
-            'Keep heavy work (reports, image or file processing, bulk updates) off the servers that answer requests: hand it to a background worker through the queue.',
-          ],
-        },
-        {
-          id: 'synchronous-io',
-          label: {
-            en: 'Blocking I/O on a request path',
-            fr: "Des entrées-sorties bloquantes sur le chemin d'une requête",
-          },
-          lines: [
-            'Never block on I/O in a request path: use the asynchronous API of every file, network and database call, and never run a long CPU-bound loop on the thread or event loop that serves requests.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'system.tenant-isolation',
-      section: 'Reliability and performance',
-      label: {
-        en: 'Several customers (tenants) share the system:',
-        fr: 'Plusieurs clients (locataires) partagent le système :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'quotas',
-          label: {
-            en: 'Yes, each with quotas and rate limits',
-            fr: 'Oui, chacun avec des quotas et des limites de débit',
-          },
-          lines: [
-            'Tenants share the system under quotas: put every new endpoint, job or resource behind the existing per-tenant quota and rate limit, and never let work for one tenant use a pool, a queue or a lock that starves the others.',
-          ],
-        },
-        {
-          id: 'shared',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'Yes, without limits per tenant yet',
-            fr: 'Oui, sans limite par locataire pour l’instant',
-          },
-          lines: [
-            'Tenants share the system without limits per tenant: say so when a change lets one tenant consume a shared resource without bound (a list without a page size, a bulk job, a fan-out), and propose a quota rather than adding one unasked.',
-          ],
-        },
-        {
-          id: 'single-tenant',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'No',
-            fr: 'Non',
-          },
-          lines: [
-            'The system serves a single customer: do not add tenant identifiers, per-tenant quotas or tenant isolation unless asked.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'system.health-probes',
-      section: 'Monitoring',
-      label: {
-        en: 'The health of an instance is checked by:',
-        fr: "La santé d'une instance est vérifiée par :",
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'liveness-readiness',
-          label: {
-            en: 'Two probes: liveness and readiness',
-            fr: 'Deux sondes : liveness et readiness',
-          },
-          lines: [
-            'Liveness answers without calling the database or any other dependency; readiness checks only what the instance needs to take traffic. Never add a dependency check to liveness: a slow database would get every instance restarted.',
-          ],
-        },
-        {
-          id: 'single-endpoint',
-          label: {
-            en: 'One health endpoint',
-            fr: 'Un seul endpoint de santé',
-          },
-          lines: [
-            'One health endpoint is probed by the load balancer or the orchestrator: keep it fast and free of calls to slow dependencies, and do not add a check that can fail on every instance at once.',
-          ],
-        },
-        {
-          id: 'none',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'Nothing',
-            fr: 'Rien',
-          },
-          lines: [
-            'No health endpoint exists: do not add one unless asked, and say so when a change needs the platform to know that an instance is ready or stuck.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'system.monitoring-scope',
-      section: 'Monitoring',
-      label: {
-        en: 'The system is monitored for:',
-        fr: 'Le système est surveillé pour :',
-      },
-      pick: 'many',
-      rules: [
-        {
-          id: 'performance',
-          label: {
-            en: 'Performance: latency, throughput, errors, saturation',
-            fr: 'La performance : latence, débit, erreurs, saturation',
-          },
-          lines: [
-            'Instrument every new endpoint, job and outbound call with the existing metrics and traces: duration, outcome and count, with labels of bounded cardinality (never a user id or a raw URL).',
-          ],
-        },
-        {
-          id: 'availability',
-          label: {
-            en: 'Availability, measured from outside against an objective (SLO)',
-            fr: "La disponibilité, mesurée de l'extérieur face à un objectif (SLO)",
-          },
-          lines: [
-            'Availability is measured by an external probe against an objective: keep the journey it exercises working when changing those endpoints, and say so when a change can spend the error budget (a migration, a restart, a new dependency).',
-          ],
-        },
-        {
-          id: 'security',
-          label: {
-            en: 'Security: failed sign-ins, unusual access, audit trail',
-            fr: "La sécurité : échecs de connexion, accès anormaux, journal d'audit",
-          },
-          lines: [
-            'Emit an audit event through the existing mechanism for every failed sign-in, refused permission and administrative action a change adds, with who, what and when, and no secret in it.',
-          ],
-        },
-        {
-          id: 'usage',
-          label: {
-            en: 'Usage: who uses what and how much (quotas, billing)',
-            fr: "L'usage : qui utilise quoi et combien (quotas, facturation)",
-          },
-          lines: [
-            'Record usage per account through the existing usage counters for every new feature that is billed or limited by a quota; never derive billing from application logs.',
-          ],
-        },
-        {
-          id: 'none',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'Nothing yet',
-            fr: 'Rien pour l’instant',
-          },
-          alone: true,
-          lines: [
-            'There is no monitoring stack yet: do not add metrics, tracing or dashboards unless asked; keep logs useful enough to diagnose a failure.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'system.alerting',
-      section: 'Monitoring',
-      label: {
-        en: 'An alert fires on a symptom users feel and leads to one action.',
-        fr: 'Une alerte se déclenche sur un symptôme ressenti par les utilisateurs et mène à une action.',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'agree',
-          lines: [
-            'When adding or changing an alert, alert on a symptom users feel (error rate, a latency percentile, availability against its objective), not on a cause; give it one action and a runbook, and never add an alert nobody has to act on.',
-          ],
-        },
-        {
-          id: 'disagree',
-          noAutomaticSuggestion: true,
-          lines: [
-            'Alerts and dashboards are managed outside this repository; do not add or change one, and say which signal a change would deserve.',
           ],
         },
       ],
@@ -1523,254 +1486,162 @@ export const systemDesign: RulePack = {
       ],
     },
     {
-      slot: 'system.read-models',
-      section: 'Data and caching',
+      slot: 'system.latency-percentiles',
+      section: 'Reliability and performance',
       label: {
-        en: 'To fit how data is read and written, the system uses:',
-        fr: 'Pour coller à la façon dont les données sont lues et écrites, le système utilise :',
+        en: 'Latency is read as percentiles (p50, p95, p99), never as an average alone.',
+        fr: 'La latence se lit en centiles (p50, p95, p99), jamais en moyenne seule.',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'agree',
+          lines: [
+            'Quote latency as p50, p95 and p99 under a stated load, never as an average alone, and record durations in histograms so percentiles can be computed.',
+          ],
+        },
+        {
+          id: 'disagree',
+          noAutomaticSuggestion: true,
+          lines: [
+            'An average response time is enough to judge performance here; do not add percentile instrumentation unless asked.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'system.measure-first',
+      section: 'Reliability and performance',
+      label: {
+        en: 'A performance change starts from a measurement, never from an intuition about the code.',
+        fr: "Un changement de performance part d'une mesure, jamais d'une intuition sur le code.",
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'agree',
+          lines: [
+            'Before optimising, name the metric that confirms the problem (a latency percentile, queries per request, database CPU), measure it under load, and measure again after the change; never add a cache to hide a chatty or oversized query.',
+          ],
+        },
+        {
+          id: 'disagree',
+          lines: [
+            'An obvious inefficiency may be fixed without a measurement; keep the fix small and say what it is expected to improve.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'system.performance-antipatterns',
+      section: 'Reliability and performance',
+      label: {
+        en: 'Under load, this system has to stay clear of:',
+        fr: 'Sous charge, ce système doit rester à l’écart de :',
       },
       pick: 'many',
       rules: [
         {
-          id: 'cqrs',
+          id: 'chatty-io',
           label: {
-            en: 'Separate write and read models (CQRS)',
-            fr: "Des modèles d'écriture et de lecture séparés (CQRS)",
+            en: 'Many small network or SQL calls per request',
+            fr: 'Beaucoup de petits appels réseau ou SQL par requête',
           },
           lines: [
-            'Writes go through commands on the write model and reads through the read model, which may be a little late: never write through a read model, never read your own write from it, and keep CQRS out of plain CRUD areas.',
+            'Never issue one network or SQL call per item of a list: batch them, join, or fetch with one wider query, and count the calls a request makes when changing a read path.',
           ],
         },
         {
-          id: 'event-sourcing',
+          id: 'extraneous-fetching',
           label: {
-            en: 'Event sourcing: the events are the source of truth',
-            fr: 'Event sourcing : les événements sont la source de vérité',
+            en: 'Reading more rows or columns than needed',
+            fr: 'Lire plus de lignes ou de colonnes que nécessaire',
           },
           lines: [
-            'State is the projection of an append-only event log: never update or delete a stored event, never change the meaning of an event type; add a new versioned type and keep every old version readable by the projections.',
+            'Select only the columns and rows a request uses: project, filter and paginate in the database, never in application code after loading everything.',
           ],
         },
         {
-          id: 'materialized-views',
+          id: 'improper-instantiation',
           label: {
-            en: 'Materialized views or precomputed tables',
-            fr: 'Des vues matérialisées ou des tables précalculées',
+            en: 'A client or a connection pool created per request',
+            fr: 'Un client ou un pool de connexions créé à chaque requête',
           },
           lines: [
-            'Expensive, frequent reads come from precomputed views: treat a view as late compared with its source, never write to it by hand, update its refresh or projection when the source shape changes, and keep a way to rebuild it from scratch.',
+            'Create HTTP clients, database pools and broker connections once and share them; never build one inside a request handler or a job.',
           ],
         },
         {
-          id: 'index-tables',
+          id: 'busy-database',
           label: {
-            en: 'Index tables kept next to a key-value store',
-            fr: "Des tables d'index tenues à côté d'un magasin clé-valeur",
+            en: 'Business logic running inside the database',
+            fr: 'De la logique métier exécutée dans la base',
           },
           lines: [
-            'Lookups on a non-key field go through an index table: update every index table in the same write path as the record it points to, and never scan the main store to search by another field.',
+            'Keep processing out of the database: no business logic or formatting in stored procedures, triggers or heavy SQL functions; the database stores and queries, the application computes.',
           ],
         },
         {
-          id: 'none',
-          noAutomaticSuggestion: true,
+          id: 'busy-front-end',
           label: {
-            en: 'None: one model, read and written',
-            fr: 'Aucun : un seul modèle, lu et écrit',
-          },
-          alone: true,
-          lines: [
-            'One model is read and written: do not introduce CQRS, event sourcing or materialized views unless asked; on simple CRUD they add complexity without gain.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'system.large-transfers',
-      section: 'Data and caching',
-      label: {
-        en: 'A large upload or download goes:',
-        fr: 'Un gros envoi ou téléchargement de fichier passe :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'signed-url',
-          label: {
-            en: 'Straight to object storage, with a signed, short-lived URL',
-            fr: 'Directement par le stockage objet, avec une URL signée de courte durée',
+            en: 'Heavy work on the servers that answer requests',
+            fr: 'Du travail lourd sur les serveurs qui répondent aux requêtes',
           },
           lines: [
-            'Large files move straight between the client and object storage with a pre-signed URL: sign one object path and one operation, valid 15 minutes or less; never sign a whole bucket or a long-lived URL, and never stream the bytes through the API.',
+            'Keep heavy work (reports, image or file processing, bulk updates) off the servers that answer requests: hand it to a background worker through the queue.',
           ],
         },
         {
-          id: 'through-api',
+          id: 'synchronous-io',
           label: {
-            en: 'Through the API',
-            fr: "Par l'API",
+            en: 'Blocking I/O on a request path',
+            fr: "Des entrées-sorties bloquantes sur le chemin d'une requête",
           },
           lines: [
-            'Files go through the API: stream them to storage without buffering a whole file in memory, enforce a size limit at the boundary, and do not hand out direct storage URLs.',
-          ],
-        },
-        {
-          id: 'not-applicable',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'Nowhere: there is none',
-            fr: "Nulle part : il n'y en a pas",
-          },
-          lines: [
-            'The system handles no large file: do not add object storage or an upload path unless asked.',
+            'Never block on I/O in a request path: use the asynchronous API of every file, network and database call, and never run a long CPU-bound loop on the thread or event loop that serves requests.',
           ],
         },
       ],
     },
     {
-      slot: 'system.gateway',
-      section: 'Services and communication',
+      slot: 'system.tenant-isolation',
+      section: 'Reliability and performance',
       label: {
-        en: 'In front of the services, there is:',
-        fr: 'Devant les services, il y a :',
+        en: 'Several customers (tenants) share the system:',
+        fr: 'Plusieurs clients (locataires) partagent le système :',
       },
       pick: 'one',
       rules: [
         {
-          id: 'gateway',
+          id: 'quotas',
           label: {
-            en: 'An API gateway (routing, TLS, authentication)',
-            fr: 'Une passerelle API (routage, TLS, authentification)',
+            en: 'Yes, each with quotas and rate limits',
+            fr: 'Oui, chacun avec des quotas et des limites de débit',
           },
           lines: [
-            'An API gateway routes, ends TLS and authenticates: declare a new public route in its configuration, and never put a business rule or a decision in it; it routes and protects, the services decide.',
+            'Tenants share the system under quotas: put every new endpoint, job or resource behind the existing per-tenant quota and rate limit, and never let work for one tenant use a pool, a queue or a lock that starves the others.',
           ],
         },
         {
-          id: 'bff',
-          label: {
-            en: 'A backend per kind of client (backends for frontends)',
-            fr: 'Un backend par type de client (backends for frontends)',
-          },
-          lines: [
-            'Each kind of client has its own backend: put aggregation and shaping for a screen in the backend of that client, keep business rules in the services behind, and never copy a rule into two of these backends.',
-          ],
-        },
-        {
-          id: 'gateway-and-bff',
-          label: {
-            en: 'A gateway, then a backend per kind of client',
-            fr: 'Une passerelle, puis un backend par type de client',
-          },
-          lines: [
-            'A gateway routes and authenticates, then a backend per kind of client aggregates for its screens: keep business rules in the services behind both, never in the gateway and never copied into two client backends.',
-          ],
-        },
-        {
-          id: 'none',
+          id: 'shared',
           noAutomaticSuggestion: true,
           label: {
-            en: 'Nothing: clients call the API directly',
-            fr: "Rien : les clients appellent l'API directement",
+            en: 'Yes, without limits per tenant yet',
+            fr: 'Oui, sans limite par locataire pour l’instant',
           },
           lines: [
-            'Clients call the API directly: do not add a gateway or a backend per client unless asked.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'system.legacy-migration',
-      section: 'Services and communication',
-      label: {
-        en: 'An older system lives next to this code:',
-        fr: 'Un système plus ancien vit à côté de ce code :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'strangler-fig',
-          label: {
-            en: 'Yes, and it is replaced route by route behind a facade (strangler fig)',
-            fr: 'Oui, et il est remplacé route par route derrière une façade (strangler fig)',
-          },
-          lines: [
-            'A legacy system is replaced route by route behind a facade: migrate one route at a time and switch it in the facade, never add a feature to the legacy side, and never propose a rewrite of everything at once.',
+            'Tenants share the system without limits per tenant: say so when a change lets one tenant consume a shared resource without bound (a list without a page size, a bulk job, a fan-out), and propose a quota rather than adding one unasked.',
           ],
         },
         {
-          id: 'anti-corruption-layer',
-          label: {
-            en: 'Yes, and it stays: a translation layer isolates its model',
-            fr: 'Oui, et il reste : une couche de traduction isole son modèle',
-          },
-          lines: [
-            'Reach the older or external system only through its translation layer: never let its names, types or status codes leak into the domain model, and map a new field in that layer.',
-          ],
-        },
-        {
-          id: 'none',
+          id: 'single-tenant',
           noAutomaticSuggestion: true,
           label: {
             en: 'No',
             fr: 'Non',
           },
           lines: [
-            'There is no legacy system to migrate: change working code in place and in small steps; do not propose a rewrite or add a facade unless asked.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'system.platform-concerns',
-      section: 'Services and communication',
-      label: {
-        en: 'Outside the application code, the platform provides:',
-        fr: 'En dehors du code applicatif, la plateforme fournit :',
-      },
-      pick: 'many',
-      rules: [
-        {
-          id: 'sidecar-proxy',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'A sidecar or mesh proxy for outgoing calls (retries, TLS, metrics)',
-            fr: 'Un proxy sidecar ou un maillage pour les appels sortants (retries, TLS, métriques)',
-          },
-          lines: [
-            'A sidecar or mesh proxy handles retries, TLS and metrics of calls between services: do not add retries or TLS for those calls in application code, since two layers of retries multiply the load on a failing service.',
-          ],
-        },
-        {
-          id: 'sidecar-logs',
-          label: {
-            en: 'A sidecar or agent that ships logs and metrics',
-            fr: 'Un sidecar ou un agent qui expédie les logs et les métriques',
-          },
-          lines: [
-            'A sidecar or agent ships logs and metrics: write logs to standard output and expose metrics the existing way; never add a log shipper, a file appender or a vendor client to the application.',
-          ],
-        },
-        {
-          id: 'config-store',
-          label: {
-            en: 'An external configuration store, changed without a deployment',
-            fr: 'Un magasin de configuration externe, modifié sans déploiement',
-          },
-          lines: [
-            'Configuration comes from the external configuration store and can change while the application runs: read a setting through the existing configuration client each time it is needed, never copy it into a constant or a file of the image.',
-          ],
-        },
-        {
-          id: 'none',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'None of these',
-            fr: 'Rien de cela',
-          },
-          alone: true,
-          lines: [
-            'The platform provides no sidecar or configuration store: configuration is set at deployment, and the application handles its own TLS, retries and log output; do not add a service mesh unless asked.',
+            'The system serves a single customer: do not add tenant identifiers, per-tenant quotas or tenant isolation unless asked.',
           ],
         },
       ],
@@ -1929,6 +1800,135 @@ export const systemDesign: RulePack = {
           },
           lines: [
             'A gatekeeper validates and filters every public request before the trusted services: never expose an internal service around it, keep it free of business logic and of credentials to the data, and still validate inputs in the services.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'system.health-probes',
+      section: 'Monitoring',
+      label: {
+        en: 'The health of an instance is checked by:',
+        fr: "La santé d'une instance est vérifiée par :",
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'liveness-readiness',
+          label: {
+            en: 'Two probes: liveness and readiness',
+            fr: 'Deux sondes : liveness et readiness',
+          },
+          lines: [
+            'Liveness answers without calling the database or any other dependency; readiness checks only what the instance needs to take traffic. Never add a dependency check to liveness: a slow database would get every instance restarted.',
+          ],
+        },
+        {
+          id: 'single-endpoint',
+          label: {
+            en: 'One health endpoint',
+            fr: 'Un seul endpoint de santé',
+          },
+          lines: [
+            'One health endpoint is probed by the load balancer or the orchestrator: keep it fast and free of calls to slow dependencies, and do not add a check that can fail on every instance at once.',
+          ],
+        },
+        {
+          id: 'none',
+          noAutomaticSuggestion: true,
+          label: {
+            en: 'Nothing',
+            fr: 'Rien',
+          },
+          lines: [
+            'No health endpoint exists: do not add one unless asked, and say so when a change needs the platform to know that an instance is ready or stuck.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'system.monitoring-scope',
+      section: 'Monitoring',
+      label: {
+        en: 'The system is monitored for:',
+        fr: 'Le système est surveillé pour :',
+      },
+      pick: 'many',
+      rules: [
+        {
+          id: 'performance',
+          label: {
+            en: 'Performance: latency, throughput, errors, saturation',
+            fr: 'La performance : latence, débit, erreurs, saturation',
+          },
+          lines: [
+            'Instrument every new endpoint, job and outbound call with the existing metrics and traces: duration, outcome and count, with labels of bounded cardinality (never a user id or a raw URL).',
+          ],
+        },
+        {
+          id: 'availability',
+          label: {
+            en: 'Availability, measured from outside against an objective (SLO)',
+            fr: "La disponibilité, mesurée de l'extérieur face à un objectif (SLO)",
+          },
+          lines: [
+            'Availability is measured by an external probe against an objective: keep the journey it exercises working when changing those endpoints, and say so when a change can spend the error budget (a migration, a restart, a new dependency).',
+          ],
+        },
+        {
+          id: 'security',
+          label: {
+            en: 'Security: failed sign-ins, unusual access, audit trail',
+            fr: "La sécurité : échecs de connexion, accès anormaux, journal d'audit",
+          },
+          lines: [
+            'Emit an audit event through the existing mechanism for every failed sign-in, refused permission and administrative action a change adds, with who, what and when, and no secret in it.',
+          ],
+        },
+        {
+          id: 'usage',
+          label: {
+            en: 'Usage: who uses what and how much (quotas, billing)',
+            fr: "L'usage : qui utilise quoi et combien (quotas, facturation)",
+          },
+          lines: [
+            'Record usage per account through the existing usage counters for every new feature that is billed or limited by a quota; never derive billing from application logs.',
+          ],
+        },
+        {
+          id: 'none',
+          noAutomaticSuggestion: true,
+          label: {
+            en: 'Nothing yet',
+            fr: 'Rien pour l’instant',
+          },
+          alone: true,
+          lines: [
+            'There is no monitoring stack yet: do not add metrics, tracing or dashboards unless asked; keep logs useful enough to diagnose a failure.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'system.alerting',
+      section: 'Monitoring',
+      label: {
+        en: 'An alert fires on a symptom users feel and leads to one action.',
+        fr: 'Une alerte se déclenche sur un symptôme ressenti par les utilisateurs et mène à une action.',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'agree',
+          lines: [
+            'When adding or changing an alert, alert on a symptom users feel (error rate, a latency percentile, availability against its objective), not on a cause; give it one action and a runbook, and never add an alert nobody has to act on.',
+          ],
+        },
+        {
+          id: 'disagree',
+          noAutomaticSuggestion: true,
+          lines: [
+            'Alerts and dashboards are managed outside this repository; do not add or change one, and say which signal a change would deserve.',
           ],
         },
       ],

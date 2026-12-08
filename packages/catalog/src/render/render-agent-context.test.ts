@@ -750,7 +750,7 @@ describe('renderAgentContext', () => {
 
   it('reports each fragment with its slot, rule and section', () => {
     const { fragments } = renderAgentContext(INPUT)
-    expect(fragments[0]).toEqual({
+    expect(fragments.find((fragment) => fragment.slot === 'typescript.any')).toEqual({
       slot: 'typescript.any',
       rule: 'agree',
       section: 'TypeScript',

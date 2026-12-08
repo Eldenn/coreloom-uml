@@ -368,6 +368,115 @@ export const frontendPerformance: RulePack = {
       ],
     },
     {
+      slot: 'perf.font-hosting',
+      section: 'Assets and page weight',
+      label: {
+        en: 'Web fonts are:',
+        fr: 'Les polices web sont :',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'self-hosted',
+          label: {
+            en: 'Hosted with the app',
+            fr: 'Hébergées avec l’app',
+          },
+          lines: [
+            'Serve fonts from the app’s own origin, in WOFF2 only, and preload only the weight the first screen uses, with `as="font"`, `type="font/woff2"` and `crossorigin` (without it the file is downloaded twice).',
+          ],
+        },
+        {
+          id: 'font-service',
+          label: {
+            en: 'Loaded from a font service',
+            fr: 'Chargées depuis un service de polices',
+          },
+          lines: [
+            'Fonts come from a font service: keep a `<link rel="preconnect" crossorigin>` to its file domain, request only the weights and character sets in use, and do not add a second font origin.',
+          ],
+        },
+        {
+          id: 'system',
+          noAutomaticSuggestion: true,
+          label: {
+            en: 'Not used: system fonts only',
+            fr: 'Absentes : polices système seulement',
+          },
+          lines: [
+            'The project uses system fonts only: never add a web font, an icon font or a link to a font service; use the existing system font stack.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'perf.font-display',
+      section: 'Assets and page weight',
+      label: {
+        en: 'While a web font loads, text is shown with `font-display`:',
+        fr: 'Pendant le chargement d’une police web, le texte s’affiche avec `font-display` :',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'swap',
+          label: {
+            en: '`swap`: fallback at once, replaced when the font arrives',
+            fr: '`swap` : repli immédiat, remplacé à l’arrivée de la police',
+          },
+          lines: [
+            'Declare every `@font-face` with `font-display: swap`, and tune the fallback font with `size-adjust` so the swap does not shift the layout.',
+          ],
+        },
+        {
+          id: 'optional',
+          label: {
+            en: '`optional`: the font only if it is already there',
+            fr: '`optional` : la police seulement si elle est déjà là',
+          },
+          lines: [
+            'Declare every `@font-face` with `font-display: optional`: the layout must look right in the fallback font, since a first visit may never show the web font.',
+          ],
+        },
+        {
+          id: 'fallback',
+          label: {
+            en: '`fallback`: short wait, replaced only if fast',
+            fr: '`fallback` : courte attente, remplacé seulement si rapide',
+          },
+          lines: [
+            'Declare every `@font-face` with `font-display: fallback`, and tune the fallback font with `size-adjust` so a late swap does not shift the layout.',
+          ],
+        },
+      ],
+      lines: [
+        'Never leave a text font on `font-display: block` or without `font-display`: text stays invisible for up to about 3 s; `block` is for icon fonts only.',
+      ],
+    },
+    {
+      slot: 'perf.font-budget',
+      section: 'Assets and page weight',
+      label: {
+        en: 'I keep font families and weights few and light.',
+        fr: 'Je garde peu de familles et de graisses de police, et légères.',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'agree',
+          lines: [
+            'Keep all fonts under 300 KB in total, with at most two families and four weights; ask before adding a family or a weight, and subset each file to the characters in use with `unicode-range`.',
+          ],
+        },
+        {
+          id: 'disagree',
+          lines: [
+            'Use the families and weights the design asks for; still ship each one as a single WOFF2 file and never preload them all.',
+          ],
+        },
+      ],
+    },
+    {
       slot: 'perf.critical-css',
       section: 'Loading and caching',
       label: {
@@ -600,139 +709,6 @@ export const frontendPerformance: RulePack = {
       ],
     },
     {
-      slot: 'perf.main-thread',
-      section: 'Rendering performance',
-      label: {
-        en: 'No task may hold the main thread for more than 50 ms.',
-        fr: 'Aucune tâche ne doit occuper le thread principal plus de 50 ms.',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'agree',
-          lines: [
-            'Keep every task on the main thread under 50 ms: split long work into chunks that yield to the browser, move heavy computation to a Web Worker, and debounce or throttle handlers of scroll, resize and typing.',
-          ],
-        },
-        {
-          id: 'disagree',
-          noAutomaticSuggestion: true,
-          lines: [
-            'Do not add a worker or task chunking unasked; point out a synchronous computation that visibly freezes an interaction.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'perf.font-hosting',
-      section: 'Assets and page weight',
-      label: {
-        en: 'Web fonts are:',
-        fr: 'Les polices web sont :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'self-hosted',
-          label: {
-            en: 'Hosted with the app',
-            fr: 'Hébergées avec l’app',
-          },
-          lines: [
-            'Serve fonts from the app’s own origin, in WOFF2 only, and preload only the weight the first screen uses, with `as="font"`, `type="font/woff2"` and `crossorigin` (without it the file is downloaded twice).',
-          ],
-        },
-        {
-          id: 'font-service',
-          label: {
-            en: 'Loaded from a font service',
-            fr: 'Chargées depuis un service de polices',
-          },
-          lines: [
-            'Fonts come from a font service: keep a `<link rel="preconnect" crossorigin>` to its file domain, request only the weights and character sets in use, and do not add a second font origin.',
-          ],
-        },
-        {
-          id: 'system',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'Not used: system fonts only',
-            fr: 'Absentes : polices système seulement',
-          },
-          lines: [
-            'The project uses system fonts only: never add a web font, an icon font or a link to a font service; use the existing system font stack.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'perf.font-display',
-      section: 'Assets and page weight',
-      label: {
-        en: 'While a web font loads, text is shown with `font-display`:',
-        fr: 'Pendant le chargement d’une police web, le texte s’affiche avec `font-display` :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'swap',
-          label: {
-            en: '`swap`: fallback at once, replaced when the font arrives',
-            fr: '`swap` : repli immédiat, remplacé à l’arrivée de la police',
-          },
-          lines: [
-            'Declare every `@font-face` with `font-display: swap`, and tune the fallback font with `size-adjust` so the swap does not shift the layout.',
-          ],
-        },
-        {
-          id: 'optional',
-          label: {
-            en: '`optional`: the font only if it is already there',
-            fr: '`optional` : la police seulement si elle est déjà là',
-          },
-          lines: [
-            'Declare every `@font-face` with `font-display: optional`: the layout must look right in the fallback font, since a first visit may never show the web font.',
-          ],
-        },
-        {
-          id: 'fallback',
-          label: {
-            en: '`fallback`: short wait, replaced only if fast',
-            fr: '`fallback` : courte attente, remplacé seulement si rapide',
-          },
-          lines: [
-            'Declare every `@font-face` with `font-display: fallback`, and tune the fallback font with `size-adjust` so a late swap does not shift the layout.',
-          ],
-        },
-      ],
-      lines: [
-        'Never leave a text font on `font-display: block` or without `font-display`: text stays invisible for up to about 3 s; `block` is for icon fonts only.',
-      ],
-    },
-    {
-      slot: 'perf.font-budget',
-      section: 'Assets and page weight',
-      label: {
-        en: 'I keep font families and weights few and light.',
-        fr: 'Je garde peu de familles et de graisses de police, et légères.',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'agree',
-          lines: [
-            'Keep all fonts under 300 KB in total, with at most two families and four weights; ask before adding a family or a weight, and subset each file to the characters in use with `unicode-range`.',
-          ],
-        },
-        {
-          id: 'disagree',
-          lines: [
-            'Use the families and weights the design asks for; still ship each one as a single WOFF2 file and never preload them all.',
-          ],
-        },
-      ],
-    },
-    {
       slot: 'perf.cache-headers',
       section: 'Loading and caching',
       label: {
@@ -874,6 +850,30 @@ export const frontendPerformance: RulePack = {
           alone: true,
           lines: [
             'The pages use no resource hint: do not add `preconnect`, `dns-prefetch` or `preload` tags unasked.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'perf.main-thread',
+      section: 'Rendering performance',
+      label: {
+        en: 'No task may hold the main thread for more than 50 ms.',
+        fr: 'Aucune tâche ne doit occuper le thread principal plus de 50 ms.',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'agree',
+          lines: [
+            'Keep every task on the main thread under 50 ms: split long work into chunks that yield to the browser, move heavy computation to a Web Worker, and debounce or throttle handlers of scroll, resize and typing.',
+          ],
+        },
+        {
+          id: 'disagree',
+          noAutomaticSuggestion: true,
+          lines: [
+            'Do not add a worker or task chunking unasked; point out a synchronous computation that visibly freezes an interaction.',
           ],
         },
       ],

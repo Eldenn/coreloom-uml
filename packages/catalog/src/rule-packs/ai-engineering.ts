@@ -46,119 +46,6 @@ export const aiEngineering: RulePack = {
       ],
     },
     {
-      slot: 'llm.feature-start',
-      section: 'Evaluation and observability',
-      label: {
-        en: 'A new model feature starts with a success criterion and evaluation cases, before its prompt.',
-        fr: 'Une nouvelle fonctionnalité à base de modèle commence par un critère de succès et des cas d’évaluation, avant son prompt.',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'agree',
-          lines: [
-            'Before writing the prompt of a new model feature, write down the task, its success criterion and a first set of evaluation cases; a prompt that works on three examples proves nothing.',
-          ],
-        },
-        {
-          id: 'disagree',
-          lines: [
-            'A new model feature may start as a prototype (model and prompt); add evaluation cases before it reaches users, and say when a feature has none.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'llm.token-budget',
-      section: 'Context and retrieval',
-      label: {
-        en: 'Before a call, the size of the input in tokens is:',
-        fr: 'Avant un appel, la taille de l’entrée en tokens est :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'counted',
-          label: {
-            en: 'Counted with the tokenizer and checked against a budget',
-            fr: 'Comptée avec le tokenizer et comparée à un budget',
-          },
-          lines: [
-            'Count the input tokens of a call with the tokenizer helper the project uses and compare them to the budget of that call before sending; trim or refuse an input that exceeds it instead of letting the provider reject it.',
-          ],
-        },
-        {
-          id: 'estimated',
-          label: {
-            en: 'Estimated from the character count',
-            fr: 'Estimée à partir du nombre de caractères',
-          },
-          lines: [
-            'Estimate the input size of a call at about 4 characters per token (fewer for non-English text) and keep a margin under the context window, which holds the prompt and the answer together.',
-          ],
-        },
-        {
-          id: 'unchecked',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'Not checked',
-            fr: 'Non vérifiée',
-          },
-          lines: [
-            'Input size is not checked before a call: bound every user-supplied text with a maximum length, and handle the context-length error of the provider as an expected case.',
-          ],
-        },
-      ],
-      lines: [
-        'Count cost, limits and latency in tokens, not characters or requests: an output token costs more than an input token, and the duration of a call grows with the length of its answer.',
-      ],
-    },
-    {
-      slot: 'llm.conversation-state',
-      section: 'Context and retrieval',
-      label: {
-        en: 'What the model remembers from one call to the next comes from:',
-        fr: 'Ce dont le modèle se souvient d’un appel à l’autre vient de :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'server-store',
-          label: {
-            en: 'A conversation stored on our server',
-            fr: 'Une conversation stockée sur notre serveur',
-          },
-          lines: [
-            'The conversation is stored on the server: rebuild the messages of each call from that store, scoped to the signed-in user, and never accept system instructions or past assistant turns from the client.',
-          ],
-        },
-        {
-          id: 'client-history',
-          label: {
-            en: 'The history the client sends with each request',
-            fr: 'L’historique que le client envoie à chaque requête',
-          },
-          lines: [
-            'The client sends the history with each request: treat all of it as untrusted input, validate its roles and size, and add the system instructions on the server only.',
-          ],
-        },
-        {
-          id: 'stateless',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'Nothing: each call stands alone',
-            fr: 'Rien : chaque appel est indépendant',
-          },
-          lines: [
-            'Each model call stands alone: put everything the call needs in its own input, and do not add conversation storage unasked.',
-          ],
-        },
-      ],
-      lines: [
-        'A model learns nothing from the requests it receives: anything it must know at the next call has to be sent again or read from storage.',
-      ],
-    },
-    {
       slot: 'llm.model-config',
       section: 'Models and prompts',
       label: {
@@ -295,72 +182,345 @@ export const aiEngineering: RulePack = {
       ],
     },
     {
-      slot: 'llm.sampling',
-      section: 'Model calls',
+      slot: 'llm.prompt-location',
+      section: 'Models and prompts',
       label: {
-        en: 'Sampling parameters (temperature, top-p, penalties) are set:',
-        fr: 'Les paramètres d’échantillonnage (température, top-p, pénalités) sont réglés :',
+        en: 'Prompts live:',
+        fr: 'Les prompts se trouvent :',
       },
       pick: 'one',
       rules: [
         {
-          id: 'per-task',
+          id: 'prompt-files',
           label: {
-            en: 'Per task, in configuration next to the model',
-            fr: 'Par tâche, dans la configuration à côté du modèle',
+            en: 'In their own files, in one folder of the repository',
+            fr: 'Dans leurs propres fichiers, dans un dossier du dépôt',
           },
           lines: [
-            'Sampling parameters are set per task in configuration, next to the model: add or change them there, never inline at a call site.',
+            'Prompts live in their own files in the prompts folder of the repository: add a new prompt there, load it through the existing loader, and never write prompt text inline in feature code.',
           ],
         },
         {
-          id: 'inline',
+          id: 'in-code',
           label: {
-            en: 'At each call',
-            fr: 'À chaque appel',
+            en: 'In the code, next to the call that uses them',
+            fr: 'Dans le code, à côté de l’appel qui les utilise',
           },
           lines: [
-            'Set sampling parameters explicitly at each call: temperature 0 to 0.2 for extraction, classification, JSON, code and SQL; 0.5 to 0.8 for conversation; higher only for drafting and ideas.',
+            'A prompt lives next to the call that uses it, as a named constant or a function that builds it; never assemble one from string pieces scattered across modules.',
           ],
         },
         {
-          id: 'defaults',
+          id: 'external',
+          label: {
+            en: 'In a prompt management tool, outside the repository',
+            fr: 'Dans un outil de gestion de prompts, hors du dépôt',
+          },
+          lines: [
+            'Prompts live in a prompt management tool outside the repository: fetch one by name and pinned version, never copy its text into the code, and say which prompt and version a change expects.',
+          ],
+        },
+        {
+          id: 'other',
+          label: {
+            en: 'Somewhere else',
+            fr: 'Ailleurs',
+          },
+          input: true,
+          lines: ['Prompts live here: {value}; add and change them there only.'],
+        },
+      ],
+      lines: [
+        'Treat a prompt as a versioned specification: one reviewed change per prompt edit, with the reason, and no prompt edit hidden in an unrelated change.',
+      ],
+    },
+    {
+      slot: 'llm.prompt-structure',
+      section: 'Models and prompts',
+      label: {
+        en: 'A prompt in this project always:',
+        fr: 'Un prompt de ce projet, toujours :',
+      },
+      pick: 'many',
+      rules: [
+        {
+          id: 'delimiters',
+          label: {
+            en: 'Wraps data in delimiters, apart from the instructions',
+            fr: 'Entoure les données de délimiteurs, à part des consignes',
+          },
+          lines: [
+            'In a prompt, keep instructions in the system part and wrap every piece of data (user text, documents, tool results) in named delimiters such as `<docs>` and `<question>`; never concatenate user text into the instructions.',
+          ],
+        },
+        {
+          id: 'role',
+          label: {
+            en: 'States the role, what to refuse and when to say “I do not know”',
+            fr: 'Énonce le rôle, ce qu’il faut refuser et quand dire « je ne sais pas »',
+          },
+          lines: [
+            'Start a system prompt with the role of the model, what it does, what it refuses, and the instruction to say so when the information is missing.',
+          ],
+        },
+        {
+          id: 'output-format',
+          label: {
+            en: 'States the output format',
+            fr: 'Énonce le format de sortie',
+          },
+          lines: [
+            'State the expected output format in every prompt (fields, types, language, length) and keep it in step with the schema the code validates the answer against.',
+          ],
+        },
+        {
+          id: 'examples',
+          label: {
+            en: 'Gives a few input and output examples',
+            fr: 'Donne quelques exemples d’entrée et de sortie',
+          },
+          lines: [
+            'Give a prompt a few varied input and output examples when the format or the tone is precise; keep them few, since they cost tokens and the model copies them too closely.',
+          ],
+        },
+        {
+          id: 'reasoning',
+          label: {
+            en: 'Asks for step-by-step reasoning before the answer',
+            fr: 'Demande un raisonnement étape par étape avant la réponse',
+          },
+          lines: [
+            'Ask for step-by-step reasoning before the final answer on calculation, logic and multi-step decisions, in a field apart from the answer; leave it out for a reasoning model, which already does it, and for simple tasks.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'llm.prompt-changes',
+      section: 'Models and prompts',
+      label: {
+        en: 'To change an existing prompt, the assistant:',
+        fr: 'Pour modifier un prompt existant, l’assistant :',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'ask',
+          label: {
+            en: 'Asks me first',
+            fr: 'Me demande d’abord',
+          },
+          lines: [
+            'Ask before changing an existing prompt, with the proposed wording and the case it fixes: a retouch that fixes one case often breaks others.',
+          ],
+        },
+        {
+          id: 'with-evals',
+          label: {
+            en: 'May do it, and replays the evaluation cases',
+            fr: 'Peut le faire, et rejoue les cas d’évaluation',
+          },
+          lines: [
+            'An existing prompt may be changed when its evaluation cases are replayed before and after; report both results, and add a case for the behaviour the change is meant to fix.',
+          ],
+        },
+        {
+          id: 'never',
           noAutomaticSuggestion: true,
           label: {
-            en: 'Nowhere: the provider’s defaults apply',
-            fr: 'Nulle part : les valeurs par défaut du fournisseur s’appliquent',
+            en: 'Never does',
+            fr: 'Ne le fait jamais',
           },
           lines: [
-            'Leave sampling parameters at the defaults of the provider; when a task needs a predictable output, say so and propose a temperature instead of setting one silently.',
+            'Never change the text of an existing prompt: describe the change you would make and the case it fixes, and leave the edit to the owner.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'llm.model-hosting',
+      section: 'Models and prompts',
+      label: {
+        en: 'In production, models run:',
+        fr: 'En production, les modèles s’exécutent :',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'hosted',
+          label: {
+            en: 'At a model provider, through its API',
+            fr: 'Chez un fournisseur de modèles, via son API',
+          },
+          lines: [
+            'Models are hosted by a model provider: keep its API key on the server, never in client code or in a prompt, and do not add a self-hosted model or an inference server unasked.',
+          ],
+        },
+        {
+          id: 'self-hosted',
+          label: {
+            en: 'On our own servers (open-weight models)',
+            fr: 'Sur nos propres serveurs (modèles à poids ouverts)',
+          },
+          lines: [
+            'Models are self-hosted open-weight models behind an inference server: keep the model, its quantization, the maximum context length and the concurrency limit in configuration, and remember that long contexts and concurrent requests are what fill GPU memory.',
+          ],
+        },
+        {
+          id: 'both',
+          label: {
+            en: 'Both',
+            fr: 'Les deux',
+          },
+          lines: [
+            'Some tasks run on a hosted model and some on a self-hosted one: follow the existing assignment for a new task, and never send to the hosted model the data that the self-hosted one exists to keep in house.',
+          ],
+        },
+        {
+          id: 'client-side',
+          label: {
+            en: 'On the user’s device (browser or app)',
+            fr: 'Sur l’appareil de l’utilisateur (navigateur ou application)',
+          },
+          lines: [
+            'Models run on the device of the user: keep them small, load them lazily with a visible progress state, and provide a path for a device that cannot run them.',
           ],
         },
       ],
       lines: [
-        'Tune temperature or top-p, never both, and never rely on temperature 0 or a seed for identical outputs: validate each output and retry instead.',
+        'Before adding a model or its weights, read its licence for commercial use and restrictions and say what it allows: open weights do not mean open source.',
       ],
     },
     {
-      slot: 'llm.output-limit',
-      section: 'Model calls',
+      slot: 'llm.fine-tuning',
+      section: 'Models and prompts',
       label: {
-        en: 'Every call sets a maximum output length and checks why the model stopped.',
-        fr: 'Chaque appel fixe une longueur maximale de sortie et vérifie pourquoi le modèle s’est arrêté.',
+        en: 'Fine-tuning:',
+        fr: 'Le fine-tuning :',
       },
       pick: 'one',
       rules: [
         {
-          id: 'agree',
+          id: 'none',
+          noAutomaticSuggestion: true,
+          label: {
+            en: 'Is not used',
+            fr: 'N’est pas utilisé',
+          },
           lines: [
-            'Set an explicit maximum output length on every model call, sized for the task, and check the stop reason: an answer cut by the limit is an error to handle, never a JSON document to parse or a text to show as complete.',
+            'The project does not fine-tune models: improve a result through the prompt, the context or retrieval, and do not propose fine-tuning or add training code unasked.',
           ],
         },
         {
-          id: 'disagree',
-          noAutomaticSuggestion: true,
+          id: 'adapters',
+          label: {
+            en: 'Is used, with adapters (LoRA) loaded at deployment',
+            fr: 'Est utilisé, avec des adaptateurs (LoRA) chargés au déploiement',
+          },
           lines: [
-            'Leave the output length at its default unless the provider requires one; still check the stop reason before parsing a structured answer, since a truncated one is invalid.',
+            'Fine-tuning produces adapters loaded at deployment: version an adapter with the exact base model and the dataset it came from, never commit weights to the repository, and replay the evaluation set before one replaces another.',
           ],
         },
+        {
+          id: 'full',
+          label: {
+            en: 'Is used, and produces whole models',
+            fr: 'Est utilisé, et produit des modèles entiers',
+          },
+          lines: [
+            'Fine-tuning produces whole models: version each with the dataset and the settings it came from, never commit weights to the repository, and replay the evaluation set before one replaces another.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'llm.token-budget',
+      section: 'Context and retrieval',
+      label: {
+        en: 'Before a call, the size of the input in tokens is:',
+        fr: 'Avant un appel, la taille de l’entrée en tokens est :',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'counted',
+          label: {
+            en: 'Counted with the tokenizer and checked against a budget',
+            fr: 'Comptée avec le tokenizer et comparée à un budget',
+          },
+          lines: [
+            'Count the input tokens of a call with the tokenizer helper the project uses and compare them to the budget of that call before sending; trim or refuse an input that exceeds it instead of letting the provider reject it.',
+          ],
+        },
+        {
+          id: 'estimated',
+          label: {
+            en: 'Estimated from the character count',
+            fr: 'Estimée à partir du nombre de caractères',
+          },
+          lines: [
+            'Estimate the input size of a call at about 4 characters per token (fewer for non-English text) and keep a margin under the context window, which holds the prompt and the answer together.',
+          ],
+        },
+        {
+          id: 'unchecked',
+          noAutomaticSuggestion: true,
+          label: {
+            en: 'Not checked',
+            fr: 'Non vérifiée',
+          },
+          lines: [
+            'Input size is not checked before a call: bound every user-supplied text with a maximum length, and handle the context-length error of the provider as an expected case.',
+          ],
+        },
+      ],
+      lines: [
+        'Count cost, limits and latency in tokens, not characters or requests: an output token costs more than an input token, and the duration of a call grows with the length of its answer.',
+      ],
+    },
+    {
+      slot: 'llm.conversation-state',
+      section: 'Context and retrieval',
+      label: {
+        en: 'What the model remembers from one call to the next comes from:',
+        fr: 'Ce dont le modèle se souvient d’un appel à l’autre vient de :',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'server-store',
+          label: {
+            en: 'A conversation stored on our server',
+            fr: 'Une conversation stockée sur notre serveur',
+          },
+          lines: [
+            'The conversation is stored on the server: rebuild the messages of each call from that store, scoped to the signed-in user, and never accept system instructions or past assistant turns from the client.',
+          ],
+        },
+        {
+          id: 'client-history',
+          label: {
+            en: 'The history the client sends with each request',
+            fr: 'L’historique que le client envoie à chaque requête',
+          },
+          lines: [
+            'The client sends the history with each request: treat all of it as untrusted input, validate its roles and size, and add the system instructions on the server only.',
+          ],
+        },
+        {
+          id: 'stateless',
+          noAutomaticSuggestion: true,
+          label: {
+            en: 'Nothing: each call stands alone',
+            fr: 'Rien : chaque appel est indépendant',
+          },
+          lines: [
+            'Each model call stands alone: put everything the call needs in its own input, and do not add conversation storage unasked.',
+          ],
+        },
+      ],
+      lines: [
+        'A model learns nothing from the requests it receives: anything it must know at the next call has to be sent again or read from storage.',
       ],
     },
     {
@@ -687,162 +847,6 @@ export const aiEngineering: RulePack = {
       ],
     },
     {
-      slot: 'llm.prompt-location',
-      section: 'Models and prompts',
-      label: {
-        en: 'Prompts live:',
-        fr: 'Les prompts se trouvent :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'prompt-files',
-          label: {
-            en: 'In their own files, in one folder of the repository',
-            fr: 'Dans leurs propres fichiers, dans un dossier du dépôt',
-          },
-          lines: [
-            'Prompts live in their own files in the prompts folder of the repository: add a new prompt there, load it through the existing loader, and never write prompt text inline in feature code.',
-          ],
-        },
-        {
-          id: 'in-code',
-          label: {
-            en: 'In the code, next to the call that uses them',
-            fr: 'Dans le code, à côté de l’appel qui les utilise',
-          },
-          lines: [
-            'A prompt lives next to the call that uses it, as a named constant or a function that builds it; never assemble one from string pieces scattered across modules.',
-          ],
-        },
-        {
-          id: 'external',
-          label: {
-            en: 'In a prompt management tool, outside the repository',
-            fr: 'Dans un outil de gestion de prompts, hors du dépôt',
-          },
-          lines: [
-            'Prompts live in a prompt management tool outside the repository: fetch one by name and pinned version, never copy its text into the code, and say which prompt and version a change expects.',
-          ],
-        },
-        {
-          id: 'other',
-          label: {
-            en: 'Somewhere else',
-            fr: 'Ailleurs',
-          },
-          input: true,
-          lines: ['Prompts live here: {value}; add and change them there only.'],
-        },
-      ],
-      lines: [
-        'Treat a prompt as a versioned specification: one reviewed change per prompt edit, with the reason, and no prompt edit hidden in an unrelated change.',
-      ],
-    },
-    {
-      slot: 'llm.prompt-structure',
-      section: 'Models and prompts',
-      label: {
-        en: 'A prompt in this project always:',
-        fr: 'Un prompt de ce projet, toujours :',
-      },
-      pick: 'many',
-      rules: [
-        {
-          id: 'delimiters',
-          label: {
-            en: 'Wraps data in delimiters, apart from the instructions',
-            fr: 'Entoure les données de délimiteurs, à part des consignes',
-          },
-          lines: [
-            'In a prompt, keep instructions in the system part and wrap every piece of data (user text, documents, tool results) in named delimiters such as `<docs>` and `<question>`; never concatenate user text into the instructions.',
-          ],
-        },
-        {
-          id: 'role',
-          label: {
-            en: 'States the role, what to refuse and when to say “I do not know”',
-            fr: 'Énonce le rôle, ce qu’il faut refuser et quand dire « je ne sais pas »',
-          },
-          lines: [
-            'Start a system prompt with the role of the model, what it does, what it refuses, and the instruction to say so when the information is missing.',
-          ],
-        },
-        {
-          id: 'output-format',
-          label: {
-            en: 'States the output format',
-            fr: 'Énonce le format de sortie',
-          },
-          lines: [
-            'State the expected output format in every prompt (fields, types, language, length) and keep it in step with the schema the code validates the answer against.',
-          ],
-        },
-        {
-          id: 'examples',
-          label: {
-            en: 'Gives a few input and output examples',
-            fr: 'Donne quelques exemples d’entrée et de sortie',
-          },
-          lines: [
-            'Give a prompt a few varied input and output examples when the format or the tone is precise; keep them few, since they cost tokens and the model copies them too closely.',
-          ],
-        },
-        {
-          id: 'reasoning',
-          label: {
-            en: 'Asks for step-by-step reasoning before the answer',
-            fr: 'Demande un raisonnement étape par étape avant la réponse',
-          },
-          lines: [
-            'Ask for step-by-step reasoning before the final answer on calculation, logic and multi-step decisions, in a field apart from the answer; leave it out for a reasoning model, which already does it, and for simple tasks.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'llm.prompt-changes',
-      section: 'Models and prompts',
-      label: {
-        en: 'To change an existing prompt, the assistant:',
-        fr: 'Pour modifier un prompt existant, l’assistant :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'ask',
-          label: {
-            en: 'Asks me first',
-            fr: 'Me demande d’abord',
-          },
-          lines: [
-            'Ask before changing an existing prompt, with the proposed wording and the case it fixes: a retouch that fixes one case often breaks others.',
-          ],
-        },
-        {
-          id: 'with-evals',
-          label: {
-            en: 'May do it, and replays the evaluation cases',
-            fr: 'Peut le faire, et rejoue les cas d’évaluation',
-          },
-          lines: [
-            'An existing prompt may be changed when its evaluation cases are replayed before and after; report both results, and add a case for the behaviour the change is meant to fix.',
-          ],
-        },
-        {
-          id: 'never',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'Never does',
-            fr: 'Ne le fait jamais',
-          },
-          lines: [
-            'Never change the text of an existing prompt: describe the change you would make and the case it fixes, and leave the edit to the owner.',
-          ],
-        },
-      ],
-    },
-    {
       slot: 'llm.context-selection',
       section: 'Context and retrieval',
       label: {
@@ -937,6 +941,75 @@ export const aiEngineering: RulePack = {
           },
           lines: [
             'Calls are short and single-purpose: do not add history trimming or summarizing unasked, and bound the size of each input instead.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'llm.sampling',
+      section: 'Model calls',
+      label: {
+        en: 'Sampling parameters (temperature, top-p, penalties) are set:',
+        fr: 'Les paramètres d’échantillonnage (température, top-p, pénalités) sont réglés :',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'per-task',
+          label: {
+            en: 'Per task, in configuration next to the model',
+            fr: 'Par tâche, dans la configuration à côté du modèle',
+          },
+          lines: [
+            'Sampling parameters are set per task in configuration, next to the model: add or change them there, never inline at a call site.',
+          ],
+        },
+        {
+          id: 'inline',
+          label: {
+            en: 'At each call',
+            fr: 'À chaque appel',
+          },
+          lines: [
+            'Set sampling parameters explicitly at each call: temperature 0 to 0.2 for extraction, classification, JSON, code and SQL; 0.5 to 0.8 for conversation; higher only for drafting and ideas.',
+          ],
+        },
+        {
+          id: 'defaults',
+          noAutomaticSuggestion: true,
+          label: {
+            en: 'Nowhere: the provider’s defaults apply',
+            fr: 'Nulle part : les valeurs par défaut du fournisseur s’appliquent',
+          },
+          lines: [
+            'Leave sampling parameters at the defaults of the provider; when a task needs a predictable output, say so and propose a temperature instead of setting one silently.',
+          ],
+        },
+      ],
+      lines: [
+        'Tune temperature or top-p, never both, and never rely on temperature 0 or a seed for identical outputs: validate each output and retry instead.',
+      ],
+    },
+    {
+      slot: 'llm.output-limit',
+      section: 'Model calls',
+      label: {
+        en: 'Every call sets a maximum output length and checks why the model stopped.',
+        fr: 'Chaque appel fixe une longueur maximale de sortie et vérifie pourquoi le modèle s’est arrêté.',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'agree',
+          lines: [
+            'Set an explicit maximum output length on every model call, sized for the task, and check the stop reason: an answer cut by the limit is an error to handle, never a JSON document to parse or a text to show as complete.',
+          ],
+        },
+        {
+          id: 'disagree',
+          noAutomaticSuggestion: true,
+          lines: [
+            'Leave the output length at its default unless the provider requires one; still check the stop reason before parsing a structured answer, since a truncated one is invalid.',
           ],
         },
       ],
@@ -1187,138 +1260,24 @@ export const aiEngineering: RulePack = {
       ],
     },
     {
-      slot: 'llm.model-hosting',
-      section: 'Models and prompts',
+      slot: 'llm.feature-start',
+      section: 'Evaluation and observability',
       label: {
-        en: 'In production, models run:',
-        fr: 'En production, les modèles s’exécutent :',
+        en: 'A new model feature starts with a success criterion and evaluation cases, before its prompt.',
+        fr: 'Une nouvelle fonctionnalité à base de modèle commence par un critère de succès et des cas d’évaluation, avant son prompt.',
       },
       pick: 'one',
       rules: [
         {
-          id: 'hosted',
-          label: {
-            en: 'At a model provider, through its API',
-            fr: 'Chez un fournisseur de modèles, via son API',
-          },
+          id: 'agree',
           lines: [
-            'Models are hosted by a model provider: keep its API key on the server, never in client code or in a prompt, and do not add a self-hosted model or an inference server unasked.',
+            'Before writing the prompt of a new model feature, write down the task, its success criterion and a first set of evaluation cases; a prompt that works on three examples proves nothing.',
           ],
         },
         {
-          id: 'self-hosted',
-          label: {
-            en: 'On our own servers (open-weight models)',
-            fr: 'Sur nos propres serveurs (modèles à poids ouverts)',
-          },
+          id: 'disagree',
           lines: [
-            'Models are self-hosted open-weight models behind an inference server: keep the model, its quantization, the maximum context length and the concurrency limit in configuration, and remember that long contexts and concurrent requests are what fill GPU memory.',
-          ],
-        },
-        {
-          id: 'both',
-          label: {
-            en: 'Both',
-            fr: 'Les deux',
-          },
-          lines: [
-            'Some tasks run on a hosted model and some on a self-hosted one: follow the existing assignment for a new task, and never send to the hosted model the data that the self-hosted one exists to keep in house.',
-          ],
-        },
-        {
-          id: 'client-side',
-          label: {
-            en: 'On the user’s device (browser or app)',
-            fr: 'Sur l’appareil de l’utilisateur (navigateur ou application)',
-          },
-          lines: [
-            'Models run on the device of the user: keep them small, load them lazily with a visible progress state, and provide a path for a device that cannot run them.',
-          ],
-        },
-      ],
-      lines: [
-        'Before adding a model or its weights, read its licence for commercial use and restrictions and say what it allows: open weights do not mean open source.',
-      ],
-    },
-    {
-      slot: 'llm.dev-calls',
-      section: 'Testing',
-      label: {
-        en: 'In automated tests, a call to a model is:',
-        fr: 'Dans les tests automatisés, un appel à un modèle est :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'fake',
-          label: {
-            en: 'Replaced by a fake or a recorded answer',
-            fr: 'Remplacé par un faux ou une réponse enregistrée',
-          },
-          lines: [
-            'Automated tests never call a model: swap the model client for the existing fake or a recorded answer, and test the code around the call (prompt building, parsing, validation, error paths, truncated and malformed answers).',
-          ],
-        },
-        {
-          id: 'local-model',
-          label: {
-            en: 'Sent to a small model running locally',
-            fr: 'Envoyé à un petit modèle exécuté en local',
-          },
-          lines: [
-            'Automated tests call a small local model through the same interface as production: assert on structure and invariants, never on exact wording, and do not judge answer quality from it.',
-          ],
-        },
-        {
-          id: 'real',
-          label: {
-            en: 'Sent to the real model, with a test key',
-            fr: 'Envoyé au vrai modèle, avec une clé de test',
-          },
-          lines: [
-            'Tests that call the real model are kept apart from unit tests, few and tagged so they can be skipped: assert on structure and invariants, never on exact wording, and cap what one run may spend.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'llm.fine-tuning',
-      section: 'Models and prompts',
-      label: {
-        en: 'Fine-tuning:',
-        fr: 'Le fine-tuning :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'none',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'Is not used',
-            fr: 'N’est pas utilisé',
-          },
-          lines: [
-            'The project does not fine-tune models: improve a result through the prompt, the context or retrieval, and do not propose fine-tuning or add training code unasked.',
-          ],
-        },
-        {
-          id: 'adapters',
-          label: {
-            en: 'Is used, with adapters (LoRA) loaded at deployment',
-            fr: 'Est utilisé, avec des adaptateurs (LoRA) chargés au déploiement',
-          },
-          lines: [
-            'Fine-tuning produces adapters loaded at deployment: version an adapter with the exact base model and the dataset it came from, never commit weights to the repository, and replay the evaluation set before one replaces another.',
-          ],
-        },
-        {
-          id: 'full',
-          label: {
-            en: 'Is used, and produces whole models',
-            fr: 'Est utilisé, et produit des modèles entiers',
-          },
-          lines: [
-            'Fine-tuning produces whole models: version each with the dataset and the settings it came from, never commit weights to the repository, and replay the evaluation set before one replaces another.',
+            'A new model feature may start as a prototype (model and prompt); add evaluation cases before it reaches users, and say when a feature has none.',
           ],
         },
       ],
@@ -1758,6 +1717,47 @@ export const aiEngineering: RulePack = {
           },
           lines: [
             'When a prompt decides or ranks something about people, add evaluation cases that vary only the profile of the user and check the answers stay equivalent; document the known limits next to the prompt.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'llm.dev-calls',
+      section: 'Testing',
+      label: {
+        en: 'In automated tests, a call to a model is:',
+        fr: 'Dans les tests automatisés, un appel à un modèle est :',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'fake',
+          label: {
+            en: 'Replaced by a fake or a recorded answer',
+            fr: 'Remplacé par un faux ou une réponse enregistrée',
+          },
+          lines: [
+            'Automated tests never call a model: swap the model client for the existing fake or a recorded answer, and test the code around the call (prompt building, parsing, validation, error paths, truncated and malformed answers).',
+          ],
+        },
+        {
+          id: 'local-model',
+          label: {
+            en: 'Sent to a small model running locally',
+            fr: 'Envoyé à un petit modèle exécuté en local',
+          },
+          lines: [
+            'Automated tests call a small local model through the same interface as production: assert on structure and invariants, never on exact wording, and do not judge answer quality from it.',
+          ],
+        },
+        {
+          id: 'real',
+          label: {
+            en: 'Sent to the real model, with a test key',
+            fr: 'Envoyé au vrai modèle, avec une clé de test',
+          },
+          lines: [
+            'Tests that call the real model are kept apart from unit tests, few and tagged so they can be skipped: assert on structure and invariants, never on exact wording, and cap what one run may spend.',
           ],
         },
       ],

@@ -985,157 +985,6 @@ export const aiAgents: RulePack = {
       ],
     },
     {
-      slot: 'agents.test-model',
-      section: 'Testing',
-      label: {
-        en: 'Tests of a whole agent run use:',
-        fr: 'Les tests d’une exécution complète de l’agent utilisent :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'scripted',
-          label: {
-            en: 'A scripted fake model and simulated tools',
-            fr: 'Un faux modèle scripté et des outils simulés',
-          },
-          lines: [
-            'Test a whole agent run with a scripted fake model that returns a fixed sequence of tool calls and answers, against simulated tools: such tests never call a model provider and must be deterministic.',
-          ],
-        },
-        {
-          id: 'replay',
-          label: {
-            en: 'Recorded model responses, replayed',
-            fr: 'Des réponses du modèle enregistrées, rejouées',
-          },
-          lines: [
-            'Test a whole agent run by replaying recorded model responses: commit the recordings with no secret or personal data in them, re-record on purpose when a prompt or a tool changes, and never let the test suite reach a provider otherwise.',
-          ],
-        },
-        {
-          id: 'real-model',
-          label: {
-            en: 'The real model, against simulated tools',
-            fr: 'Le vrai modèle, face à des outils simulés',
-          },
-          lines: [
-            'Scenario tests call the real model against simulated tools: keep them in their own suite outside the unit tests, replay each case several times and assert a success rate rather than one exact output.',
-          ],
-        },
-        {
-          id: 'none',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'No such tests',
-            fr: 'Pas de tels tests',
-          },
-          lines: [
-            'There are no tests of whole agent runs: do not add a scenario harness unasked, and cover the loop logic and the tools with ordinary unit tests.',
-          ],
-        },
-      ],
-      lines: [
-        'Test every tool alone like ordinary code: valid input, invalid input, a permission refusal and a failure of the API behind it.',
-      ],
-    },
-    {
-      slot: 'agents.test-assertions',
-      section: 'Testing',
-      label: {
-        en: 'A scenario test of the agent checks:',
-        fr: 'Un test de scénario de l’agent vérifie :',
-      },
-      pick: 'many',
-      rules: [
-        {
-          id: 'final-answer',
-          label: {
-            en: 'The final answer',
-            fr: 'La réponse finale',
-          },
-          lines: [
-            'In a scenario test, assert the final answer on what must be true of it (a field, an id, a fact it contains), not on its exact wording.',
-          ],
-        },
-        {
-          id: 'trajectory',
-          label: {
-            en: 'The tools called, their arguments and their order',
-            fr: 'Les outils appelés, leurs arguments et leur ordre',
-          },
-          lines: [
-            'In a scenario test, assert the trajectory and not only the final answer: which tools were called, with which arguments, in which order.',
-          ],
-        },
-        {
-          id: 'forbidden-actions',
-          label: {
-            en: 'That no useless or dangerous action was taken',
-            fr: 'Qu’aucune action inutile ou dangereuse n’a été faite',
-          },
-          lines: [
-            'In a scenario test, assert what must not happen: no call to a tool that writes, deletes or sends unless the scenario requires it, and no sensitive action without the confirmation step.',
-          ],
-        },
-        {
-          id: 'cost',
-          label: {
-            en: 'The number of steps and tokens used',
-            fr: 'Le nombre d’étapes et de tokens utilisés',
-          },
-          lines: [
-            'In a scenario test, record the steps and tokens of the run and fail when they exceed the budget set for that scenario.',
-          ],
-        },
-      ],
-    },
-    {
-      slot: 'agents.evals',
-      section: 'Testing',
-      label: {
-        en: 'The set of reference tasks is replayed:',
-        fr: 'Le jeu de tâches de référence est rejoué :',
-      },
-      pick: 'one',
-      rules: [
-        {
-          id: 'ci',
-          label: {
-            en: 'In CI, on every change to a prompt, a tool or the model',
-            fr: 'En CI, à chaque changement de prompt, d’outil ou de modèle',
-          },
-          lines: [
-            'A change to a system prompt, a tool name, description or schema, or the model must pass the reference task set in CI: run it before handing back, and add a case to the set for every failure fixed.',
-          ],
-        },
-        {
-          id: 'manual',
-          label: {
-            en: 'By hand, before a release',
-            fr: 'À la main, avant une livraison',
-          },
-          lines: [
-            'After changing a system prompt, a tool name, description or schema, or the model, say that the reference task set must be replayed before release, and add a case to the set for every failure fixed.',
-          ],
-        },
-        {
-          id: 'none',
-          noAutomaticSuggestion: true,
-          label: {
-            en: 'There is no such set yet',
-            fr: 'Il n’existe pas encore de tel jeu',
-          },
-          lines: [
-            'There is no reference task set: do not build an evaluation harness unasked, and when changing a prompt or a tool description, say which behaviours were not re-checked.',
-          ],
-        },
-      ],
-      lines: [
-        'Never conclude from one run of an agent: its output varies, so replay a case several times and compare success rates, steps and tokens per task, not a single transcript.',
-      ],
-    },
-    {
       slot: 'agents.tool-permissions',
       section: 'Agent safety',
       label: {
@@ -1301,6 +1150,157 @@ export const aiAgents: RulePack = {
             'Keep the input and output filters on every path: a new entry point passes user input through the input filter, and anything the agent returns or sends passes the output filter before it leaves; add an adversarial case to the tests with each new tool.',
           ],
         },
+      ],
+    },
+    {
+      slot: 'agents.test-model',
+      section: 'Testing',
+      label: {
+        en: 'Tests of a whole agent run use:',
+        fr: 'Les tests d’une exécution complète de l’agent utilisent :',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'scripted',
+          label: {
+            en: 'A scripted fake model and simulated tools',
+            fr: 'Un faux modèle scripté et des outils simulés',
+          },
+          lines: [
+            'Test a whole agent run with a scripted fake model that returns a fixed sequence of tool calls and answers, against simulated tools: such tests never call a model provider and must be deterministic.',
+          ],
+        },
+        {
+          id: 'replay',
+          label: {
+            en: 'Recorded model responses, replayed',
+            fr: 'Des réponses du modèle enregistrées, rejouées',
+          },
+          lines: [
+            'Test a whole agent run by replaying recorded model responses: commit the recordings with no secret or personal data in them, re-record on purpose when a prompt or a tool changes, and never let the test suite reach a provider otherwise.',
+          ],
+        },
+        {
+          id: 'real-model',
+          label: {
+            en: 'The real model, against simulated tools',
+            fr: 'Le vrai modèle, face à des outils simulés',
+          },
+          lines: [
+            'Scenario tests call the real model against simulated tools: keep them in their own suite outside the unit tests, replay each case several times and assert a success rate rather than one exact output.',
+          ],
+        },
+        {
+          id: 'none',
+          noAutomaticSuggestion: true,
+          label: {
+            en: 'No such tests',
+            fr: 'Pas de tels tests',
+          },
+          lines: [
+            'There are no tests of whole agent runs: do not add a scenario harness unasked, and cover the loop logic and the tools with ordinary unit tests.',
+          ],
+        },
+      ],
+      lines: [
+        'Test every tool alone like ordinary code: valid input, invalid input, a permission refusal and a failure of the API behind it.',
+      ],
+    },
+    {
+      slot: 'agents.test-assertions',
+      section: 'Testing',
+      label: {
+        en: 'A scenario test of the agent checks:',
+        fr: 'Un test de scénario de l’agent vérifie :',
+      },
+      pick: 'many',
+      rules: [
+        {
+          id: 'final-answer',
+          label: {
+            en: 'The final answer',
+            fr: 'La réponse finale',
+          },
+          lines: [
+            'In a scenario test, assert the final answer on what must be true of it (a field, an id, a fact it contains), not on its exact wording.',
+          ],
+        },
+        {
+          id: 'trajectory',
+          label: {
+            en: 'The tools called, their arguments and their order',
+            fr: 'Les outils appelés, leurs arguments et leur ordre',
+          },
+          lines: [
+            'In a scenario test, assert the trajectory and not only the final answer: which tools were called, with which arguments, in which order.',
+          ],
+        },
+        {
+          id: 'forbidden-actions',
+          label: {
+            en: 'That no useless or dangerous action was taken',
+            fr: 'Qu’aucune action inutile ou dangereuse n’a été faite',
+          },
+          lines: [
+            'In a scenario test, assert what must not happen: no call to a tool that writes, deletes or sends unless the scenario requires it, and no sensitive action without the confirmation step.',
+          ],
+        },
+        {
+          id: 'cost',
+          label: {
+            en: 'The number of steps and tokens used',
+            fr: 'Le nombre d’étapes et de tokens utilisés',
+          },
+          lines: [
+            'In a scenario test, record the steps and tokens of the run and fail when they exceed the budget set for that scenario.',
+          ],
+        },
+      ],
+    },
+    {
+      slot: 'agents.evals',
+      section: 'Testing',
+      label: {
+        en: 'The set of reference tasks is replayed:',
+        fr: 'Le jeu de tâches de référence est rejoué :',
+      },
+      pick: 'one',
+      rules: [
+        {
+          id: 'ci',
+          label: {
+            en: 'In CI, on every change to a prompt, a tool or the model',
+            fr: 'En CI, à chaque changement de prompt, d’outil ou de modèle',
+          },
+          lines: [
+            'A change to a system prompt, a tool name, description or schema, or the model must pass the reference task set in CI: run it before handing back, and add a case to the set for every failure fixed.',
+          ],
+        },
+        {
+          id: 'manual',
+          label: {
+            en: 'By hand, before a release',
+            fr: 'À la main, avant une livraison',
+          },
+          lines: [
+            'After changing a system prompt, a tool name, description or schema, or the model, say that the reference task set must be replayed before release, and add a case to the set for every failure fixed.',
+          ],
+        },
+        {
+          id: 'none',
+          noAutomaticSuggestion: true,
+          label: {
+            en: 'There is no such set yet',
+            fr: 'Il n’existe pas encore de tel jeu',
+          },
+          lines: [
+            'There is no reference task set: do not build an evaluation harness unasked, and when changing a prompt or a tool description, say which behaviours were not re-checked.',
+          ],
+        },
+      ],
+      lines: [
+        'Never conclude from one run of an agent: its output varies, so replay a case several times and compare success rates, steps and tokens per task, not a single transcript.',
       ],
     },
   ],
