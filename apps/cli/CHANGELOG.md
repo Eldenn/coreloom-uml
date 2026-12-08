@@ -1,5 +1,19 @@
 # @coreloom-uml/cli
 
+## 0.2.0
+
+### Minor Changes
+
+- e205300: The CLI starts the MCP servers attached to agent conventions: `coreloom-uml mcp run <slug>`, which every coding tool's settings call for a server that needs values, reads the server and its values from the instance each time it starts (with a key holding the `secrets` ability alone, stored by `config set-key --secrets` for one API only), then starts the local server with the values in its own environment, or bridges standard input and output to the remote one over Streamable HTTP, adding the headers. Nothing is written on disk. `status` lists what each tool lacks, names only, and `status --env-example` adds the variables the attached APIs read to `.env.example`. A generation now answers its `agentConfigId`, so that a manifest pulled by project names the conventions themselves.
+  
+  The "Tool values" recommendation now names `config set-key --secrets`; `CATALOG_VERSION` is 0.21.1.
+- 37a22e3: `coreloom-uml login` connects through the browser: it shows a code and opens the app's `/cli/login` page, where the owner checks the code and approves (reading, and writing when ticked), and the CLI gets a new key by itself. `--with-token` still takes a key pasted by hand, as does an instance without browser login.
+- 28b93da: `login` connects the CLI to an instance and stores its key for that instance only (it becomes the default), `init` sets a repository up by picking agent conventions from a list, and `doctor` checks the setup and says what to fix. `pull` now says how to turn the Git hooks on when it writes them.
+
+### Patch Changes
+
+- 63be381: The npm package carries its licence, CI installs the package npm would publish and runs it before anything ships, and releases publish it through npm's trusted publishing, with provenance and no stored npm token.
+
 ## 0.1.0
 
 ### Minor Changes
