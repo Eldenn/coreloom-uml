@@ -26,6 +26,7 @@ import { Route as AuthedAgentConfigsIndexRouteImport } from './routes/_authed.ag
 import { Route as AuthedAgentConfigsIdRouteImport } from './routes/_authed.agent-configs.$id'
 import { Route as AuthedArchitecturesIndexRouteImport } from './routes/_authed.architectures.index'
 import { Route as AuthedArchitecturesIdRouteImport } from './routes/_authed.architectures.$id'
+import { Route as AuthedCliIndexRouteImport } from './routes/_authed.cli.index'
 import { Route as AuthedCliLoginRouteImport } from './routes/_authed.cli.login'
 import { Route as AuthedGithubAppCreatedRouteImport } from './routes/_authed.github.app-created'
 import { Route as AuthedGithubCallbackRouteImport } from './routes/_authed.github.callback'
@@ -117,6 +118,11 @@ const AuthedArchitecturesIdRoute = AuthedArchitecturesIdRouteImport.update({
   path: '/architectures/$id',
   getParentRoute: () => AuthedRoute,
 } as any)
+const AuthedCliIndexRoute = AuthedCliIndexRouteImport.update({
+  id: '/cli/',
+  path: '/cli/',
+  getParentRoute: () => AuthedRoute,
+} as any)
 const AuthedCliLoginRoute = AuthedCliLoginRouteImport.update({
   id: '/cli/login',
   path: '/cli/login',
@@ -164,6 +170,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId': typeof AuthedProjectsProjectIdRoute
   '/agent-configs/': typeof AuthedAgentConfigsIndexRoute
   '/architectures/': typeof AuthedArchitecturesIndexRoute
+  '/cli/': typeof AuthedCliIndexRoute
   '/projects/': typeof AuthedProjectsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -187,6 +194,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId': typeof AuthedProjectsProjectIdRoute
   '/agent-configs': typeof AuthedAgentConfigsIndexRoute
   '/architectures': typeof AuthedArchitecturesIndexRoute
+  '/cli': typeof AuthedCliIndexRoute
   '/projects': typeof AuthedProjectsIndexRoute
 }
 export interface FileRoutesById {
@@ -212,6 +220,7 @@ export interface FileRoutesById {
   '/_authed/projects/$projectId': typeof AuthedProjectsProjectIdRoute
   '/_authed/agent-configs/': typeof AuthedAgentConfigsIndexRoute
   '/_authed/architectures/': typeof AuthedArchitecturesIndexRoute
+  '/_authed/cli/': typeof AuthedCliIndexRoute
   '/_authed/projects/': typeof AuthedProjectsIndexRoute
 }
 export interface FileRouteTypes {
@@ -237,6 +246,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId'
     | '/agent-configs/'
     | '/architectures/'
+    | '/cli/'
     | '/projects/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -260,6 +270,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId'
     | '/agent-configs'
     | '/architectures'
+    | '/cli'
     | '/projects'
   id:
     | '__root__'
@@ -284,6 +295,7 @@ export interface FileRouteTypes {
     | '/_authed/projects/$projectId'
     | '/_authed/agent-configs/'
     | '/_authed/architectures/'
+    | '/_authed/cli/'
     | '/_authed/projects/'
   fileRoutesById: FileRoutesById
 }
@@ -419,6 +431,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedArchitecturesIdRouteImport
       parentRoute: typeof AuthedRoute
     }
+    '/_authed/cli/': {
+      id: '/_authed/cli/'
+      path: '/cli'
+      fullPath: '/cli/'
+      preLoaderRoute: typeof AuthedCliIndexRouteImport
+      parentRoute: typeof AuthedRoute
+    }
     '/_authed/cli/login': {
       id: '/_authed/cli/login'
       path: '/cli/login'
@@ -471,6 +490,7 @@ interface AuthedRouteChildren {
   AuthedProjectsProjectIdRoute: typeof AuthedProjectsProjectIdRoute
   AuthedAgentConfigsIndexRoute: typeof AuthedAgentConfigsIndexRoute
   AuthedArchitecturesIndexRoute: typeof AuthedArchitecturesIndexRoute
+  AuthedCliIndexRoute: typeof AuthedCliIndexRoute
   AuthedProjectsIndexRoute: typeof AuthedProjectsIndexRoute
 }
 
@@ -488,6 +508,7 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedProjectsProjectIdRoute: AuthedProjectsProjectIdRoute,
   AuthedAgentConfigsIndexRoute: AuthedAgentConfigsIndexRoute,
   AuthedArchitecturesIndexRoute: AuthedArchitecturesIndexRoute,
+  AuthedCliIndexRoute: AuthedCliIndexRoute,
   AuthedProjectsIndexRoute: AuthedProjectsIndexRoute,
 }
 

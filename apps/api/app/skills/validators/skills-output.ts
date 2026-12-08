@@ -40,6 +40,8 @@ export type SkillHistoryPointOutput = {
 
 /** One skill with what the catalog knows about it. */
 export type SkillDetailOutput = SkillSummaryOutput & {
+  /** Whether `GET /skills/:slug/copy` serves a copy, so that `coreloom-uml skills add` installs it. */
+  installable: boolean
   url: string
   /** skills.sh's page for it, when it was found there. */
   registryUrl: string | null

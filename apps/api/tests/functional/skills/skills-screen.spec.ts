@@ -258,6 +258,7 @@ test.group('Skills screen - catalog', (group) => {
     const { skill } = risky.body() as { skill: SkillDetailOutput }
     assert.equal(skill.registryUrl, 'https://skills.sh/acme/skills/risky-skill')
     assert.equal(skill.reason, 'audit snyk: high')
+    assert.isFalse(skill.installable)
     assert.deepEqual(skill.history, [
       { takenAt: THIS_WEEK.toUTC().toISO(), installs: 4000, eligible: false },
     ])

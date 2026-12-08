@@ -5,6 +5,7 @@
 import { EllipsisIcon, PlusIcon, RefreshCwIcon, SparklesIcon, Trash2Icon } from 'lucide-react'
 import * as React from 'react'
 
+import { CliCommandsCard } from '@/cli/cli-commands'
 import { OpenAssistantDialog } from '@/code-maps/code-assistant'
 import { CodeDiagramLinks } from '@/code-maps/code-diagram-links'
 import { CodeMapOverview } from '@/code-maps/code-map-overview'
@@ -53,7 +54,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/components/ui/sonner'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { getErrorMessage } from '@/lib/client'
+import { codeMapCommands } from '@/lib/cli-commands'
+import { apiBaseUrl, getErrorMessage } from '@/lib/client'
 import { type DrawnMap, useDrawsWithAssistant } from '@/lib/code-maps'
 import {
   type CodeMapDetail,
@@ -240,6 +242,7 @@ function CodeMapPanel({
           )}
         </ShownMap>
       </Tabs>
+      <CliCommandsCard commands={codeMapCommands(apiBaseUrl, projectId)} />
       <Dialog open={adding} onOpenChange={setAdding}>
         <DialogContent className="sm:max-w-4xl">
           <DialogHeader>

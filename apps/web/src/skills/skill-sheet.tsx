@@ -1,8 +1,10 @@
 // One skill in a side sheet (`GET /skills/:slug`): what it is, where it comes from, its audits,
 // why it is or is not suggested, and its installs at each weekly search.
+import { Link } from '@tanstack/react-router'
 import { ExternalLinkIcon } from 'lucide-react'
 
 import { useAuth } from '@/auth/auth-context'
+import { CliCommandList } from '@/cli/cli-commands'
 import { TrendChart } from '@/components/dashboard'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -20,6 +22,8 @@ import {
 } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { skillCommands } from '@/lib/cli-commands'
+import { apiBaseUrl } from '@/lib/client'
 import { useFeature } from '@/lib/feature-flags'
 import { useCoreloomI18n } from '@/lib/i18n'
 import { useLocale, useT } from '@/lib/locale'
@@ -134,6 +138,7 @@ function SkillFacts({ skill }: { skill: SkillDetail }) {
 /** What everyone reads: why it is not suggested, the facts, its audits and installs. */
 function Overview({ skill }: { skill: SkillDetail }) {
   const t = useT().skills
+  const cli = useT().cli
   return (
     <div className="flex flex-col gap-6">
       <Reason skill={skill} />
@@ -146,6 +151,15 @@ function Overview({ skill }: { skill: SkillDetail }) {
         <h3 className="m-0 text-sm font-medium text-foreground">{t.sheet.history}</h3>
         <History skill={skill} />
       </section>
+      {skill.installable && (
+        <section className="flex flex-col gap-2">
+          <h3 className="m-0 text-sm font-medium text-foreground">{cli.cardTitle}</h3>
+          <CliCommandList commands={skillCommands(apiBaseUrl, skill.slug)} />
+          <Link to="/cli" className="text-sm text-primary-text underline-offset-4 hover:underline">
+            {cli.guideLink}
+          </Link>
+        </section>
+      )}
       <p className="m-0 text-[13px] text-muted-foreground">{t.sheet.thirdParty}</p>
     </div>
   )
