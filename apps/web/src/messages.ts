@@ -1,6 +1,7 @@
 // The app's own copy, in English and French. The Coreloom components bring their own strings
 // (buttons, placeholders, screen-reader text…); these are the ones this app adds.
 // Add a language: copy `en`, translate it, and register it in src/lib/locale.tsx.
+import type { CliCommandKey } from '@/lib/cli-commands'
 import type { CodeMapStatus } from '@/lib/code-maps'
 
 /** A convention test's tokens, each already written for the reader's language. */
@@ -27,6 +28,120 @@ export const en = {
     featureFlags: 'Feature flags',
     tools: 'Tool catalog',
     settings: 'Settings',
+    cli: 'Command line',
+  },
+  cli: {
+    title: 'Command line',
+    intro:
+      'The coreloom-uml command line writes agent conventions and skills into your repositories, keeps them up to date and sends maps of the code. It runs on your machine or in CI, with Node.js 22 or newer; npx fetches it, nothing else to install.',
+    cardTitle: 'Command line',
+    cardText: 'Copy a command and run it at the root of the repository.',
+    guideLink: 'How to use the command line',
+    connectTitle: '1. Connect this machine',
+    connectText:
+      'Once per machine and instance. The browser opens: check that it shows the same code as the terminal, then approve. The key is stored for this instance only.',
+    setUpTitle: '2. Set a repository up',
+    setUpText:
+      'At the root of the repository: pick the agent conventions from a list, check what will be written, then commit .coreloom-uml.json with the files written.',
+    repoTitle: '3. Keep it up to date',
+    repoText:
+      'In a repository already set up, the commands read the instance and the conventions from .coreloom-uml.json.',
+    skillsTitle: 'Skills',
+    skillsText:
+      'The skills that agent conventions hold are installed by pull. To add one by hand, open it on the Skills page: its sheet gives the command, once the admin approved a copy.',
+    codeTitle: 'Code maps',
+    codeText:
+      'Sends a map of the code (names, paths and links, never the code) to a project, and checks its diagrams against it. Needs graphify on the machine (uv tool install graphifyy). The project’s Code tab gives the commands with its id.',
+    ciTitle: 'In CI',
+    ciText:
+      'No browser in CI: create a key under Settings, API keys, store it as the secret CORELOOM_UML_API_KEY, and name the instance and the conventions, as the agent conventions page shows.',
+    exitTitle: 'Exit codes',
+    exitCodes: [
+      ['0', 'Everything went well.'],
+      [
+        '1',
+        'An error: the instance could not be reached, the key was refused, a path was refused…',
+      ],
+      ['2', 'A block edited by hand was kept, or a change was declined.'],
+      ['3', 'check: a newer generation exists.'],
+      ['4', 'check: a managed block or its file is missing.'],
+      ['5', 'check --conformance: a diagram contradicts the code.'],
+    ] as [string, string][],
+    commands: {
+      login: {
+        title: 'Connect',
+        text: 'Opens the browser to approve; the key is stored for this instance.',
+      },
+      loginWithToken: {
+        title: 'Connect with a key',
+        text: 'Paste a key made under Settings, API keys, instead of the browser.',
+      },
+      logout: {
+        title: 'Disconnect',
+        text: 'Forgets the key of this instance; revoke it in Settings too.',
+      },
+      init: {
+        title: 'Set the repository up',
+        text: 'Lists your agent conventions, writes the ones you pick and .coreloom-uml.json.',
+      },
+      pullConfig: {
+        title: 'Write these conventions',
+        text: 'The first time, in the repository; it records them in .coreloom-uml.json.',
+      },
+      pull: {
+        title: 'Update',
+        text: 'Writes the latest generation; asks before a settings file or a hook.',
+      },
+      pullDryRun: { title: 'Preview', text: 'Shows what pull would change, writes nothing.' },
+      status: {
+        title: 'Compare',
+        text: 'Says what changed since the last pull and what the tools lack.',
+      },
+      statusEnv: {
+        title: 'List the variables',
+        text: 'Adds the variables the attached APIs read to .env.example (names only).',
+      },
+      doctor: {
+        title: 'Check the setup',
+        text: 'Node.js, the instance, the key, the repository and its hooks.',
+      },
+      check: {
+        title: 'Check in CI',
+        text: 'Fails when a managed block differs from the latest generation.',
+      },
+      ciPull: {
+        title: 'Update in CI',
+        text: 'With CORELOOM_UML_API_KEY set: writes without asking, stops on a block edited by hand.',
+      },
+      hooks: {
+        title: 'Turn the hooks on',
+        text: 'Once per clone, for Git to run the hooks of .githooks/.',
+      },
+      skillsAdd: {
+        title: 'Install this skill',
+        text: 'Writes its approved copy into each tool’s skills folder; set --target to your tools.',
+      },
+      mapPush: {
+        title: 'Send a map of the code',
+        text: 'Runs graphify here and sends only the map.',
+      },
+      mapPushDryRun: {
+        title: 'Preview the map',
+        text: 'Builds the map and prints it, sends nothing.',
+      },
+      checkConformance: {
+        title: 'Check the diagrams',
+        text: 'Against the project’s newest map; fails when a diagram contradicts the code.',
+      },
+      checkConformancePush: {
+        title: 'Map, then check',
+        text: 'Sends a new map of this repository first, then checks the diagrams against it.',
+      },
+      setSecretsKey: {
+        title: 'Store the key of the tools',
+        text: 'A key with the Secrets ability alone, for the servers that need a value.',
+      },
+    } satisfies Record<CliCommandKey, { title: string; text: string }>,
   },
   jobs: {
     names: {
@@ -500,12 +615,8 @@ export const en = {
     },
     skillLink: 'Open',
     skillOpen: (name: string) => `Open ${name} (new tab)`,
-    installTitle: 'Install in a repository',
     installText:
-      'Run this at the root of the repository. The CLI writes only the managed block of each file and keeps the rest.',
-    installKey: 'Create an API key',
-    installKeyText:
-      'The CLI reads the key from CORELOOM_UML_API_KEY. A read-only key is enough. Never pass it as an argument.',
+      'At the root of the repository. The CLI writes only the managed block of each file and keeps the rest.',
     generationNotFound: 'This generation could not be loaded.',
   },
   roles: {
@@ -813,8 +924,8 @@ export const en = {
     cliTitle: 'From the CLI',
     cliText:
       'Run it at the root of the repository, with graphify installed. It sends the map, never the code.',
-    cliKeyText: 'The CLI reads an API key with write access from CORELOOM_UML_API_KEY.',
-    cliKey: 'Create an API key',
+    cliKeyText:
+      'Sending a map needs a key that may write: allow writing when you approve the login, or set CORELOOM_UML_API_KEY in CI.',
     cliWorkflow: 'In GitHub Actions, on every push to the main branch:',
     uploadTitle: 'Upload a graph.json',
     uploadText: 'The graph.json graphify wrote in graphify-out/, plain or gzipped, up to 50 MB.',
@@ -2507,6 +2618,117 @@ export const fr: Messages = {
     featureFlags: 'Feature flags',
     tools: 'Catalogue d’outils',
     settings: 'Réglages',
+    cli: 'Ligne de commande',
+  },
+  cli: {
+    title: 'Ligne de commande',
+    intro:
+      'La ligne de commande coreloom-uml écrit les conventions d’agents et les skills dans vos dépôts, les tient à jour et envoie les cartes du code. Elle tourne sur votre machine ou en CI, avec Node.js 22 ou plus ; npx la récupère, rien d’autre à installer.',
+    cardTitle: 'Ligne de commande',
+    cardText: 'Copiez une commande et lancez-la à la racine du dépôt.',
+    guideLink: 'Comment utiliser la ligne de commande',
+    connectTitle: '1. Connecter cette machine',
+    connectText:
+      'Une fois par machine et par instance. Le navigateur s’ouvre : vérifiez qu’il affiche le même code que le terminal, puis approuvez. La clé est enregistrée pour cette instance seulement.',
+    setUpTitle: '2. Préparer un dépôt',
+    setUpText:
+      'À la racine du dépôt : choisissez les conventions d’agents dans une liste, vérifiez ce qui sera écrit, puis commitez .coreloom-uml.json avec les fichiers écrits.',
+    repoTitle: '3. Le tenir à jour',
+    repoText:
+      'Dans un dépôt déjà préparé, les commandes lisent l’instance et les conventions dans .coreloom-uml.json.',
+    skillsTitle: 'Skills',
+    skillsText:
+      'Les skills que tiennent des conventions d’agents sont installés par pull. Pour en ajouter un à la main, ouvrez-le sur la page Skills : sa fiche donne la commande, une fois qu’une copie a été approuvée par l’admin.',
+    codeTitle: 'Cartes du code',
+    codeText:
+      'Envoie une carte du code (noms, chemins et liens, jamais le code) à un projet, et compare ses diagrammes avec elle. Demande graphify sur la machine (uv tool install graphifyy). L’onglet Code du projet donne les commandes avec son identifiant.',
+    ciTitle: 'En CI',
+    ciText:
+      'Pas de navigateur en CI : créez une clé dans Réglages, Clés d’API, enregistrez-la comme secret CORELOOM_UML_API_KEY, et nommez l’instance et les conventions, comme le montre la page des conventions d’agents.',
+    exitTitle: 'Codes de sortie',
+    exitCodes: [
+      ['0', 'Tout s’est bien passé.'],
+      ['1', 'Une erreur : instance injoignable, clé refusée, chemin refusé…'],
+      ['2', 'Un bloc modifié à la main a été gardé, ou un changement refusé.'],
+      ['3', 'check : une génération plus récente existe.'],
+      ['4', 'check : un bloc géré ou son fichier manque.'],
+      ['5', 'check --conformance : un diagramme contredit le code.'],
+    ] as [string, string][],
+    commands: {
+      login: {
+        title: 'Se connecter',
+        text: 'Ouvre le navigateur pour approuver ; la clé est enregistrée pour cette instance.',
+      },
+      loginWithToken: {
+        title: 'Se connecter avec une clé',
+        text: 'Collez une clé créée dans Réglages, Clés d’API, au lieu du navigateur.',
+      },
+      logout: {
+        title: 'Se déconnecter',
+        text: 'Oublie la clé de cette instance ; révoquez-la aussi dans les Réglages.',
+      },
+      init: {
+        title: 'Préparer le dépôt',
+        text: 'Liste vos conventions d’agents, écrit celles que vous choisissez et .coreloom-uml.json.',
+      },
+      pullConfig: {
+        title: 'Écrire ces conventions',
+        text: 'La première fois, dans le dépôt ; elles sont notées dans .coreloom-uml.json.',
+      },
+      pull: {
+        title: 'Mettre à jour',
+        text: 'Écrit la dernière génération ; demande avant un fichier de réglages ou un hook.',
+      },
+      pullDryRun: { title: 'Prévisualiser', text: 'Montre ce que pull changerait, n’écrit rien.' },
+      status: {
+        title: 'Comparer',
+        text: 'Dit ce qui a changé depuis le dernier pull et ce qui manque aux outils.',
+      },
+      statusEnv: {
+        title: 'Lister les variables',
+        text: 'Ajoute à .env.example les variables que lisent les API attachées (les noms seulement).',
+      },
+      doctor: {
+        title: 'Vérifier l’installation',
+        text: 'Node.js, l’instance, la clé, le dépôt et ses hooks.',
+      },
+      check: {
+        title: 'Vérifier en CI',
+        text: 'Échoue quand un bloc géré diffère de la dernière génération.',
+      },
+      ciPull: {
+        title: 'Mettre à jour en CI',
+        text: 'Avec CORELOOM_UML_API_KEY : écrit sans demander, s’arrête sur un bloc modifié à la main.',
+      },
+      hooks: {
+        title: 'Activer les hooks',
+        text: 'Une fois par clone, pour que Git lance les hooks de .githooks/.',
+      },
+      skillsAdd: {
+        title: 'Installer ce skill',
+        text: 'Écrit sa copie approuvée dans le dossier de skills de chaque outil ; adaptez --target à vos outils.',
+      },
+      mapPush: {
+        title: 'Envoyer une carte du code',
+        text: 'Lance graphify ici et n’envoie que la carte.',
+      },
+      mapPushDryRun: {
+        title: 'Prévisualiser la carte',
+        text: 'Construit la carte et l’affiche, n’envoie rien.',
+      },
+      checkConformance: {
+        title: 'Vérifier les diagrammes',
+        text: 'Avec la carte la plus récente du projet ; échoue quand un diagramme contredit le code.',
+      },
+      checkConformancePush: {
+        title: 'Cartographier puis vérifier',
+        text: 'Envoie d’abord une nouvelle carte de ce dépôt, puis compare les diagrammes avec elle.',
+      },
+      setSecretsKey: {
+        title: 'Enregistrer la clé des outils',
+        text: 'Une clé avec la seule capacité Secrets, pour les serveurs qui ont besoin d’une valeur.',
+      },
+    },
   },
   jobs: {
     names: {
@@ -2994,12 +3216,8 @@ export const fr: Messages = {
     },
     skillLink: 'Ouvrir',
     skillOpen: (name: string) => `Ouvrir ${name} (nouvel onglet)`,
-    installTitle: 'Installer dans un dépôt',
     installText:
-      'Lancez cette commande à la racine du dépôt. Le CLI n’écrit que le bloc géré de chaque fichier et garde le reste.',
-    installKey: 'Créer une clé d’API',
-    installKeyText:
-      'Le CLI lit la clé dans CORELOOM_UML_API_KEY. Une clé en lecture seule suffit. Ne la passez jamais en argument.',
+      'À la racine du dépôt. Le CLI n’écrit que le bloc géré de chaque fichier et garde le reste.',
     generationNotFound: 'Cette génération n’a pas pu être chargée.',
   },
   roles: {
@@ -3316,8 +3534,8 @@ export const fr: Messages = {
     cliTitle: 'Depuis le CLI',
     cliText:
       'À lancer à la racine du dépôt, avec graphify installé. Il envoie la carte, jamais le code.',
-    cliKeyText: 'Le CLI lit une clé d’API en écriture dans CORELOOM_UML_API_KEY.',
-    cliKey: 'Créer une clé d’API',
+    cliKeyText:
+      'Envoyer une carte demande une clé qui peut écrire : autorisez l’écriture en approuvant la connexion, ou définissez CORELOOM_UML_API_KEY en CI.',
     cliWorkflow: 'Dans GitHub Actions, à chaque push sur la branche principale :',
     uploadTitle: 'Déposer un graph.json',
     uploadText:

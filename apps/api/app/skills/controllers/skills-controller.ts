@@ -18,7 +18,7 @@ import {
   newestApproved,
   readSkillVersionFiles,
 } from '#app/skills/services/skill-versions'
-import { facetCounts, skillsQuery } from '#app/skills/services/skills-query'
+import { facetCounts, INSTALLABLE_SQL, skillsQuery } from '#app/skills/services/skills-query'
 import { skillsStats } from '#app/skills/services/skills-stats'
 import { listSkillsInput, skillCopyInput } from '#app/skills/validators/skills-input'
 import type { SkillCopyOutput, SkillsListOutput } from '#app/skills/validators/skills-output'
@@ -61,8 +61,11 @@ export default class SkillsController {
     const sources = await SkillSource.query()
       .whereHas('skills', (query) => query.where('skills.id', skill.id))
       .orderBy('id')
+    const installable = Boolean(
+      await CatalogSkill.query().where('id', skill.id).whereRaw(INSTALLABLE_SQL).first(),
+    )
     return response.ok({
-      skill: serializeSkillDetail(skill, history.reverse(), sources.map(sourceLabel)),
+      skill: serializeSkillDetail(skill, history.reverse(), sources.map(sourceLabel), installable),
     })
   }
 

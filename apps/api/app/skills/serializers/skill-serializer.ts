@@ -40,10 +40,12 @@ export function serializeSkillDetail(
   skill: CatalogSkill,
   history: SkillSnapshot[],
   foundBy: string[],
+  installable: boolean,
 ): SkillDetailOutput {
   const summary = serializeSkillSummary(skill)
   return {
     ...summary,
+    installable,
     url: skill.url,
     // A skill only a trusted repository listed (no installs) has no skills.sh page.
     registryUrl: skill.registryId && skill.installs ? `${REGISTRY_PAGE}${skill.registryId}` : null,

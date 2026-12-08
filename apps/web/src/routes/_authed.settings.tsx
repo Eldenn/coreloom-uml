@@ -8,6 +8,7 @@ import { z } from 'zod'
 
 import { EvalSettingsSection } from '@/agent-configs/eval-settings-section'
 import { useAuth } from '@/auth/auth-context'
+import { CliCommandsCard } from '@/cli/cli-commands'
 import { type ApiKeyInput, ApiKeys } from '@/components/api-keys'
 import { SettingsLayout } from '@/components/settings-layout'
 import { SettingsRow, SettingsSection } from '@/components/settings-section'
@@ -16,7 +17,8 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { useAppForm } from '@/components/ui/form'
 import { toast } from '@/components/ui/sonner'
 import { GithubAppSection } from '@/github/github-app-section'
-import { client } from '@/lib/client'
+import { connectCommands } from '@/lib/cli-commands'
+import { apiBaseUrl, client } from '@/lib/client'
 import { useFeature } from '@/lib/feature-flags'
 import { useT } from '@/lib/locale'
 import { LlmProviderSection } from '@/llm/llm-provider-section'
@@ -33,6 +35,7 @@ function SettingsPage() {
   const { user } = useAuth()
   const codeMaps = useFeature('code-maps')
   const conventionEvals = useFeature('convention-evals')
+  const agentTools = useFeature('agent-tools')
   if (!user) return null
   return (
     <SettingsLayout
@@ -52,6 +55,10 @@ function SettingsPage() {
         <PasswordSection />
       )}
       <ApiTokensSection />
+      <CliCommandsCard
+        description={t.cli.connectText}
+        commands={connectCommands(apiBaseUrl, { secrets: agentTools })}
+      />
       <LlmProviderSection />
       <ImportExportSection />
       {user.isAdmin && codeMaps ? <GithubAppSection /> : null}

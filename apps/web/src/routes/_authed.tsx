@@ -19,6 +19,7 @@ import {
   PlusIcon,
   SettingsIcon,
   SparklesIcon,
+  TerminalIcon,
   WrenchIcon,
 } from 'lucide-react'
 import * as React from 'react'
@@ -151,6 +152,11 @@ function useCommands(isAdmin: boolean) {
               },
             ]
           : []),
+        {
+          label: t.nav.cli,
+          icon: TerminalIcon,
+          onSelect: () => void navigate({ to: '/cli' }),
+        },
         {
           label: t.nav.settings,
           icon: SettingsIcon,
@@ -293,6 +299,13 @@ function AuthedLayout() {
                     },
                   ]
                 : []),
+              {
+                title: t.nav.cli,
+                url: '/cli',
+                icon: TerminalIcon,
+                // The guide, not the login page a terminal opens (`/cli/login`).
+                isActive: isActive('/cli') && !isActive('/cli/login'),
+              },
               {
                 title: t.nav.settings,
                 url: '/settings',

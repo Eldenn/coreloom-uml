@@ -1,20 +1,13 @@
 // One generation: its files and those of its held skills (tree, read-only viewer, download), what changed since the previous
 // generation, the recommendations, the skills that fit or go against the rules held, and how to
 // install the files in a repository with the CLI.
-import { Link } from '@tanstack/react-router'
-import {
-  ArrowLeftIcon,
-  DownloadIcon,
-  ExternalLinkIcon,
-  FileIcon,
-  FolderIcon,
-  KeyRoundIcon,
-} from 'lucide-react'
+import { ArrowLeftIcon, DownloadIcon, ExternalLinkIcon, FileIcon, FolderIcon } from 'lucide-react'
 import * as React from 'react'
 
 import { RoleMatrixCard } from '@/agent-configs/agent-config-role-matrix'
 import { GenerationToolsCard } from '@/agent-configs/agent-config-tool-files'
 import { useLocalized } from '@/agent-configs/catalog'
+import { CliCommandsCard } from '@/cli/cli-commands'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -42,6 +35,7 @@ import {
   useGenerations,
   useGenerationSkillFiles,
 } from '@/lib/agent-configs'
+import { agentConfigCommands } from '@/lib/cli-commands'
 import { apiBaseUrl } from '@/lib/client'
 import { downloadText } from '@/lib/download'
 import { useT } from '@/lib/locale'
@@ -217,7 +211,10 @@ export function AgentConfigGeneration({
         }}
       />
       <SkillsCard skills={current.skills} onChooseSkills={onBack} />
-      <InstallCard configId={configId} />
+      <CliCommandsCard
+        description={t.agents.installText}
+        commands={agentConfigCommands(apiBaseUrl, configId, { tools: current.tools.length > 0 })}
+      />
     </div>
   )
 }
@@ -435,32 +432,5 @@ function SkillList({ title, skills }: { title: string; skills: AgentSkill[] }) {
         ))}
       </ItemGroup>
     </section>
-  )
-}
-
-function InstallCard({ configId }: { configId: number }) {
-  const t = useT()
-  const command = `npx @coreloom-uml/cli pull --api-url ${apiBaseUrl} --config ${configId}`
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t.agents.installTitle}</CardTitle>
-        <CardDescription>{t.agents.installText}</CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        <CodeViewer code={command} language="shell" wrap />
-        <p className="m-0 text-[13px] text-muted-foreground">
-          {t.agents.installKeyText}{' '}
-          <code className="rounded-sm bg-secondary px-1 font-mono text-[0.9em]">
-            export CORELOOM_UML_API_KEY=clu_…
-          </code>
-        </p>
-        <Button variant="outline" className="w-fit" asChild>
-          <Link to="/settings">
-            <KeyRoundIcon /> {t.agents.installKey}
-          </Link>
-        </Button>
-      </CardContent>
-    </Card>
   )
 }

@@ -5,10 +5,10 @@
 import { useSelector } from '@tanstack/react-form'
 import { Link } from '@tanstack/react-router'
 import {
+  BookOpenIcon,
   ExternalLinkIcon,
   GitBranchIcon,
   GlobeIcon,
-  KeyRoundIcon,
   LockIcon,
   RefreshCwIcon,
   TerminalIcon,
@@ -19,6 +19,7 @@ import * as React from 'react'
 import { z } from 'zod'
 
 import { useAuth } from '@/auth/auth-context'
+import { CliCommandList } from '@/cli/cli-commands'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -26,14 +27,13 @@ import { CodeViewer } from '@/components/ui/code-viewer'
 import type { ComboboxOption } from '@/components/ui/combobox'
 import { FileUpload } from '@/components/ui/file-upload'
 import { useAppForm } from '@/components/ui/form'
-import { CopyInput } from '@/components/ui/input-group'
 import { Popconfirm } from '@/components/ui/popconfirm'
 import { toast } from '@/components/ui/sonner'
 import { Spinner } from '@/components/ui/spinner'
-import { getErrorMessage } from '@/lib/client'
+import { codeMapCommands } from '@/lib/cli-commands'
+import { apiBaseUrl, getErrorMessage } from '@/lib/client'
 import {
   CODE_MAP_MAX_BYTES,
-  codeMapCommand,
   codeMapWorkflow,
   GIT_BRANCH_PATTERN,
   GITHUB_REPOSITORY_PATTERN,
@@ -80,12 +80,12 @@ function CliCard({ projectId }: { projectId: number }) {
         <CardDescription>{t.code.cliText}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <CopyInput value={codeMapCommand(projectId)} aria-label={t.code.cliTitle} />
+        <CliCommandList commands={codeMapCommands(apiBaseUrl, projectId)} />
         <div className="flex flex-wrap items-center gap-3">
           <p className="m-0 text-[13px] text-muted-foreground">{t.code.cliKeyText}</p>
           <Button variant="outline" size="sm" asChild>
-            <Link to="/settings">
-              <KeyRoundIcon /> {t.code.cliKey}
+            <Link to="/cli">
+              <BookOpenIcon /> {t.cli.guideLink}
             </Link>
           </Button>
         </div>
