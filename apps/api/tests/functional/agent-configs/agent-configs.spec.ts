@@ -160,8 +160,8 @@ test.group('Agent configs - rule packs', (group) => {
       packs.map((pack) => pack.id),
       RULE_PACKS.map((pack) => pack.id),
     )
-    assert.deepEqual(packs[0].sections, [
-      'TypeScript',
+    // A pack is found by its id: their order follows the catalog, whose first pack has no section.
+    assert.deepEqual(packs.find((pack) => pack.id === 'frontend-react')?.sections, [
       'React',
       'HTML, CSS and accessibility',
       'Framework and rendering',

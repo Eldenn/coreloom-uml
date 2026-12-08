@@ -1,0 +1,51 @@
+name: Publish the CLI
+
+# Publishes @coreloom-uml/cli to npm on demand, from the Actions tab ("Run workflow" on main),
+# when its version is not on npm yet: the first time, or after a release whose publish failed.
+# changesets.yml does the same after every release; both need the repository secret NPM_TOKEN
+# (an npm automation token, or a granular one that may publish @coreloom-uml/cli). A version
+# already on npm is left alone, so running it twice publishes nothing.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-cli
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.5.2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.3.0
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Refuse to run without an npm token
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "${NPM_TOKEN}" ]; then
+            echo "::error::Add the repository secret NPM_TOKEN first (Settings, Secrets and variables, Actions)."
+            exit 1
+          fi
+
+      - name: Publish the CLI to npm
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          pnpm --filter @coreloom-uml/cli build
+          echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > "${HOME}/.npmrc"
+          pnpm changeset publish --no-git-tag
