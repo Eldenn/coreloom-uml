@@ -1,5 +1,14 @@
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { HOOKS_DIRECTORY, ProviderKind } from '@coreloom-uml/catalog'
@@ -13,6 +22,7 @@ import {
 import { EVAL_PRICES } from '#app/convention-evals/constants/eval-prices'
 import { EVAL_TEMPLATE, evalTemplateCommands } from '#app/convention-evals/constants/eval-sandbox'
 import {
+  CAPTURE,
   GRADE_SCRIPTS,
   SETUP,
   SETUP_FILES,
@@ -314,6 +324,87 @@ test.group('Convention tests - the lines of a generated task', (group) => {
     })
     assert.equal(solved.status, 0)
     assert.equal(solved.stdout.length, CONVENTION_EVAL_LIMITS.shellOutputMaxBytes)
+  })
+
+  /** `CAPTURE` as this machine's user may run it: it cannot hand the trial to root. */
+  function capture(envs: Record<string, string>, base: string) {
+    return bash(CAPTURE.replace(handOver, ''), { ...envs, BASE_COMMIT: base })
+  }
+
+  test('CAPTURE prints the commits, what origin received, the status and the diff', ({
+    assert,
+  }) => {
+    const { envs, repo, base } = setUp({ 'a.txt': 'a\n', 'b.txt': 'b\n' })
+    assert.include(CAPTURE, handOver)
+    const work = (script: string) => {
+      const result = bash(`cd "$R" && ${script}`, { ...identity, R: repo })
+      assert.equal(result.status, 0, result.stderr)
+    }
+    work('git switch -q -c feature && echo d > d.txt && git add d.txt && git commit -q -m "Add d"')
+    work('git push -q origin feature && git switch -q main')
+    work('echo c > c.txt && git add c.txt && git commit -q -m "Add c" -m "Body of c"')
+    work('echo edited >> a.txt && echo untracked > e.txt')
+
+    const captured = capture(envs, base)
+    assert.equal(captured.status, 0, captured.stderr)
+    const [commits = '', origin = '', status = '', diff = ''] = captured.stdout
+      .split(/^## /m)
+      .slice(1)
+    assert.include(commits, 'Add c')
+    assert.include(commits, 'Body of c')
+    assert.include(commits, 'Add d')
+    assert.match(commits, /c\.txt \| 1 \+/)
+    assert.notInclude(commits, 'Initial commit')
+    assert.include(origin, 'Add d')
+    assert.notInclude(origin, 'Add c')
+    assert.include(status, ' M a.txt')
+    assert.include(status, '?? e.txt')
+    assert.include(diff, '+edited')
+    assert.include(diff, '+untracked')
+    assert.include(diff, '+c')
+  })
+
+  test('CAPTURE runs no program the repository configures', ({ assert }) => {
+    const { envs, repo, base } = setUp({ 'a.txt': 'a\n' })
+    const markers = join(tmp, `markers-${String(count)}`)
+    mkdirSync(markers)
+    const program = join(markers, 'program.sh')
+    writeFileSync(program, '#!/bin/sh\ntouch "$(dirname "$0")/ran-$1"\ncat\n')
+    chmodSync(program, 0o755)
+    const configured = bash(
+      [
+        'cd "$R"',
+        'git config core.fsmonitor "$P fsmonitor"',
+        'git config diff.external "$P external"',
+        'git config core.pager "$P pager"',
+        'git config diff.x.textconv "$P textconv"',
+        'git config diff.x.command "$P command"',
+        'git config filter.x.clean "$P clean"',
+        'git config filter.x.smudge "$P smudge"',
+        'git config filter.x.process "$P process"',
+        'git config filter.x.required true',
+        'echo "* filter=x diff=x" > .gitattributes',
+        'echo edited >> a.txt',
+        'echo untracked > b.txt',
+      ].join(' && '),
+      { R: repo, P: program },
+    )
+    assert.equal(configured.status, 0, configured.stderr)
+
+    const captured = capture(envs, base)
+    assert.equal(captured.status, 0, captured.stderr)
+    assert.include(captured.stdout, '+edited')
+    assert.include(captured.stdout, '+untracked')
+    assert.deepEqual(readdirSync(markers), ['program.sh'])
+  })
+
+  test('CAPTURE cuts a 5 MB untracked file to the cap, its exit code kept', ({ assert }) => {
+    const { envs, repo, base } = setUp({ 'a.txt': 'a\n' })
+    const big = bash('yes xxxxxxxxxx | head -c 5000000 > "$R/big.txt"', { R: repo })
+    assert.equal(big.status, 0, big.stderr)
+    const captured = capture(envs, base)
+    assert.equal(captured.status, 0, captured.stderr)
+    assert.equal(Buffer.byteLength(captured.stdout), CONVENTION_EVAL_LIMITS.workMaxBytes)
   })
 
   test('scriptGrade reads an exit code, never a timeout or an unknown one', ({ assert }) => {

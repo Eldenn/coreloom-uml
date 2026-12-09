@@ -151,6 +151,10 @@ export const CONVENTION_EVAL_LIMITS = {
   gradeSeconds: 120,
   /** Most of a generated task's grader output kept as its reason, in bytes. */
   scriptOutputMaxBytes: 2_000,
+  /** The reading of a trial's final repository in its sandbox (`CAPTURE`). */
+  captureSeconds: 60,
+  /** Most of a trial's captured work read back from the sandbox, in bytes. */
+  workMaxBytes: 40_000,
   /** What is kept of a trial's filtered output. */
   outputMaxChars: 20_000,
   /** What is kept of a grader's reason. */

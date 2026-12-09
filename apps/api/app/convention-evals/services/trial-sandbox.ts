@@ -14,6 +14,7 @@ import { CONVENTION_EVAL_LIMITS } from '#app/convention-evals/constants/conventi
 import { EVAL_SANDBOX_PATHS, SCRIPT_VERDICT } from '#app/convention-evals/constants/eval-sandbox'
 import {
   BASE_ENVS,
+  CAPTURE,
   DENY_SUDO,
   GRADE,
   GRADE_SCRIPTS,
@@ -212,6 +213,25 @@ export async function runScriptGraders(
     { user: 'root', timeoutMs: (2 * CONVENTION_EVAL_LIMITS.gradeSeconds + 30) * 1000 },
   )
   return graded.exitCode === 0 ? readScriptGrades(graded.output) : null
+}
+
+/**
+ * A trial's final state as `CAPTURE` prints it, read in its sandbox once whatever the model left
+ * running is stopped. Null when the model's processes would not stop or the capture failed.
+ */
+export async function captureWork(sandbox: OpenEvalSandbox, base: string): Promise<string | null> {
+  const stopped = await sandbox.run(
+    STOP_AGENT,
+    {},
+    { user: 'root', timeoutMs: CONVENTION_EVAL_LIMITS.sandboxAdminMs },
+  )
+  if (stopped.exitCode !== 0) return null
+  const captured = await sandbox.run(
+    CAPTURE,
+    { ...BASE_ENVS, BASE_COMMIT: base },
+    { user: 'root', timeoutMs: (CONVENTION_EVAL_LIMITS.captureSeconds + 15) * 1000 },
+  )
+  return captured.exitCode === 0 ? captured.output : null
 }
 
 /**
