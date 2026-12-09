@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { Condition } from '@coreloom-uml/catalog/evals'
 import { EvalPath, EvalRunStatus } from '#app/convention-evals/constants/convention-evals'
 import ConventionEvalRun from '#app/convention-evals/models/convention-eval-run'
 import ConventionEvalTrial from '#app/convention-evals/models/convention-eval-trial'
@@ -9,6 +10,7 @@ import {
   taskRows,
   waitingOf,
 } from '#app/convention-evals/services/convention-report'
+import { EVAL_CONDITIONS } from '#app/convention-evals/services/eval-plan'
 import { canTakeVerdict, verdictCounts } from '#app/convention-evals/services/trial-verdict'
 import type {
   ConventionTrendOutput,
@@ -23,7 +25,8 @@ export const CONVENTION_TREND_RUNS = 50
  * verdicts: one point per `done` run of the harness (oldest first) that has at least one task
  * whose every trial that can take a verdict has one, with at least one such trial in each
  * condition. Only such tasks count, in both conditions,
- * so both lines cover the same tasks. The opinion is never read.
+ * so both lines cover the same tasks, and the point's `taskSet` fingerprints those tasks: two
+ * points with the same one count the same tasks. The opinion is never read.
  */
 export async function conventionTrend(agentConfigId: number): Promise<ConventionTrendOutput> {
   const runs = (
@@ -55,7 +58,7 @@ export async function conventionTrend(agentConfigId: number): Promise<Convention
     const judged = [...tasks.values()].filter((group) => {
       const judgeable = group.filter(canTakeVerdict)
       return (
-        ['none', 'full'].every((condition) =>
+        EVAL_CONDITIONS.every((condition) =>
           judgeable.some((trial) => trial.condition === condition),
         ) && judgeable.every((trial) => trial.ownerVerdict !== null)
       )
@@ -69,7 +72,7 @@ export async function conventionTrend(agentConfigId: number): Promise<Convention
       if (group) group.push(trial)
       else byRule.set(key, [trial])
     }
-    const counts = (group: ConventionEvalTrial[], condition: string) =>
+    const counts = (group: ConventionEvalTrial[], condition: Condition) =>
       verdictCounts(
         group.filter((trial) => trial.condition === condition).map((trial) => trial.ownerVerdict),
       )
@@ -82,7 +85,7 @@ export async function conventionTrend(agentConfigId: number): Promise<Convention
         model: run.model,
         taskSet: createHash('sha256')
           .update(
-            [...tasks.values()]
+            judged
               .map(([first]) => (first ? taskIdentity(first, rows) : ''))
               .sort()
               .join('\n'),
@@ -93,8 +96,8 @@ export async function conventionTrend(agentConfigId: number): Promise<Convention
         byRule: [...byRule.values()].map((group) => ({
           slot: group[0]?.ruleSlot ?? '',
           rule: group[0]?.ruleId ?? '',
-          none: counts(group, 'none'),
-          full: counts(group, 'full'),
+          none: counts(group, Condition.None),
+          full: counts(group, Condition.Full),
         })),
       },
     ]

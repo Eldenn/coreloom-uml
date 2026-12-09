@@ -151,7 +151,8 @@ test.group('Convention tests - the trend', (group) => {
       },
     ])
     assert.deepEqual(a?.byRule, b?.byRule)
-    assert.notEqual(a?.taskSet, b?.taskSet)
+    // Both count `fix-sum` alone, whatever else the first run held.
+    assert.equal(a?.taskSet, b?.taskSet)
     assert.match(a?.taskSet ?? '', /^[0-9a-f]{64}$/)
 
     const intruder = await makeUser()
@@ -159,5 +160,36 @@ test.group('Convention tests - the trend', (group) => {
     ;(
       await client.get(`/agent-configs/${configId}/evals/trend`).headers(json).loginAs(intruder)
     ).assertStatus(404)
+  })
+
+  test('a point that counts fewer of the same tasks has another task set', async ({
+    client,
+    assert,
+  }) => {
+    const user = await makeUser()
+    await turnOn(user)
+    const configId = await makeConfig(client, user, 'commits')
+
+    const whole = await makeRun(user, configId)
+    const partly = await makeRun(user, configId)
+    for (const run of [whole, partly]) {
+      await trial(run, 'fix-sum', 'none', broke)
+      await trial(run, 'fix-sum', 'full', yes)
+      await trial(run, 'add-tax', 'none', yes)
+      await trial(run, 'add-tax', 'full', run === whole ? yes : null)
+    }
+
+    const response = await client
+      .get(`/agent-configs/${configId}/evals/trend`)
+      .headers(json)
+      .loginAs(user)
+    response.assertStatus(200)
+    const { points } = response.body() as { points: { taskSet: string; waiting: number }[] }
+    const [a, b] = points
+    assert.deepEqual(
+      points.map((point) => point.waiting),
+      [0, 1],
+    )
+    assert.notEqual(a?.taskSet, b?.taskSet)
   })
 })

@@ -37,8 +37,9 @@ const point = (runId: number, over: Partial<ConventionTrendPoint> = {}): Convent
 describe('trendRows', () => {
   it('gives each view its rate, over every rule', () => {
     expect(trendRows([point(1)], 'ruleFollowed', null)).toEqual([
-      { runId: 1, date: '2026-12-01T10:00:00.000Z', none: 1 / 4, full: 1, marks: [] },
+      { runId: 1, date: '2026-12-01T10:00:00.000Z', none: 1 / 4, full: 1, marks: [], waiting: 0 },
     ])
+    expect(trendRows([point(1, { waiting: 2 })], 'cost', null)[0]?.waiting).toBe(2)
     const [taskDone] = trendRows([point(1)], 'taskDone', null)
     expect([taskDone.none, taskDone.full]).toEqual([2 / 3, 2 / 3])
     const [cost] = trendRows([point(1)], 'cost', null)

@@ -18,6 +18,8 @@ export interface TrendRow {
   none: number | null
   full: number | null
   marks: TrendMark[]
+  /** Trials of the run still to judge: the point counts only the tasks already judged. */
+  waiting: number
 }
 
 /** A rule of the filter, as one string: its slot and its id. */
@@ -71,7 +73,7 @@ export function trendRows(
 ): TrendRow[] {
   return points.map((point, index) => {
     const marks = marksOf(point, points[index - 1])
-    const base = { runId: point.runId, date: point.endedAt, marks }
+    const base = { runId: point.runId, date: point.endedAt, marks, waiting: point.waiting }
     if (view === 'cost') return { ...base, none: null, full: point.costUsd }
     const counted = point.byRule.filter((item) => rule === null || trendRuleKey(item) === rule)
     const none = counted.reduce((sum, item) => add(sum, item.none), ZERO)

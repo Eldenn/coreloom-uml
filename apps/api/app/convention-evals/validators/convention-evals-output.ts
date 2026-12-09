@@ -134,7 +134,7 @@ export type ConventionTrendPoint = {
   configRevision: number
   providerKind: string
   model: string
-  /** A fingerprint of the run's tasks: it changes when the set of tasks does. */
+  /** A fingerprint of the tasks counted in `byRule`: it changes when the set of them does. */
   taskSet: string
   costUsd: number | null
   /** Trials of the run that can take a verdict and have none. */

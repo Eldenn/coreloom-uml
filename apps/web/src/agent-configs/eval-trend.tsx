@@ -71,6 +71,15 @@ export function EvalTrend({
     item.slot === OWN_RULE_SLOT ? t.trend.ownRule(ownRuleTexts.get(item.rule) ?? null) : title(item)
   const rows = trendRows(points, view, rule === ALL_RULES ? null : rule)
   const dateOf = new Map(rows.map((row) => [row.runId, format.dateTime(row.date)]))
+  // A point of a test that still has trials to judge counts only the tasks judged so far.
+  const labelOf = new Map(
+    rows.map((row) => [
+      row.runId,
+      row.waiting > 0
+        ? `${format.dateTime(row.date)} · ${t.toJudge(row.waiting)}`
+        : format.dateTime(row.date),
+    ]),
+  )
   const value = (v: number) => (view === 'cost' ? format.usd(v) : format.rate(v))
   const config = {
     none: { label: t.conditionName.none, color: 'var(--chart-2)' },
@@ -136,7 +145,7 @@ export function EvalTrend({
               <ChartTooltipContent
                 labelFormatter={(_, payload) => {
                   const runId = (payload[0]?.payload as { runId?: number } | undefined)?.runId
-                  return runId === undefined ? null : dateOf.get(runId)
+                  return runId === undefined ? null : labelOf.get(runId)
                 }}
                 formatter={(v, name) => (
                   <span className="flex w-full justify-between gap-3">
