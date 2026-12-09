@@ -36,6 +36,10 @@ function trial(
     costUsd: null,
     durationMs: 1000,
     output: null,
+    work: null,
+    opinion: null,
+    opinionFailure: null,
+    ownerVerdict: null,
   }
 }
 
@@ -230,6 +234,10 @@ function qaTrial(
     costUsd: null,
     durationMs: 1000,
     output: null,
+    work: null,
+    opinion: null,
+    opinionFailure: null,
+    ownerVerdict: null,
   }
 }
 

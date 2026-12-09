@@ -286,7 +286,11 @@ export interface ApiDefinition {
     }
     evals: {
       index: typeof routes['agent_configs.evals.index']
+      trend: typeof routes['agent_configs.evals.trend']
       show: typeof routes['agent_configs.evals.show']
+      trials: {
+        judge: typeof routes['agent_configs.evals.trials.judge']
+      }
     }
   }
   llm: {

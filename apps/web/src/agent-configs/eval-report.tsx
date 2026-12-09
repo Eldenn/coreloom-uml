@@ -1,5 +1,5 @@
 // The report of a convention test (`report` of `GET …/evals/:runId`): per task its rule, what the
-// agent was asked and what the conventions changed, with the graders' reasons; the tasks left
+// agent was asked and what the conventions changed, by the owner's verdicts; the tasks left
 // out and why; the totals; the change since the last test of the same tasks; and a button that
 // runs the same tasks again. A banner says when the assistant wrote some of the tasks. The rule
 // is also shown on the assistant's plan card.
@@ -34,32 +34,13 @@ function useChangeText() {
   const t = useT().evals.report
   const format = useEvalFormat()
   const shown = (value: number | null) => (value === null ? t.notMeasured : format.change(value))
-  return (delta: { success: number | null; compliance: number | null }) =>
-    t.changeText(shown(delta.success), shown(delta.compliance))
+  return (delta: ReportTask['delta']) =>
+    t.changeText(shown(delta.taskDone), shown(delta.ruleFollowed))
 }
 
 function ReportTaskItem({ task, packs }: { task: ReportTask; packs: RulePack[] }) {
   const t = useT().evals
   const changeText = useChangeText()
-  const reasons = (['none', 'full'] as const).flatMap((condition) => {
-    const list = task.byCondition[condition].reasons
-    return list.length === 0
-      ? []
-      : [
-          {
-            term: t.report.reasons(t.conditionName[condition]),
-            value: (
-              <ul className="m-0 flex list-disc flex-col gap-0.5 pl-4">
-                {list.map((reason) => (
-                  <li key={reason} className="break-words whitespace-pre-wrap">
-                    {reason}
-                  </li>
-                ))}
-              </ul>
-            ),
-          },
-        ]
-  })
   return (
     <li className="flex flex-col gap-2 rounded-md border border-border p-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -77,7 +58,6 @@ function ReportTaskItem({ task, packs }: { task: ReportTask; packs: RulePack[] }
             value: <span className="whitespace-pre-wrap">{task.instruction}</span>,
           },
           { term: t.report.change, value: changeText(task.delta) },
-          ...reasons,
         ]}
       />
     </li>
@@ -151,9 +131,9 @@ export function EvalReport({
       <p className="m-0 text-[13px] text-muted-foreground">
         {t.report.totals}: {t.report.totalsText(report.totals.trials, report.totals.errors)} ·{' '}
         {t.conditionName.none}:{' '}
-        {t.held(report.totals.none.compliance.passed, report.totals.none.compliance.graded)} ·{' '}
+        {t.held(report.totals.none.ruleFollowed, report.totals.none.ruleJudged)} ·{' '}
         {t.conditionName.full}:{' '}
-        {t.held(report.totals.full.compliance.passed, report.totals.full.compliance.graded)}
+        {t.held(report.totals.full.ruleFollowed, report.totals.full.ruleJudged)}
       </p>
       <div className="flex flex-wrap items-center gap-3">
         <Button

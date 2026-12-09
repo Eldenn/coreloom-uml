@@ -330,8 +330,9 @@ export const READ_CONVENTION_TEST_LIMITS = {
 const cut = (text: string | null) => text?.slice(0, READ_CONVENTION_TEST_LIMITS.textLength) ?? null
 
 /**
- * A run's report for the model: texts cut, and the tasks that do not fit left out and counted. Reasons are the report's, already filtered and cut; no
- * output of a trial is ever read.
+ * A run's report for the model: texts cut, and the tasks that do not fit left out and counted.
+ * The owner's verdicts and the opinions are the report's, already filtered; no transcript or
+ * captured work of a trial is ever read.
  */
 async function readRun(run: ConventionEvalRun) {
   const report = await conventionReport(run)
@@ -367,7 +368,7 @@ export const CONVENTION_TEST_ACTIONS: readonly AssistantAction[] = [
   readAction({
     name: 'read_convention_test',
     description:
-      "Reads the results of one convention test of the owner's agent conventions (its run id, as an accepted plan or rerun links it): per task the rule, the instruction, how many graded trials (`passed` of `graded`) did the task (`success`) and followed the rule (`compliance`) without the conventions (`none`) and with them (`full`), the graders' reasons, the tasks left out and why, the totals, and the change since the last finished run of the same tasks with the same provider and model. Read it when the owner asks how a test went, and explain what the conventions changed. A task measures nothing when, in a finished run, it was graded at least twice in each condition, `success` passed in most `none` trials and `compliance` passed in every trial of both conditions: then its instruction does not tempt the agent to break the rule. Say so, and offer to rewrite it if it is `generated` (a `fixed` task cannot be rewritten). Read nothing into a count of 0 graded; with fewer trials, offer a rerun first; when `none` did not do the task, the task is too hard, not too easy; and when `compliance` is lower in `full` than in `none`, report that the conventions made it worse.",
+      "Reads the results of one convention test of the owner's agent conventions (its run id, as an accepted plan or rerun links it). The result is the owner's verdict on each trial: per task and condition (`none`: without the conventions, `full`: with them), the counts of verdicts (`ruleFollowed` of `ruleJudged`, `taskDone` of `taskJudged`; `unusable` and `notApplicable` counted apart, out of the rates), how many trials still wait for a verdict, and each trial's verdict beside your model's opinion of it; then the tasks left out and why, the totals, whether every trial is judged (`fullyJudged`), and the change since the last fully judged run of the same tasks with the same provider and model. Read it when the owner asks how a test went, and explain what the conventions changed. The owner's verdict is the result: the opinion is only an aid, never count it. Say where the opinion and the owner's verdict differ. A task whose rule the owner judged followed in `none` measures nothing: its instruction does not tempt the agent to break the rule. Say so, and offer to rewrite it if it is `generated` (a `fixed` task cannot be rewritten). Read nothing into a count of 0 judged, and nothing into a run whose trials still wait: ask the owner to judge them first; when `none` did not do the task, the task is too hard, not too easy; and when the rule was followed less often in `full` than in `none`, report that the conventions made it worse.",
     input: z.object({ runId: idInput() }),
     kind: AssistantToolKind.Read,
     available,

@@ -209,6 +209,13 @@ export const CONVENTION_EVALS_NOT_FOUND = { error: { message: 'Not found' } } as
 export const CONVENTION_EVAL_RUN_NOT_FOUND = {
   error: { message: 'Convention test not found' },
 } as const
+export const CONVENTION_EVAL_TRIAL_NOT_FOUND = { error: { message: 'Trial not found' } } as const
+export const CONVENTION_EVAL_NOT_ENDED = {
+  error: { message: 'This convention test has not ended yet.' },
+} as const
+export const CONVENTION_EVAL_TRIAL_NO_OUTPUT = {
+  error: { message: 'This trial stored nothing to judge.' },
+} as const
 export const CONVENTION_EVAL_BUSY = {
   error: { message: 'A convention test is already running for this account.' },
 } as const

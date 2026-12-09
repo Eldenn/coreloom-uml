@@ -570,18 +570,23 @@ router
 | Convention tests: the owner runs the configuration's rendered files against a coding agent in
 | E2B sandboxes, paid with their own provider. Behind the `convention-evals` flag and E2B_API_KEY
 | (404 without either). A test is started by accepting the assistant's plan; the screen lists the
-| runs and polls one. Session only, one test at a time per account.
+| runs, polls one, and the owner judges its trials. Session only, one test at a time per account.
 */
 const conventionEvalsController = () =>
   import('#app/convention-evals/controllers/convention-evals-controller')
 router
   .group(() => {
     router.get('/', [conventionEvalsController, 'index']).as('agent_configs.evals.index')
+    router.get('/trend', [conventionEvalsController, 'trend']).as('agent_configs.evals.trend')
     router.get('/:runId', [conventionEvalsController, 'show']).as('agent_configs.evals.show')
+    router
+      .patch('/:runId/trials/:trialId', [conventionEvalsController, 'judge'])
+      .as('agent_configs.evals.trials.judge')
   })
   .prefix('/agent-configs/:id/evals')
   .where('id', router.matchers.number())
   .where('runId', router.matchers.number())
+  .where('trialId', router.matchers.number())
   .use(middleware.auth())
 router
   .get('/llm/providers', [() => import('#app/llm/controllers/llm-providers-controller'), 'index'])

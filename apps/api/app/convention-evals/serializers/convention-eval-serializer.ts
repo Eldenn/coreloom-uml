@@ -63,5 +63,9 @@ export function serializeConventionEvalTrial(
     costUsd: trial.costUsd,
     durationMs: trial.durationMs,
     output: trial.output,
+    work: trial.work,
+    opinion: trial.opinion,
+    opinionFailure: trial.opinionFailure,
+    ownerVerdict: trial.ownerVerdict,
   }
 }

@@ -1195,6 +1195,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/convention-evals/controllers/convention-evals-controller').default['index']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'agent_configs.evals.trend': {
+    methods: ["GET","HEAD"]
+    pattern: '/agent-configs/:id/evals/trend'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/convention-evals/controllers/convention-evals-controller').default['trend']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/convention-evals/controllers/convention-evals-controller').default['trend']>>>
+    }
+  }
   'agent_configs.evals.show': {
     methods: ["GET","HEAD"]
     pattern: '/agent-configs/:id/evals/:runId'
@@ -1205,6 +1217,18 @@ export interface Registry {
       query: {}
       response: ExtractResponse<Awaited<ReturnType<import('#app/convention-evals/controllers/convention-evals-controller').default['show']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/convention-evals/controllers/convention-evals-controller').default['show']>>>
+    }
+  }
+  'agent_configs.evals.trials.judge': {
+    methods: ["PATCH"]
+    pattern: '/agent-configs/:id/evals/:runId/trials/:trialId'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/convention-evals/validators/convention-evals-input').judgeTrialInput)>>
+      paramsTuple: [ParamValue, ParamValue, ParamValue]
+      params: { id: ParamValue; runId: ParamValue; trialId: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/convention-evals/validators/convention-evals-input').judgeTrialInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/convention-evals/controllers/convention-evals-controller').default['judge']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/convention-evals/controllers/convention-evals-controller').default['judge']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
   'llm.providers': {

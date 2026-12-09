@@ -600,11 +600,23 @@ const routes = {
     tokens: [{"old":"/agent-configs/:id/evals","type":0,"val":"agent-configs","end":""},{"old":"/agent-configs/:id/evals","type":1,"val":"id","end":""},{"old":"/agent-configs/:id/evals","type":0,"val":"evals","end":""}],
     types: placeholder as Registry['agent_configs.evals.index']['types'],
   },
+  'agent_configs.evals.trend': {
+    methods: ["GET","HEAD"],
+    pattern: '/agent-configs/:id/evals/trend',
+    tokens: [{"old":"/agent-configs/:id/evals/trend","type":0,"val":"agent-configs","end":""},{"old":"/agent-configs/:id/evals/trend","type":1,"val":"id","end":""},{"old":"/agent-configs/:id/evals/trend","type":0,"val":"evals","end":""},{"old":"/agent-configs/:id/evals/trend","type":0,"val":"trend","end":""}],
+    types: placeholder as Registry['agent_configs.evals.trend']['types'],
+  },
   'agent_configs.evals.show': {
     methods: ["GET","HEAD"],
     pattern: '/agent-configs/:id/evals/:runId',
     tokens: [{"old":"/agent-configs/:id/evals/:runId","type":0,"val":"agent-configs","end":""},{"old":"/agent-configs/:id/evals/:runId","type":1,"val":"id","end":""},{"old":"/agent-configs/:id/evals/:runId","type":0,"val":"evals","end":""},{"old":"/agent-configs/:id/evals/:runId","type":1,"val":"runId","end":""}],
     types: placeholder as Registry['agent_configs.evals.show']['types'],
+  },
+  'agent_configs.evals.trials.judge': {
+    methods: ["PATCH"],
+    pattern: '/agent-configs/:id/evals/:runId/trials/:trialId',
+    tokens: [{"old":"/agent-configs/:id/evals/:runId/trials/:trialId","type":0,"val":"agent-configs","end":""},{"old":"/agent-configs/:id/evals/:runId/trials/:trialId","type":1,"val":"id","end":""},{"old":"/agent-configs/:id/evals/:runId/trials/:trialId","type":0,"val":"evals","end":""},{"old":"/agent-configs/:id/evals/:runId/trials/:trialId","type":1,"val":"runId","end":""},{"old":"/agent-configs/:id/evals/:runId/trials/:trialId","type":0,"val":"trials","end":""},{"old":"/agent-configs/:id/evals/:runId/trials/:trialId","type":1,"val":"trialId","end":""}],
+    types: placeholder as Registry['agent_configs.evals.trials.judge']['types'],
   },
   'llm.providers': {
     methods: ["GET","HEAD"],

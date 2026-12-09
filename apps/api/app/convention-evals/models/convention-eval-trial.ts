@@ -2,6 +2,7 @@ import { BaseModel, column } from '@adonisjs/lucid/orm'
 import type { TrialOpinion } from '@coreloom-uml/llm'
 import type { DateTime } from 'luxon'
 import { usdColumn as usd } from '#app/convention-evals/models/usd-column'
+import type { OwnerVerdict } from '#app/convention-evals/services/trial-verdict'
 
 const asJson = { prepare: (value: unknown) => (value === null ? null : JSON.stringify(value)) }
 
@@ -86,8 +87,9 @@ export default class ConventionEvalTrial extends BaseModel {
   @column()
   declare opinionFailure: string | null
 
+  /** The owner's verdict: the result of the trial. */
   @column(asJson)
-  declare ownerVerdict: Record<string, unknown> | null
+  declare ownerVerdict: OwnerVerdict | null
 
   @column.dateTime()
   declare ownerVerdictAt: DateTime | null
