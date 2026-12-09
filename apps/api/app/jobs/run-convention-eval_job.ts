@@ -192,7 +192,7 @@ export default class RunConventionEvalJob extends Job<RunConventionEvalJobData, 
         deadline,
         accountId: user.id,
       })
-      return this.outcome(ledger)
+      return this.outcome(ledger, EvalPath.Cli)
     }
 
     const built = await userLanguageModel(provider, user)
@@ -215,7 +215,7 @@ export default class RunConventionEvalJob extends Job<RunConventionEvalJobData, 
     return this.outcome(ledger, EvalPath.Harness)
   }
 
-  private async outcome(ledger: RunLedger, path: EvalPath = EvalPath.Cli) {
+  private async outcome(ledger: RunLedger, path: EvalPath) {
     await ledger.save()
     if (ledger.stopped === EvalFailureReason.Leaked) {
       return { status: EvalRunStatus.Leaked, reason: EvalFailureReason.Leaked }
@@ -276,7 +276,8 @@ export function clashingPath(
 
 /**
  * The assistant's tasks the run was started with (`convention_eval_run_tasks`), as they stand
- * now: an active one runs; one waiting for a new proof, whose rule is gone, or retired since is
+ * now: an active one runs; one waiting for a new version to be planned (`to_review`), whose rule
+ * is gone, or retired since is
  * skipped, and so is one whose files would clash with the configuration's rendered files (before
  * any sandbox opens) or, on path I, any of them (its CLI runs the hand-written tasks only).
  */

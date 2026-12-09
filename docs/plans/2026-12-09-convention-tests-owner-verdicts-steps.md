@@ -1,7 +1,5 @@
 # Convention tests judged by the owner: implementation plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** A convention test is planned through the assistant only, runs each task once without and once with the conventions on the harness, stores what the agent did with the model's opinion, and counts only the owner's verdicts, shown over time on the Tests tab.
 
 **Architecture:** Path II keeps its sandboxes, job, cap and filter. The script graders and the proof go; a fixed `CAPTURE` line reads the final repository in the sandbox, `reviewTrial` (`packages/llm`) gives an opinion in the job, and three new trial columns hold the work, the opinion and the owner's verdict. The report and a new trend endpoint are computed from verdicts on each read.
