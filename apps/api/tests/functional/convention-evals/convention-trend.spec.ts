@@ -15,12 +15,17 @@ import { withDefaultFlags } from '#tests/helpers/feature-flags'
 const yes: OwnerVerdict = { taskDone: 'yes', ruleFollowed: 'yes' }
 const broke: OwnerVerdict = { taskDone: 'yes', ruleFollowed: 'no' }
 
-async function makeRun(user: User, configId: number, status: EvalRunStatus = EvalRunStatus.Done) {
+async function makeRun(
+  user: User,
+  configId: number,
+  status: EvalRunStatus = EvalRunStatus.Done,
+  path: 'harness' | 'cli' = 'harness',
+) {
   return ConventionEvalRun.create({
     userId: user.id,
     agentConfigId: configId,
-    path: 'harness',
-    agent: 'harness',
+    path,
+    agent: path === 'cli' ? 'claude-code' : 'harness',
     providerKind: 'mistral',
     model: 'mistral-small-2603',
     status,
@@ -46,8 +51,9 @@ async function trial(
   run: ConventionEvalRun,
   taskId: string,
   condition: 'none' | 'full',
-  verdict: OwnerVerdict | null,
+  verdict: OwnerVerdict | null | 'leaked',
 ) {
+  const leaked = verdict === 'leaked'
   await ConventionEvalTrial.create({
     runId: run.id,
     taskId,
@@ -60,15 +66,15 @@ async function trial(
     successReason: null,
     complianceVerdict: null,
     complianceReason: null,
-    errorReason: null,
+    errorReason: leaked ? 'leaked' : null,
     inputTokens: 0,
     cachedInputTokens: 0,
     cacheWriteTokens: 0,
     outputTokens: 0,
     costUsd: null,
     durationMs: 1,
-    output: 'the agent said things',
-    ownerVerdict: verdict,
+    output: leaked ? null : 'the agent said things',
+    ownerVerdict: leaked ? null : verdict,
   })
 }
 
@@ -97,10 +103,18 @@ test.group('Convention tests - the trend', (group) => {
     // Only `none` judged: in neither line.
     await trial(first, 'add-tax', 'none', yes)
     await trial(first, 'add-tax', 'full', null)
+    // Its `none` trial leaked: judged in `full` only, so in neither line.
+    await trial(first, 'leaky', 'none', 'leaked')
+    await trial(first, 'leaky', 'full', yes)
 
     const cancelled = await makeRun(user, configId, EvalRunStatus.Cancelled)
     await trial(cancelled, 'fix-sum', 'none', broke)
     await trial(cancelled, 'fix-sum', 'full', yes)
+
+    // A coding agent's CLI (path I): no point.
+    const cli = await makeRun(user, configId, EvalRunStatus.Done, 'cli')
+    await trial(cli, 'fix-sum', 'none', broke)
+    await trial(cli, 'fix-sum', 'full', yes)
 
     const second = await makeRun(user, configId)
     await trial(second, 'fix-sum', 'none', broke)

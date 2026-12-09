@@ -254,6 +254,47 @@ test.group('Convention tests - the report', () => {
     assert.isFalse((await conventionReport(empty)).fullyJudged)
   })
 
+  test('a run from before the verdicts waits for them, its script grades counting nothing', async ({
+    assert,
+  }) => {
+    const { config } = await setup()
+    const run = await makeRun(config)
+    for (const condition of ['none', 'full'] as const) {
+      for (const attempt of [1, 2, 3]) {
+        await ConventionEvalTrial.create({
+          runId: run.id,
+          taskId: FIXED,
+          generatedTaskId: null,
+          ruleSlot: fixed.slot,
+          ruleId: fixed.rule,
+          condition,
+          attempt,
+          successVerdict: 'pass',
+          successReason: 'done',
+          complianceVerdict: 'fail',
+          complianceReason: 'checked',
+          errorReason: null,
+          inputTokens: 0,
+          cachedInputTokens: 0,
+          cacheWriteTokens: 0,
+          outputTokens: 0,
+          costUsd: null,
+          durationMs: 1,
+          output: 'the agent said things',
+        })
+      }
+    }
+
+    const report = await conventionReport(run)
+
+    assert.equal(report.totals.waiting, 6)
+    assert.isFalse(report.fullyJudged)
+    const none = { ruleJudged: 0, ruleFollowed: 0, taskJudged: 0, taskDone: 0 }
+    assert.deepEqual(report.totals.none, none)
+    assert.deepEqual(report.totals.full, none)
+    assert.isNull(report.previous)
+  })
+
   test('previous is the newest fully judged done run of the very same tasks', async ({
     assert,
   }) => {

@@ -31,6 +31,8 @@ export function serializeConventionEvalRun(run: ConventionEvalRun): ConventionEv
       output: run.outputTokens,
     },
     trialCount: run.trialCount,
+    // Counted by the query (`withCount('trials', …).as('waiting')`): no trial text is loaded.
+    waiting: Number(run.$extras.waiting ?? 0),
     configRevision: run.configRevision,
     catalogVersion: run.catalogVersion,
     startedAt: run.startedAt?.toISO() ?? null,

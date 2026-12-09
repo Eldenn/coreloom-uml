@@ -115,6 +115,27 @@ test.group('Convention tests - the owner verdict', (group) => {
     assert.isNull(shown.body().trials[0].ownerVerdict)
   })
 
+  test('the run list and the run page count the trials that wait', async ({ client, assert }) => {
+    const user = await makeUser()
+    await turnOn(user)
+    const configId = await makeConfig(client, user, 'commits')
+    const run = await makeRun(user, configId)
+    const judged = await makeTrial(run)
+    judged.ownerVerdict = { unusable: true }
+    await judged.save()
+    await makeTrial(run)
+    await makeTrial(run, null)
+
+    const list = await client.get(`/agent-configs/${configId}/evals`).headers(json).loginAs(user)
+    list.assertStatus(200)
+    assert.equal(list.body().data[0].waiting, 1)
+    const shown = await client
+      .get(`/agent-configs/${configId}/evals/${run.id}`)
+      .headers(json)
+      .loginAs(user)
+    assert.equal(shown.body().run.waiting, 1)
+  })
+
   test('another account, a running run, a leaked trial and an invalid pair are refused', async ({
     client,
   }) => {

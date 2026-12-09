@@ -1,4 +1,5 @@
 import type { HttpContext } from '@adonisjs/core/http'
+import type { ModelQueryBuilderContract } from '@adonisjs/lucid/types/model'
 import { DateTime } from 'luxon'
 import {
   AGENT_CONFIG_NOT_FOUND,
@@ -34,6 +35,10 @@ import type {
 } from '#app/convention-evals/validators/convention-evals-output'
 import { paginate } from '#app/shared/pagination/paginate'
 
+/** Counts, as `waiting`, a run's trials that can take a verdict and have none. */
+const waitingTrials = (query: ModelQueryBuilderContract<typeof ConventionEvalTrial>) =>
+  query.whereNotNull('output').whereNull('owner_verdict').as('waiting')
+
 /** Behind the `convention-evals` flag and E2B: 404 to anyone without either. */
 const available = conventionEvalsAvailable
 
@@ -53,7 +58,10 @@ export default class ConventionEvalsController {
       data: request.qs(),
     })
     const output: ConventionEvalRunListOutput = await paginate(
-      ConventionEvalRun.query().where('agentConfigId', config.id).orderBy('id', 'desc'),
+      ConventionEvalRun.query()
+        .where('agentConfigId', config.id)
+        .withCount('trials', waitingTrials)
+        .orderBy('id', 'desc'),
       pagination,
       serializeConventionEvalRun,
     )
@@ -69,6 +77,7 @@ export default class ConventionEvalsController {
     const run = await ConventionEvalRun.query()
       .where('id', params.runId)
       .where('agentConfigId', config.id)
+      .withCount('trials', waitingTrials)
       .preload('trials', (query) => query.orderBy('id', 'asc'))
       .first()
     if (!run) return response.notFound(CONVENTION_EVAL_RUN_NOT_FOUND)

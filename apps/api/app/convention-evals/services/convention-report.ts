@@ -1,3 +1,4 @@
+import db from '@adonisjs/lucid/services/db'
 import { EVAL_TASKS, OWN_RULE_SLOT, taskFingerprint, trialRule } from '@coreloom-uml/catalog/evals'
 import AgentConfigRule from '#app/agent-configs/models/agent-config-rule'
 import { ENDED_STATUSES, EvalRunStatus } from '#app/convention-evals/constants/convention-evals'
@@ -34,8 +35,24 @@ type Trial = Pick<
   | 'ownerVerdict'
 >
 
+/**
+ * The columns a count of verdicts reads. `output` comes back as '' when the trial stored one and
+ * null otherwise, so `canTakeVerdict` still answers and no transcript is loaded.
+ */
+export const countedColumns = () => [
+  'id',
+  'run_id',
+  'task_id',
+  'generated_task_id',
+  'rule_slot',
+  'rule_id',
+  'condition',
+  'owner_verdict',
+  db.raw("case when output is null then null else '' end as output"),
+]
+
 /** A hand-written task by its id, the assistant's by its row: a slug may be reused. */
-const keyOf = (trial: Pick<Trial, 'taskId' | 'generatedTaskId'>) =>
+export const keyOf = (trial: Pick<Trial, 'taskId' | 'generatedTaskId'>) =>
   trial.generatedTaskId === null ? `fixed:${trial.taskId}` : `row:${String(trial.generatedTaskId)}`
 
 /** Trials that can take a verdict and have none. */
@@ -109,10 +126,12 @@ async function previousOf(
     .limit(CONVENTION_REPORT_LIMITS.previousScanned)
     .select('id')
   if (runs.length === 0) return null
-  const older = await ConventionEvalTrial.query().whereIn(
-    'runId',
-    runs.map((item) => item.id),
-  )
+  const older = await ConventionEvalTrial.query()
+    .whereIn(
+      'runId',
+      runs.map((item) => item.id),
+    )
+    .select(countedColumns())
   const rows = await taskRows([...older, ...trials])
   const identities = trials.map((trial) => taskIdentity(trial, rows))
   for (const { id } of runs) {
@@ -146,7 +165,11 @@ export async function conventionReport(run: ConventionEvalRun): Promise<Conventi
   const skippedIds = new Set(skipped.map((task) => task.taskId))
 
   const groups = new Map<string, Trial[]>()
-  for (const trial of trials) groups.set(keyOf(trial), [...(groups.get(keyOf(trial)) ?? []), trial])
+  for (const trial of trials) {
+    const group = groups.get(keyOf(trial))
+    if (group) group.push(trial)
+    else groups.set(keyOf(trial), [trial])
+  }
   for (const row of rows) {
     const key = `row:${String(row.id)}`
     if (!skippedIds.has(row.id) && !groups.has(key)) groups.set(key, [])

@@ -34,6 +34,8 @@ export type ConventionEvalRunOutput = {
   costUsd: number | null
   tokens: ConventionEvalTokensOutput
   trialCount: number
+  /** Trials that can take a verdict and have none. */
+  waiting: number
   configRevision: number
   catalogVersion: string
   startedAt: string | null
