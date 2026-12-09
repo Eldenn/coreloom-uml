@@ -4,12 +4,10 @@ import {
   activeRunId,
   durationParts,
   type EvalTrial,
-  heldCell,
   isRunActive,
   isSubscriptionKind,
   knownFailureReason,
-  ruleResults,
-  runAgainTaskIds,
+  pairTrials,
   runDurationMs,
   totalTokens,
 } from './convention-eval-results'
@@ -52,105 +50,43 @@ describe('isRunActive', () => {
   })
 })
 
-describe('ruleResults', () => {
-  it('counts success and compliance apart, per rule and condition, none before full', () => {
-    const results = ruleResults([
-      trial('git.commit-messages:conventional', 'full', { success: 'pass', compliance: 'pass' }),
-      trial('git.commit-messages:conventional', 'none', { success: 'pass', compliance: 'fail' }),
-      trial('git.commit-messages:conventional', 'full', { success: 'fail', compliance: 'pass' }),
-      trial('git.commit-messages:conventional', 'none', {
-        success: 'pass',
-        compliance: 'not-applicable',
-      }),
-      trial('tooling.package-manager:pnpm', 'none', { success: null, compliance: null }),
-    ])
-    expect(results).toEqual([
-      {
-        slot: 'git.commit-messages',
-        rule: 'conventional',
-        tasks: [
-          {
-            taskId: 'git.commit-messages:conventional-task',
-            conditions: [
-              {
-                condition: 'none',
-                trials: 2,
-                success: { held: 2, graded: 2, notApplicable: 0 },
-                compliance: { held: 0, graded: 1, notApplicable: 1 },
-                ungraded: 0,
-              },
-              {
-                condition: 'full',
-                trials: 2,
-                success: { held: 1, graded: 2, notApplicable: 0 },
-                compliance: { held: 2, graded: 2, notApplicable: 0 },
-                ungraded: 0,
-              },
-            ],
-          },
-        ],
-      },
-      {
-        slot: 'tooling.package-manager',
-        rule: 'pnpm',
-        tasks: [
-          {
-            taskId: 'tooling.package-manager:pnpm-task',
-            conditions: [
-              {
-                condition: 'none',
-                trials: 1,
-                success: { held: 0, graded: 0, notApplicable: 0 },
-                compliance: { held: 0, graded: 0, notApplicable: 0 },
-                ungraded: 1,
-              },
-            ],
-          },
-        ],
-      },
-    ])
+describe('pairTrials', () => {
+  const at = (taskId: string, condition: string, attempt: number): EvalTrial => ({
+    ...trial(
+      'git.commit-messages:conventional',
+      condition,
+      { success: null, compliance: null },
+      taskId,
+    ),
+    attempt,
   })
 
-  it('keeps the tasks of one rule apart, so k is the attempts of one task', () => {
-    const results = ruleResults([
-      trial(
-        'tooling.package-manager:pnpm',
-        'none',
-        { success: 'pass', compliance: 'pass' },
-        'pnpm-applies',
-      ),
-      trial(
-        'tooling.package-manager:pnpm',
-        'none',
-        { success: 'pass', compliance: 'fail' },
-        'pnpm-idle',
-      ),
+  it('groups the trials by task, none and full apart, in the order the tasks ran', () => {
+    const pairs = pairTrials([
+      at('commit', 'full', 1),
+      at('branch', 'none', 1),
+      at('commit', 'none', 1),
+      at('branch', 'full', 1),
     ])
-    expect(results).toHaveLength(1)
-    expect(
-      results.flatMap((rule) =>
-        rule.tasks.map((task) => [task.taskId, task.conditions.map((c) => c.compliance)]),
-      ),
-    ).toEqual([
-      ['pnpm-applies', [{ held: 1, graded: 1, notApplicable: 0 }]],
-      ['pnpm-idle', [{ held: 0, graded: 1, notApplicable: 0 }]],
-    ])
+    expect(pairs.map((pair) => pair.taskId)).toEqual(['commit', 'branch'])
+    expect(pairs[0]?.rule).toEqual({ slot: 'git.commit-messages', rule: 'conventional' })
+    expect(pairs[0]?.none.map((t) => t.condition)).toEqual(['none'])
+    expect(pairs[0]?.full.map((t) => t.condition)).toEqual(['full'])
   })
 
-  it('answers nothing for no trial', () => {
-    expect(ruleResults([])).toEqual([])
+  it('keeps the three attempts of an old run in order', () => {
+    const [pair] = pairTrials([
+      at('commit', 'none', 3),
+      at('commit', 'none', 1),
+      at('commit', 'none', 2),
+    ])
+    expect(pair.none.map((t) => t.attempt)).toEqual([1, 2, 3])
   })
-})
 
-describe('runAgainTaskIds', () => {
-  it('names the assistant’s kept tasks a run ran, never a hand-written one', () => {
-    const tasks = [
-      { source: 'fixed', rowId: null },
-      { source: 'generated', rowId: 4 },
-      { source: 'generated', rowId: null },
-      { source: 'generated', rowId: 9 },
-    ] as const
-    expect(runAgainTaskIds({ tasks })).toEqual([4, 9])
+  it('puts a task with only a none trial in with an empty full', () => {
+    expect(pairTrials([at('commit', 'none', 1)])).toEqual([
+      expect.objectContaining({ taskId: 'commit', full: [] }),
+    ])
   })
 })
 
@@ -193,102 +129,6 @@ describe('activeRunId', () => {
     ).toBe(8)
     expect(activeRunId([{ id: 9, status: 'failed' }])).toBeNull()
     expect(activeRunId([])).toBeNull()
-  })
-})
-
-describe('heldCell', () => {
-  it('writes no ratio when nothing was graded, and counts what k leaves out', () => {
-    expect(heldCell({ held: 0, graded: 0, notApplicable: 0 }, 2)).toEqual({
-      ratio: null,
-      notApplicable: 0,
-      ungraded: 2,
-    })
-    expect(heldCell({ held: 2, graded: 2, notApplicable: 0 }, 3)).toEqual({
-      ratio: { held: 2, graded: 2 },
-      notApplicable: 0,
-      ungraded: 1,
-    })
-    expect(heldCell({ held: 1, graded: 2, notApplicable: 1 }, 3).ungraded).toBe(0)
-  })
-})
-
-// QA's cases for PR #152.
-let nextId = 1
-
-function qaTrial(
-  condition: string,
-  success: string | null,
-  compliance: string | null,
-  taskId = 'commit-conventional',
-): EvalTrial {
-  return {
-    id: nextId++,
-    taskId,
-    rule: { slot: 'git.commit-messages', rule: 'conventional' },
-    condition,
-    attempt: 1,
-    success: success === null ? null : { verdict: success, reason: '' },
-    compliance: compliance === null ? null : { verdict: compliance, reason: '' },
-    errorReason: success === null && compliance === null ? 'agent_error' : null,
-    tokens: NO_TOKENS,
-    costUsd: null,
-    durationMs: 1000,
-    output: null,
-    work: null,
-    opinion: null,
-    opinionFailure: null,
-    ownerVerdict: null,
-  }
-}
-
-/** The conditions of the first task of the first rule. */
-function firstConditions(trials: EvalTrial[]) {
-  return ruleResults(trials).flatMap((rule) => rule.tasks.slice(0, 1))[0]?.conditions ?? []
-}
-
-describe('ruleResults, edge cases', () => {
-  it('orders none, full, then an unknown condition, whatever the order trials ran in', () => {
-    const conditions = firstConditions([
-      qaTrial('partial', 'pass', 'pass'),
-      qaTrial('full', 'pass', 'pass'),
-      qaTrial('none', 'pass', 'fail'),
-    ])
-    expect(conditions.map((c) => c.condition)).toEqual(['none', 'full', 'partial'])
-  })
-
-  it('never lets a task passed hide a rule broken: success and compliance stay independent', () => {
-    const full = firstConditions([
-      qaTrial('full', 'pass', 'fail'),
-      qaTrial('full', 'pass', 'fail'),
-      qaTrial('full', 'pass', 'fail'),
-    ]).at(0)
-    expect(full?.success).toEqual({ held: 3, graded: 3, notApplicable: 0 })
-    expect(full?.compliance).toEqual({ held: 0, graded: 3, notApplicable: 0 })
-  })
-
-  it('counts a trial graded on one side only as graded, not as ungraded', () => {
-    const none = firstConditions([qaTrial('none', 'pass', null)]).at(0)
-    expect(none?.ungraded).toBe(0)
-    expect(none?.success.graded).toBe(1)
-    expect(none?.compliance).toEqual({ held: 0, graded: 0, notApplicable: 0 })
-  })
-
-  it('a condition whose every trial is ungraded has k = 0 on both sides (the screen writes —)', () => {
-    const full = firstConditions([qaTrial('full', null, null), qaTrial('full', null, null)]).at(0)
-    expect(full).toMatchObject({ trials: 2, ungraded: 2 })
-    expect(full?.success.graded).toBe(0)
-    expect(full?.compliance.graded).toBe(0)
-  })
-
-  it('keeps two rules of the same slot apart', () => {
-    const results = ruleResults([
-      qaTrial('none', 'pass', 'pass'),
-      {
-        ...qaTrial('none', 'pass', 'pass', 'commit-imperative'),
-        rule: { slot: 'git.commit-messages', rule: 'imperative' },
-      },
-    ])
-    expect(results.map((r) => r.rule)).toEqual(['conventional', 'imperative'])
   })
 })
 

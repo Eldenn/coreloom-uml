@@ -1,10 +1,7 @@
 // The report of a convention test (`report` of `GET …/evals/:runId`): per task its rule, what the
 // agent was asked and what the conventions changed, by the owner's verdicts; the tasks left
-// out and why; the totals; the change since the last test of the same tasks; and a button that
-// runs the same tasks again. A banner says when the assistant wrote some of the tasks. The rule
-// is also shown on the assistant's plan card.
-import { RotateCcwIcon } from 'lucide-react'
-
+// out and why; the totals; and the change since the last test of the same tasks. A banner says
+// when the assistant wrote some of the tasks. The rule is also shown on the assistant's plan card.
 import { useEvalFormat, useRuleTitle } from '@/agent-configs/eval-format'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -12,11 +9,11 @@ import { Button } from '@/components/ui/button'
 import { DescriptionList } from '@/components/ui/description-list'
 import type { RulePack } from '@/lib/agent-configs'
 import type { PlanRule } from '@/lib/assistant-actions'
-import { type EvalRunDetail, runAgainTaskIds } from '@/lib/convention-eval-results'
+import type { EvalRunDetail } from '@/lib/convention-eval-results'
 import { useT } from '@/lib/locale'
 
 type Report = EvalRunDetail['report']
-type ReportTask = Report['tasks'][number]
+export type ReportTask = Report['tasks'][number]
 
 /** A ready-made rule by its title, an own rule by its text (or as deleted). */
 export function RuleLabel({ rule, packs }: { rule: PlanRule; packs: RulePack[] }) {
@@ -29,6 +26,11 @@ export function RuleLabel({ rule, packs }: { rule: PlanRule; packs: RulePack[] }
 /** A report's rule as the card names one: an own rule is the `own` slot. */
 const reportRule = ({ slot, rule, text }: ReportTask['rule']): PlanRule =>
   slot === 'own' ? { kind: 'own', text } : { kind: 'ready', slot, rule }
+
+/** A report's or a trial's rule, named as `RuleLabel` names it. */
+export function ReportRuleLabel({ rule, packs }: { rule: ReportTask['rule']; packs: RulePack[] }) {
+  return <RuleLabel rule={reportRule(rule)} packs={packs} />
+}
 
 function useChangeText() {
   const t = useT().evals.report
@@ -68,24 +70,20 @@ export function EvalReport({
   report,
   packs,
   onOpenRun,
-  onRunAgain,
 }: {
   report: Report
   packs: RulePack[]
   onOpenRun: (runId: number) => void
-  /** Runs the same tasks again; absent while a test cannot start. */
-  onRunAgain?: (taskIds: number[]) => void
 }) {
   const t = useT().evals
   const changeText = useChangeText()
-  const generated = runAgainTaskIds(report)
   if (report.tasks.length === 0 && report.skipped.length === 0) return null
   return (
     <section className="flex flex-col gap-3" aria-labelledby="convention-eval-report">
       <h4 id="convention-eval-report" className="m-0 text-[14px] font-semibold">
         {t.report.title}
       </h4>
-      {generated.length > 0 && (
+      {report.tasks.some((task) => task.source === 'generated') && (
         <Alert>
           <AlertTitle>{t.report.generatedTitle}</AlertTitle>
           <AlertDescription>{t.report.generatedText}</AlertDescription>
@@ -135,17 +133,6 @@ export function EvalReport({
         {t.conditionName.full}:{' '}
         {t.held(report.totals.full.ruleFollowed, report.totals.full.ruleJudged)}
       </p>
-      <div className="flex flex-wrap items-center gap-3">
-        <Button
-          variant="outline"
-          className="w-fit"
-          disabled={!onRunAgain}
-          onClick={() => onRunAgain?.(generated)}
-        >
-          <RotateCcwIcon /> {t.report.runAgain}
-        </Button>
-        <span className="text-[13px] text-muted-foreground">{t.report.runAgainText}</span>
-      </div>
     </section>
   )
 }

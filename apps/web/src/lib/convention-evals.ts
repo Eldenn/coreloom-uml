@@ -1,7 +1,7 @@
 // Convention tests of an agent configuration (behind `convention-evals`), planned and started
 // through the assistant: one run asked again while it goes (`GET …/evals/:runId`) and the
-// configuration's past runs (`GET …/evals`), asked again while one of them goes. The API runs the
-// trials in its worker; these routes call no model.
+// configuration's past runs (`GET …/evals`), asked again while one of them goes, and the owner's
+// verdict on a trial. The API runs the trials in its worker; these routes call no model.
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 
 import { client } from '@/lib/client'
@@ -55,6 +55,26 @@ export function useEvalRun(configId: number, runId: number | null) {
       if (query.state.status === 'error') return false
       return status === undefined || isRunActive(status) ? RUN_POLL_INTERVAL_MS : false
     },
+  })
+}
+
+/** The owner's verdict on a trial: both answers, `unusable`, or null to remove it. */
+export type TrialVerdict = Parameters<
+  typeof client.api.agentConfigs.evals.trials.judge
+>[0]['body']['verdict']
+
+/**
+ * Sets or removes the owner's verdict on one trial of an ended run, then reads the run, the list
+ * and the trend again (all under the configuration's evals key): each counts the verdicts.
+ */
+export function useSetTrialVerdict(configId: number, runId: number) {
+  return useMutation({
+    mutationFn: ({ trialId, verdict }: { trialId: number; verdict: TrialVerdict }) =>
+      client.api.agentConfigs.evals.trials.judge({
+        params: { id: configId, runId, trialId },
+        body: { verdict },
+      }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: conventionEvalKeys.all(configId) }),
   })
 }
 
