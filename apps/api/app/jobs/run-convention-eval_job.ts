@@ -52,13 +52,13 @@ import { assertOwner } from '#app/shared/authorization/assert-owner'
 import User from '#app/users/models/user'
 
 /**
- * Runs a convention test (`POST /agent-configs/:id/evals`). Its data holds ids and kinds only:
- * the credential is resolved here, in `process()`, through `resolveCredential`, and never leaves
- * this process but for Harbor's environment on path I. The configuration's files are rendered
- * now (`render`, the current catalog), the trials of its testable held rules and of the assistant's
- * tasks it was started with (path II only; those no longer active are skipped and kept on the run as
- * `skipped_tasks`) run on the path its provider's kind calls for, and every text is filtered before
- * it is stored. The run stops at the
+ * Runs a convention test (the assistant's accepted plan or rerun). Its data holds ids and kinds
+ * only: the credential is resolved here, in `process()`, through `resolveCredential`, and never
+ * leaves this process but for Harbor's environment on path I. The configuration's files are
+ * rendered now (`render`, the current catalog), the trials of the assistant's tasks it was started
+ * with (those no longer active are skipped and kept on the run as `skipped_tasks`; path I runs the
+ * hand-written tasks of the held rules instead) run on the path its provider's kind calls for, and
+ * every text is filtered before it is stored. The run stops at the
  * cap (`cancelled`), at the hard limit (`cancelled`, `time_limit`) or on a leak (`leaked`). The
  * account lock and the run's folder are released in a `finally`, whatever happened. Logs carry
  * ids, counts and reasons only. Never retried: a test spends the owner's money.
@@ -138,7 +138,8 @@ export default class RunConventionEvalJob extends Job<RunConventionEvalJobData, 
     const route = routeOf(provider.kind)
     await config.load('readyRules')
     const held = heldReadyRules(config.readyRules)
-    const tasks = tasksFor(held)
+    // The hand-written tasks are path I's only: path II runs the assistant's tasks alone.
+    const tasks = route.path === EvalPath.Cli ? tasksFor(held) : []
 
     const inputs = await currentInputs(config)
     const target = { [EvalAgent.ClaudeCode]: Target.ClaudeCode, [EvalAgent.Codex]: Target.Codex }
@@ -160,7 +161,6 @@ export default class RunConventionEvalJob extends Job<RunConventionEvalJobData, 
     if (tasks.length + kept.length === 0) {
       return { status: EvalRunStatus.Failed, reason: EvalFailureReason.NothingToTest }
     }
-    const graderArchive = await buildGraderArchive(dir)
     const deadline = RunConventionEvalJob.deadlineOf(route.path)
     const price = priceOf(provider.kind, provider.model)
 
@@ -177,6 +177,7 @@ export default class RunConventionEvalJob extends Job<RunConventionEvalJobData, 
       if (!credential) {
         return { status: EvalRunStatus.Failed, reason: EvalFailureReason.CredentialUnavailable }
       }
+      const graderArchive = await buildGraderArchive(dir)
       const ledger = new RunLedger(run, route.agent, price, new SecretFilter([credential]))
       await runCli({
         agent: route.agent,
@@ -203,15 +204,10 @@ export default class RunConventionEvalJob extends Job<RunConventionEvalJobData, 
     const ledger = new RunLedger(run, route.agent, price, new SecretFilter([]))
     await runHarness({
       model: built.model,
-      trials: harnessTrials([
-        ...tasks.map((task): HarnessTask => ({ kind: 'fixed', task })),
-        ...kept,
-      ]),
+      trials: harnessTrials(kept),
       files,
       agentsMd: files[AGENTS_FILE] ?? null,
-      graderArchive,
       ledger,
-      dir,
       deadline,
       concurrency: SERIAL_KINDS.includes(provider.kind) ? 1 : CONVENTION_EVAL_LIMITS.concurrency,
       accountId: user.id,
@@ -309,7 +305,7 @@ async function generatedTasksOf(
     else if (clashingPath(row.task.files, files) !== null) skip(SkippedTaskReason.FilesClash)
     else {
       const ruleText = ruleTextOf(row.task.rule, held, ownTexts)
-      kept.push({ kind: 'generated', task: row.task, rowId: row.id, ruleText })
+      kept.push({ task: row.task, rowId: row.id, ruleText })
     }
   }
   return { kept, skipped }
@@ -341,10 +337,6 @@ export function harnessTrials(tasks: readonly HarnessTask[]): HarnessTrial[] {
   for (let attempt = 1; attempt <= CONVENTION_EVAL_LIMITS.attempts; attempt++) {
     for (const source of tasks) {
       for (const condition of EVAL_CONDITIONS) {
-        if (source.kind === 'fixed') {
-          trials.push({ task: source.task, condition, attempt, source })
-          continue
-        }
         const { task, rowId } = source
         trials.push({
           task: { id: task.id, rule: trialRule(task.rule), instruction: task.instruction },

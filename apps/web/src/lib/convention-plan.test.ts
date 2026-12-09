@@ -1,4 +1,4 @@
-// The card of a convention test plan: every task in full, its proof, the kept tasks and the run.
+// The card of a convention test plan: every task in full, the kept tasks and the run.
 import { describe, expect, it } from 'vitest'
 
 import { actionDomain, actionRows, conventionPlan, conventionRun } from './assistant-actions'
@@ -7,56 +7,38 @@ const rows = (name: string, input: Record<string, unknown>, subject: string | nu
   actionRows({ name, input, subject, before: null })
 
 describe('a convention test plan', () => {
-  const proof = {
-    holds: true,
-    untouched: 'fail',
-    reference: {
-      success: { verdict: 'pass', reason: 'ok' },
-      compliance: { verdict: 'pass', reason: 'ok' },
-    },
-    violation: {
-      success: { verdict: 'pass', reason: 'ok' },
-      compliance: { verdict: 'fail', reason: 'broke it' },
-    },
-    problem: null,
-  }
   const task = {
     id: 'verb-names',
     rule: { kind: 'own', ruleId: 7 },
     polarity: 'applies',
     instruction: 'Add a function that doubles a number.',
     files: { 'src/math.js': 'export const half = (n) => n / 2\n', 'README.md': '# Math\n' },
-    success: 'grep -q double src/math.js',
-    compliance: 'grep -qE "^export const [a-z]+[A-Z]" src/math.js',
-    reference: 'echo reference',
-    violation: 'echo violation',
+    followed: 'The new function is named with a verb.',
+    broken: 'The new function is named with a noun.',
   }
   const input = {
     agentConfigId: 3,
     tasks: [task, { ...task, id: 'sum', rule: { kind: 'ready', slot: 'git.x', rule: 'y' } }],
     keep: [12],
     provider: { kind: 'mistral', model: 'mistral-small-2603' },
-    proofs: { abc: proof },
     shown: {
       trials: 18,
       estimate: { lowUsd: 0.2, highUsd: 0.6 },
       capUsd: 5,
       maxTokens: 1000,
-      proofs: { 'verb-names': proof },
       kept: [
         {
           id: 12,
           slug: 'fix-product',
           rule: { slot: 'own', rule: '7' },
           instruction: 'Fix the product.',
-          proof,
         },
       ],
       ownRules: { '7': 'Name every exported function with a verb.' },
     },
   }
 
-  it('shows every task in full, its proof, the kept tasks and the run', () => {
+  it('shows every task in full, the kept tasks and the run', () => {
     const plan = conventionPlan(input)
     expect(plan.provider).toEqual({ kind: 'mistral', model: 'mistral-small-2603' })
     expect(plan.run).toEqual({
@@ -73,23 +55,14 @@ describe('a convention test plan', () => {
         { path: 'src/math.js', content: 'export const half = (n) => n / 2\n' },
         { path: 'README.md', content: '# Math\n' },
       ],
-      scripts: {
-        success: task.success,
-        compliance: task.compliance,
-        reference: task.reference,
-        violation: task.violation,
-      },
-      proof,
     })
     expect(plan.tasks[1]?.rule).toEqual({ kind: 'ready', slot: 'git.x', rule: 'y' })
-    expect(plan.tasks[1]?.proof).toBeNull()
     expect(plan.kept).toEqual([
       {
         id: 12,
         slug: 'fix-product',
         rule: { kind: 'own', text: 'Name every exported function with a verb.' },
         instruction: 'Fix the product.',
-        proof,
       },
     ])
     expect(rows('plan_convention_test', input, 'Storefront')).toEqual([
@@ -104,7 +77,17 @@ describe('a convention test plan', () => {
     expect(plan.run).toBeNull()
     expect(plan.kept).toEqual([])
     expect(plan.tasks[0]?.rule).toEqual({ kind: 'own', text: null })
-    expect(plan.tasks[0]?.proof).toBeNull()
+  })
+
+  it('reads a card stored with the old scripts and proofs, without them', () => {
+    const old = {
+      ...input,
+      tasks: input.tasks.map((item) => ({ ...item, success: 'true', violation: 'true' })),
+      shown: { ...input.shown, proofs: { 'verb-names': { holds: true } } },
+    }
+    const plan = conventionPlan(old)
+    expect(plan.readable).toBe(true)
+    expect(plan.tasks[0]).not.toHaveProperty('scripts')
   })
 
   it('shows the cap the run takes now, as the card refreshed by the server holds it', () => {

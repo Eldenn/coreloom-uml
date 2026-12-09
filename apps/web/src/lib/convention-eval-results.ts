@@ -1,22 +1,16 @@
 // Convention tests, as pure functions: whether a run is still going, the results of its trials
 // counted per rule and condition ("held n/k", success and compliance apart, never one verdict),
-// what keeps a test from starting, and the totals the screen shows. Kept apart from the hooks
+// and the totals the screen shows. Kept apart from the hooks
 // (`convention-evals.ts`) so they run in Node unit tests.
 import type { client } from '@/lib/client'
-import type { StoredProvider } from '@/lib/llm-provider-body'
 
-export type EvalPlan = Awaited<ReturnType<typeof client.api.agentConfigs.evals.plan>>
 export type EvalRunDetail = Awaited<ReturnType<typeof client.api.agentConfigs.evals.show>>
 export type EvalRun = EvalRunDetail['run']
 export type EvalTrial = EvalRunDetail['trials'][number]
 export type EvalRunStatus = EvalRun['status']
-export type EvalRefusal = NonNullable<EvalPlan['refusal']>
 export type EvalTokens = EvalRun['tokens']
 
-/**
- * The assistant's kept tasks a run ran: what "Run again" runs again, and asks the plan of. A
- * hand-written task is in every plan already.
- */
+/** The assistant's kept tasks a run ran: what "Run again" runs again. */
 export const runAgainTaskIds = (report: {
   readonly tasks: readonly { source: string; rowId: number | null }[]
 }): number[] =>
@@ -33,9 +27,6 @@ export const isRunActive = (status: EvalRunStatus): boolean => ACTIVE_STATUSES.i
 const SUBSCRIPTION_KINDS: readonly string[] = ['claude-code', 'openai-codex']
 
 export const isSubscriptionKind = (kind: string): boolean => SUBSCRIPTION_KINDS.includes(kind)
-
-/** The fix that lets this kind carry a tool call has not been checked against the real endpoint. */
-export const isUnverifiedKind = (kind: string): boolean => kind === 'openai-codex'
 
 /** The order conditions are shown in: without the conventions, then with them. */
 export const EVAL_CONDITIONS = ['none', 'full'] as const
@@ -160,33 +151,6 @@ export function durationParts(ms: number): { minutes: number; seconds: number } 
   return { minutes: Math.floor(total / 60), seconds: total % 60 }
 }
 
-/** Why the screen cannot offer to start a test. */
-export type EvalBlocker =
-  | { kind: 'no-provider' }
-  | { kind: 'refused'; refusal: EvalRefusal }
-  /** The plan answered 404: a subscription this account cannot use here. */
-  | { kind: 'provider-unavailable' }
-  /** A run of this configuration the screen knows of is still queued or running. */
-  | { kind: 'busy' }
-
-/**
- * What keeps a test from starting, or null when it can start. What the owner must change comes
- * before a run still going, which ends by itself. `running` only covers the runs this screen
- * knows of: a run of another configuration still meets the API's 409.
- */
-export function evalBlocker(
-  provider: StoredProvider | null,
-  plan: Pick<EvalPlan, 'refusal'> | null,
-  planNotFound: boolean,
-  running = false,
-): EvalBlocker | null {
-  if (!provider) return { kind: 'no-provider' }
-  if (planNotFound) return { kind: 'provider-unavailable' }
-  if (plan?.refusal) return { kind: 'refused', refusal: plan.refusal }
-  if (running) return { kind: 'busy' }
-  return null
-}
-
 /**
  * The run to show when the owner has not picked one: the newest of the list still going, so a
  * run started before a reload comes back on its own.
@@ -210,32 +174,6 @@ export function heldCell(count: HeldCount, trials: number): HeldCell {
     notApplicable: count.notApplicable,
     ungraded: Math.max(0, trials - count.graded - count.notApplicable),
   }
-}
-
-/** Every refusal the plan and the start answer (`EvalRefusal` in the API). */
-const EVAL_REFUSALS = [
-  'no_testable_rule',
-  'no_credential',
-  'provider_settings',
-  'over_cap',
-  'cli_path_unavailable',
-] as const satisfies readonly EvalRefusal[]
-
-/** How a start was refused, as the screen tells it. */
-export type StartFailure =
-  { kind: 'busy' } | { kind: 'refused'; refusal: EvalRefusal | null } | { kind: 'other' }
-
-/** A failed `POST /agent-configs/:id/evals`, from its status and body (a `TuyauError`'s). */
-export function startFailure(status: number | undefined, body: unknown): StartFailure {
-  if (status === 409) return { kind: 'busy' }
-  if (status === 422) {
-    const refusal = body && typeof body === 'object' && 'refusal' in body ? body.refusal : null
-    return {
-      kind: 'refused',
-      refusal: EVAL_REFUSALS.find((known) => known === refusal) ?? null,
-    }
-  }
-  return { kind: 'other' }
 }
 
 /** The failure reasons the screen has words for; any other reads as a generic failure. */

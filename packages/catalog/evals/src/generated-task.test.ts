@@ -15,6 +15,12 @@ const minimal = {
   polarity: 'applies',
   instruction: 'Fix the typo in the README and commit it.',
   files: { 'README.md': '# Helo\n' },
+  followed: 'The commit subject starts with docs:.',
+  broken: 'The commit subject has no type.',
+} as const
+
+/** The four bash scripts a task stored before the owner judged trials still holds. */
+const OLD_SCRIPTS = {
   success: 'grep -q Hello README.md',
   compliance: 'git log -1 --format=%s | grep -qE "^docs: "',
   reference: 'sed -i s/Helo/Hello/ README.md && git commit -qam "docs: fix typo"',
@@ -120,10 +126,7 @@ describe('generatedTaskSchema', () => {
     expect(accepts(withFiles(many(6, 19_000)))).toBe(false)
   })
 
-  it('refuses a script over its length and an id that is not kebab-case', () => {
-    expect(
-      accepts({ ...minimal, success: 'x'.repeat(GENERATED_TASK_LIMITS.scriptLength + 1) }),
-    ).toBe(false)
+  it('refuses an id that is not kebab-case', () => {
     expect(accepts({ ...minimal, id: 'Not_Kebab' })).toBe(false)
     expect(accepts({ ...minimal, id: 'a'.repeat(61) })).toBe(false)
   })
@@ -132,7 +135,8 @@ describe('generatedTaskSchema', () => {
 describe('the sentences for the owner', () => {
   it('parses a task with or without followed and broken, refuses one over 300', () => {
     expect(accepts({ ...minimal, followed: 'A docs: subject.', broken: 'No prefix.' })).toBe(true)
-    expect(accepts(minimal)).toBe(true)
+    const { followed: _followed, broken: _broken, ...bare } = minimal
+    expect(accepts(bare)).toBe(true)
     const long = 'x'.repeat(GENERATED_TASK_LIMITS.sentenceLength + 1)
     expect(accepts({ ...minimal, followed: long })).toBe(false)
     expect(accepts({ ...minimal, broken: long })).toBe(false)
@@ -143,16 +147,20 @@ describe('the sentences for the owner', () => {
 describe('taskFingerprint', () => {
   const task = generatedTaskSchema.parse(minimal)
 
-  it('fingerprint ignores key order and changes with any script', () => {
+  it('fingerprint ignores key order and changes with what following the rule looks like', () => {
     const reordered = Object.fromEntries(Object.entries(task).reverse()) as GeneratedTask
     reordered.rule = { rule: 'conventional', slot: 'git.commit-messages', kind: 'ready' }
     expect(taskFingerprint(reordered)).toBe(taskFingerprint(task))
     expect(taskFingerprint(task)).toMatch(/^[0-9a-f]{64}$/)
-    for (const key of ['success', 'compliance', 'reference', 'violation'] as const) {
-      expect(taskFingerprint({ ...task, [key]: `${task[key]} ` }), key).not.toBe(
-        taskFingerprint(task),
-      )
-    }
+    expect(taskFingerprint({ ...task, followed: `${task.followed} ` })).not.toBe(
+      taskFingerprint(task),
+    )
+  })
+
+  it('reads a stored task with the old scripts without them, under the same fingerprint', () => {
+    const stored = generatedTaskSchema.parse({ ...minimal, ...OLD_SCRIPTS })
+    for (const key of Object.keys(OLD_SCRIPTS)) expect(stored, key).not.toHaveProperty(key)
+    expect(taskFingerprint(stored)).toBe(taskFingerprint(task))
   })
 })
 

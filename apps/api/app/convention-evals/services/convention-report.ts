@@ -149,7 +149,7 @@ async function previousOf(
 
 /**
  * The report of a run, from its stored rows only: per task (in the order its trials ran, then the
- * assistant's tasks it has no trial of yet) the rule, the instruction, the proof, the rates per
+ * assistant's tasks it has no trial of yet) the rule, the instruction, the rates per
  * condition and what the conventions changed; the tasks left out; the totals; and the change
  * from the newest finished run of the same tasks. Reasons were filtered before they were stored;
  * no output of a trial is read.
@@ -202,7 +202,6 @@ export async function conventionReport(run: ConventionEvalRun): Promise<Conventi
         text: named.slot === OWN_RULE_SLOT ? (ownTexts.get(named.rule) ?? null) : null,
       },
       instruction: fixed?.instruction ?? row?.task?.instruction ?? '',
-      proof: row?.proof ?? null,
       byCondition: { none, full },
       delta: delta(none, full),
     }

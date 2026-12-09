@@ -589,7 +589,7 @@ export class ConventionEvalSettingSchema extends BaseModel {
 }
 
 export class ConventionEvalTaskSchema extends BaseModel {
-  static $columns = ['agentConfigId', 'agentConfigRuleId', 'createdAt', 'id', 'proof', 'retiredAt', 'ruleId', 'ruleSlot', 'ruleTextHash', 'slug', 'task', 'updatedAt', 'userId'] as const
+  static $columns = ['agentConfigId', 'agentConfigRuleId', 'createdAt', 'id', 'retiredAt', 'ruleId', 'ruleSlot', 'ruleTextHash', 'slug', 'task', 'updatedAt', 'userId'] as const
   $columns = ConventionEvalTaskSchema.$columns
   @column()
   declare agentConfigId: number
@@ -599,8 +599,6 @@ export class ConventionEvalTaskSchema extends BaseModel {
   declare createdAt: DateTime
   @column({ isPrimary: true })
   declare id: number
-  @column()
-  declare proof: any
   @column.dateTime()
   declare retiredAt: DateTime | null
   @column()

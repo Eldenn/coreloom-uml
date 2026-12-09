@@ -1183,18 +1183,6 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-config-imports-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
-  'agent_configs.evals.plan': {
-    methods: ["GET","HEAD"]
-    pattern: '/agent-configs/:id/evals/plan'
-    types: {
-      body: {}
-      paramsTuple: [ParamValue]
-      params: { id: ParamValue }
-      query: ExtractQueryForGet<InferInput<(typeof import('#app/convention-evals/validators/convention-evals-input').planConventionEvalInput)>>
-      response: ExtractResponse<Awaited<ReturnType<import('#app/convention-evals/controllers/convention-evals-controller').default['plan']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/convention-evals/controllers/convention-evals-controller').default['plan']>>> | { status: 422; response: { errors: SimpleError[] } }
-    }
-  }
   'agent_configs.evals.index': {
     methods: ["GET","HEAD"]
     pattern: '/agent-configs/:id/evals'
@@ -1217,18 +1205,6 @@ export interface Registry {
       query: {}
       response: ExtractResponse<Awaited<ReturnType<import('#app/convention-evals/controllers/convention-evals-controller').default['show']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/convention-evals/controllers/convention-evals-controller').default['show']>>>
-    }
-  }
-  'agent_configs.evals.store': {
-    methods: ["POST"]
-    pattern: '/agent-configs/:id/evals'
-    types: {
-      body: ExtractBody<InferInput<(typeof import('#app/convention-evals/validators/convention-evals-input').startConventionEvalInput)>>
-      paramsTuple: [ParamValue]
-      params: { id: ParamValue }
-      query: ExtractQuery<InferInput<(typeof import('#app/convention-evals/validators/convention-evals-input').startConventionEvalInput)>>
-      response: ExtractResponse<Awaited<ReturnType<import('#app/convention-evals/controllers/convention-evals-controller').default['store']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/convention-evals/controllers/convention-evals-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
   'llm.providers': {

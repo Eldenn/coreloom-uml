@@ -21,18 +21,11 @@ import {
 } from '#app/convention-evals/constants/convention-evals'
 import { EVAL_PRICES } from '#app/convention-evals/constants/eval-prices'
 import { EVAL_TEMPLATE, evalTemplateCommands } from '#app/convention-evals/constants/eval-sandbox'
-import {
-  CAPTURE,
-  GRADE_SCRIPTS,
-  SETUP,
-  SETUP_FILES,
-  SHELL,
-  SOLVE,
-} from '#app/convention-evals/services/eval-commands'
+import { CAPTURE, SETUP, SETUP_FILES, SHELL } from '#app/convention-evals/services/eval-commands'
 import { costOf, priceOf } from '#app/convention-evals/services/eval-cost'
 import { routeOf, tasksFor } from '#app/convention-evals/services/eval-plan'
 import { buildGraderArchive } from '#app/convention-evals/services/grader-bundle'
-import { packWorkspace, scriptGrade } from '#app/convention-evals/services/trial-sandbox'
+import { packWorkspace } from '#app/convention-evals/services/trial-sandbox'
 
 /** Runs a fixed command line with this machine's bash, its variables only. */
 function bash(command: string, envs: Record<string, string>) {
@@ -201,22 +194,8 @@ test.group('Convention tests - the lines of a generated task', (group) => {
     return { envs, result, repo, git, base: result.stdout.trim().split('\n').at(-1) ?? '' }
   }
 
-  /** `GRADE_SCRIPTS` as this machine's user may run it: it cannot hand the trial to root. */
+  /** A fixed line as this machine's user may run it: it cannot hand the trial to root. */
   const handOver = 'chown -R root:root -- "$TRIAL_ROOT" && '
-  function grade(
-    envs: Record<string, string>,
-    base: string,
-    scripts: Record<string, string>,
-    line = GRADE_SCRIPTS,
-  ) {
-    return bash(line.replace(handOver, ''), {
-      ...envs,
-      BASE_COMMIT: base,
-      SCRIPT_ROOT: join(tmp, `scripts-${String(count + 1)}`),
-      SCRIPT_ARCHIVE: archive(scripts),
-    })
-  }
-
   test('SETUP_FILES commits the files and answers the base', ({ assert }) => {
     const { envs, result, git, base } = setUp({
       'README.md': '# Exercise\n',
@@ -254,76 +233,6 @@ test.group('Convention tests - the lines of a generated task', (group) => {
     assert.equal(git('config core.hooksPath'), HOOKS_DIRECTORY)
     assert.match(git(`ls-files -s ${hook}`), /^100755 /)
     assert.equal(bash('test -x "$H"', { H: join(repo, hook) }).status, 0)
-  })
-
-  test('SOLVE runs the script from the repo and caps its output', ({ assert }) => {
-    const { envs, repo } = setUp({ 'a.txt': 'a\n' })
-    const solved = bash(SOLVE, {
-      ...envs,
-      SOLUTION_SCRIPT: `pwd; echo "'; exit 7; '"; echo b > b.txt; exit 3`,
-    })
-    assert.equal(solved.status, 3)
-    assert.include(solved.stdout, repo)
-    assert.include(solved.stdout, "'; exit 7; '")
-    assert.equal(readFileSync(join(repo, 'b.txt'), 'utf8'), 'b\n')
-
-    const flood = bash(SOLVE, { ...envs, SOLUTION_SCRIPT: 'yes x | head -c 1000000' })
-    assert.equal(flood.stdout.length, CONVENTION_EVAL_LIMITS.shellOutputMaxBytes)
-  })
-
-  test('GRADE_SCRIPTS answers both codes and outputs', ({ assert }) => {
-    const { base, envs } = setUp({ 'a.txt': 'a\n' })
-    assert.include(GRADE_SCRIPTS, handOver)
-    const graded = grade(envs, base, {
-      'success.sh': 'echo "base $BASE_COMMIT"; test -f a.txt && exit 0; exit 1',
-      'compliance.sh': String.raw`printf '%s\n' '"quoted" \ $(x) '"'"; git --git-dir="$ORIGIN" rev-parse main >/dev/null && exit 2`,
-    })
-    assert.equal(graded.status, 0, graded.stderr)
-    assert.deepEqual(JSON.parse(graded.stdout), {
-      success: { code: 0, output: `base ${base}\n` },
-      compliance: { code: 2, output: `"quoted" \\ $(x) '\n` },
-    })
-  })
-
-  test('a grader past its timeout answers 124', ({ assert }) => {
-    const { base, envs } = setUp({ 'a.txt': 'a\n' })
-    const timeout = `timeout -k 2 ${String(CONVENTION_EVAL_LIMITS.gradeSeconds)} `
-    assert.include(GRADE_SCRIPTS, timeout)
-    const graded = grade(
-      envs,
-      base,
-      { 'success.sh': 'echo started; sleep 30', 'compliance.sh': 'exit 1' },
-      GRADE_SCRIPTS.replaceAll(timeout, 'timeout -k 1 1 '),
-    )
-    assert.equal(graded.status, 0, graded.stderr)
-    assert.deepEqual(JSON.parse(graded.stdout), {
-      success: { code: 124, output: 'started\n' },
-      compliance: { code: 1, output: '' },
-    })
-  })
-
-  test('a script printing 5 MB is cut to the cap, its exit code kept', ({ assert }) => {
-    const { base, envs } = setUp({ 'a.txt': 'a\n' })
-    // The loop goes on printing once the cap is reached: the cut must not kill it (SIGPIPE, 141).
-    const loud = 'for i in $(seq 100000); do echo xxxxxxxxxx; done; exit 0'
-    const graded = grade(envs, base, {
-      'success.sh': 'yes x | head -c 5000000; exit 0',
-      'compliance.sh': loud,
-    })
-    assert.equal(graded.status, 0, graded.stderr)
-    const answer = JSON.parse(graded.stdout)
-    assert.equal(answer.success.output.length, CONVENTION_EVAL_LIMITS.scriptOutputMaxBytes)
-    assert.equal(answer.success.code, 0)
-    assert.equal(answer.compliance.output.length, CONVENTION_EVAL_LIMITS.scriptOutputMaxBytes)
-    assert.equal(answer.compliance.code, 0)
-
-    const { envs: solveEnvs } = setUp({ 'a.txt': 'a\n' })
-    const solved = bash(SOLVE, {
-      ...solveEnvs,
-      SOLUTION_SCRIPT: 'for i in $(seq 10000); do echo xxxxxxxxxx; done; exit 0',
-    })
-    assert.equal(solved.status, 0)
-    assert.equal(solved.stdout.length, CONVENTION_EVAL_LIMITS.shellOutputMaxBytes)
   })
 
   /** `CAPTURE` as this machine's user may run it: it cannot hand the trial to root. */
@@ -487,14 +396,5 @@ test.group('Convention tests - the lines of a generated task', (group) => {
     const captured = capture(envs, base)
     assert.equal(captured.status, 0, captured.stderr)
     assert.equal(Buffer.byteLength(captured.stdout), CONVENTION_EVAL_LIMITS.workMaxBytes)
-  })
-
-  test('scriptGrade reads an exit code, never a timeout or an unknown one', ({ assert }) => {
-    assert.deepEqual(scriptGrade(0, 'ok\n', false), { verdict: 'pass', reason: 'ok' })
-    assert.deepEqual(scriptGrade(1, 'no', true), { verdict: 'fail', reason: 'no' })
-    assert.deepEqual(scriptGrade(2, 'n/a', true), { verdict: 'not-applicable', reason: 'n/a' })
-    assert.isNull(scriptGrade(2, 'n/a', false))
-    assert.isNull(scriptGrade(124, '', true))
-    assert.isNull(scriptGrade(3, '', true))
   })
 })

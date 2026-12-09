@@ -7,8 +7,6 @@ import {
   trialRule,
 } from '@coreloom-uml/catalog/evals'
 import { type ProviderSettings, requiresApiKey } from '@coreloom-uml/llm'
-import type AgentConfig from '#app/agent-configs/models/agent-config'
-import { heldReadyRules } from '#app/agent-configs/serializers/agent-config-serializer'
 import {
   CONVENTION_EVAL_LIMITS,
   EVAL_AGENT_LABELS,
@@ -17,7 +15,6 @@ import {
   EvalRefusal,
 } from '#app/convention-evals/constants/convention-evals'
 import { EVAL_PRICES_CHECKED_ON } from '#app/convention-evals/constants/eval-prices'
-import { cliPathEnabled } from '#app/convention-evals/services/cli-path'
 import { priceOf, roundUsd, trialEstimate } from '#app/convention-evals/services/eval-cost'
 import { evalCapUsd } from '#app/convention-evals/services/eval-settings'
 import { providerProblem } from '#app/llm/services/language-models'
@@ -42,31 +39,22 @@ export function routeOf(_kind: ProviderKind): EvalRoute {
 const sameRule = (a: Pick<AcceptedRule, 'slot' | 'rule'>, b: Pick<AcceptedRule, 'slot' | 'rule'>) =>
   a.slot === b.slot && a.rule === b.rule
 
-/** The tasks that grade a rule the configuration holds. */
+/** The hand-written tasks that grade a rule the configuration holds: path I's only. */
 export function tasksFor(held: readonly Pick<AcceptedRule, 'slot' | 'rule'>[]): EvalTask[] {
   return EVAL_TASKS.filter((task) => held.some((rule) => sameRule(rule, task.rule)))
 }
 
-/** The hand-written tasks of the ready-made rules the configuration holds. */
-export async function fixedTasksOf(config: AgentConfig): Promise<EvalTask[]> {
-  await config.load('readyRules')
-  return tasksFor(heldReadyRules(config.readyRules))
-}
-
 /**
- * What a run is asked to run: hand-written tasks and the assistant's (a stored row, or a task of a
- * plan not stored yet). A row whose task no longer reads is left out.
+ * What a run is asked to run: the assistant's tasks (a stored row, or a task of a plan not stored
+ * yet). A row whose task no longer reads is left out.
  */
-export type PlanTasks = {
-  fixed: readonly EvalTask[]
-  generated: readonly { task: GeneratedTask | null }[]
-}
+export type PlanTasks = readonly { task: GeneratedTask | null }[]
 
 export type EvalPlan = {
   path: EvalPath
   agent: EvalAgent
   label: string
-  /** The held ready-made rules that have a task. */
+  /** The rules its tasks grade, once each. */
   rules: { slot: string; rule: string }[]
   tasks: { id: string; slot: string; rule: string; polarity: string }[]
   conditions: readonly string[]
@@ -82,21 +70,17 @@ export type EvalPlan = {
 }
 
 /**
- * What a test of this configuration with this provider would run, and why it cannot when it
+ * What a test of these tasks with this provider would run, and why it cannot when it
  * cannot. `notFound` for a subscription kind behind an off flag (the caller answers 404). Reads
  * whether a credential is there, never the credential itself.
  */
 export async function planEval(
-  config: AgentConfig,
   provider: ProviderSettings,
   user: User,
-  chosen?: PlanTasks,
+  chosen: PlanTasks,
 ): Promise<EvalPlan | { notFound: true }> {
-  await config.load('readyRules')
-  const held = heldReadyRules(config.readyRules)
-  const tasks = chosen?.fixed ?? tasksFor(held)
-  const generated = (chosen?.generated ?? []).flatMap(({ task }) => (task ? [task] : []))
-  const count = tasks.length + generated.length
+  const generated = chosen.flatMap(({ task }) => (task ? [task] : []))
+  const count = generated.length
   const route = routeOf(provider.kind)
   const trials = count * EVAL_CONDITIONS.length * CONVENTION_EVAL_LIMITS.attempts
   const perTrial = trialEstimate(route.agent, priceOf(provider.kind, provider.model))
@@ -107,13 +91,10 @@ export async function planEval(
   const resolved = await resolveCredential(provider, user)
   if ('notFound' in resolved) return resolved
   const capUsd = await evalCapUsd()
-  const refusal = refusalOf({ count, provider, resolved, estimate, path: route.path, capUsd })
+  const refusal = refusalOf({ count, provider, resolved, estimate, capUsd })
   // Every rule a task grades, once each: an own rule under `OWN_RULE_SLOT`.
   const rules: { slot: string; rule: string }[] = []
-  for (const rule of [
-    ...held.filter((item) => tasks.some((task) => sameRule(task.rule, item))),
-    ...generated.map((task) => trialRule(task.rule)),
-  ]) {
+  for (const rule of generated.map((task) => trialRule(task.rule))) {
     if (!rules.some((item) => sameRule(item, rule)))
       rules.push({ slot: rule.slot, rule: rule.rule })
   }
@@ -121,19 +102,11 @@ export async function planEval(
     ...route,
     label: EVAL_AGENT_LABELS[route.agent],
     rules,
-    tasks: [
-      ...tasks.map((task) => ({
-        id: task.id,
-        slot: task.rule.slot,
-        rule: task.rule.rule,
-        polarity: task.polarity,
-      })),
-      ...generated.map((task) => ({
-        id: task.id,
-        ...trialRule(task.rule),
-        polarity: task.polarity,
-      })),
-    ],
+    tasks: generated.map((task) => ({
+      id: task.id,
+      ...trialRule(task.rule),
+      polarity: task.polarity,
+    })),
     conditions: EVAL_CONDITIONS,
     attempts: CONVENTION_EVAL_LIMITS.attempts,
     trials,
@@ -150,11 +123,9 @@ function refusalOf(input: {
   provider: ProviderSettings
   resolved: Exclude<Awaited<ReturnType<typeof resolveCredential>>, { notFound: true }>
   estimate: EvalPlan['estimate']
-  path: EvalPath
   capUsd: number
 }): EvalRefusal | null {
   if (input.count === 0) return EvalRefusal.NoTestableRule
-  if (input.path === EvalPath.Cli && !cliPathEnabled()) return EvalRefusal.CliPathUnavailable
   if (!('credential' in input.resolved)) return EvalRefusal.NoCredential
   const { credential, baseUrl } = input.resolved
   const key = typeof credential === 'string' ? credential : ''

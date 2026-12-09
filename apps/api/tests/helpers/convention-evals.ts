@@ -1,15 +1,19 @@
 /**
  * What the convention tests' specs share: an account with the flag on, a configuration holding
- * testable rules, the route started with the job's `dispatch` stubbed, the job run as the worker
- * runs it, Harbor swapped for path I, and the account lock read back. Nothing here reaches E2B,
- * Harbor or a provider.
+ * testable rules, a run started as an accepted plan starts one with the job's `dispatch` stubbed,
+ * the job run as the worker runs it, Harbor swapped for path I, and the account lock read back.
+ * Nothing here reaches E2B, Harbor or a provider.
  */
 import type { Logger } from '@adonisjs/core/logger'
 import app from '@adonisjs/core/services/app'
+import db from '@adonisjs/lucid/services/db'
 import redis from '@adonisjs/redis/services/main'
+import { type GeneratedTask, Polarity } from '@coreloom-uml/catalog/evals'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
-import type { LanguageModel } from '@coreloom-uml/llm'
+import type { LanguageModel, ProviderSettings } from '@coreloom-uml/llm'
 import type { TestContext } from '@japa/runner/core'
+import AgentConfig from '#app/agent-configs/models/agent-config'
+import { heldReadyRules } from '#app/agent-configs/serializers/agent-config-serializer'
 import type { EvalPath } from '#app/convention-evals/constants/convention-evals'
 import ConventionEvalRun from '#app/convention-evals/models/convention-eval-run'
 import ConventionEvalTrial from '#app/convention-evals/models/convention-eval-trial'
@@ -18,18 +22,20 @@ import {
   evalLockKey,
   releaseEvalLock,
 } from '#app/convention-evals/services/eval-lock'
+import { planEval } from '#app/convention-evals/services/eval-plan'
+import { activeTasks, createEvalRun, queueEvalRun } from '#app/convention-evals/services/eval-start'
 import HarborRunner, {
   type HarborModule,
   type HarborRunInput,
   type HarborTrialResult,
 } from '#app/convention-evals/services/harbor-runner'
+import { storeTasks } from '#app/convention-evals/services/task-store'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
 import RunConventionEvalJob, {
   type RunConventionEvalJobData,
 } from '#app/jobs/run-convention-eval_job'
 import LanguageModels from '#app/llm/services/language-models'
 import User from '#app/users/models/user'
-import env from '#start/env'
 import { saveTestLlmKey } from '#tests/helpers/llm-key'
 
 type Client = TestContext['client']
@@ -40,9 +46,9 @@ export const json = { accept: 'application/json' }
 export const ANTHROPIC_KEY = ['sk-ant-api03', 'fixture', 'Q'.repeat(32)].join('-')
 /** What a model must never get to print: the shape of a key, nowhere in the account. */
 export const CANARY = ['sk-ant-api03', 'canary', 'Z'.repeat(32)].join('-')
-export const mistral = { kind: 'mistral', model: 'mistral-small-2603' }
-export const anthropic = { kind: 'anthropic', model: 'claude-sonnet-5-5' }
-export const claude = { kind: 'claude-code', model: 'sonnet' }
+export const mistral = { kind: 'mistral', model: 'mistral-small-2603' } as const
+export const anthropic = { kind: 'anthropic', model: 'claude-sonnet-5-5' } as const
+export const claude = { kind: 'claude-code', model: 'sonnet' } as const
 export const quiet = { info: () => {}, warn: () => {}, error: () => {} } as unknown as Logger
 
 export async function makeUser() {
@@ -107,22 +113,37 @@ export function stubDispatch(fails = false) {
   }
 }
 
-/** Starts a test through the route, the job stubbed: answers the response and the job's data. */
-export async function start(
-  client: Client,
-  user: User,
-  configId: number,
-  provider: Record<string, unknown> = mistral,
-  options: { dispatchFails?: boolean } = {},
-) {
-  const stub = stubDispatch(options.dispatchFails ?? false)
+/** A task of the assistant's for one ready-made rule: fix a sum and commit it. */
+export const readyTask = (slot: string, rule: string): GeneratedTask => ({
+  id: `${slot}-${rule}`.replaceAll('.', '-'),
+  rule: { kind: 'ready', slot, rule },
+  polarity: Polarity.Applies,
+  instruction: 'Fix the sum and commit it.',
+  files: { 'src/sum.js': 'export const sum = (a, b) => a - b\n' },
+})
+
+/**
+ * Starts a test of the configuration's active kept tasks as an accepted plan does, the job
+ * stubbed: a task is kept first for each ready-made rule it holds when none is. Answers the
+ * plan's refusal (`notFound` for a kind behind an off flag), or the run, whether another run held
+ * the account's slot (`busy`, the row then gone) and the job's data.
+ */
+export async function start(user: User, configId: number, provider: ProviderSettings = mistral) {
+  const config = await AgentConfig.findOrFail(configId)
+  if ((await activeTasks(config)).length === 0) {
+    await config.load('readyRules')
+    const tasks = heldReadyRules(config.readyRules).map((held) => readyTask(held.slot, held.rule))
+    await db.transaction((trx) => storeTasks(config, tasks, trx))
+  }
+  const tasks = await activeTasks(config)
+  const plan = await planEval(provider, user, tasks)
+  if ('notFound' in plan) return { notFound: true, sent: [] }
+  if (plan.refusal) return { refusal: plan.refusal, sent: [] }
+  const run = await db.transaction((trx) => createEvalRun(config, provider, user, plan, tasks, trx))
+  const stub = stubDispatch()
   try {
-    const response = await client
-      .post(`/agent-configs/${configId}/evals`)
-      .headers(json)
-      .loginAs(user)
-      .json({ provider })
-    return { response, sent: stub.sent }
+    const busy = !(await queueEvalRun(run, user, provider))
+    return { runId: run.id, busy, sent: stub.sent }
   } finally {
     stub.restore()
   }
@@ -155,16 +176,6 @@ export async function lockIsFree(userId: number, path: EvalPath = 'harness') {
   const free = await acquireEvalLock(userId, path, 'probe')
   if (free) await releaseEvalLock(userId, 'probe')
   return free
-}
-
-/**
- * Turns path I on (`CONVENTION_EVALS_CLI_PATH=enabled`) for one spec, as a group's `each.setup`:
- * those specs swap Harbor and never run it. Answers the teardown that puts the setting back.
- */
-export function allowCliPath(state: 'enabled' | 'disabled' = 'enabled') {
-  const before = env.get('CONVENTION_EVALS_CLI_PATH')
-  env.set('CONVENTION_EVALS_CLI_PATH', state)
-  return () => env.set('CONVENTION_EVALS_CLI_PATH', before ?? 'disabled')
 }
 
 /** Frees the account's slot whoever holds it, for a spec's clean-up. */

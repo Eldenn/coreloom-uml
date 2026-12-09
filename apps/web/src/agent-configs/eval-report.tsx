@@ -1,20 +1,19 @@
 // The report of a convention test (`report` of `GET …/evals/:runId`): per task its rule, what the
-// agent was asked, its proof and what the conventions changed, with the graders' reasons; the
-// tasks left out and why; the totals; the change since the last test of the same tasks; and a
-// button that runs the same tasks again. A banner says when the assistant wrote some of the
-// tasks. The proof and the rule are also shown on the assistant's plan card.
+// agent was asked and what the conventions changed, with the graders' reasons; the tasks left
+// out and why; the totals; the change since the last test of the same tasks; and a button that
+// runs the same tasks again. A banner says when the assistant wrote some of the tasks. The rule
+// is also shown on the assistant's plan card.
 import { RotateCcwIcon } from 'lucide-react'
 
-import { type EvalMessages, useEvalFormat, useRuleTitle } from '@/agent-configs/eval-format'
+import { useEvalFormat, useRuleTitle } from '@/agent-configs/eval-format'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DescriptionList } from '@/components/ui/description-list'
 import type { RulePack } from '@/lib/agent-configs'
-import type { PlanProof, PlanRule } from '@/lib/assistant-actions'
+import type { PlanRule } from '@/lib/assistant-actions'
 import { type EvalRunDetail, runAgainTaskIds } from '@/lib/convention-eval-results'
 import { useT } from '@/lib/locale'
-import { cn } from '@/lib/utils'
 
 type Report = EvalRunDetail['report']
 type ReportTask = Report['tasks'][number]
@@ -30,49 +29,6 @@ export function RuleLabel({ rule, packs }: { rule: PlanRule; packs: RulePack[] }
 /** A report's rule as the card names one: an own rule is the `own` slot. */
 const reportRule = ({ slot, rule, text }: ReportTask['rule']): PlanRule =>
   slot === 'own' ? { kind: 'own', text } : { kind: 'ready', slot, rule }
-
-function verdictName(t: EvalMessages['proof'], verdict: string): string {
-  return Object.hasOwn(t.verdicts, verdict)
-    ? t.verdicts[verdict as keyof typeof t.verdicts]
-    : verdict
-}
-
-/** Whether a proof held, why not, and each solution's verdicts. */
-export function ProofVerdicts({ proof }: { proof: PlanProof | null }) {
-  const t = useT().evals.proof
-  if (!proof) return <span className="text-muted-foreground">{t.none}</span>
-  const name = (verdict: string) => verdictName(t, verdict)
-  const problem = proof.problem
-  return (
-    <span className="flex flex-col gap-1">
-      <span className={cn('font-medium', proof.holds ? 'text-success' : 'text-destructive')}>
-        {proof.holds ? t.held : t.failed}
-      </span>
-      {problem !== null && Object.hasOwn(t.problem, problem) && (
-        <span>{t.problem[problem as keyof typeof t.problem]}</span>
-      )}
-      <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-[13px]">
-        {(['reference', 'violation'] as const).map((solution) => {
-          const grades = proof[solution]
-          return (
-            grades && (
-              <li key={solution}>
-                <span className="text-muted-foreground">{t.rows[solution]}: </span>
-                {t.grades(name(grades.success.verdict), name(grades.compliance.verdict))}
-              </li>
-            )
-          )
-        })}
-        {proof.untouched !== null && (
-          <li>
-            <span className="text-muted-foreground">{t.rows.untouched}: </span>
-            {t.untouchedGrade(name(proof.untouched))}
-          </li>
-        )}
-      </ul>
-    </span>
-  )
-}
 
 function useChangeText() {
   const t = useT().evals.report
@@ -122,9 +78,6 @@ function ReportTaskItem({ task, packs }: { task: ReportTask; packs: RulePack[] }
           },
           { term: t.report.change, value: changeText(task.delta) },
           ...reasons,
-          ...(task.source === 'generated'
-            ? [{ term: t.report.proof, value: <ProofVerdicts proof={task.proof} /> }]
-            : []),
         ]}
       />
     </li>

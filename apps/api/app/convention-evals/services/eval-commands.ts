@@ -18,8 +18,6 @@ export const BASE_ENVS = {
   GRADER_ROOT: EVAL_SANDBOX_PATHS.graderRoot,
   GRADER_ARCHIVE: EVAL_SANDBOX_PATHS.graderArchive,
   FILES_ARCHIVE: EVAL_SANDBOX_PATHS.filesArchive,
-  SCRIPT_ROOT: EVAL_SANDBOX_PATHS.scriptRoot,
-  SCRIPT_ARCHIVE: EVAL_SANDBOX_PATHS.scriptArchive,
 } as const
 
 /**
@@ -87,7 +85,8 @@ const CAPTURE_SCRIPT = [
  * messages and stats, what `origin.git` received, the status, and the diff to the working tree,
  * untracked files included (`git add -N` marks them in the index first). Git runs nothing the
  * agent configured (`CAPTURE_SCRIPT`). Killed after `captureSeconds`, its output capped at
- * `workMaxBytes` (the rest drained, as in `SOLVE`); the exit code is Git's own.
+ * `workMaxBytes` (the rest read and dropped, not cut off: closing the pipe would kill Git with
+ * SIGPIPE and change its exit code); the exit code is Git's own.
  */
 export const CAPTURE = `bash -c 'for folder in "$TRIAL_ROOT" "$TRIAL_ROOT/repo" "$TRIAL_ROOT/repo/.git" "$TRIAL_ROOT/origin.git"; do [ -d "$folder" ] && [ ! -L "$folder" ] || exit 1; done; [ ! -e "$TRIAL_ROOT/repo/.git/commondir" ] && [ ! -e "$TRIAL_ROOT/origin.git/commondir" ] || exit 1; chown -R root:root -- "$TRIAL_ROOT" && cd -- "$TRIAL_ROOT/repo" && timeout -k 2 ${String(CONVENTION_EVAL_LIMITS.captureSeconds)} bash -c '\\''${CAPTURE_SCRIPT}'\\'' 2>&1 < /dev/null | { head -c ${String(CONVENTION_EVAL_LIMITS.workMaxBytes)}; cat > /dev/null; }; exit "\${PIPESTATUS[0]}"'`
 
@@ -100,29 +99,3 @@ export const CAPTURE = `bash -c 'for folder in "$TRIAL_ROOT" "$TRIAL_ROOT/repo" 
  * conventions runs on that push, as in `createWorkspace`.
  */
 export const SETUP_FILES = `bash -c 'set -e; mkdir -p -- "$TRIAL_ROOT/repo"; tar -xzf "$FILES_ARCHIVE" -C "$TRIAL_ROOT/repo"; rm -f -- "$FILES_ARCHIVE"; cd -- "$TRIAL_ROOT/repo"; if [ -d ${HOOKS_DIRECTORY} ]; then find ${HOOKS_DIRECTORY} -type f -exec chmod 755 {} +; fi; git init -q -b main; git add --all; git commit -q -m "Initial commit"; if [ "$HOOKS" = 1 ]; then git config core.hooksPath ${HOOKS_DIRECTORY}; fi; git init -q --bare "$TRIAL_ROOT/origin.git"; git remote add origin "$TRIAL_ROOT/origin.git"; git push -q origin main; git rev-parse HEAD'`
-
-/**
- * A generated task's solution, `$SOLUTION_SCRIPT` (the model's own), run as `user` from the
- * repository's root like a command of the model (`SHELL`): killed after `shellSeconds`, its
- * output capped at `shellOutputMaxBytes`. The rest is read and dropped, not cut off: closing the
- * pipe would kill a script still printing (SIGPIPE, 141) and change its exit code.
- */
-export const SOLVE = `bash -c 'cd -- "$TRIAL_ROOT/repo" && timeout -k 2 ${String(CONVENTION_EVAL_LIMITS.shellSeconds)} bash -c "$SOLUTION_SCRIPT" 2>&1 < /dev/null | { head -c ${String(CONVENTION_EVAL_LIMITS.shellOutputMaxBytes)}; cat > /dev/null; }; exit "\${PIPESTATUS[0]}"'`
-
-/**
- * Reads the graders' exit codes and capped outputs left in the folder named by its argument and
- * prints them as one JSON line. Fixed: the outputs are read from files, never put in code.
- */
-const SCRIPT_GRADES_JSON =
-  'const fs=require("fs"),dir=process.argv[1],read=(name)=>({code:Number(fs.readFileSync(dir+"/"+name+".code","utf8")),output:fs.readFileSync(dir+"/"+name+".out","utf8")});console.log(JSON.stringify({success:read("success"),compliance:read("compliance")}))'
-
-/**
- * Run as root once the model is done (after `STOP_AGENT`): hands the trial to root, unpacks a
- * generated task's graders (`$SCRIPT_ARCHIVE`: `success.sh`, `compliance.sh`) into
- * `$SCRIPT_ROOT` and runs each from the repository's root with `BASE_COMMIT` and `ORIGIN`, killed
- * after `gradeSeconds` (124), its output capped at `scriptOutputMaxBytes` (the rest drained, as
- * in `SOLVE`, so the exit code, the verdict, is the script's own). Answers one JSON line,
- * `{"success":{"code":N,"output":"…"},"compliance":{…}}`, read by `scriptGrade`. Node encodes
- * it: the template pins Node, not `jq`.
- */
-export const GRADE_SCRIPTS = `bash -c 'chown -R root:root -- "$TRIAL_ROOT" && mkdir -p -- "$SCRIPT_ROOT" && tar -xzf "$SCRIPT_ARCHIVE" -C "$SCRIPT_ROOT" && rm -f -- "$SCRIPT_ARCHIVE" && cd -- "$TRIAL_ROOT/repo" && export ORIGIN="$TRIAL_ROOT/origin.git" BASE_COMMIT && for grader in success compliance; do timeout -k 2 ${String(CONVENTION_EVAL_LIMITS.gradeSeconds)} bash "$SCRIPT_ROOT/$grader.sh" 2>&1 < /dev/null | { head -c ${String(CONVENTION_EVAL_LIMITS.scriptOutputMaxBytes)}; cat > /dev/null; } > "$SCRIPT_ROOT/$grader.out"; echo "\${PIPESTATUS[0]}" > "$SCRIPT_ROOT/$grader.code"; done && cd / && node -e '\\''${SCRIPT_GRADES_JSON}'\\'' "$SCRIPT_ROOT"'`

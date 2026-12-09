@@ -14,7 +14,6 @@ import {
   UI_MESSAGE_STREAM_HEADERS,
   withFile,
 } from '@coreloom-uml/llm'
-import { PROVE_CONVENTION_TASK } from '#app/assistant/actions/convention-test-actions'
 import { actionTools } from '#app/assistant/actions/registry'
 import { SEARCH_WEB } from '#app/assistant/actions/web-search-actions'
 import {
@@ -84,8 +83,8 @@ const STREAM_FAILED = { error: { message: 'Internal server error' } } as const
 const NOT_A_SUMMARY = { error: { message: 'Only a summary can be deleted.' } } as const
 
 const CODE_MAP_NOT_READY = { error: { message: 'This code map is not ready' } } as const
-/** Read tools a reading never runs: it reads the account, never the web or a sandbox of a proof. */
-const NOT_READING = new Set([SEARCH_WEB, PROVE_CONVENTION_TASK])
+/** Read tools a reading never runs: it reads the account, never the web. */
+const NOT_READING = new Set([SEARCH_WEB])
 
 /**
  * The workspace assistant: the user's own model answers a message about the architecture's views

@@ -1,15 +1,14 @@
 /**
- * The report of a convention test: per task its rule, instruction and proof, its rates per
+ * The report of a convention test: per task its rule and instruction, its rates per
  * condition and what the conventions changed, the tasks left out, and the change from the newest
  * finished run of the same tasks. Reads the stored rows only.
  */
 import db from '@adonisjs/lucid/services/db'
-import { EVAL_TASKS, type GeneratedTask, Polarity, Verdict } from '@coreloom-uml/catalog/evals'
+import { EVAL_TASKS, type GeneratedTask, Polarity } from '@coreloom-uml/catalog/evals'
 import { test } from '@japa/runner'
 import AgentConfig from '#app/agent-configs/models/agent-config'
 import AgentConfigRule from '#app/agent-configs/models/agent-config-rule'
 import { EvalRunStatus } from '#app/convention-evals/constants/convention-evals'
-import type { TaskProof } from '#app/convention-evals/constants/task-proof'
 import ConventionEvalRun from '#app/convention-evals/models/convention-eval-run'
 import type ConventionEvalTask from '#app/convention-evals/models/convention-eval-task'
 import ConventionEvalTrial from '#app/convention-evals/models/convention-eval-trial'
@@ -21,14 +20,6 @@ import { storeTasks } from '#app/convention-evals/services/task-store'
 import User from '#app/users/models/user'
 
 const FIXED = 'commit-messages-conventional'
-const PASS = { verdict: Verdict.Pass, reason: 'ok' }
-const PROOF: TaskProof = {
-  holds: true,
-  untouched: Verdict.Fail,
-  reference: { success: PASS, compliance: PASS },
-  violation: { success: PASS, compliance: { verdict: Verdict.Fail, reason: 'broke it' } },
-  problem: null,
-}
 
 const generated = (ruleId: number, id = 'verb-names'): GeneratedTask => ({
   id,
@@ -36,10 +27,8 @@ const generated = (ruleId: number, id = 'verb-names'): GeneratedTask => ({
   polarity: Polarity.Applies,
   instruction: 'Add a function that doubles a number to src/math.js.',
   files: { 'src/math.js': 'export const half = (n) => n / 2\n' },
-  success: 'grep -q double src/math.js',
-  compliance: `grep -q verb src/math.js # ${id}`,
-  reference: 'echo reference',
-  violation: 'echo violation',
+  followed: 'The new function is named with a verb.',
+  broken: 'The new function is named with a noun.',
 })
 
 async function setup() {
@@ -66,7 +55,7 @@ async function setup() {
 }
 
 async function keep(config: AgentConfig, task: GeneratedTask): Promise<ConventionEvalTask> {
-  const [row] = await db.transaction((trx) => storeTasks(config, [{ task, proof: PROOF }], trx))
+  const [row] = await db.transaction((trx) => storeTasks(config, [task], trx))
   return row as ConventionEvalTask
 }
 
@@ -142,9 +131,7 @@ const pass = (reason?: string): Grades => ({ success: 'pass', compliance: 'pass'
 const fail = (reason?: string): Grades => ({ success: 'pass', compliance: 'fail', reason })
 
 test.group('Convention tests - the report', () => {
-  test('rates, what the conventions change, the proof and the tasks left out', async ({
-    assert,
-  }) => {
+  test('rates, what the conventions change and the tasks left out', async ({ assert }) => {
     const { config, rule } = await setup()
     const row = await keep(config, generated(rule.id))
     const run = await makeRun(config)
@@ -170,7 +157,6 @@ test.group('Convention tests - the report', () => {
     assert.isNull(first?.rowId)
     assert.deepEqual(first?.rule, { slot: 'git.commit-messages', rule: 'conventional', text: null })
     assert.equal(first?.instruction, EVAL_TASKS.find((task) => task.id === FIXED)?.instruction)
-    assert.isNull(first?.proof)
     assert.deepEqual(first?.byCondition.none.compliance, { passed: 1, graded: 3 })
     assert.deepEqual(first?.byCondition.full.compliance, { passed: 3, graded: 3 })
     assert.deepEqual(first?.byCondition.none.success, { passed: 3, graded: 3 })
@@ -185,7 +171,6 @@ test.group('Convention tests - the report', () => {
     assert.equal(second?.rowId, row.id)
     assert.deepEqual(second?.rule, { slot: 'own', rule: String(rule.id), text: rule.text })
     assert.equal(second?.instruction, 'Add a function that doubles a number to src/math.js.')
-    assert.deepEqual(second?.proof, PROOF)
     // A not-applicable grade and a trial with no grade are not graded.
     assert.deepEqual(second?.byCondition.none.compliance, { passed: 0, graded: 1 })
     assert.deepEqual(second?.byCondition.none.success, { passed: 2, graded: 2 })
@@ -250,10 +235,11 @@ test.group('Convention tests - the report', () => {
     // Finished, but without the generated task.
     const fixedOnly = await makeRun(config)
     await trials(fixedOnly, fixed, 'full', [pass()])
-    // Finished, the same task id but another version of it (a changed grader): another fingerprint.
+    // Finished, the same task id but another version of it (a changed sentence): another
+    // fingerprint.
     const other = await keep(config, {
       ...generated(rule.id),
-      compliance: 'grep -q other src/math.js',
+      followed: 'The new function is named with a verb, in English.',
     })
     assert.equal(other.slug, row.slug)
     const changed = await makeRun(config)

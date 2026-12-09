@@ -1,39 +1,13 @@
 import type {
   EvalAgent,
   EvalPath,
-  EvalRefusal,
   EvalRunStatus,
   SkippedTaskReason,
 } from '#app/convention-evals/constants/convention-evals'
-import type { TaskProof } from '#app/convention-evals/constants/task-proof'
 import type { Paginated } from '#app/shared/pagination/paginate'
-
-/** What `GET /agent-configs/:id/evals/plan` answers. */
-export type ConventionEvalPlanOutput = {
-  path: EvalPath
-  agent: EvalAgent
-  /** What the result will say it measured. */
-  label: string
-  rules: { slot: string; rule: string }[]
-  tasks: { id: string; slot: string; rule: string; polarity: string }[]
-  conditions: string[]
-  attempts: number
-  trials: number
-  /** [p50, p90] in US dollars; null for a kind with no price, capped in tokens. */
-  estimate: { lowUsd: number; highUsd: number } | null
-  pricesCheckedOn: string
-  capUsd: number
-  maxTokens: number
-  /** Why it cannot run, or null. */
-  refusal: EvalRefusal | null
-  /** The configuration's kept tasks that can run now: the screen plans and starts with them. */
-  keptTaskIds: number[]
-}
 
 /** The instance's cap as the admin screen shows it, with the bounds a new one must fit. */
 export type ConventionEvalSettingsOutput = { capUsd: number; minCapUsd: number; maxCapUsd: number }
-
-export type ConventionEvalStartOutput = { runId: number }
 
 export type ConventionEvalTokensOutput = {
   input: number
@@ -108,8 +82,6 @@ export type ConventionReportTask = {
   /** As a trial names it; `text` is an own rule's text, while it exists. */
   rule: { slot: string; rule: string; text: string | null }
   instruction: string
-  /** The proof the task was kept with; null for a hand-written task. */
-  proof: TaskProof | null
   byCondition: { none: ConventionReportCondition; full: ConventionReportCondition }
   /** `full` minus `none`: what the conventions changed. */
   delta: ConventionReportDelta

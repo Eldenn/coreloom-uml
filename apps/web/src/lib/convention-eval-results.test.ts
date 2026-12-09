@@ -3,17 +3,14 @@ import { describe, expect, it } from 'vitest'
 import {
   activeRunId,
   durationParts,
-  evalBlocker,
   type EvalTrial,
   heldCell,
   isRunActive,
   isSubscriptionKind,
-  isUnverifiedKind,
   knownFailureReason,
   ruleResults,
   runAgainTaskIds,
   runDurationMs,
-  startFailure,
   totalTokens,
 } from './convention-eval-results'
 
@@ -141,26 +138,6 @@ describe('ruleResults', () => {
   })
 })
 
-describe('evalBlocker', () => {
-  const provider = { kind: 'anthropic' as const, model: 'claude-sonnet-5-5' }
-
-  it('asks for a provider first', () => {
-    expect(evalBlocker(null, null, false)).toEqual({ kind: 'no-provider' })
-  })
-
-  it('reads a 404 plan as a provider this account cannot use', () => {
-    expect(evalBlocker(provider, null, true)).toEqual({ kind: 'provider-unavailable' })
-  })
-
-  it('passes the plan’s refusal on, and lets a plan without one start', () => {
-    expect(evalBlocker(provider, { refusal: 'no_testable_rule' }, false)).toEqual({
-      kind: 'refused',
-      refusal: 'no_testable_rule',
-    })
-    expect(evalBlocker(provider, { refusal: null }, false)).toBeNull()
-  })
-})
-
 describe('runAgainTaskIds', () => {
   it('names the assistant’s kept tasks a run ran, never a hand-written one', () => {
     const tasks = [
@@ -170,19 +147,6 @@ describe('runAgainTaskIds', () => {
       { source: 'generated', rowId: 9 },
     ] as const
     expect(runAgainTaskIds({ tasks })).toEqual([4, 9])
-  })
-})
-
-describe('startFailure', () => {
-  it('tells a running test, a refusal and anything else apart', () => {
-    expect(startFailure(409, { error: { message: 'busy' } })).toEqual({ kind: 'busy' })
-    expect(startFailure(422, { error: { message: 'x' }, refusal: 'over_cap' })).toEqual({
-      kind: 'refused',
-      refusal: 'over_cap',
-    })
-    expect(startFailure(422, { errors: [] })).toEqual({ kind: 'refused', refusal: null })
-    expect(startFailure(500, null)).toEqual({ kind: 'other' })
-    expect(startFailure(undefined, null)).toEqual({ kind: 'other' })
   })
 })
 
@@ -211,18 +175,6 @@ describe('knownFailureReason', () => {
     expect(knownFailureReason('cap_reached')).toBe('cap_reached')
     expect(knownFailureReason('something_new')).toBeNull()
     expect(knownFailureReason(null)).toBeNull()
-  })
-})
-
-describe('evalBlocker, a run still going', () => {
-  const provider = { kind: 'anthropic' as const, model: 'claude-sonnet-5-5' }
-
-  it('blocks a start while a run is going, after what the owner must change', () => {
-    expect(evalBlocker(provider, { refusal: null }, false, true)).toEqual({ kind: 'busy' })
-    expect(evalBlocker(provider, { refusal: 'over_cap' }, false, true)).toEqual({
-      kind: 'refused',
-      refusal: 'over_cap',
-    })
   })
 })
 
@@ -332,51 +284,11 @@ describe('ruleResults, edge cases', () => {
   })
 })
 
-describe('evalBlocker precedence', () => {
-  const provider = { kind: 'claude-code' as const, model: 'sonnet' }
-
-  it('a 404 plan wins over any refusal a stale plan still holds', () => {
-    expect(evalBlocker(provider, { refusal: 'over_cap' }, true)).toEqual({
-      kind: 'provider-unavailable',
-    })
-  })
-
-  it('no provider wins over everything', () => {
-    expect(evalBlocker(null, { refusal: 'no_testable_rule' }, true, true)).toEqual({
-      kind: 'no-provider',
-    })
-  })
-
-  it('passes every refusal of the API through', () => {
-    for (const refusal of [
-      'no_testable_rule',
-      'no_credential',
-      'provider_settings',
-      'over_cap',
-      'cli_path_unavailable',
-    ] as const)
-      expect(evalBlocker(provider, { refusal }, false)).toEqual({ kind: 'refused', refusal })
-  })
-})
-
-describe('startFailure, hostile bodies', () => {
-  it('reads an unknown refusal, or a non-object body, as a refusal without words', () => {
-    expect(startFailure(422, { refusal: 'something_new' })).toEqual({
-      kind: 'refused',
-      refusal: null,
-    })
-    expect(startFailure(422, 'refusal')).toEqual({ kind: 'refused', refusal: null })
-    expect(startFailure(422, null)).toEqual({ kind: 'refused', refusal: null })
-  })
-})
-
 describe('kinds', () => {
-  it('prices the two subscriptions as equivalent cost, and flags only openai-codex as unverified', () => {
+  it('prices the two subscriptions as equivalent cost', () => {
     for (const kind of ['claude-code', 'openai-codex']) expect(isSubscriptionKind(kind)).toBe(true)
     for (const kind of ['anthropic', 'openai', 'mistral', 'ollama', 'openai-compatible'])
       expect(isSubscriptionKind(kind)).toBe(false)
-    expect(isUnverifiedKind('openai-codex')).toBe(true)
-    expect(isUnverifiedKind('claude-code')).toBe(false)
   })
 })
 

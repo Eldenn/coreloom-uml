@@ -74,7 +74,7 @@ test.group('Admin: convention test cap', (group) => {
     assert.lengthOf(await ConventionEvalSetting.all(), 1)
   })
 
-  test('a new plan and a new run take the saved cap', async ({ client, assert }) => {
+  test('a new run takes the saved cap', async ({ client, assert }) => {
     const sandboxes = new FakeEvalSandboxes().install()
     const owner = await admin()
     await turnOn(owner)
@@ -89,16 +89,8 @@ test.group('Admin: convention test cap', (group) => {
           .loginAs(owner)
       ).assertStatus(200)
 
-      const plan = await client
-        .get(`/agent-configs/${configId}/evals/plan?kind=mistral&model=mistral-small-2603`)
-        .headers(json)
-        .loginAs(user)
-      plan.assertStatus(200)
-      assert.equal(plan.body().capUsd, 20)
-
-      const { response } = await start(client, user, configId)
-      response.assertStatus(202)
-      const run = await ConventionEvalRun.findOrFail(response.body().runId)
+      const { runId } = await start(user, configId)
+      const run = await ConventionEvalRun.findOrFail(runId as number)
       assert.equal(run.capUsd, 20)
     } finally {
       await freeLock(user.id)

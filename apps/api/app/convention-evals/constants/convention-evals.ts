@@ -103,7 +103,7 @@ export const REFUSAL_MESSAGES: Readonly<Record<EvalRefusal, string>> = {
 
 /** Why a run left out one of the assistant's tasks it was started with (`skipped_tasks`). */
 export const SkippedTaskReason = {
-  /** Its own rule's text changed, or the stored task no longer reads: it waits for a new proof. */
+  /** Its own rule's text changed, or the stored task no longer reads: it waits for a new version. */
   ToReview: 'to_review',
   /** The configuration no longer holds its rule. */
   RuleGone: 'rule_gone',
@@ -149,8 +149,6 @@ export const CONVENTION_EVAL_LIMITS = {
   shellOutputMaxBytes: 20_000,
   /** The grading of one trial in its sandbox. */
   gradeSeconds: 120,
-  /** Most of a generated task's grader output kept as its reason, in bytes. */
-  scriptOutputMaxBytes: 2_000,
   /** The reading of a trial's final repository in its sandbox (`CAPTURE`). */
   captureSeconds: 60,
   /** Most of a trial's captured work read back from the sandbox, in bytes. */
@@ -204,21 +202,12 @@ export const EVAL_SWEEP_SCHEDULE = {
   maxAgeMs: 50 * 60_000,
 } as const
 
-/**
- * A generated task's proof runs inside a chat request (`RESEARCH_REQUEST_BUDGET_MS`): past
- * `totalMs`, every proof sandbox is killed and the proof answers `time_limit`.
- */
-export const PROOF_LIMITS = { totalMs: 60_000 } as const
-
 /** The bounds of the cap the admin sets for the instance, in US dollars. */
 export const CONVENTION_EVAL_CAP_USD = { min: 1, max: 100 } as const
 
 export const CONVENTION_EVALS_NOT_FOUND = { error: { message: 'Not found' } } as const
 export const CONVENTION_EVAL_RUN_NOT_FOUND = {
   error: { message: 'Convention test not found' },
-} as const
-export const CONVENTION_EVAL_TASKS_INACTIVE = {
-  error: { message: 'Some of these convention tasks are not active for this configuration.' },
 } as const
 export const CONVENTION_EVAL_BUSY = {
   error: { message: 'A convention test is already running for this account.' },

@@ -44,9 +44,8 @@ export type ActionApplied =
  * One tool call as the owner follows it while the reply is written (a `data-activity` part of
  * the stream, the same `id` replacing the one before): which tool, whether it still runs and,
  * for a repository tool, what it asked of the sandbox (`detail`: a path, a query, a command)
- * and what a command printed, for `search_web`, its query (`detail`, never a result), or for
- * `prove_convention_task`, the task's id. No other tool adds anything. Shown live, never stored
- * or logged.
+ * and what a command printed, or for `search_web`, its query (`detail`, never a result). No other
+ * tool adds anything. Shown live, never stored or logged.
  */
 export type ToolActivity = {
   id: string
@@ -68,7 +67,7 @@ export type ActionContext = {
   show?: (more: Pick<ToolActivity, 'detail' | 'output' | 'exitCode'>) => void
   /**
    * The loop's signal for the call that runs (set by `actionTools` for each call), aborted when
-   * the loop ends: work that outlasts a call (a proof's sandboxes) stops with it.
+   * the loop ends: work that outlasts a call stops with it.
    */
   signal?: AbortSignal
   read(file: AssistantFile): Promise<string>
