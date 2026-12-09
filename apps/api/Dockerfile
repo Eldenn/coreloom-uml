@@ -98,6 +98,11 @@ USER node
 FROM harbor AS convention-evals
 USER root
 ENV NODE_ENV=production
+# Git builds a hand-written task's starting repository here on path II (`createWorkspace`), before
+# it is uploaded to the trial's sandbox.
+RUN apt-get update \
+  && apt-get install --yes --no-install-recommends git=1:2.47.3-0+deb13u1 \
+  && rm -rf /var/lib/apt/lists/*
 RUN npm install -g @anthropic-ai/claude-code@2.1.322 && npm cache clean --force
 # The runs' folders (`CONVENTION_EVALS_DIR`) and the Claude launches' folders (`CLAUDE_CODE_HOME`)
 # are tmpfs mounts of the service.
@@ -106,6 +111,7 @@ COPY --from=build /app /app
 RUN mkdir -p /runs /data/claude && chown node:node /runs /data/claude \
   && chmod 0700 /runs /data/claude \
   && claude --version \
+  && git --version \
   && /opt/harbor/bin/harbor --help > /dev/null
 WORKDIR /app/apps/api/build
 # Never as root: it starts Harbor and Claude Code.
