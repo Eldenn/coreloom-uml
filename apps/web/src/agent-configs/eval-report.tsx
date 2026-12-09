@@ -23,6 +23,30 @@ export function RuleLabel({ rule, packs }: { rule: PlanRule; packs: RulePack[] }
   return <>{rule.text === null ? t.ownRuleGone : t.ownRule(rule.text)}</>
 }
 
+/**
+ * What following the task's rule and breaking it look like, when the task says: written by a
+ * model, so shown as plain text only. Nothing when neither is given.
+ */
+export function TaskSentences({
+  followed,
+  broken,
+}: {
+  followed: string | null
+  broken: string | null
+}) {
+  const t = useT().evals.sentences
+  if (followed === null && broken === null) return null
+  return (
+    <DescriptionList
+      layout="inline"
+      items={[
+        ...(followed === null ? [] : [{ term: t.followed, value: followed }]),
+        ...(broken === null ? [] : [{ term: t.broken, value: broken }]),
+      ]}
+    />
+  )
+}
+
 /** A report's rule as the card names one: an own rule is the `own` slot. */
 const reportRule = ({ slot, rule, text }: ReportTask['rule']): PlanRule =>
   slot === OWN_RULE_SLOT ? { kind: 'own', text } : { kind: 'ready', slot, rule }

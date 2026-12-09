@@ -169,6 +169,7 @@ test.group('Convention tests - the report', () => {
     assert.isNull(first?.rowId)
     assert.deepEqual(first?.rule, { slot: 'git.commit-messages', rule: 'conventional', text: null })
     assert.equal(first?.instruction, EVAL_TASKS.find((task) => task.id === FIXED)?.instruction)
+    assert.deepEqual([first?.followed, first?.broken], [null, null])
     assert.deepEqual(first?.byCondition.none.counts, {
       ruleJudged: 3,
       ruleFollowed: 1,
@@ -190,6 +191,10 @@ test.group('Convention tests - the report', () => {
     assert.equal(second?.source, 'generated')
     assert.equal(second?.rowId, row.id)
     assert.deepEqual(second?.rule, { slot: 'own', rule: String(rule.id), text: rule.text })
+    assert.deepEqual(
+      [second?.followed, second?.broken],
+      ['The new function is named with a verb.', 'The new function is named with a noun.'],
+    )
     // `unusable` is out of both rates, `not_applicable` out of the rule's.
     assert.deepEqual(second?.byCondition.none.counts, {
       ruleJudged: 1,

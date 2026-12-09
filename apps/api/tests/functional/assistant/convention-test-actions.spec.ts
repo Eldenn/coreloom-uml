@@ -746,7 +746,13 @@ test.group('Assistant actions - convention tests', (group) => {
     const shown = proposals[0]?.input.shown as {
       trials: number
       capUsd: number
-      kept: { id: number; slug: string; instruction: string }[]
+      kept: {
+        id: number
+        slug: string
+        instruction: string
+        followed: string | null
+        broken: string | null
+      }[]
       ownRules: Record<string, string>
     }
     // The new task and the kept one: two conditions, one attempt each.
@@ -754,8 +760,8 @@ test.group('Assistant actions - convention tests', (group) => {
     assert.isAbove(shown.capUsd, 0)
     assert.notProperty(shown, 'proofs')
     assert.deepEqual(
-      shown.kept.map((row) => [row.id, row.slug, row.instruction]),
-      [[kept.id, 'fix-product', 'Fix the sum.']],
+      shown.kept.map((row) => [row.id, row.slug, row.instruction, row.followed, row.broken]),
+      [[kept.id, 'fix-product', 'Fix the sum.', item.followed, item.broken]],
     )
     assert.deepEqual(shown.ownRules, { [String(own.id)]: own.text })
   })

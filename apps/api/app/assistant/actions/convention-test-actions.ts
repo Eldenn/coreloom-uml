@@ -214,6 +214,9 @@ const shownInput = runShownInput.extend({
         slug: z.string(),
         rule: z.object({ slot: z.string(), rule: z.string() }),
         instruction: z.string(),
+        // Absent from a card stored before they were shown.
+        followed: z.string().nullish(),
+        broken: z.string().nullish(),
       }),
     )
     .max(GENERATED_TASK_LIMITS.perConfig),
@@ -283,6 +286,8 @@ async function shownOf(
         ? trialRule(row.task.rule)
         : { slot: row.ruleSlot ?? '', rule: row.ruleId ?? '' },
       instruction: row.task?.instruction ?? '',
+      followed: row.task?.followed ?? null,
+      broken: row.task?.broken ?? null,
     })),
     ownRules: Object.fromEntries(own.map((rule) => [String(rule.id), rule.text])),
   }

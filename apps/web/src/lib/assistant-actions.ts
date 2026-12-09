@@ -545,6 +545,8 @@ const planTaskSchema = z.object({
   ]),
   instruction: z.string(),
   files: z.record(z.string(), z.string()),
+  followed: z.string().nullish(),
+  broken: z.string().nullish(),
 })
 const runSchema = z.object({
   trials: z.number(),
@@ -563,6 +565,9 @@ const planSchema = z.object({
           slug: z.string(),
           rule: z.object({ slot: z.string(), rule: z.string() }),
           instruction: z.string(),
+          // Absent from a card stored before they were shown.
+          followed: z.string().nullish(),
+          broken: z.string().nullish(),
         }),
       ),
       ownRules: z.record(z.string(), z.string()),
@@ -578,8 +583,14 @@ export const OWN_RULE_SLOT = 'own'
 export type PlanRule =
   { kind: 'ready'; slot: string; rule: string } | { kind: 'own'; text: string | null }
 
+/** What following the task's rule and breaking it look like, written by the model, if given. */
+export interface TaskSentences {
+  followed: string | null
+  broken: string | null
+}
+
 /** A task of a plan as its card shows it: everything that runs, nothing cut. */
-export interface PlanTask {
+export interface PlanTask extends TaskSentences {
   id: string
   rule: PlanRule
   instruction: string
@@ -587,7 +598,7 @@ export interface PlanTask {
 }
 
 /** A kept task the plan runs again. */
-export interface KeptPlanTask {
+export interface KeptPlanTask extends TaskSentences {
   id: number
   slug: string
   rule: PlanRule
@@ -661,12 +672,16 @@ export function conventionPlan(
           : namedRule('own', String(task.rule.ruleId), ownRules),
       instruction: task.instruction,
       files: Object.entries(task.files).map(([path, content]) => ({ path, content })),
+      followed: task.followed ?? null,
+      broken: task.broken ?? null,
     })),
     kept: (shown?.kept ?? []).map((task) => ({
       id: task.id,
       slug: task.slug,
       rule: namedRule(task.rule.slot, task.rule.rule, ownRules),
       instruction: task.instruction,
+      followed: task.followed ?? null,
+      broken: task.broken ?? null,
     })),
   }
 }

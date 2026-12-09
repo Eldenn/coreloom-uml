@@ -8,7 +8,12 @@ import { ChevronRightIcon } from 'lucide-react'
 import * as React from 'react'
 
 import { type EvalMessages, failureText, useEvalFormat } from '@/agent-configs/eval-format'
-import { EvalReport, ReportRuleLabel, type ReportTask } from '@/agent-configs/eval-report'
+import {
+  EvalReport,
+  ReportRuleLabel,
+  type ReportTask,
+  TaskSentences,
+} from '@/agent-configs/eval-report'
 import { RunStatus } from '@/agent-configs/eval-run-status'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -255,6 +260,7 @@ function EvalTrials({
                       {t.report.instruction}: {task.instruction}
                     </span>
                   )}
+                  {task && <TaskSentences followed={task.followed} broken={task.broken} />}
                 </div>
                 <div className="grid gap-4 md:grid-cols-2">
                   {CONDITIONS.map((condition) => (

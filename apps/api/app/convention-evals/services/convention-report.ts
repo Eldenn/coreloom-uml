@@ -1,5 +1,11 @@
 import db from '@adonisjs/lucid/services/db'
-import { EVAL_TASKS, OWN_RULE_SLOT, taskFingerprint, trialRule } from '@coreloom-uml/catalog/evals'
+import {
+  Condition,
+  EVAL_TASKS,
+  OWN_RULE_SLOT,
+  taskFingerprint,
+  trialRule,
+} from '@coreloom-uml/catalog/evals'
 import AgentConfigRule from '#app/agent-configs/models/agent-config-rule'
 import { ENDED_STATUSES, EvalRunStatus } from '#app/convention-evals/constants/convention-evals'
 import ConventionEvalRun from '#app/convention-evals/models/convention-eval-run'
@@ -80,7 +86,7 @@ export async function taskRows(trials: readonly Pick<Trial, 'generatedTaskId'>[]
   return new Map((await ConventionEvalTask.query().whereIn('id', ids)).map((row) => [row.id, row]))
 }
 
-const conditionOf = (trials: readonly Trial[], condition: string): ConventionReportCondition => {
+const conditionOf = (trials: readonly Trial[], condition: Condition): ConventionReportCondition => {
   const mine = trials.filter((trial) => trial.condition === condition)
   const verdicts = mine.map((trial) => trial.ownerVerdict)
   return {
@@ -100,7 +106,9 @@ const conditionOf = (trials: readonly Trial[], condition: string): ConventionRep
 }
 
 const fullCounts = (trials: readonly Trial[]) =>
-  verdictCounts(trials.filter((trial) => trial.condition === 'full').map((t) => t.ownerVerdict))
+  verdictCounts(
+    trials.filter((trial) => trial.condition === Condition.Full).map((t) => t.ownerVerdict),
+  )
 
 const sameSet = (a: readonly string[], b: readonly string[]) =>
   [...new Set(a)].sort().join('\n') === [...new Set(b)].sort().join('\n')
@@ -198,8 +206,8 @@ export async function conventionReport(run: ConventionEvalRun): Promise<Conventi
       : row?.task
         ? trialRule(row.task.rule)
         : { slot: row?.ruleSlot ?? OWN_RULE_SLOT, rule: row?.ruleId ?? '' }
-    const none = conditionOf(group, 'none')
-    const full = conditionOf(group, 'full')
+    const none = conditionOf(group, Condition.None)
+    const full = conditionOf(group, Condition.Full)
     return {
       id: group[0]?.taskId ?? row?.slug ?? key,
       source: key.startsWith('fixed:') ? 'fixed' : 'generated',
@@ -209,6 +217,8 @@ export async function conventionReport(run: ConventionEvalRun): Promise<Conventi
         text: named.slot === OWN_RULE_SLOT ? (ownTexts.get(named.rule) ?? null) : null,
       },
       instruction: fixed?.instruction ?? row?.task?.instruction ?? '',
+      followed: row?.task?.followed ?? null,
+      broken: row?.task?.broken ?? null,
       byCondition: { none, full },
       delta: verdictDelta(none.counts, full.counts),
     }
@@ -225,7 +235,7 @@ export async function conventionReport(run: ConventionEvalRun): Promise<Conventi
       errors: trials.filter((trial) => trial.errorReason !== null).length,
       waiting,
       none: verdictCounts(
-        trials.filter((trial) => trial.condition === 'none').map((t) => t.ownerVerdict),
+        trials.filter((trial) => trial.condition === Condition.None).map((t) => t.ownerVerdict),
       ),
       full: fullCounts(trials),
     },

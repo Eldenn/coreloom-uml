@@ -96,6 +96,9 @@ export type ConventionReportTask = {
   /** As a trial names it; `text` is an own rule's text, while it exists. */
   rule: { slot: string; rule: string; text: string | null }
   instruction: string
+  /** What following the rule and breaking it look like in this task (the assistant's tasks). */
+  followed: string | null
+  broken: string | null
   byCondition: { none: ConventionReportCondition; full: ConventionReportCondition }
   /** `full` minus `none`: what the conventions changed, by the owner's verdicts. */
   delta: ConventionReportDelta

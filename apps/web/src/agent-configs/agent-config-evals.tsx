@@ -10,7 +10,7 @@ import * as React from 'react'
 import { EvalRunView } from '@/agent-configs/agent-config-eval-run'
 import { isNotFound } from '@/agent-configs/catalog'
 import { useEvalFormat } from '@/agent-configs/eval-format'
-import { ReportRuleLabel } from '@/agent-configs/eval-report'
+import { ReportRuleLabel, TaskSentences } from '@/agent-configs/eval-report'
 import { RunStatus } from '@/agent-configs/eval-run-status'
 import { EvalTrend } from '@/agent-configs/eval-trend'
 import { useAutoOffered } from '@/assistant/use-subject'
@@ -384,6 +384,7 @@ function KeptTasks({
             <Badge variant={STATE_BADGE[task.state]}>{t.kept.state[task.state]}</Badge>
           </span>
           <span className="text-[13px] text-muted-foreground">{task.instruction}</span>
+          <TaskSentences followed={task.followed} broken={task.broken} />
         </li>
       ))}
     </ul>

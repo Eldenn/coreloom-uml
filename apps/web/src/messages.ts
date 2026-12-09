@@ -2555,6 +2555,10 @@ export const en = {
     },
     trialCount: (count: number) => `${enNumber(count)} ${count === 1 ? 'trial' : 'trials'}`,
     toJudge: (count: number) => `${enNumber(count)} to judge`,
+    sentences: {
+      followed: 'Following the rule here',
+      broken: 'Breaking it here',
+    },
     ratesText: (rule: { none: string; full: string }, task: { none: string; full: string }) =>
       `Rule followed: ${rule.none} without, ${rule.full} with · Task done: ${task.none} without, ${task.full} with`,
     trend: {
@@ -5216,6 +5220,10 @@ export const fr: Messages = {
     },
     trialCount: (count: number) => `${frNumber(count)} ${count <= 1 ? 'essai' : 'essais'}`,
     toJudge: (count: number) => `${frNumber(count)} à juger`,
+    sentences: {
+      followed: 'Suivre la règle ici',
+      broken: 'L’enfreindre ici',
+    },
     ratesText: (rule: { none: string; full: string }, task: { none: string; full: string }) =>
       `Règle suivie : ${rule.none} sans, ${rule.full} avec · Tâche faite : ${task.none} sans, ${task.full} avec`,
     trend: {

@@ -5,7 +5,7 @@ import { Link } from '@tanstack/react-router'
 import * as React from 'react'
 
 import { useEvalFormat } from '@/agent-configs/eval-format'
-import { RuleLabel } from '@/agent-configs/eval-report'
+import { RuleLabel, TaskSentences } from '@/agent-configs/eval-report'
 import { AnswerButtons, ProposalCard } from '@/assistant/assistant-change-card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -252,6 +252,7 @@ function ConventionPlanDetails({ plan }: { plan: ConventionPlan }) {
             </span>
             {task.instruction}
           </p>
+          <TaskSentences followed={task.followed} broken={task.broken} />
           <Collapsible>
             <CollapsibleTrigger asChild>
               <Button variant="ghost" size="sm" className="self-start">
@@ -292,6 +293,7 @@ function ConventionPlanDetails({ plan }: { plan: ConventionPlan }) {
             </span>
             {task.instruction}
           </p>
+          <TaskSentences followed={task.followed} broken={task.broken} />
         </section>
       ))}
     </div>

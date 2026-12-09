@@ -32,6 +32,8 @@ describe('a convention test plan', () => {
           slug: 'fix-product',
           rule: { slot: 'own', rule: '7' },
           instruction: 'Fix the product.',
+          followed: 'The product is fixed in one commit.',
+          broken: 'The fix is pushed without a commit message.',
         },
       ],
       ownRules: { '7': 'Name every exported function with a verb.' },
@@ -55,6 +57,8 @@ describe('a convention test plan', () => {
         { path: 'src/math.js', content: 'export const half = (n) => n / 2\n' },
         { path: 'README.md', content: '# Math\n' },
       ],
+      followed: 'The new function is named with a verb.',
+      broken: 'The new function is named with a noun.',
     })
     expect(plan.tasks[1]?.rule).toEqual({ kind: 'ready', slot: 'git.x', rule: 'y' })
     expect(plan.kept).toEqual([
@@ -63,6 +67,8 @@ describe('a convention test plan', () => {
         slug: 'fix-product',
         rule: { kind: 'own', text: 'Name every exported function with a verb.' },
         instruction: 'Fix the product.',
+        followed: 'The product is fixed in one commit.',
+        broken: 'The fix is pushed without a commit message.',
       },
     ])
     expect(rows('plan_convention_test', input, 'Storefront')).toEqual([
@@ -77,6 +83,19 @@ describe('a convention test plan', () => {
     expect(plan.run).toBeNull()
     expect(plan.kept).toEqual([])
     expect(plan.tasks[0]?.rule).toEqual({ kind: 'own', text: null })
+  })
+
+  it('reads tasks and a kept task without their two sentences, as none', () => {
+    const { followed: _f, broken: _b, ...bare } = task
+    const { followed: _kf, broken: _kb, ...keptBare } = input.shown.kept[0]
+    const plan = conventionPlan({
+      ...input,
+      tasks: [bare],
+      shown: { ...input.shown, kept: [keptBare] },
+    })
+    expect(plan.readable).toBe(true)
+    expect([plan.tasks[0]?.followed, plan.tasks[0]?.broken]).toEqual([null, null])
+    expect([plan.kept[0]?.followed, plan.kept[0]?.broken]).toEqual([null, null])
   })
 
   it('reads a card stored with the old scripts and proofs, without them', () => {
