@@ -1,16 +1,20 @@
 import type { TrialGrades } from '@coreloom-uml/catalog/evals'
-import { addUsage, type CodingTrialUsage, NO_USAGE } from '@coreloom-uml/llm'
+import { addUsage, type CodingTrialUsage, NO_USAGE, type TrialOpinion } from '@coreloom-uml/llm'
 import {
   CONVENTION_EVAL_LIMITS,
   EVAL_ESTIMATE_P90_FACTOR,
-  EVAL_TRIAL_TOKENS,
   type EvalAgent,
   EvalFailureReason,
 } from '#app/convention-evals/constants/convention-evals'
 import type { EvalPrice } from '#app/convention-evals/constants/eval-prices'
 import type ConventionEvalRun from '#app/convention-evals/models/convention-eval-run'
 import ConventionEvalTrial from '#app/convention-evals/models/convention-eval-trial'
-import { costOf, roundUsd, totalTokens } from '#app/convention-evals/services/eval-cost'
+import {
+  costOf,
+  roundUsd,
+  totalTokens,
+  trialTokens,
+} from '#app/convention-evals/services/eval-cost'
 import type { SecretFilter } from '#app/convention-evals/services/output-filter'
 
 /** One trial to run: a task in a condition, its attempt (from 1). */
@@ -31,6 +35,11 @@ export type TrialOutcome = {
   durationMs: number
   /** Every text the trial produced, unfiltered: its output first, then the rest to look in. */
   texts: readonly string[]
+  /** What the agent left in its repository, unfiltered; null when not captured (or graded). */
+  work?: string | null
+  /** The model's opinion of the trial, unfiltered; null with `opinionFailure` when none came. */
+  opinion?: TrialOpinion | null
+  opinionFailure?: string | null
 }
 
 const cutText = (text: string, max: number) => (text.length <= max ? text : text.slice(0, max))
@@ -46,8 +55,10 @@ export class RunLedger {
   /** Why the run stops early, once it does: the cap, the time limit, a leak. */
   stopped: EvalFailureReason | null = null
   stored = 0
-  /** Trials stored with grades. */
+  /** Trials stored with grades (path I). */
   graded = 0
+  /** Trials stored with an output: a transcript the owner can judge. */
+  completed = 0
   /** How many trials ended ungraded, by reason. */
   readonly errors = new Map<string, number>()
 
@@ -93,7 +104,7 @@ export class RunLedger {
    * measured but not counted yet).
    */
   wouldPassCap(running: number, extra: CodingTrialUsage = NO_USAGE): boolean {
-    const perTrial = EVAL_TRIAL_TOKENS[this.agent]
+    const perTrial = trialTokens(this.agent)
     const ahead = (running + 1) * EVAL_ESTIMATE_P90_FACTOR
     const spent = addUsage(this.usage, extra)
     if (this.price) {
@@ -110,9 +121,14 @@ export class RunLedger {
   async record(outcome: TrialOutcome): Promise<boolean> {
     if (this.stopped === EvalFailureReason.Leaked) return false
     const reasons = [outcome.grades?.success.reason, outcome.grades?.compliance.reason]
-    const leaked = [...outcome.texts, ...reasons].some(
-      (text) => typeof text === 'string' && this.filter.leaks(text),
-    )
+    const opinion = outcome.opinion ?? null
+    const leaked = [
+      ...outcome.texts,
+      ...reasons,
+      outcome.work,
+      opinion?.reasons,
+      ...(opinion?.evidence ?? []),
+    ].some((text) => typeof text === 'string' && this.filter.leaks(text))
     const usage = outcome.usage ?? NO_USAGE
     const base = {
       runId: this.run.id,
@@ -140,6 +156,9 @@ export class RunLedger {
         complianceReason: null,
         errorReason: EvalFailureReason.Leaked,
         output: null,
+        work: null,
+        opinion: null,
+        opinionFailure: null,
       })
       return false
     }
@@ -150,6 +169,8 @@ export class RunLedger {
     else if (outcome.errorReason) {
       this.errors.set(outcome.errorReason, (this.errors.get(outcome.errorReason) ?? 0) + 1)
     }
+    const output = cutText(outcome.texts[0] ?? '', CONVENTION_EVAL_LIMITS.outputMaxChars) || null
+    if (output !== null) this.completed++
     await ConventionEvalTrial.create({
       ...base,
       successVerdict: outcome.grades?.success.verdict ?? null,
@@ -157,7 +178,10 @@ export class RunLedger {
       complianceVerdict: outcome.grades?.compliance.verdict ?? null,
       complianceReason: outcome.grades ? cutText(outcome.grades.compliance.reason, max) : null,
       errorReason: outcome.errorReason,
-      output: cutText(outcome.texts[0] ?? '', CONVENTION_EVAL_LIMITS.outputMaxChars) || null,
+      output,
+      work: outcome.work ? cutText(outcome.work, CONVENTION_EVAL_LIMITS.workMaxBytes) : null,
+      opinion,
+      opinionFailure: outcome.opinionFailure ?? null,
     })
     this.stored++
     return true

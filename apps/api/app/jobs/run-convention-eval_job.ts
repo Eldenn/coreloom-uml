@@ -1,12 +1,20 @@
-import { AGENTS_FILE, Target } from '@coreloom-uml/catalog'
-import { clashes, trialRule, workspaceFiles } from '@coreloom-uml/catalog/evals'
+import {
+  AGENTS_FILE,
+  acceptedLines,
+  findRuleGroup,
+  RULE_PACKS,
+  Target,
+} from '@coreloom-uml/catalog'
+import { clashes, type GeneratedRule, trialRule, workspaceFiles } from '@coreloom-uml/catalog/evals'
 import { LlmCallError, type ProviderSettings } from '@coreloom-uml/llm'
 import { Job } from '@nemoventures/adonis-jobs'
 import type { BullJobsOptions } from '@nemoventures/adonis-jobs/types'
 import { DateTime } from 'luxon'
 import AgentConfig from '#app/agent-configs/models/agent-config'
+import AgentConfigRule from '#app/agent-configs/models/agent-config-rule'
 import { heldReadyRules } from '#app/agent-configs/serializers/agent-config-serializer'
 import { currentInputs, render } from '#app/agent-configs/services/agent-context'
+import type { AgentReadyRuleOutput } from '#app/agent-configs/validators/agent-configs-output'
 import {
   CONVENTION_EVAL_LIMITS,
   CONVENTION_EVALS_QUEUE,
@@ -129,7 +137,8 @@ export default class RunConventionEvalJob extends Job<RunConventionEvalJobData, 
     const provider: ProviderSettings = this.data.provider
     const route = routeOf(provider.kind)
     await config.load('readyRules')
-    const tasks = tasksFor(heldReadyRules(config.readyRules))
+    const held = heldReadyRules(config.readyRules)
+    const tasks = tasksFor(held)
 
     const inputs = await currentInputs(config)
     const target = { [EvalAgent.ClaudeCode]: Target.ClaudeCode, [EvalAgent.Codex]: Target.Codex }
@@ -140,7 +149,7 @@ export default class RunConventionEvalJob extends Job<RunConventionEvalJobData, 
         extra && !inputs.targets.includes(extra) ? [...inputs.targets, extra] : inputs.targets,
     })
     const files = workspaceFiles(rendered.files)
-    const { kept, skipped } = await generatedTasksOf(run, config, files, route.path)
+    const { kept, skipped } = await generatedTasksOf(run, config, held, files, route.path)
     // The revision tested is the one rendered now, whatever it was when the run was asked for.
     run.configRevision = config.revision
     run.skippedTasks = skipped.length > 0 ? skipped : null
@@ -207,17 +216,18 @@ export default class RunConventionEvalJob extends Job<RunConventionEvalJobData, 
       concurrency: SERIAL_KINDS.includes(provider.kind) ? 1 : CONVENTION_EVAL_LIMITS.concurrency,
       accountId: user.id,
     })
-    return this.outcome(ledger)
+    return this.outcome(ledger, EvalPath.Harness)
   }
 
-  private async outcome(ledger: RunLedger) {
+  private async outcome(ledger: RunLedger, path: EvalPath = EvalPath.Cli) {
     await ledger.save()
     if (ledger.stopped === EvalFailureReason.Leaked) {
       return { status: EvalRunStatus.Leaked, reason: EvalFailureReason.Leaked }
     }
     if (ledger.stopped) return { status: EvalRunStatus.Cancelled, reason: ledger.stopped }
-    // Nothing graded is no result: the run failed, for the reason most of its trials gave.
-    if (ledger.graded === 0) {
+    // No trial to judge (on the harness: no transcript; on a CLI: nothing graded) is no result:
+    // the run failed, for the reason most of its trials gave.
+    if ((path === EvalPath.Harness ? ledger.completed : ledger.graded) === 0) {
       return {
         status: EvalRunStatus.Failed,
         reason: ledger.commonError ?? EvalFailureReason.RunnerFailed,
@@ -277,12 +287,15 @@ export function clashingPath(
 async function generatedTasksOf(
   run: ConventionEvalRun,
   config: AgentConfig,
+  held: readonly AgentReadyRuleOutput[],
   files: Readonly<Record<string, string>>,
   path: EvalPath,
 ): Promise<{ kept: HarnessTask[]; skipped: SkippedTask[] }> {
   const asked = await run.related('tasks').query().select('id')
   if (asked.length === 0) return { kept: [], skipped: [] }
   const ids = new Set(asked.map((row) => row.id))
+  const own = await AgentConfigRule.query().where('agentConfigId', config.id)
+  const ownTexts = new Map(own.map((rule) => [rule.id, rule.text]))
   const kept: HarnessTask[] = []
   const skipped: SkippedTask[] = []
   for (const { row, state } of await taskStates(config)) {
@@ -294,9 +307,32 @@ async function generatedTasksOf(
       skip(state === 'active' ? SkippedTaskReason.ToReview : state)
     } else if (path === EvalPath.Cli) skip(SkippedTaskReason.CliPath)
     else if (clashingPath(row.task.files, files) !== null) skip(SkippedTaskReason.FilesClash)
-    else kept.push({ kind: 'generated', task: row.task, rowId: row.id })
+    else {
+      const ruleText = ruleTextOf(row.task.rule, held, ownTexts)
+      kept.push({ kind: 'generated', task: row.task, rowId: row.id, ruleText })
+    }
   }
   return { kept, skipped }
+}
+
+/**
+ * The text of the rule a generated task is about, as the configuration holds it: the owner's own
+ * rule, or the lines a ready-made rule writes in AGENTS.md (its id when it writes none).
+ */
+export function ruleTextOf(
+  rule: GeneratedRule,
+  held: readonly AgentReadyRuleOutput[],
+  ownTexts: ReadonlyMap<number, string>,
+): string {
+  if (rule.kind === 'own') return ownTexts.get(rule.ruleId) ?? ''
+  const group = findRuleGroup(RULE_PACKS, rule.slot)
+  const lines = group
+    ? acceptedLines(
+        group,
+        held.filter((item) => item.slot === rule.slot),
+      ).filter((line) => line.rule === rule.rule)
+    : []
+  return lines.map((line) => line.text).join(' ') || rule.rule
 }
 
 /** Every trial of the run, by attempt then task then condition, so a cut run stays balanced. */

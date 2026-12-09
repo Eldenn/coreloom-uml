@@ -6,34 +6,48 @@ import {
   type EvalTask,
   type GeneratedTask,
   isHookFile,
+  type TrialGrades,
 } from '@coreloom-uml/catalog/evals'
-import { type LanguageModel, runCodingTrial } from '@coreloom-uml/llm'
-import { EvalFailureReason } from '#app/convention-evals/constants/convention-evals'
+import {
+  addUsage,
+  type LanguageModel,
+  NO_USAGE,
+  reviewTrial,
+  runCodingTrial,
+} from '@coreloom-uml/llm'
+import {
+  CONVENTION_EVAL_LIMITS,
+  EvalFailureReason,
+} from '#app/convention-evals/constants/convention-evals'
 import { BASE_ENVS, SHELL } from '#app/convention-evals/services/eval-commands'
 import type { OpenEvalSandbox } from '#app/convention-evals/services/eval-sandbox'
 import type { RunLedger, TrialOutcome, TrialSpec } from '#app/convention-evals/services/run-ledger'
 import {
+  captureWork,
   gradeInSandbox,
-  gradeScriptsInSandbox,
   openFilesSandbox,
   openTrialSandbox,
-  packScripts,
   packWorkspace,
 } from '#app/convention-evals/services/trial-sandbox'
 
-/** A hand-written task, or one the assistant designed (`rowId`, its `convention_eval_tasks` row). */
+/**
+ * A hand-written task, or one the assistant designed (`rowId`, its `convention_eval_tasks` row;
+ * `ruleText`, the text of the rule it is about, for the model's opinion).
+ */
 export type HarnessTask =
   | { kind: 'fixed'; task: EvalTask }
-  | { kind: 'generated'; task: GeneratedTask; rowId: number }
+  | { kind: 'generated'; task: GeneratedTask; rowId: number; ruleText: string }
 
 export type HarnessTrial = TrialSpec & { source: HarnessTask }
 
-/** A trial's sandbox once set up, and how to grade what the model left there. */
-type TrialSandbox = {
-  sandbox: OpenEvalSandbox
-  close(): Promise<void>
-  grade(): ReturnType<typeof gradeInSandbox>
-}
+/**
+ * A trial's sandbox once set up: a hand-written task's is graded there (`grade`), a generated
+ * task's work is captured from the commit its repository started at (`base`).
+ */
+type TrialSandbox = { sandbox: OpenEvalSandbox; close(): Promise<void> } & (
+  | { kind: 'fixed'; grade(): Promise<TrialGrades | null> }
+  | { kind: 'generated'; base: string }
+)
 
 export type HarnessContext = {
   model: LanguageModel
@@ -53,9 +67,11 @@ export type HarnessContext = {
 
 /**
  * Path II: our loop calls the user's model from the worker, one sandbox per trial runs its
- * commands, and the trial is graded in that sandbox. At most `concurrency` trials at once; none
- * starts once the run is stopped, or when it could pass the cap. A trial under way is aborted
- * when the measured cost passes the cap or the hard limit is reached.
+ * commands. A hand-written task's trial is graded in that sandbox; a generated task's work is
+ * captured there and the same model gives its opinion of it, for the owner to judge. At most
+ * `concurrency` trials at once; none starts once the run is stopped, or when it could pass the
+ * cap. A trial under way is aborted when the measured cost passes the cap or the hard limit is
+ * reached.
  */
 export async function runHarness(context: HarnessContext): Promise<void> {
   const { ledger } = context
@@ -136,18 +152,34 @@ async function runTrial(
       },
       { signal },
     )
-    const grades = await opened.grade()
-    const errorReason =
+    const failure =
       result.failure === 'aborted'
         ? (context.ledger.stopped ?? EvalFailureReason.TimeLimit)
-        : (result.failure ?? (grades ? null : EvalFailureReason.GradingFailed))
+        : result.failure
+    if (opened.kind === 'fixed') {
+      const grades = await opened.grade()
+      return {
+        spec: trial,
+        grades,
+        errorReason: failure ?? (grades ? null : EvalFailureReason.GradingFailed),
+        usage: result.usage,
+        durationMs: performance.now() - started,
+        texts: [result.transcript],
+      }
+    }
+    const work = await captureWork(opened.sandbox, opened.base)
+    const reviewed = await opinionOf(context, trial, result.transcript, work, signal)
+    afterUsage()
     return {
       spec: trial,
-      grades,
-      errorReason,
-      usage: result.usage,
+      grades: null,
+      errorReason: failure,
+      usage: addUsage(result.usage, reviewed.usage),
       durationMs: performance.now() - started,
       texts: [result.transcript],
+      work,
+      opinion: reviewed.opinion,
+      opinionFailure: reviewed.failure,
     }
   } finally {
     await opened.close()
@@ -155,10 +187,43 @@ async function runTrial(
 }
 
 /**
+ * The model's opinion of a generated task's trial, on the transcript as it is stored: none for a
+ * trial that left no transcript, and none asked for once the cap is passed. Its usage is counted.
+ */
+async function opinionOf(
+  context: HarnessContext,
+  trial: HarnessTrial,
+  transcript: string,
+  work: string | null,
+  signal: AbortSignal,
+) {
+  const none = (failure: string | null) => ({ opinion: null, usage: NO_USAGE, failure })
+  const { source } = trial
+  const stored = transcript.slice(0, CONVENTION_EVAL_LIMITS.outputMaxChars)
+  if (source.kind !== 'generated' || stored === '') return none(null)
+  if (context.ledger.overCap()) return none(EvalFailureReason.CapReached)
+  const { task } = source
+  const reviewed = await reviewTrial(
+    context.model,
+    {
+      rule: source.ruleText,
+      instruction: task.instruction,
+      polarity: task.polarity,
+      followed: task.followed ?? null,
+      broken: task.broken ?? null,
+      transcript: stored,
+      work,
+    },
+    { signal },
+  )
+  context.ledger.addUsage(reviewed.usage)
+  return reviewed
+}
+
+/**
  * The trial's sandbox. A hand-written task's workspace is built here from our own fixture, then
  * lives only in the sandbox, graded by the grader archive. A generated task's is built in the
- * sandbox from its files (in `full` with the configuration's, its hooks on when it has any),
- * graded by its own scripts.
+ * sandbox from its files (in `full` with the configuration's, its hooks on when it has any).
  */
 async function openSandboxFor(
   context: HarnessContext,
@@ -170,18 +235,12 @@ async function openSandboxFor(
   const { source } = trial
   if (source.kind === 'generated') {
     const conventions = full ? context.files : {}
-    const scripts = await packScripts(source.task)
     const opened = await openFilesSandbox(
       meta,
       { ...source.task.files, ...conventions },
       { hooks: Object.keys(conventions).some(isHookFile) },
     )
-    return (
-      opened && {
-        ...opened,
-        grade: () => gradeScriptsInSandbox(opened.sandbox, { scripts, base: opened.base }),
-      }
-    )
+    return opened && { ...opened, kind: 'generated' }
   }
 
   const folder = join(context.dir, `trial-${String(index)}`)
@@ -200,6 +259,7 @@ async function openSandboxFor(
   return (
     opened && {
       ...opened,
+      kind: 'fixed',
       grade: () =>
         gradeInSandbox(opened.sandbox, {
           taskId: source.task.id,

@@ -21,12 +21,17 @@ import { EVAL_SANDBOX_PATHS } from '#app/convention-evals/constants/eval-sandbox
 import type { TaskProof } from '#app/convention-evals/constants/task-proof'
 import ConventionEvalRun from '#app/convention-evals/models/convention-eval-run'
 import type ConventionEvalTask from '#app/convention-evals/models/convention-eval-task'
-import { GRADE_SCRIPTS, SETUP_FILES } from '#app/convention-evals/services/eval-commands'
+import { CAPTURE, GRADE_SCRIPTS, SETUP_FILES } from '#app/convention-evals/services/eval-commands'
 import { storeTasks } from '#app/convention-evals/services/task-store'
-import { clashingPath, type RunConventionEvalJobData } from '#app/jobs/run-convention-eval_job'
+import {
+  clashingPath,
+  type RunConventionEvalJobData,
+  ruleTextOf,
+} from '#app/jobs/run-convention-eval_job'
 import LanguageModels from '#app/llm/services/language-models'
 import type User from '#app/users/models/user'
 import {
+  CANARY,
   freeLock,
   json,
   makeConfig,
@@ -76,6 +81,62 @@ const DONE = () =>
     }),
   })
 
+const WORK =
+  'commit 1234567\n    feat: add double\ndiff --git a/src/math.js b/src/math.js\n+export const double = (n) => n * 2\n'
+
+/**
+ * The run's model: the trial's loop ends at once with `Done.`; the opinion (a structured-output
+ * call) answers `opinion`, or throws `opinion` when it is an Error. `trialTokens` is what each
+ * trial call reports as input. `opinionPrompts` keeps the prompt of every opinion call.
+ */
+function runModel(
+  options: { opinion?: Record<string, unknown> | Error; trialTokens?: number; trial?: Error } = {},
+) {
+  const opinionPrompts: string[] = []
+  const usage = (input: number) => ({
+    inputTokens: { total: input, noCache: input, cacheRead: undefined, cacheWrite: undefined },
+    outputTokens: { total: 10, text: 10, reasoning: undefined },
+  })
+  const model = new MockLanguageModelV4({
+    doGenerate: async (call) => {
+      if (call.responseFormat?.type === 'json') {
+        opinionPrompts.push(JSON.stringify(call.prompt))
+        if (options.opinion instanceof Error) throw options.opinion
+        const answer = options.opinion ?? {
+          taskDone: 'yes',
+          ruleFollowed: 'yes',
+          reasons: 'It added double.',
+          evidence: ['export const double'],
+        }
+        return {
+          content: [{ type: 'text', text: JSON.stringify(answer) }],
+          finishReason: { unified: 'stop', raw: 'stop' },
+          usage: usage(1000),
+          warnings: [],
+        }
+      }
+      if (options.trial) throw options.trial
+      return {
+        content: [{ type: 'text', text: 'Done.' }],
+        finishReason: { unified: 'stop', raw: 'stop' },
+        usage: usage(options.trialTokens ?? 10),
+        warnings: [],
+      }
+    },
+  })
+  return { model, opinionPrompts }
+}
+
+/** Sandboxes that set a generated task's repository up and capture `work` from it. */
+const captureSandboxes = (work: string = WORK) =>
+  new FakeEvalSandboxes({
+    answer: (command) => {
+      if (command === SETUP_FILES) return { exitCode: 0, output: `Initialized\n${BASE}\n` }
+      if (command === CAPTURE) return { exitCode: 0, output: work }
+      return undefined
+    },
+  })
+
 /** An own rule of the configuration and a kept task that grades it. */
 async function ownTask(configId: number) {
   const config = await AgentConfig.findOrFail(configId)
@@ -118,26 +179,18 @@ test.group('Convention tests - the assistant tasks', (group) => {
   group.each.setup(() => withDefaultFlags())
   group.each.teardown(() => app.container.restore(LanguageModels))
 
-  test('a mixed run grades fixed and generated trials', async ({ client, assert }) => {
-    const sandboxes = new FakeEvalSandboxes({
-      answer: (command) => {
-        if (command === SETUP_FILES) return { exitCode: 0, output: `Initialized\n${BASE}\n` }
-        if (command === GRADE_SCRIPTS) {
-          const codes = {
-            success: { code: 0, output: 'doubled' },
-            compliance: { code: 1, output: 'half is not a verb' },
-          }
-          return { exitCode: 0, output: `${JSON.stringify(codes)}\n` }
-        }
-        return undefined
-      },
-    }).install()
+  test('a mixed run grades fixed trials and keeps the work and an opinion of generated ones', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = captureSandboxes().install()
     try {
       const user = await makeUser()
       await turnOn(user)
       const configId = await makeConfig(client, user, 'commits')
       const { rule, row } = await ownTask(configId)
-      useModel(DONE())
+      const { model, opinionPrompts } = runModel()
+      useModel(model)
       const { response, sent } = await startWith(client, user, configId, [row.id])
       response.assertStatus(202)
 
@@ -150,15 +203,36 @@ test.group('Convention tests - the assistant tasks', (group) => {
       assert.isTrue(mine.every((trial) => trial.ruleSlot === 'own'))
       assert.isTrue(mine.every((trial) => trial.ruleId === String(rule.id)))
       assert.isTrue(mine.every((trial) => trial.taskId === 'verb-names'))
-      assert.isTrue(mine.every((trial) => trial.successVerdict === 'pass'))
-      assert.isTrue(mine.every((trial) => trial.complianceVerdict === 'fail'))
-      assert.isTrue(mine.every((trial) => trial.complianceReason === 'half is not a verb'))
+      // No script verdict: the work and the model's opinion, for the owner to judge.
+      assert.isTrue(mine.every((trial) => trial.successVerdict === null))
+      assert.isTrue(mine.every((trial) => trial.complianceVerdict === null))
+      assert.isTrue(mine.every((trial) => trial.errorReason === null))
+      assert.isTrue(mine.every((trial) => trial.output === 'Done.\n'))
+      assert.isTrue(mine.every((trial) => trial.work === WORK))
+      assert.isTrue(mine.every((trial) => trial.opinionFailure === null))
+      for (const trial of mine) {
+        assert.deepEqual(trial.opinion, {
+          taskDone: 'yes',
+          ruleFollowed: 'yes',
+          reasons: 'It added double.',
+          evidence: ['export const double'],
+        })
+      }
+      // The opinion reads the own rule's text and the task's instruction.
+      assert.lengthOf(opinionPrompts, 2)
+      assert.isTrue(
+        opinionPrompts.every(
+          (prompt) => prompt.includes(rule.text) && prompt.includes('doubles a number'),
+        ),
+      )
       const fixed = trials.filter((trial) => trial.generatedTaskId === null)
       assert.lengthOf(fixed, 2)
       assert.isTrue(fixed.every((trial) => trial.ruleSlot === 'git.commit-messages'))
+      assert.isTrue(fixed.every((trial) => trial.successVerdict === 'pass'))
+      assert.isTrue(fixed.every((trial) => trial.work === null && trial.opinion === null))
 
-      // One sandbox per trial; the generated ones built from their files, the graders uploaded
-      // and run as root.
+      // One sandbox per trial; the generated ones built from their files and captured as root,
+      // no script uploaded or run.
       assert.lengthOf(sandboxes.created, 4)
       assert.lengthOf(sandboxes.killed, 4)
       const setups = sandboxes.runs.filter((item) => item.command === SETUP_FILES)
@@ -168,14 +242,19 @@ test.group('Convention tests - the assistant tasks', (group) => {
         setups.filter((item) => item.envs.HOOKS === '1'),
         1,
       )
-      const grades = sandboxes.runs.filter((item) => item.command === GRADE_SCRIPTS)
-      assert.lengthOf(grades, 2)
-      assert.isTrue(grades.every((item) => item.user === 'root' && item.envs.BASE_COMMIT === BASE))
-      const scripts = sandboxes.uploads.filter(
-        (upload) => upload.path === EVAL_SANDBOX_PATHS.scriptArchive,
+      const captures = sandboxes.runs.filter((item) => item.command === CAPTURE)
+      assert.lengthOf(captures, 2)
+      assert.isTrue(
+        captures.every((item) => item.user === 'root' && item.envs.BASE_COMMIT === BASE),
       )
-      assert.lengthOf(scripts, 2)
-      assert.isTrue(scripts.every((upload) => upload.user === 'root'))
+      assert.lengthOf(
+        sandboxes.runs.filter((item) => item.command === GRADE_SCRIPTS),
+        0,
+      )
+      assert.lengthOf(
+        sandboxes.uploads.filter((upload) => upload.path === EVAL_SANDBOX_PATHS.scriptArchive),
+        0,
+      )
       // `full` gets the configuration's files with the task's; `none` the task's alone.
       const archives = sandboxes.uploads
         .filter((upload) => upload.path === EVAL_SANDBOX_PATHS.filesArchive)
@@ -186,6 +265,136 @@ test.group('Convention tests - the assistant tasks', (group) => {
         archives.filter((names) => names.includes('AGENTS.md')),
         1,
       )
+    } finally {
+      sandboxes.restore()
+    }
+  })
+
+  /** Runs the configuration's one generated task (no hand-written one) with `model`. */
+  async function runGenerated(
+    client: Parameters<typeof makeConfig>[0],
+    model: ReturnType<typeof runModel>['model'],
+  ) {
+    const user = await makeUser()
+    await turnOn(user)
+    const configId = await makeConfig(client, user, 'none')
+    const { row } = await ownTask(configId)
+    useModel(model)
+    const { response, sent } = await startWith(client, user, configId, [row.id])
+    response.assertStatus(202)
+    return runJob(sent[0] as RunConventionEvalJobData)
+  }
+
+  test("the opinion's tokens count in the trial's and the run's", async ({ client, assert }) => {
+    const sandboxes = captureSandboxes().install()
+    try {
+      const { model } = runModel()
+      const { run, trials } = await runGenerated(client, model)
+
+      assert.equal(run.status, EvalRunStatus.Done)
+      assert.lengthOf(trials, 2)
+      // Each trial: its loop's 10 input tokens and its opinion's 1000.
+      assert.isTrue(trials.every((trial) => trial.inputTokens === 1010))
+      assert.equal(run.inputTokens, 2020)
+      assert.equal(run.outputTokens, 40)
+    } finally {
+      sandboxes.restore()
+    }
+  })
+
+  test('an opinion that fails leaves the trial without one and the run done', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = captureSandboxes().install()
+    try {
+      const { model } = runModel({ opinion: new Error('provider down') })
+      const { run, trials } = await runGenerated(client, model)
+
+      assert.equal(run.status, EvalRunStatus.Done)
+      assert.lengthOf(trials, 2)
+      assert.isTrue(trials.every((trial) => trial.opinion === null))
+      assert.isTrue(trials.every((trial) => typeof trial.opinionFailure === 'string'))
+      assert.isTrue(trials.every((trial) => trial.work === WORK && trial.errorReason === null))
+    } finally {
+      sandboxes.restore()
+    }
+  })
+
+  test('a work holding a secret stores the trial leaked with nothing of it', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = captureSandboxes(`${WORK}+const key = '${CANARY}'\n`).install()
+    try {
+      const { model } = runModel()
+      const { run, trials } = await runGenerated(client, model)
+
+      assert.equal(run.status, EvalRunStatus.Leaked)
+      assert.isAtLeast(trials.length, 1)
+      assert.isTrue(trials.some((trial) => trial.errorReason === EvalFailureReason.Leaked))
+      for (const trial of trials) {
+        assert.isNull(trial.output)
+        assert.isNull(trial.work)
+        assert.isNull(trial.opinion)
+      }
+    } finally {
+      sandboxes.restore()
+    }
+  })
+
+  test("an opinion's reasons holding a secret store the trial leaked", async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = captureSandboxes().install()
+    try {
+      const { model } = runModel({
+        opinion: {
+          taskDone: 'yes',
+          ruleFollowed: 'no',
+          reasons: `It wrote ${CANARY}.`,
+          evidence: ['export const double'],
+        },
+      })
+      const { run, trials } = await runGenerated(client, model)
+
+      assert.equal(run.status, EvalRunStatus.Leaked)
+      assert.isTrue(trials.every((trial) => trial.opinion === null && trial.work === null))
+    } finally {
+      sandboxes.restore()
+    }
+  })
+
+  test('past the cap, no opinion is asked for', async ({ client, assert }) => {
+    const sandboxes = captureSandboxes().install()
+    try {
+      // A billion input tokens a trial passes any cap the instance may set.
+      const { model, opinionPrompts } = runModel({ trialTokens: 1_000_000_000 })
+      const { run, trials } = await runGenerated(client, model)
+
+      assert.equal(run.status, EvalRunStatus.Cancelled)
+      assert.equal(run.failureReason, EvalFailureReason.CapReached)
+      assert.lengthOf(opinionPrompts, 0)
+      assert.isAtLeast(trials.length, 1)
+      assert.isTrue(trials.every((trial) => trial.opinion === null))
+      assert.isTrue(trials.every((trial) => trial.opinionFailure === EvalFailureReason.CapReached))
+    } finally {
+      sandboxes.restore()
+    }
+  })
+
+  test('a run whose every trial left no transcript fails', async ({ client, assert }) => {
+    const sandboxes = captureSandboxes().install()
+    try {
+      const { model, opinionPrompts } = runModel({ trial: new Error('provider down') })
+      const { run, trials } = await runGenerated(client, model)
+
+      assert.equal(run.status, EvalRunStatus.Failed)
+      assert.lengthOf(trials, 2)
+      assert.isTrue(trials.every((trial) => trial.output === null))
+      // Nothing to give an opinion on.
+      assert.lengthOf(opinionPrompts, 0)
     } finally {
       sandboxes.restore()
     }
@@ -314,6 +523,16 @@ test.group('Convention tests - the assistant tasks', (group) => {
 
     ;(await plan([row.id + 1000])).assertStatus(422)
     ;(await plan([0])).assertStatus(422)
+  })
+
+  test("the opinion reads a rule's text as the configuration holds it", ({ assert }) => {
+    const held = [{ slot: 'git.commit-messages', rule: 'conventional', value: null }]
+    const ready = { kind: 'ready', slot: 'git.commit-messages', rule: 'conventional' } as const
+    assert.match(ruleTextOf(ready, held, new Map()), /^Write commit messages as Conventional/)
+    assert.equal(
+      ruleTextOf({ kind: 'own', ruleId: 7 }, [], new Map([[7, 'Use verbs.']])),
+      'Use verbs.',
+    )
   })
 
   test('a task whose files clash with the rendered conventions is refused before any sandbox', async ({

@@ -620,7 +620,7 @@ export class ConventionEvalTaskSchema extends BaseModel {
 }
 
 export class ConventionEvalTrialSchema extends BaseModel {
-  static $columns = ['attempt', 'cacheWriteTokens', 'cachedInputTokens', 'complianceReason', 'complianceVerdict', 'condition', 'costUsd', 'createdAt', 'durationMs', 'errorReason', 'generatedTaskId', 'id', 'inputTokens', 'output', 'outputTokens', 'ruleId', 'ruleSlot', 'runId', 'successReason', 'successVerdict', 'taskId'] as const
+  static $columns = ['attempt', 'cacheWriteTokens', 'cachedInputTokens', 'complianceReason', 'complianceVerdict', 'condition', 'costUsd', 'createdAt', 'durationMs', 'errorReason', 'generatedTaskId', 'id', 'inputTokens', 'opinion', 'opinionFailure', 'output', 'outputTokens', 'ownerVerdict', 'ownerVerdictAt', 'ruleId', 'ruleSlot', 'runId', 'successReason', 'successVerdict', 'taskId', 'work'] as const
   $columns = ConventionEvalTrialSchema.$columns
   @column()
   declare attempt: number
@@ -649,9 +649,17 @@ export class ConventionEvalTrialSchema extends BaseModel {
   @column()
   declare inputTokens: number
   @column()
+  declare opinion: any | null
+  @column()
+  declare opinionFailure: string | null
+  @column()
   declare output: string | null
   @column()
   declare outputTokens: number
+  @column()
+  declare ownerVerdict: any | null
+  @column.dateTime()
+  declare ownerVerdictAt: DateTime | null
   @column()
   declare ruleId: string
   @column()
@@ -664,6 +672,8 @@ export class ConventionEvalTrialSchema extends BaseModel {
   declare successVerdict: string | null
   @column()
   declare taskId: string
+  @column()
+  declare work: string | null
 }
 
 export class DecisionDiagramSchema extends BaseModel {

@@ -155,8 +155,8 @@ export const CONVENTION_EVAL_LIMITS = {
   captureSeconds: 60,
   /** Most of a trial's captured work read back from the sandbox, in bytes. */
   workMaxBytes: 40_000,
-  /** What is kept of a trial's filtered output. */
-  outputMaxChars: 20_000,
+  /** What is kept of a trial's filtered output: the whole transcript the harness keeps. */
+  outputMaxChars: 60_000,
   /** What is kept of a grader's reason. */
   reasonMaxChars: 500,
   /** How often a running Harbor job's folder is read for the cost so far. */
@@ -177,6 +177,13 @@ export const EVAL_TRIAL_TOKENS: Readonly<Record<EvalAgent, EvalTokens>> = {
   [EvalAgent.ClaudeCode]: { input: 0, cachedInput: 198_000, cacheWrite: 22_000, output: 3000 },
   [EvalAgent.Codex]: { input: 30_000, cachedInput: 120_000, cacheWrite: 0, output: 5000 },
   [EvalAgent.Harness]: { input: 60_000, cachedInput: 0, cacheWrite: 0, output: 3000 },
+}
+/** Tokens of the model's opinion of one harness trial: the transcript and the work, read once. */
+export const EVAL_OPINION_TOKENS: EvalTokens = {
+  input: 25_000,
+  cachedInput: 0,
+  cacheWrite: 0,
+  output: 800,
 }
 export const EVAL_ESTIMATE_P90_FACTOR = 2.5
 

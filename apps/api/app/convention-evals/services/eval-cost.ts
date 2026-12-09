@@ -1,8 +1,9 @@
-import type { CodingTrialUsage } from '@coreloom-uml/llm'
+import { addUsage, type CodingTrialUsage } from '@coreloom-uml/llm'
 import {
   EVAL_ESTIMATE_P90_FACTOR,
+  EVAL_OPINION_TOKENS,
   EVAL_TRIAL_TOKENS,
-  type EvalAgent,
+  EvalAgent,
 } from '#app/convention-evals/constants/convention-evals'
 import {
   CLAUDE_CODE_ALIASES,
@@ -46,10 +47,16 @@ export function totalTokens(usage: CodingTrialUsage): number {
   return usage.input + usage.cachedInput + usage.cacheWrite + usage.output
 }
 
+/** The estimated tokens of one trial by this agent: on the harness, its opinion's too. */
+export function trialTokens(agent: EvalAgent): CodingTrialUsage {
+  const trial = EVAL_TRIAL_TOKENS[agent]
+  return agent === EvalAgent.Harness ? addUsage(trial, EVAL_OPINION_TOKENS) : trial
+}
+
 /** The estimated cost of one trial by this agent, [p50, p90]; null when the kind is not priced. */
 export function trialEstimate(agent: EvalAgent, price: EvalPrice | null): [number, number] | null {
   if (!price) return null
-  const low = costOf(EVAL_TRIAL_TOKENS[agent], price)
+  const low = costOf(trialTokens(agent), price)
   return [low, low * EVAL_ESTIMATE_P90_FACTOR]
 }
 
