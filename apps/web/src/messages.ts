@@ -2425,9 +2425,9 @@ export const en = {
   evals: {
     title: 'Test these conventions',
     intro:
-      'A coding agent does small tasks in a sandbox, without your conventions and then with them, and each attempt is graded. You pay the model calls with your own provider.',
+      'A coding agent does small tasks in a sandbox, without your conventions and then with them, and you judge each attempt. You pay the model calls with your own provider. The assistant writes the tasks and starts the tests.',
     caveat:
-      'Two small tasks on one sample repository say nothing of your own repository, and 3 attempts out of 3 cannot tell two conditions apart: read these figures as a first look.',
+      'A few small tasks on a sample repository say little of your own repository, and a handful of attempts cannot tell two conditions apart: read these figures as a first look.',
     retry: 'Try again',
     agent: 'What is measured',
     agentLabel: {
@@ -2547,6 +2547,42 @@ export const en = {
     runEnded: (status: string) => `${status}: the results are below.`,
     opened: 'Shown',
     page: (page: number, last: number) => `Page ${enNumber(page)} of ${enNumber(last)}`,
+    start: {
+      label: 'Test with the assistant',
+      conversation: 'Test these conventions',
+      message: 'Test these conventions: propose the tests to run, and add the ones I describe.',
+      failed: 'The assistant could not be opened.',
+    },
+    trialCount: (count: number) => `${enNumber(count)} ${count === 1 ? 'trial' : 'trials'}`,
+    toJudge: (count: number) => `${enNumber(count)} to judge`,
+    ratesText: (rule: { none: string; full: string }, task: { none: string; full: string }) =>
+      `Rule followed: ${rule.none} without, ${rule.full} with · Task done: ${task.none} without, ${task.full} with`,
+    trend: {
+      title: 'Your verdicts over time',
+      failed: 'The verdicts over time could not be read.',
+      empty: 'A test appears on this chart once its trials are judged.',
+      view: 'What the chart shows',
+      views: { ruleFollowed: 'Rule followed', taskDone: 'Task done', cost: 'Cost per test' },
+      rule: 'Rule',
+      allRules: 'All rules',
+      ownRule: (text: string | null) =>
+        text === null ? 'One of your rules' : `Your rule: ${text}`,
+      chartLabel: (view: string) =>
+        `${view} for each judged test, without and with your conventions. The past tests list gives the same figures.`,
+      marks: { revision: 'conventions changed', model: 'model changed', tasks: 'tasks changed' },
+      marksText: (marks: string[]) => `Since the test before: ${marks.join(', ')}.`,
+    },
+    kept: {
+      title: 'Kept tasks',
+      failed: 'The kept tasks could not be read.',
+      empty: 'No task kept yet: the assistant proposes them when you test these conventions.',
+      state: {
+        active: 'Active',
+        to_review: 'To review',
+        rule_gone: 'Rule no longer held',
+        retired: 'Retired',
+      },
+    },
     report: {
       title: 'What the conventions changed',
       generatedTitle: 'Tasks written by the assistant',
@@ -5048,9 +5084,9 @@ export const fr: Messages = {
   evals: {
     title: 'Tester ces conventions',
     intro:
-      'Un agent de code fait de petites tâches dans un bac à sable, sans vos conventions puis avec, et chaque essai est noté. Vous payez les appels au modèle avec votre propre fournisseur.',
+      'Un agent de code fait de petites tâches dans un bac à sable, sans vos conventions puis avec, et vous jugez chaque essai. Vous payez les appels au modèle avec votre propre fournisseur. L’assistant écrit les tâches et lance les tests.',
     caveat:
-      'Deux petites tâches sur un dépôt d’exemple ne disent rien de votre propre dépôt, et 3 essais sur 3 ne départagent pas deux conditions : lisez ces chiffres comme un premier aperçu.',
+      'Quelques petites tâches sur un dépôt d’exemple disent peu de votre propre dépôt, et une poignée d’essais ne départage pas deux conditions : lisez ces chiffres comme un premier aperçu.',
     retry: 'Réessayer',
     agent: 'Ce qui est mesuré',
     agentLabel: {
@@ -5172,6 +5208,46 @@ export const fr: Messages = {
     runEnded: (status: string) => `${status} : les résultats sont ci-dessous.`,
     opened: 'Affiché',
     page: (page: number, last: number) => `Page ${frNumber(page)} sur ${frNumber(last)}`,
+    start: {
+      label: 'Tester avec l’assistant',
+      conversation: 'Tester ces conventions',
+      message: 'Teste ces conventions : propose les tests à lancer, et ajoute ceux que je décris.',
+      failed: 'L’assistant n’a pas pu être ouvert.',
+    },
+    trialCount: (count: number) => `${frNumber(count)} ${count <= 1 ? 'essai' : 'essais'}`,
+    toJudge: (count: number) => `${frNumber(count)} à juger`,
+    ratesText: (rule: { none: string; full: string }, task: { none: string; full: string }) =>
+      `Règle suivie : ${rule.none} sans, ${rule.full} avec · Tâche faite : ${task.none} sans, ${task.full} avec`,
+    trend: {
+      title: 'Vos verdicts dans le temps',
+      failed: 'Les verdicts dans le temps n’ont pas pu être lus.',
+      empty: 'Un test apparaît sur ce graphique une fois ses essais jugés.',
+      view: 'Ce que montre le graphique',
+      views: { ruleFollowed: 'Règle suivie', taskDone: 'Tâche faite', cost: 'Coût par test' },
+      rule: 'Règle',
+      allRules: 'Toutes les règles',
+      ownRule: (text: string | null) =>
+        text === null ? 'Une de vos règles' : `Votre règle : ${text}`,
+      chartLabel: (view: string) =>
+        `${view} pour chaque test jugé, sans et avec vos conventions. La liste des tests passés donne les mêmes chiffres.`,
+      marks: {
+        revision: 'conventions modifiées',
+        model: 'modèle changé',
+        tasks: 'tâches changées',
+      },
+      marksText: (marks: string[]) => `Depuis le test précédent : ${marks.join(', ')}.`,
+    },
+    kept: {
+      title: 'Tâches gardées',
+      failed: 'Les tâches gardées n’ont pas pu être lues.',
+      empty: 'Aucune tâche gardée : l’assistant en propose quand vous testez ces conventions.',
+      state: {
+        active: 'Active',
+        to_review: 'À revoir',
+        rule_gone: 'Règle plus tenue',
+        retired: 'Retirée',
+      },
+    },
     report: {
       title: 'Ce que les conventions ont changé',
       generatedTitle: 'Des tâches écrites par l’assistant',

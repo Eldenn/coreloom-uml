@@ -34,6 +34,9 @@ export function useEvalFormat() {
           signDisplay: 'exceptZero',
           maximumFractionDigits: 0,
         }).format(value),
+      // A rate from 0 to 1: "67 %".
+      rate: (value: number) =>
+        new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 }).format(value),
       // A plain date (`YYYY-MM-DD`) is read as UTC: written in UTC, it stays the same day.
       day: (date: string) =>
         new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(

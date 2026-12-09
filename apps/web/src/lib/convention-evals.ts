@@ -1,7 +1,7 @@
 // Convention tests of an agent configuration (behind `convention-evals`), planned and started
-// through the assistant: one run asked again while it goes (`GET …/evals/:runId`) and the
-// configuration's past runs (`GET …/evals`), asked again while one of them goes, and the owner's
-// verdict on a trial. The API runs the trials in its worker; these routes call no model.
+// through the assistant: one run asked again while it goes (`GET …/evals/:runId`), the
+// configuration's past runs (`GET …/evals`), asked again while one of them goes, the trend of the
+// owner's verdicts, the kept tasks, and the owner's verdict on a trial. The API runs the trials in its worker; these routes call no model.
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 
 import { client } from '@/lib/client'
@@ -12,6 +12,11 @@ import { queryClient } from '@/lib/query'
 const RUN_POLL_INTERVAL_MS = 3000
 /** Past runs per page. */
 export const EVAL_RUNS_PER_PAGE = 10
+/**
+ * Kept tasks asked in one page: `GENERATED_TASK_LIMITS.perConfig` (30) active ones, plus room for
+ * the retired ones, which come last.
+ */
+const KEPT_TASKS_MAX = 100
 
 export const conventionEvalKeys = {
   all: (configId: number) => ['agent-configs', 'detail', configId, 'evals'] as const,
@@ -20,6 +25,8 @@ export const conventionEvalKeys = {
     ['agent-configs', 'detail', configId, 'evals', 'runs', page] as const,
   run: (configId: number, runId: number) =>
     ['agent-configs', 'detail', configId, 'evals', 'run', runId] as const,
+  trend: (configId: number) => ['agent-configs', 'detail', configId, 'evals', 'trend'] as const,
+  tasks: (configId: number) => ['agent-configs', 'detail', configId, 'evals', 'tasks'] as const,
 }
 
 /**
@@ -74,7 +81,30 @@ export function useSetTrialVerdict(configId: number, runId: number) {
         params: { id: configId, runId, trialId },
         body: { verdict },
       }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: conventionEvalKeys.all(configId) }),
+    // Read again whether it saved or not: of two overlapping saves, the screen shows the server's.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: conventionEvalKeys.all(configId) }),
+  })
+}
+
+/** The owner's verdicts of the newest ended runs, oldest first: the chart's points. */
+export function useEvalTrend(configId: number) {
+  return useQuery({
+    queryKey: conventionEvalKeys.trend(configId),
+    queryFn: () => client.api.agentConfigs.evals.trend({ params: { id: configId } }),
+    retry: false,
+  })
+}
+
+/** The configuration's kept tasks with their state: at most `KEPT_TASKS_MAX`, one page. */
+export function useKeptTasks(configId: number) {
+  return useQuery({
+    queryKey: conventionEvalKeys.tasks(configId),
+    queryFn: () =>
+      client.api.agentConfigs.evals.tasks({
+        params: { id: configId },
+        query: { perPage: KEPT_TASKS_MAX },
+      }),
+    retry: false,
   })
 }
 
