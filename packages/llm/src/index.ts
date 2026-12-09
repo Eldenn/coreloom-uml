@@ -287,3 +287,12 @@ export {
   type StructureSource,
   structurePrompt,
 } from './structure-diagram.ts'
+export {
+  cleanTrialOpinion,
+  reviewTrial,
+  TRIAL_REVIEW_INSTRUCTIONS,
+  TRIAL_REVIEW_LIMITS,
+  type TrialOpinion,
+  type TrialReviewInput,
+  trialReviewPrompt,
+} from './trial-review.ts'
