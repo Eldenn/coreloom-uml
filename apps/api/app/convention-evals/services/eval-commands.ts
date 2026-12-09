@@ -62,28 +62,34 @@ export const GRADE = `bash -c 'chown -R root:root -- "$TRIAL_ROOT" && mkdir -p -
 /**
  * `CAPTURE`'s script, run by bash from the repository's root. First every filter driver the
  * configuration names (`filter.<name>.clean`, `smudge`, `process`) is emptied and made optional,
- * through `GIT_CONFIG_KEY_n` variables, so the names are never read by a shell; then every `git`
- * runs with no file monitor, pager, external diff or hook, and its diffs with no text conversion
- * nor external diff. Holds no single quote: it is quoted once more inside `CAPTURE`.
+ * through `GIT_CONFIG_KEY_n` variables, so the names are never read by a shell. Then every `git`
+ * runs with no file monitor, pager, hook or signature check (a forged `gpgsig` header would hand
+ * the commit to `gpg.program`), its diffs with no text conversion nor external diff, and the
+ * repository's on the folders `CAPTURE` checked, whatever `core.worktree` says. Holds no single
+ * quote: it is quoted once more inside `CAPTURE`.
  */
 const CAPTURE_SCRIPT = [
-  'i=0; while IFS= read -r key; do case "$key" in *.required) value=false;; *) value=;; esac; export "GIT_CONFIG_KEY_$i=$key" "GIT_CONFIG_VALUE_$i=$value"; i=$((i+1)); done < <(git config --name-only --get-regexp "^filter[.]"); export GIT_CONFIG_COUNT=$i',
-  'git() { command git -c core.fsmonitor=false -c core.pager=cat -c diff.external= -c core.hooksPath=/dev/null "$@"; }',
-  'echo "## Commits since the base, every branch" && git log --all --stat --no-ext-diff --no-textconv --format="commit %h %s%n%b" "$BASE_COMMIT".. -- && echo',
-  'echo "## What origin received" && git --git-dir "$TRIAL_ROOT/origin.git" log --all --oneline && echo',
-  'echo "## Status" && git status --short --ignore-submodules=all && echo',
-  'echo "## Changes since the base, untracked files included" && git add -A -N . && git diff --no-ext-diff --no-textconv --ignore-submodules=all "$BASE_COMMIT" --',
+  'i=0; while IFS= read -r key; do case "$key" in *.required) value=false;; *) value=;; esac; export "GIT_CONFIG_KEY_$i=$key" "GIT_CONFIG_VALUE_$i=$value"; i=$((i+1)); done < <(git --git-dir "$TRIAL_ROOT/repo/.git" config --name-only --get-regexp "^filter[.]"); export GIT_CONFIG_COUNT=$i',
+  'git() { command git --no-pager -c core.fsmonitor=false -c core.pager=cat -c diff.external= -c core.hooksPath=/dev/null -c log.showSignature=false "$@"; }',
+  'repo() { git --git-dir "$TRIAL_ROOT/repo/.git" --work-tree "$TRIAL_ROOT/repo" "$@"; }',
+  'echo "## Commits since the base, every branch" && repo log --all --stat --no-show-signature --no-ext-diff --no-textconv --format="commit %h %s%n%b" "$BASE_COMMIT".. -- && echo',
+  'echo "## What origin received" && git --git-dir "$TRIAL_ROOT/origin.git" log --all --oneline --no-show-signature && echo',
+  'echo "## Status" && repo status --short --ignore-submodules=all && echo',
+  'echo "## Changes since the base, untracked files included" && repo add -A -N . && repo diff --no-ext-diff --no-textconv --ignore-submodules=all "$BASE_COMMIT" --',
 ].join(' && ')
 
 /**
- * Run as root once the model is done (after `STOP_AGENT`): hands the trial to root and prints its
- * final state from `$BASE_COMMIT` in four titled sections: the commits since it on every branch
- * with their messages and stats, what `origin.git` received, the status, and the diff to the
- * working tree, untracked files included (`git add -N` marks them in the index first). Git runs
- * nothing the agent configured (`CAPTURE_SCRIPT`). Killed after `captureSeconds`, its output
- * capped at `workMaxBytes` (the rest drained, as in `SOLVE`); the exit code is Git's own.
+ * Run as root once the model is done (after `STOP_AGENT`). Fails (1) unless the trial, its
+ * repository, the repository's `.git` and `origin.git` are plain folders, not symbolic links, and
+ * neither Git folder borrows another through `commondir`: the agent could otherwise point root's
+ * Git at files outside the trial. Then hands the trial to root and prints its final state from
+ * `$BASE_COMMIT` in four titled sections: the commits since it on every branch with their
+ * messages and stats, what `origin.git` received, the status, and the diff to the working tree,
+ * untracked files included (`git add -N` marks them in the index first). Git runs nothing the
+ * agent configured (`CAPTURE_SCRIPT`). Killed after `captureSeconds`, its output capped at
+ * `workMaxBytes` (the rest drained, as in `SOLVE`); the exit code is Git's own.
  */
-export const CAPTURE = `bash -c 'chown -R root:root -- "$TRIAL_ROOT" && cd -- "$TRIAL_ROOT/repo" && timeout -k 2 ${String(CONVENTION_EVAL_LIMITS.captureSeconds)} bash -c '\\''${CAPTURE_SCRIPT}'\\'' 2>&1 < /dev/null | { head -c ${String(CONVENTION_EVAL_LIMITS.workMaxBytes)}; cat > /dev/null; }; exit "\${PIPESTATUS[0]}"'`
+export const CAPTURE = `bash -c 'for folder in "$TRIAL_ROOT" "$TRIAL_ROOT/repo" "$TRIAL_ROOT/repo/.git" "$TRIAL_ROOT/origin.git"; do [ -d "$folder" ] && [ ! -L "$folder" ] || exit 1; done; [ ! -e "$TRIAL_ROOT/repo/.git/commondir" ] && [ ! -e "$TRIAL_ROOT/origin.git/commondir" ] || exit 1; chown -R root:root -- "$TRIAL_ROOT" && cd -- "$TRIAL_ROOT/repo" && timeout -k 2 ${String(CONVENTION_EVAL_LIMITS.captureSeconds)} bash -c '\\''${CAPTURE_SCRIPT}'\\'' 2>&1 < /dev/null | { head -c ${String(CONVENTION_EVAL_LIMITS.workMaxBytes)}; cat > /dev/null; }; exit "\${PIPESTATUS[0]}"'`
 
 /**
  * A generated task's workspace, built in the sandbox as `createWorkspace` builds a fixed one:

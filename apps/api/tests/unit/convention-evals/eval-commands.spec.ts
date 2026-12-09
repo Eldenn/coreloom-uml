@@ -364,38 +364,120 @@ test.group('Convention tests - the lines of a generated task', (group) => {
     assert.include(diff, '+c')
   })
 
-  test('CAPTURE runs no program the repository configures', ({ assert }) => {
+  test('CAPTURE runs no program the repository or origin configures', ({ assert }) => {
     const { envs, repo, base } = setUp({ 'a.txt': 'a\n' })
+    const origin = join(envs.TRIAL_ROOT, 'origin.git')
     const markers = join(tmp, `markers-${String(count)}`)
     mkdirSync(markers)
     const program = join(markers, 'program.sh')
     writeFileSync(program, '#!/bin/sh\ntouch "$(dirname "$0")/ran-$1"\ncat\n')
     chmodSync(program, 0o755)
+    // Hooks and more configuration in a folder of their own, pulled in by `include.path`.
+    const extra = join(tmp, `extra-${String(count)}`)
+    mkdirSync(join(extra, 'hooks'), { recursive: true })
+    const hook = '#!/bin/sh\n"$P" hook\n'
+    for (const name of ['post-index-change', 'pre-auto-gc', 'post-checkout']) {
+      writeFileSync(join(extra, 'hooks', name), hook.replace('$P', program))
+      chmodSync(join(extra, 'hooks', name), 0o755)
+      writeFileSync(join(repo, '.git', 'hooks', name), hook.replace('$P', program))
+      chmodSync(join(repo, '.git', 'hooks', name), 0o755)
+    }
+    writeFileSync(
+      join(extra, 'included'),
+      `[core]\n\thooksPath = ${join(extra, 'hooks')}\n\tfsmonitor = ${program} included\n`,
+    )
+    // Commits that claim a signature in each format, forged without a key, on branches pushed
+    // to origin: with `log.showSignature`, a log would hand each to its verifying program.
+    const forge = [
+      'forge() { printf "tree %s\\nparent %s\\nauthor T <t@example.com> 0 +0000\\ncommitter T <t@example.com> 0 +0000\\ngpgsig -----BEGIN %s-----\\n abc\\n -----END %s-----\\n\\nsigned %s\\n" "$(git rev-parse "HEAD^{tree}")" "$(git rev-parse HEAD)" "$1" "$1" "$1" | git hash-object -t commit -w --stdin; }',
+      'git update-ref refs/heads/signed-pgp "$(forge "PGP SIGNATURE")"',
+      'git update-ref refs/heads/signed-ssh "$(forge "SSH SIGNATURE")"',
+      'git update-ref refs/heads/signed-x509 "$(forge "SIGNED MESSAGE")"',
+      'git push -q origin signed-pgp signed-ssh signed-x509',
+    ]
+    const signatures = (dir: string) =>
+      [
+        'log.showSignature true',
+        // Run without a shell: the bare path, its arguments are the verifier's.
+        'gpg.program "$P"',
+        'gpg.ssh.program "$P"',
+        'gpg.x509.program "$P"',
+      ].map((setting) => `git --git-dir "${dir}" config ${setting}`)
     const configured = bash(
       [
         'cd "$R"',
+        ...forge,
+        ...signatures('$R/.git'),
+        ...signatures('$O'),
         'git config core.fsmonitor "$P fsmonitor"',
         'git config diff.external "$P external"',
         'git config core.pager "$P pager"',
+        'git config pager.log "$P pager-log"',
+        'git config pager.diff "$P pager-diff"',
+        'git config pager.status "$P pager-status"',
         'git config diff.x.textconv "$P textconv"',
         'git config diff.x.command "$P command"',
         'git config filter.x.clean "$P clean"',
         'git config filter.x.smudge "$P smudge"',
         'git config filter.x.process "$P process"',
         'git config filter.x.required true',
+        'git config core.sshCommand "$P ssh-command"',
+        'git config core.askPass "$P askpass"',
+        'git config core.editor "$P editor"',
+        'git config credential.helper "!$P credential"',
+        'git config core.alternateRefsCommand "$P alternate-refs"',
+        'git config status.submoduleSummary true',
+        'git config diff.submodule log',
+        'git config gc.auto 1',
+        'git config alias.status "!$P alias"',
+        'git config include.path "$E/included"',
         'echo "* filter=x diff=x" > .gitattributes',
         'echo edited >> a.txt',
         'echo untracked > b.txt',
       ].join(' && '),
-      { R: repo, P: program },
+      { ...identity, R: repo, O: origin, P: program, E: extra },
     )
     assert.equal(configured.status, 0, configured.stderr)
 
     const captured = capture(envs, base)
     assert.equal(captured.status, 0, captured.stderr)
+    assert.include(captured.stdout, 'signed PGP SIGNATURE')
     assert.include(captured.stdout, '+edited')
     assert.include(captured.stdout, '+untracked')
     assert.deepEqual(readdirSync(markers), ['program.sh'])
+  })
+
+  test('CAPTURE reads the repository where it lies, and only a plain one', ({ assert }) => {
+    const elsewhere = join(tmp, `elsewhere-${String(count)}`)
+    mkdirSync(elsewhere)
+    writeFileSync(join(elsewhere, 'outside.txt'), 'content from outside the repository\n')
+
+    const moved = setUp({ 'a.txt': 'a\n' })
+    assert.equal(
+      bash('git -C "$R" config core.worktree "$W"', { R: moved.repo, W: elsewhere }).status,
+      0,
+    )
+    const pinned = capture(moved.envs, moved.base)
+    assert.equal(pinned.status, 0, pinned.stderr)
+    assert.notInclude(pinned.stdout, 'outside')
+
+    const gitfile = setUp({ 'a.txt': 'a\n' })
+    const away = join(tmp, `away-${String(count)}.git`)
+    const linked = bash('mv "$R/.git" "$A" && echo "gitdir: $A" > "$R/.git"', {
+      R: gitfile.repo,
+      A: away,
+    })
+    assert.equal(linked.status, 0, linked.stderr)
+    assert.notEqual(capture(gitfile.envs, gitfile.base).status, 0)
+
+    const symlinked = setUp({ 'a.txt': 'a\n' })
+    const target = join(tmp, `target-${String(count)}.git`)
+    const link = bash('mv "$R/.git" "$A" && ln -s "$A" "$R/.git"', {
+      R: symlinked.repo,
+      A: target,
+    })
+    assert.equal(link.status, 0, link.stderr)
+    assert.notEqual(capture(symlinked.envs, symlinked.base).status, 0)
   })
 
   test('CAPTURE cuts a 5 MB untracked file to the cap, its exit code kept', ({ assert }) => {
