@@ -160,14 +160,12 @@ test.group('Agent configs - rule packs', (group) => {
       packs.map((pack) => pack.id),
       RULE_PACKS.map((pack) => pack.id),
     )
-    // A pack is found by its id: their order follows the catalog, whose first pack has no section.
-    assert.deepEqual(packs.find((pack) => pack.id === 'frontend-react')?.sections, [
-      'React',
-      'HTML, CSS and accessibility',
-      'Framework and rendering',
-      'Data and API',
-      'Front-end security',
-    ])
+    // Read from the catalog, so that moving a section between packs does not break this test.
+    assert.deepEqual(
+      packs.map((pack) => pack.sections),
+      RULE_PACKS.map((pack) => [...pack.sections]),
+    )
+    assert.isNotEmpty(packs.find((pack) => pack.id === 'frontend-react')?.sections)
 
     const groups = packs.flatMap((pack) => pack.groups)
     const find = (slot: string) => groups.find((group) => group.slot === slot) as Group
