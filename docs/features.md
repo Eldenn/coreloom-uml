@@ -444,16 +444,18 @@ node ace tools:block <registry name> --reason "…"  # keep it from being attach
 ```
 
 **Convention tests** (behind `convention-evals`, with `E2B_API_KEY` and the `convention-evals`
-worker): `POST /agent-configs/:id/evals` (202) runs the rendered files against a coding task in
-E2B sandboxes, with and without the conventions, paid with the owner's own provider;
-`GET …/evals/plan`, `GET …/evals` and `GET …/evals/:runId` show what it will run and the results.
-Every kind runs through our own harness, the model being called from the worker so no credential
-enters a sandbox; the trial is graded in its sandbox, never on the server. A run spends at most
-5 US dollars (measured tokens times a dated price table) and stops past its time limit. Running a
-coding agent's own CLI (Claude Code, Codex) with a saved key in the sandbox exists but stays
-refused until the tests have an E2B install whose logs are not kept (`CONVENTION_EVALS_CLI_PATH`,
-off by default). Every text of a trial is filtered for secrets before it is stored; a match stores
-the trial as `leaked` with no output and stops the run.
+worker) are asked of the workspace assistant: it writes tasks for the configuration's rules (a
+small repository, an instruction, what following and breaking the rule look like) and proposes a
+plan, and accepting it runs each task once without the conventions and once with them, in E2B
+sandboxes, paid with the owner's own provider. Every kind runs through our own harness, the model
+being called from the worker so no credential enters a sandbox. After each trial the final state
+of the repository is read in its sandbox, and the same model gives its opinion of the work. The
+owner judges each trial on the run's page (task done, rule followed, or unusable); only those
+verdicts count. The configuration's Tests tab charts them over time (`GET …/evals/trend`), with
+the runs (`GET …/evals`, `GET …/evals/:runId`) and the kept tasks (`GET …/evals/tasks`). A run
+spends at most its cap (5 US dollars unless the admin sets another; measured tokens times a dated
+price table) and stops past its time limit. Every text of a trial is filtered for secrets before
+it is stored; a match stores the trial as `leaked` with nothing of it and stops the run.
 
 ### Skills
 
