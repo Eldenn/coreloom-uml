@@ -25,12 +25,10 @@ import { cut, unlessAborted } from './research.ts'
 
 /** Calls to the model in one message. */
 export const ASSISTANT_TOOLS_MAX_STEPS = 12
-/** The whole loop: under what the API's proxy allows a request (100 seconds). */
-export const ASSISTANT_TOOLS_TIMEOUT_MS = 80_000
 /**
- * Share of the time after which a step may only answer. A model that takes seconds a step (one
- * launch of a binary each) then ends on what it read, unfinished, instead of a timeout that
- * loses it all.
+ * Share of the time after which a step may only answer, when the caller sets a time limit. A model
+ * that takes seconds a step (one launch of a binary each) then ends on what it read, unfinished,
+ * instead of a timeout that loses it all.
  */
 const ANSWER_AFTER_SHARE = 0.5
 /** Write calls one message can propose; past this, the model is told to stop. */
@@ -191,8 +189,9 @@ export async function runAssistantTools(
   model: LanguageModel,
   input: AssistantToolsInput,
   options: {
+    /** The whole loop; none by default: it takes the time the model takes, within `maxSteps`. */
     timeoutMs?: number
-    /** Time after which a step may only answer; half of `timeoutMs` by default. */
+    /** Time after which a step may only answer; half of `timeoutMs` by default, never without it. */
     answerAfterMs?: number
     maxSteps?: number
     maxInputTokens?: number
@@ -258,8 +257,10 @@ export async function runAssistantTools(
   )
 
   const maxSteps = options.maxSteps ?? ASSISTANT_TOOLS_MAX_STEPS
-  const timeoutMs = options.timeoutMs ?? ASSISTANT_TOOLS_TIMEOUT_MS
-  const answerAt = performance.now() + (options.answerAfterMs ?? timeoutMs * ANSWER_AFTER_SHARE)
+  const { timeoutMs } = options
+  const answerAfterMs =
+    options.answerAfterMs ?? (timeoutMs === undefined ? undefined : timeoutMs * ANSWER_AFTER_SHARE)
+  const answerAt = answerAfterMs === undefined ? Infinity : performance.now() + answerAfterMs
   let late = false
   let reply = ''
   let unfinished = false

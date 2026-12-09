@@ -51,7 +51,6 @@ export {
   ASSISTANT_READ_RESULT_MAX_LENGTH,
   ASSISTANT_TOOLS_INSTRUCTIONS,
   ASSISTANT_TOOLS_MAX_STEPS,
-  ASSISTANT_TOOLS_TIMEOUT_MS,
   type AssistantContextItem,
   type AssistantPage,
   type AssistantTool,
