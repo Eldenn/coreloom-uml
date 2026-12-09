@@ -2,9 +2,13 @@ import type { RuleGroup, RulePack } from '../schemas.ts'
 import { aiAgents } from './ai-agents.ts'
 import { aiEngineering } from './ai-engineering.ts'
 import { backendNode } from './backend-node.ts'
+import { backendSecurity } from './backend-security.ts'
+import { databases } from './databases.ts'
 import { engineeringPractices } from './engineering-practices.ts'
 import { frontendPerformance } from './frontend-performance.ts'
 import { frontendReact } from './frontend-react.ts'
+import { frontendTooling } from './frontend-tooling.ts'
+import { frontendWeb } from './frontend-web.ts'
 import { gitWorkflow } from './git-workflow.ts'
 import { security } from './security.ts'
 import { softwareDesign } from './software-design.ts'
@@ -16,8 +20,12 @@ export const RULE_PACKS: readonly RulePack[] = [
   engineeringPractices,
   typescript,
   frontendReact,
+  frontendWeb,
+  frontendTooling,
   frontendPerformance,
   backendNode,
+  backendSecurity,
+  databases,
   softwareDesign,
   systemDesign,
   gitWorkflow,
