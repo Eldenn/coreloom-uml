@@ -8,6 +8,7 @@ import { FlaskConicalIcon } from 'lucide-react'
 import * as React from 'react'
 
 import { EvalRunView } from '@/agent-configs/agent-config-eval-run'
+import { isNotFound } from '@/agent-configs/catalog'
 import { type EvalMessages, useEvalFormat, useRuleTitle } from '@/agent-configs/eval-format'
 import { RunStatus } from '@/agent-configs/eval-run-status'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -49,8 +50,6 @@ import { useFeature } from '@/lib/feature-flags'
 import { useCoreloomI18n } from '@/lib/i18n'
 import { type StoredProvider, useStoredProvider } from '@/lib/llm-provider'
 import { useT } from '@/lib/locale'
-
-const isNotFound = (error: unknown) => error instanceof TuyauError && error.status === 404
 
 const HEADING_CLASS =
   'm-0 text-[15px] font-semibold outline-none focus-visible:ring-[3px] focus-visible:ring-ring'

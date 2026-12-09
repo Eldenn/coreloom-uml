@@ -47,10 +47,20 @@ type Source = 'diagrams' | 'feedback'
 const FEEDBACK_MAX_LENGTH = 20_000
 
 /** "Propose rules" and its panel; nothing at all while no provider is set in this browser. */
-export function RuleProposals({ configId, config }: { configId: number; config: AgentConfig }) {
+export function RuleProposals({
+  configId,
+  config,
+  open,
+  onOpenChange,
+}: {
+  configId: number
+  config: AgentConfig
+  /** Opened from the rules' "Add" menu. */
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
   const t = useT()
   const provider = useStoredProvider()
-  const [open, setOpen] = React.useState(false)
   const diagrams = config.diagrams
   const [chosen, setChosen] = React.useState<Source>('diagrams')
   // Diagrams only when the configuration reads some with content.
@@ -96,16 +106,7 @@ export function RuleProposals({ configId, config }: { configId: number; config: 
   const picking = !propose.isPending && !propose.isError && !result
   return (
     <>
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() => {
-          setOpen(true)
-        }}
-      >
-        <WandSparklesIcon /> {t.llm.propose}
-      </Button>
-      <Sheet open={open} onOpenChange={setOpen}>
+      <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent className="w-full sm:max-w-lg">
           <SheetHeader>
             <SheetTitle>{t.llm.proposalsTitle}</SheetTitle>
