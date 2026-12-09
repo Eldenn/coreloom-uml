@@ -8,8 +8,8 @@ export default class UsersController {
    * Self-service only for the MVP: a user may read their own record. Ownership
    * is enforced with the shared `assertOwner` helper (see
    * `app/shared/authorization/`) — a record that isn't yours reads as a 404,
-   * not a 403. No roles/policy layer yet — see the "Differences from coreloom"
-   * section in the README for how to reintroduce one (e.g. `@adonisjs/bouncer`).
+   * not a 403. No roles/policy layer yet — see "Differences from coreloom"
+   * in `docs/coreloom.md` for how to reintroduce one (e.g. `@adonisjs/bouncer`).
    */
   async show({ params, auth, response }: HttpContext) {
     const target = await User.find(params.id)
