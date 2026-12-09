@@ -377,7 +377,9 @@ test.group('Convention tests - the lines of a generated task', (group) => {
       A: away,
     })
     assert.equal(linked.status, 0, linked.stderr)
-    assert.notEqual(capture(gitfile.envs, gitfile.base).status, 0)
+    // Refused by the folder check (1, nothing printed), not by Git failing on its own.
+    const refused = capture(gitfile.envs, gitfile.base)
+    assert.deepEqual([refused.status, refused.stdout], [1, ''])
 
     const symlinked = setUp({ 'a.txt': 'a\n' })
     const target = join(tmp, `target-${String(count)}.git`)
@@ -386,7 +388,79 @@ test.group('Convention tests - the lines of a generated task', (group) => {
       A: target,
     })
     assert.equal(link.status, 0, link.stderr)
-    assert.notEqual(capture(symlinked.envs, symlinked.base).status, 0)
+    const symlinkRefused = capture(symlinked.envs, symlinked.base)
+    assert.deepEqual([symlinkRefused.status, symlinkRefused.stdout], [1, ''])
+
+    // A Git folder that borrows another one's objects, refs and configuration (`commondir`) or
+    // its objects (`objects/info/alternates`).
+    for (const folder of ['repo/.git', 'origin.git']) {
+      for (const file of ['commondir', 'objects/info/alternates']) {
+        const borrowing = setUp({ 'a.txt': 'a\n' })
+        mkdirSync(join(borrowing.envs.TRIAL_ROOT, folder, file, '..'), { recursive: true })
+        writeFileSync(join(borrowing.envs.TRIAL_ROOT, folder, file), `${elsewhere}\n`)
+        const borrowed = capture(borrowing.envs, borrowing.base)
+        assert.deepEqual([borrowed.status, borrowed.stdout], [1, ''], `${folder}/${file}`)
+      }
+    }
+  })
+
+  test('CAPTURE fetches no missing object, so runs no upload-pack the agent configured', ({
+    assert,
+  }) => {
+    const markers = join(tmp, `lazy-markers-${String(count)}`)
+    mkdirSync(markers)
+    /** Makes `dir` a partial clone of `url` whose upload-pack leaves a marker, then deletes `object`. */
+    const promisor = (dir: string, url: string, object: string, marker: string) =>
+      bash(
+        [
+          'git --git-dir "$G" config extensions.partialClone up',
+          'git --git-dir "$G" config remote.up.url "$U"',
+          'git --git-dir "$G" config remote.up.promisor true',
+          'git --git-dir "$G" config remote.up.uploadpack "touch \\"$M\\"; git-upload-pack"',
+          'rm -f -- "$G/objects/$(printf %s "$X" | cut -c1-2)/$(printf %s "$X" | cut -c3-)"',
+          // Checked gone without fetching it back.
+          'test -z "$(GIT_NO_LAZY_FETCH=1 git --git-dir "$G" cat-file -t "$X" 2>/dev/null)"',
+        ].join(' && '),
+        { G: dir, U: url, X: object, M: join(markers, marker) },
+      )
+
+    // A commit of the repository whose blob is gone: `log --stat` and `diff` need it.
+    const inRepo = setUp({ 'a.txt': 'a\n' })
+    const repoCommit = bash(
+      'cd "$R" && echo c > c.txt && git add c.txt && git commit -q -m "Add c"',
+      {
+        ...identity,
+        R: inRepo.repo,
+      },
+    )
+    assert.equal(repoCommit.status, 0, repoCommit.stderr)
+    const blob = inRepo.git('rev-parse HEAD:c.txt')
+    const repoPromisor = promisor(
+      join(inRepo.repo, '.git'),
+      join(inRepo.envs.TRIAL_ROOT, 'origin.git'),
+      blob,
+      'ran-repo',
+    )
+    assert.equal(repoPromisor.status, 0, repoPromisor.stderr)
+    capture(inRepo.envs, inRepo.base)
+
+    // A commit origin received whose object is gone: `log --all` needs it.
+    const inOrigin = setUp({ 'a.txt': 'a\n' })
+    const pushed = bash(
+      'cd "$R" && git switch -q -c feature && echo d > d.txt && git add d.txt && git commit -q -m "Add d" && git push -q origin feature',
+      { ...identity, R: inOrigin.repo },
+    )
+    assert.equal(pushed.status, 0, pushed.stderr)
+    const originPromisor = promisor(
+      join(inOrigin.envs.TRIAL_ROOT, 'origin.git'),
+      inOrigin.repo,
+      inOrigin.git('rev-parse feature'),
+      'ran-origin',
+    )
+    assert.equal(originPromisor.status, 0, originPromisor.stderr)
+    capture(inOrigin.envs, inOrigin.base)
+
+    assert.deepEqual(readdirSync(markers), [])
   })
 
   test('CAPTURE cuts a 5 MB untracked file to the cap, its exit code kept', ({ assert }) => {
