@@ -5,6 +5,7 @@ import type {
   EvalRunStatus,
   SkippedTaskReason,
 } from '#app/convention-evals/constants/convention-evals'
+import type { TaskState } from '#app/convention-evals/services/task-store'
 import type { OwnerVerdict, VerdictCounts } from '#app/convention-evals/services/trial-verdict'
 import type { Paginated } from '#app/shared/pagination/paginate'
 
@@ -143,3 +144,17 @@ export type ConventionTrendPoint = {
 }
 
 export type ConventionTrendOutput = { points: ConventionTrendPoint[] }
+
+/** A kept task of the configuration as the Tests tab lists it: never a file of it. */
+export type ConventionKeptTaskOutput = {
+  id: number
+  slug: string
+  /** As a trial names it; `text` is an own rule's text, null when it no longer exists. */
+  rule: { slot: string; rule: string; text: string | null }
+  instruction: string
+  followed: string | null
+  broken: string | null
+  state: TaskState
+}
+
+export type ConventionKeptTaskListOutput = Paginated<ConventionKeptTaskOutput>

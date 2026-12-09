@@ -22,6 +22,7 @@ import {
 import { conventionReport } from '#app/convention-evals/services/convention-report'
 import { conventionTrend } from '#app/convention-evals/services/convention-trend'
 import { conventionEvalsAvailable } from '#app/convention-evals/services/evals-available'
+import { keptTasks } from '#app/convention-evals/services/task-store'
 import { canTakeVerdict } from '#app/convention-evals/services/trial-verdict'
 import {
   judgeTrialInput,
@@ -31,6 +32,7 @@ import type {
   ConventionEvalRunDetailOutput,
   ConventionEvalRunListOutput,
   ConventionEvalTrialOutput,
+  ConventionKeptTaskListOutput,
   ConventionTrendOutput,
 } from '#app/convention-evals/validators/convention-evals-output'
 import { paginate } from '#app/shared/pagination/paginate'
@@ -96,6 +98,19 @@ export default class ConventionEvalsController {
     const config = await findOwnedAgentConfig(params.id, user)
     if (!config) return response.notFound(AGENT_CONFIG_NOT_FOUND)
     const output: ConventionTrendOutput = await conventionTrend(config.id)
+    return response.ok(output)
+  }
+
+  /** `GET /agent-configs/:id/evals/tasks`: the configuration's kept tasks with their state. */
+  async tasks({ params, request, auth, response }: HttpContext) {
+    const user = auth.getUserOrFail()
+    if (!(await available(user))) return response.notFound(CONVENTION_EVALS_NOT_FOUND)
+    const config = await findOwnedAgentConfig(params.id, user)
+    if (!config) return response.notFound(AGENT_CONFIG_NOT_FOUND)
+    const pagination = await request.validateUsing(listConventionEvalsInput, {
+      data: request.qs(),
+    })
+    const output: ConventionKeptTaskListOutput = await keptTasks(config, pagination)
     return response.ok(output)
   }
 

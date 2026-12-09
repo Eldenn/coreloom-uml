@@ -578,6 +578,7 @@ router
   .group(() => {
     router.get('/', [conventionEvalsController, 'index']).as('agent_configs.evals.index')
     router.get('/trend', [conventionEvalsController, 'trend']).as('agent_configs.evals.trend')
+    router.get('/tasks', [conventionEvalsController, 'tasks']).as('agent_configs.evals.tasks')
     router.get('/:runId', [conventionEvalsController, 'show']).as('agent_configs.evals.show')
     router
       .patch('/:runId/trials/:trialId', [conventionEvalsController, 'judge'])

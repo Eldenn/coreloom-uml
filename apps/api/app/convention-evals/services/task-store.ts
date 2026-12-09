@@ -4,12 +4,16 @@ import {
   GENERATED_TASK_LIMITS,
   type GeneratedTask,
   generatedTaskSchema,
+  OWN_RULE_SLOT,
+  trialRule,
 } from '@coreloom-uml/catalog/evals'
 import AgentConfig from '#app/agent-configs/models/agent-config'
 import AgentConfigReadyRule from '#app/agent-configs/models/agent-config-ready-rule'
 import AgentConfigRule from '#app/agent-configs/models/agent-config-rule'
 import { heldReadyRules } from '#app/agent-configs/serializers/agent-config-serializer'
 import ConventionEvalTask from '#app/convention-evals/models/convention-eval-task'
+import type { ConventionKeptTaskListOutput } from '#app/convention-evals/validators/convention-evals-output'
+import { type PaginationParams, paginate } from '#app/shared/pagination/paginate'
 
 /**
  * Where a kept task stands: `active` runs again; `to_review` waits for a new version (its own
@@ -117,15 +121,17 @@ const readable = (row: ConventionEvalTask) => row.task !== null
 
 /**
  * Every kept task of `config`, oldest first, with its state. A task whose own rule was deleted
- * reads `rule_gone` and is retired here, its only write (in `client` when one is given).
+ * reads `rule_gone` and is retired here, its only write (in `client` when one is given). `given`
+ * reads those rows of `config` only, in their order.
  */
 export async function taskStates(
   config: AgentConfig,
   client?: TransactionClientContract,
+  given?: ConventionEvalTask[],
 ): Promise<{ row: ConventionEvalTask; state: TaskState }[]> {
-  const rows = await ConventionEvalTask.query({ client })
-    .where('agentConfigId', config.id)
-    .orderBy('id')
+  const rows =
+    given ??
+    (await ConventionEvalTask.query({ client }).where('agentConfigId', config.id).orderBy('id'))
   const ready = await heldReady(config.id, client)
   const own = await ownRules(config.id, client)
   const lost: number[] = []
@@ -150,4 +156,46 @@ export async function taskStates(
       .update(retireNow())
   }
   return states
+}
+
+/**
+ * One page of the kept tasks of `config`, the ones not retired first, with their state, the rule
+ * they grade (an own rule with its text while it exists) and what following or breaking it looks
+ * like. Never a file of a task.
+ */
+export async function keptTasks(
+  config: AgentConfig,
+  pagination: PaginationParams,
+): Promise<ConventionKeptTaskListOutput> {
+  const page = await paginate(
+    ConventionEvalTask.query()
+      .where('agentConfigId', config.id)
+      .orderByRaw('retired_at is not null')
+      .orderBy('id'),
+    pagination,
+    (row) => row,
+  )
+  const own = await ownRules(config.id)
+  const states = await taskStates(config, undefined, page.data)
+  return {
+    meta: page.meta,
+    data: states.map(({ row, state }) => {
+      const named = row.task
+        ? trialRule(row.task.rule)
+        : {
+            slot: row.ruleSlot ?? OWN_RULE_SLOT,
+            rule: row.ruleId ?? String(row.agentConfigRuleId ?? ''),
+          }
+      const text = named.slot === OWN_RULE_SLOT ? (own.get(Number(named.rule))?.text ?? null) : null
+      return {
+        id: row.id,
+        slug: row.slug,
+        rule: { ...named, text },
+        instruction: row.task?.instruction ?? '',
+        followed: row.task?.followed ?? null,
+        broken: row.task?.broken ?? null,
+        state,
+      }
+    }),
+  }
 }

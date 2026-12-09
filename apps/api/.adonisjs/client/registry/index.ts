@@ -606,6 +606,12 @@ const routes = {
     tokens: [{"old":"/agent-configs/:id/evals/trend","type":0,"val":"agent-configs","end":""},{"old":"/agent-configs/:id/evals/trend","type":1,"val":"id","end":""},{"old":"/agent-configs/:id/evals/trend","type":0,"val":"evals","end":""},{"old":"/agent-configs/:id/evals/trend","type":0,"val":"trend","end":""}],
     types: placeholder as Registry['agent_configs.evals.trend']['types'],
   },
+  'agent_configs.evals.tasks': {
+    methods: ["GET","HEAD"],
+    pattern: '/agent-configs/:id/evals/tasks',
+    tokens: [{"old":"/agent-configs/:id/evals/tasks","type":0,"val":"agent-configs","end":""},{"old":"/agent-configs/:id/evals/tasks","type":1,"val":"id","end":""},{"old":"/agent-configs/:id/evals/tasks","type":0,"val":"evals","end":""},{"old":"/agent-configs/:id/evals/tasks","type":0,"val":"tasks","end":""}],
+    types: placeholder as Registry['agent_configs.evals.tasks']['types'],
+  },
   'agent_configs.evals.show': {
     methods: ["GET","HEAD"],
     pattern: '/agent-configs/:id/evals/:runId',
