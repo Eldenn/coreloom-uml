@@ -47,6 +47,50 @@ export function pairTrials(trials: readonly EvalTrial[]): TrialPair[] {
   }))
 }
 
+export const TASK_DONE_ANSWERS = ['yes', 'no'] as const
+export const RULE_FOLLOWED_ANSWERS = ['yes', 'no', 'not_applicable'] as const
+
+/** The two answers on screen before they are sent: sent only once both are chosen. */
+export interface VerdictDraft {
+  taskDone: (typeof TASK_DONE_ANSWERS)[number] | null
+  ruleFollowed: (typeof RULE_FOLLOWED_ANSWERS)[number] | null
+}
+export const EMPTY_DRAFT: VerdictDraft = { taskDone: null, ruleFollowed: null }
+
+/**
+ * What the controls show of a stored verdict: its answers, or none for an unusable or missing one.
+ * Also what they go back to when a save fails, so the screen shows what the server holds.
+ */
+export const draftOf = (verdict: EvalTrial['ownerVerdict']): VerdictDraft =>
+  verdict === null || 'unusable' in verdict
+    ? EMPTY_DRAFT
+    : { taskDone: verdict.taskDone, ruleFollowed: verdict.ruleFollowed }
+
+export type VerdictStatus =
+  'saving' | 'failed' | 'partial' | 'unsaved' | 'waiting' | 'unusable' | 'saved'
+
+/** The status line under the controls: "saved" only when the screen shows the stored verdict. */
+export function verdictStatus({
+  draft,
+  stored,
+  pending,
+  failed,
+}: {
+  draft: VerdictDraft
+  stored: EvalTrial['ownerVerdict']
+  pending: boolean
+  failed: boolean
+}): VerdictStatus {
+  if (pending) return 'saving'
+  if (failed) return 'failed'
+  if ((draft.taskDone === null) !== (draft.ruleFollowed === null)) return 'partial'
+  const shown = draftOf(stored)
+  if (draft.taskDone !== shown.taskDone || draft.ruleFollowed !== shown.ruleFollowed)
+    return 'unsaved'
+  if (stored === null) return 'waiting'
+  return 'unusable' in stored ? 'unusable' : 'saved'
+}
+
 /** Every token a run or a trial counted, whatever its price class. */
 export const totalTokens = (tokens: EvalTokens): number =>
   tokens.input + tokens.cachedInput + tokens.cacheWrite + tokens.output

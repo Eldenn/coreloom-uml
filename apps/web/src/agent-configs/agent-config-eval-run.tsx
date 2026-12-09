@@ -20,16 +20,23 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import type { RulePack } from '@/lib/agent-configs'
 import {
+  draftOf,
+  EMPTY_DRAFT,
   type EvalRun,
   type EvalTrial,
   isRunActive,
   isSubscriptionKind,
   pairTrials,
+  RULE_FOLLOWED_ANSWERS,
   runDurationMs,
+  TASK_DONE_ANSWERS,
   totalTokens,
+  type VerdictDraft,
+  verdictStatus,
 } from '@/lib/convention-eval-results'
 import { type TrialVerdict, useEvalRun, useSetTrialVerdict } from '@/lib/convention-evals'
 import { useT } from '@/lib/locale'
+import { cn } from '@/lib/utils'
 
 const HEADING_CLASS =
   'm-0 text-[15px] font-semibold outline-none focus-visible:ring-[3px] focus-visible:ring-ring'
@@ -194,14 +201,6 @@ export function EvalRunView({
 
 /** Without the conventions, then with them. */
 const CONDITIONS = ['none', 'full'] as const
-const TASK_DONE_ANSWERS = ['yes', 'no'] as const
-const RULE_FOLLOWED_ANSWERS = ['yes', 'no', 'not_applicable'] as const
-
-interface VerdictDraft {
-  taskDone: (typeof TASK_DONE_ANSWERS)[number] | null
-  ruleFollowed: (typeof RULE_FOLLOWED_ANSWERS)[number] | null
-}
-const EMPTY_DRAFT: VerdictDraft = { taskDone: null, ruleFollowed: null }
 
 /** A toggle group's value as one of its answers; '' (nothing pressed) is null. */
 const answerOf = <T extends string>(answers: readonly T[], value: string): T | null =>
@@ -367,7 +366,8 @@ function TrialOpinionView({ trial }: { trial: EvalTrial }) {
   const { opinion } = trial
   const missing = () => {
     const failure = trial.opinionFailure
-    if (trial.output === null || failure === null) return t.opinion.nothingToRead
+    if (trial.output === null) return t.opinion.nothingToRead
+    if (failure === null) return t.opinion.none
     if (failure === 'aborted') return t.opinion.aborted
     if (failure === 'cap_reached') return t.reason.cap_reached
     const known = answerOf(
@@ -436,8 +436,7 @@ function VerdictControls({
   const t = useT().evals
   const stored = trial.ownerVerdict
   const unusable = stored !== null && 'unusable' in stored
-  const draftOf = (verdict: typeof stored): VerdictDraft =>
-    verdict === null || 'unusable' in verdict ? EMPTY_DRAFT : verdict
+  const firstAnswer = React.useRef<HTMLDivElement>(null)
   const [draft, setDraft] = React.useState(() => draftOf(stored))
   // A verdict stored anew (saved here or elsewhere) starts the controls again from it, without
   // remounting them, so the keyboard focus stays on the answer just chosen.
@@ -450,24 +449,27 @@ function VerdictControls({
   const save = useSetTrialVerdict(configId, runId)
   const disabled = disabledReason !== null
   const send = (verdict: TrialVerdict) => {
-    save.mutate({ trialId: trial.id, verdict })
+    // A save that fails puts the stored verdict back on screen, beside the failure.
+    save.mutate({ trialId: trial.id, verdict }, { onError: () => setDraft(draftOf(stored)) })
+  }
+  // Any new choice clears the failure of the one before.
+  const change = (next: VerdictDraft) => {
+    save.reset()
+    setDraft(next)
   }
   const choose = (next: VerdictDraft) => {
-    setDraft(next)
+    change(next)
     if (next.taskDone !== null && next.ruleFollowed !== null)
       send({ taskDone: next.taskDone, ruleFollowed: next.ruleFollowed })
   }
   const partial = (draft.taskDone === null) !== (draft.ruleFollowed === null)
-  let status = t.verdict.saved
-  if (partial) status = t.verdict.partial
-  else if (stored === null) status = t.verdict.waiting
-  else if (unusable) status = t.verdict.unusableSaved
+  const status = verdictStatus({ draft, stored, pending: save.isPending, failed: save.isError })
   const taskLabel = `trial-${String(trial.id)}-task`
   const ruleLabel = `trial-${String(trial.id)}-rule`
   return (
     <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
       <legend className="mb-1 text-[13px] font-semibold">{t.verdict.title}</legend>
-      <div className="flex flex-wrap items-center gap-2">
+      <div ref={firstAnswer} className="flex flex-wrap items-center gap-2">
         <span id={taskLabel} className="w-28 text-[13px]">
           {t.verdict.taskDone}
         </span>
@@ -518,7 +520,7 @@ function VerdictControls({
           aria-pressed={unusable}
           disabled={disabled}
           onClick={() => {
-            setDraft(EMPTY_DRAFT)
+            change(EMPTY_DRAFT)
             send({ unusable: true })
           }}
         >
@@ -530,22 +532,27 @@ function VerdictControls({
             size="sm"
             disabled={disabled}
             onClick={() => {
-              setDraft(EMPTY_DRAFT)
+              change(EMPTY_DRAFT)
               if (stored !== null) send(null)
+              // This button goes once nothing is left to clear: the first answer takes the focus.
+              firstAnswer.current?.querySelector('button')?.focus()
             }}
           >
             {t.verdict.clear}
           </Button>
         )}
       </div>
-      <p className="m-0 text-[12.5px] text-muted-foreground" aria-live="polite">
-        {disabledReason ?? status}
+      <p
+        className={cn(
+          'm-0 text-[12.5px]',
+          status === 'failed' && disabledReason === null
+            ? 'text-destructive'
+            : 'text-muted-foreground',
+        )}
+        aria-live="polite"
+      >
+        {disabledReason ?? t.verdict.status[status]}
       </p>
-      {save.isError && (
-        <p role="alert" className="m-0 text-[12.5px] text-destructive">
-          {t.verdict.saveFailed}
-        </p>
-      )}
     </fieldset>
   )
 }

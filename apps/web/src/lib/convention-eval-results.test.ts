@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 
 import {
   activeRunId,
+  draftOf,
   durationParts,
+  EMPTY_DRAFT,
   type EvalTrial,
   isRunActive,
   isSubscriptionKind,
@@ -10,6 +12,7 @@ import {
   pairTrials,
   runDurationMs,
   totalTokens,
+  verdictStatus,
 } from './convention-eval-results'
 
 const NO_TOKENS = { input: 0, cachedInput: 0, cacheWrite: 0, output: 0 }
@@ -87,6 +90,50 @@ describe('pairTrials', () => {
     expect(pairTrials([at('commit', 'none', 1)])).toEqual([
       expect.objectContaining({ taskId: 'commit', full: [] }),
     ])
+  })
+})
+
+describe('the verdict controls', () => {
+  const stored = { taskDone: 'yes', ruleFollowed: 'no' } as const
+  const idle = { pending: false, failed: false }
+
+  it('reads a stored verdict back as the draft, an unusable or missing one as empty', () => {
+    expect(draftOf(stored)).toEqual(stored)
+    expect(draftOf({ unusable: true })).toEqual(EMPTY_DRAFT)
+    expect(draftOf(null)).toEqual(EMPTY_DRAFT)
+  })
+
+  it('says saved only when what is on screen is the stored verdict', () => {
+    expect(verdictStatus({ draft: stored, stored, ...idle })).toBe('saved')
+    expect(verdictStatus({ draft: EMPTY_DRAFT, stored: { unusable: true }, ...idle })).toBe(
+      'unusable',
+    )
+    expect(verdictStatus({ draft: EMPTY_DRAFT, stored: null, ...idle })).toBe('waiting')
+    expect(verdictStatus({ draft: { taskDone: 'no', ruleFollowed: 'no' }, stored, ...idle })).toBe(
+      'unsaved',
+    )
+  })
+
+  it('says saving while a save runs, never saved', () => {
+    const draft = { taskDone: 'no', ruleFollowed: 'no' } as const
+    expect(verdictStatus({ draft, stored, pending: true, failed: false })).toBe('saving')
+  })
+
+  it('asks for the second answer while only one is chosen', () => {
+    const draft = { taskDone: 'yes', ruleFollowed: null } as const
+    expect(verdictStatus({ draft, stored: null, ...idle })).toBe('partial')
+  })
+
+  it('after "Unusable" fails over a stored verdict, shows that verdict again and the failure', () => {
+    const draft = draftOf(stored)
+    expect(draft).toEqual(stored)
+    expect(verdictStatus({ draft, stored, pending: false, failed: true })).toBe('failed')
+  })
+
+  it('after a changed answer fails, the stored answer is pressed again, so the change can be resent', () => {
+    const draft = draftOf(stored)
+    expect(draft.taskDone).toBe('yes')
+    expect(verdictStatus({ draft, stored, pending: false, failed: true })).toBe('failed')
   })
 })
 
