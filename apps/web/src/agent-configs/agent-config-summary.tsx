@@ -1,5 +1,6 @@
-// A configuration: where its files stand (impact), the rules, roles, tools and skills it holds, the
-// project notes and the coding tools, with "Generate" as the main action.
+// A configuration: where its files stand (impact) with "Generate" as the main action, then one
+// section at a time (`?section=`): the rules, roles, tools and skills it holds, its tests, and its
+// settings (the project notes, the coding tools, deleting it).
 import { FileTextIcon, SparklesIcon, Trash2Icon } from 'lucide-react'
 import * as React from 'react'
 import { z } from 'zod'
@@ -9,7 +10,7 @@ import { AgentConfigRoles } from '@/agent-configs/agent-config-roles'
 import { AgentConfigRules } from '@/agent-configs/agent-config-rules'
 import { AgentConfigSkills } from '@/agent-configs/agent-config-skills'
 import { AgentConfigTools } from '@/agent-configs/agent-config-tools'
-import { useTargetOptions } from '@/agent-configs/catalog'
+import { type AgentConfigSection, isNotFound, useTargetOptions } from '@/agent-configs/catalog'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   AlertDialog,
@@ -21,10 +22,13 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useAppForm } from '@/components/ui/form'
 import { toast } from '@/components/ui/sonner'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useIsMobile } from '@/hooks/use-mobile'
 import {
   type AgentConfig,
   type AgentImpact,
@@ -36,6 +40,7 @@ import {
   useUpdateAgentConfig,
 } from '@/lib/agent-configs'
 import { getErrorMessage } from '@/lib/client'
+import { useEvalRuns } from '@/lib/convention-evals'
 import { useFeature } from '@/lib/feature-flags'
 import { useT } from '@/lib/locale'
 
@@ -44,6 +49,8 @@ export function AgentConfigSummary({
   config,
   impact,
   packs,
+  section,
+  onSectionChange,
   run,
   onBrowse,
   onShowGeneration,
@@ -53,6 +60,9 @@ export function AgentConfigSummary({
   config: AgentConfig
   impact: AgentImpact
   packs: RulePack[]
+  /** The section shown: the tests for a test to show, else the rules. */
+  section?: AgentConfigSection
+  onSectionChange: (section: AgentConfigSection) => void
   /** A convention test to show at once. */
   run?: number
   /** Opens the catalog of ready-made rules, on one group when its slot is given. */
@@ -60,8 +70,28 @@ export function AgentConfigSummary({
   onShowGeneration: (id: number) => void
   onDeleted: () => void
 }) {
+  const t = useT()
   const roles = useFeature('agent-roles')
   const tools = useFeature('agent-tools')
+  const isMobile = useIsMobile()
+  // The server cannot run tests (no sandbox service): no section for them.
+  const runs = useEvalRuns(configId, 1)
+  const testable = !(runs.isError && isNotFound(runs.error))
+
+  const sections: { id: AgentConfigSection; label: string; count?: number }[] = [
+    {
+      id: 'rules',
+      label: t.agents.rulesTitle,
+      count: config.readyRules.length + config.rules.length,
+    },
+    ...(roles ? [{ id: 'roles' as const, label: t.roles.title, count: config.roles.length }] : []),
+    ...(tools ? [{ id: 'tools' as const, label: t.tools.title, count: config.tools.length }] : []),
+    { id: 'skills', label: t.agents.sections.skills, count: config.skills.length },
+    ...(testable ? [{ id: 'tests' as const, label: t.agents.sections.tests }] : []),
+    { id: 'settings', label: t.agents.sections.settings },
+  ]
+  const wanted = section ?? (run === undefined ? 'rules' : 'tests')
+  const active = sections.some(({ id }) => id === wanted) ? wanted : 'rules'
 
   return (
     <div className="flex flex-col gap-6">
@@ -71,16 +101,48 @@ export function AgentConfigSummary({
         impact={impact}
         onShowGeneration={onShowGeneration}
       />
-      <AgentConfigRules configId={configId} config={config} packs={packs} onBrowse={onBrowse} />
-      {roles && <AgentConfigRoles configId={configId} config={config} />}
-      {tools && <AgentConfigTools configId={configId} config={config} />}
-      <AgentConfigSkills configId={configId} config={config} />
-      <AgentConfigEvals configId={configId} packs={packs} run={run} />
-      <div className="grid items-start gap-6 lg:grid-cols-2">
-        <NotesCard configId={configId} config={config} />
-        <TargetsCard configId={configId} config={config} />
-      </div>
-      <DeleteConfig configId={configId} onDeleted={onDeleted} />
+      <Tabs
+        orientation={isMobile ? 'horizontal' : 'vertical'}
+        value={active}
+        onValueChange={(next) => {
+          onSectionChange(next as AgentConfigSection)
+        }}
+        className="md:gap-8"
+      >
+        <TabsList
+          aria-label={t.agents.sections.label}
+          className="max-md:max-w-full max-md:justify-start max-md:overflow-x-auto md:sticky md:top-20 md:w-52 md:shrink-0"
+        >
+          {sections.map(({ id, label, count }) => (
+            <TabsTrigger key={id} value={id}>
+              {label}
+              {count !== undefined && <Badge className="md:ml-auto">{count}</Badge>}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        <TabsContent value="rules" className="min-w-0">
+          <AgentConfigRules configId={configId} config={config} packs={packs} onBrowse={onBrowse} />
+        </TabsContent>
+        <TabsContent value="roles" className="min-w-0">
+          <AgentConfigRoles configId={configId} config={config} />
+        </TabsContent>
+        <TabsContent value="tools" className="min-w-0">
+          <AgentConfigTools configId={configId} config={config} />
+        </TabsContent>
+        <TabsContent value="skills" className="min-w-0">
+          <AgentConfigSkills configId={configId} config={config} />
+        </TabsContent>
+        <TabsContent value="tests" className="min-w-0">
+          <AgentConfigEvals configId={configId} packs={packs} run={run} />
+        </TabsContent>
+        <TabsContent value="settings" className="flex min-w-0 flex-col gap-6">
+          <div className="grid items-start gap-6 xl:grid-cols-2">
+            <NotesCard configId={configId} config={config} />
+            <TargetsCard configId={configId} config={config} />
+          </div>
+          <DeleteConfig configId={configId} onDeleted={onDeleted} />
+        </TabsContent>
+      </Tabs>
     </div>
   )
 }

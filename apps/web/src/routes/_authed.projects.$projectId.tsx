@@ -9,6 +9,7 @@ import { z } from 'zod'
 
 import { AgentConfigSetup } from '@/agent-configs/agent-config-setup'
 import { AgentConfigTab, type AgentConfigView } from '@/agent-configs/agent-config-tab'
+import { AGENT_CONFIG_SECTIONS } from '@/agent-configs/catalog'
 import { ArchitectureList, CreateArchitectureDialog } from '@/architectures/architecture-list'
 import { CodeTab } from '@/code-maps/code-tab'
 import { ConformanceBadge } from '@/code-maps/conformance-badge'
@@ -36,7 +37,7 @@ export const Route = createFileRoute('/_authed/projects/$projectId')({
   },
   // `?new=true` opens the "New architecture" dialog; `?tab=agents` shows the agent conventions,
   // with `step=rules` for the catalog of ready-made rules (and `pack=<id>`, `group=<slot>`) and
-  // `generation=<id>` for generated files;
+  // `generation=<id>` for generated files and `section=<id>` for a section of the summary;
   // `?tab=code` shows the code maps, with `view`, `map=<id>`, `diagram=<id>` and `review=<id>`;
   // `?tab=design` shows the requirements and decisions.
   validateSearch: z.object({
@@ -46,6 +47,7 @@ export const Route = createFileRoute('/_authed/projects/$projectId')({
     pack: z.string().optional().catch(undefined),
     group: z.string().optional().catch(undefined),
     generation: z.coerce.number().int().positive().optional().catch(undefined),
+    section: z.enum(AGENT_CONFIG_SECTIONS).optional().catch(undefined),
     view: z.enum(CODE_VIEWS).optional().catch(undefined),
     map: z.coerce.number().int().positive().optional().catch(undefined),
     diagram: z.coerce.number().int().positive().optional().catch(undefined),
@@ -89,6 +91,7 @@ function ProjectView({ project }: { project: Project }) {
     pack,
     group,
     generation,
+    section,
     view,
     map,
     diagram,
@@ -189,7 +192,7 @@ function ProjectView({ project }: { project: Project }) {
         <TabsContent value="agents">
           <ProjectAgentConfig
             project={project}
-            view={{ step, pack, group, generation }}
+            view={{ step, pack, group, generation, section }}
             onViewChange={setAgentView}
           />
         </TabsContent>

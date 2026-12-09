@@ -1,19 +1,11 @@
 // Rules: everything AGENTS.md says. The ready-made rules the configuration holds, section by
 // section (removed or given their text here, chosen in the catalog), then the owner's own rules:
 // lines written by hand or accepted from a model's proposals, ordered, edited and deleted one by one.
-import {
-  BookOpenCheckIcon,
-  ChevronRightIcon,
-  PencilIcon,
-  PlusIcon,
-  Trash2Icon,
-  XIcon,
-} from 'lucide-react'
+import { BookOpenCheckIcon, ChevronRightIcon, PencilIcon, Trash2Icon, XIcon } from 'lucide-react'
 import * as React from 'react'
 import { z } from 'zod'
 
-import { AgentFileImport } from '@/agent-configs/agent-config-import'
-import { RuleProposals } from '@/agent-configs/agent-config-proposals'
+import { AddRuleMenu } from '@/agent-configs/add-rule-menu'
 import { AppliedBadge, RuleText } from '@/agent-configs/rule-text'
 import { Button } from '@/components/ui/button'
 import {
@@ -119,11 +111,12 @@ export function AgentConfigRules({
           >
             <BookOpenCheckIcon /> {t.agents.ready.browse}
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={full}
-            onClick={() => {
+          <AddRuleMenu
+            configId={configId}
+            config={config}
+            packs={packs}
+            full={full}
+            onWrite={() => {
               setDraft({
                 // `Project` holds the project's context; a new rule rarely belongs there.
                 section:
@@ -133,11 +126,7 @@ export function AgentConfigRules({
                 text: '',
               })
             }}
-          >
-            <PlusIcon /> {t.agents.addRule}
-          </Button>
-          <RuleProposals configId={configId} config={config} />
-          <AgentFileImport configId={configId} config={config} packs={packs} />
+          />
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-8">

@@ -42,14 +42,18 @@ export function AgentFileImport({
   configId,
   config,
   packs,
+  open,
+  onOpenChange,
 }: {
   configId: number
   config: AgentConfig
   packs: RulePack[]
+  /** Opened from the rules' "Add" menu. */
+  open: boolean
+  onOpenChange: (open: boolean) => void
 }) {
   const t = useT()
   const provider = useStoredProvider()
-  const [open, setOpen] = React.useState(false)
   const [content, setContent] = React.useState('')
   const webResearch = useFeature('web-research')
   const [mode, setMode] = React.useState<Mode>('file')
@@ -119,16 +123,7 @@ export function AgentFileImport({
 
   return (
     <>
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() => {
-          setOpen(true)
-        }}
-      >
-        <FileInputIcon /> {t.llm.importFile}
-      </Button>
-      <Sheet open={open} onOpenChange={setOpen}>
+      <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent className="w-full sm:max-w-lg">
           <SheetHeader>
             <SheetTitle>{t.llm.importTitle}</SheetTitle>

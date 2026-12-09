@@ -3,7 +3,21 @@
 import * as React from 'react'
 
 import { type Localized, TARGETS } from '@/lib/agent-configs'
+import { TuyauError } from '@/lib/client'
 import { useLocale, useT } from '@/lib/locale'
+
+/** The sections of a configuration's page, one shown at a time (`?section=`). */
+export const AGENT_CONFIG_SECTIONS = [
+  'rules',
+  'roles',
+  'tools',
+  'skills',
+  'tests',
+  'settings',
+] as const
+export type AgentConfigSection = (typeof AGENT_CONFIG_SECTIONS)[number]
+
+export const isNotFound = (error: unknown) => error instanceof TuyauError && error.status === 404
 
 /** The catalog's text in the app's language. */
 export function useLocalized() {

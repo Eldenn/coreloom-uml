@@ -474,6 +474,13 @@ export const en = {
     rulesTitle: 'Rules',
     rulesHint:
       'What AGENTS.md says: ready-made rules from the catalog, and the rules you write yourself.',
+    add: 'Add',
+    sections: {
+      label: 'Sections of the conventions',
+      skills: 'Skills',
+      tests: 'Tests',
+      settings: 'Settings',
+    },
     addRule: 'Write a rule',
     editRule: 'Edit the rule',
     ruleSection: 'Section',
@@ -3070,6 +3077,13 @@ export const fr: Messages = {
     rulesTitle: 'Règles',
     rulesHint:
       'Ce que dit AGENTS.md : des règles prêtes à l’emploi du catalogue, et les règles que vous écrivez vous-même.',
+    add: 'Ajouter',
+    sections: {
+      label: 'Sections des conventions',
+      skills: 'Skills',
+      tests: 'Tests',
+      settings: 'Réglages',
+    },
     addRule: 'Écrire une règle',
     editRule: 'Modifier la règle',
     ruleSection: 'Section',
