@@ -120,8 +120,8 @@ export type SkippedTaskReason = (typeof SkippedTaskReason)[keyof typeof SkippedT
 export type SkippedTask = { taskId: number; slug: string; reason: SkippedTaskReason }
 
 export const CONVENTION_EVAL_LIMITS = {
-  /** Trials of each task and condition (k). */
-  attempts: 3,
+  /** Trials of each task and condition (k): one, the owner judges each. */
+  attempts: 1,
   /** Trials at once (one for `SERIAL_KINDS`). */
   concurrency: 3,
   /**

@@ -321,8 +321,8 @@ test.group('Assistant actions - convention tests', (group) => {
         [stored[0]?.id],
       )
       // One hand-written task (Conventional Commits) and the assistant's, each under two
-      // conditions, three attempts each.
-      assert.equal(run.trialCount, 2 * 2 * 3)
+      // conditions, one attempt each.
+      assert.equal(run.trialCount, 2 * 2 * 1)
       assert.equal(run.providerKind, PROVIDER.kind)
       assert.deepEqual(sent, [{ runId: run.id, provider: PROVIDER }])
     } finally {
@@ -420,8 +420,8 @@ test.group('Assistant actions - convention tests', (group) => {
 
     assert.lengthOf(proposals, 1)
     const shown = proposals[0]?.input.shown as { trials: number; capUsd: number }
-    // The hand-written task and the kept one: two conditions, three attempts each.
-    assert.equal(shown.trials, 2 * 2 * 3)
+    // The hand-written task and the kept one: two conditions, one attempt each.
+    assert.equal(shown.trials, 2 * 2 * 1)
     assert.equal(shown.capUsd, await evalCapUsd())
     assert.equal(JSON.parse(proposals[0]?.before ?? '{}').capUsd, shown.capUsd)
   })
@@ -818,8 +818,8 @@ test.group('Assistant actions - convention tests', (group) => {
       kept: { id: number; slug: string; proof: TaskProof | null }[]
       ownRules: Record<string, string>
     }
-    // The hand-written task, the new one and the kept one: two conditions, three attempts each.
-    assert.equal(shown.trials, 3 * 2 * 3)
+    // The hand-written task, the new one and the kept one: two conditions, one attempt each.
+    assert.equal(shown.trials, 3 * 2 * 1)
     assert.isAbove(shown.capUsd, 0)
     assert.deepEqual(shown.proofs, { 'verb-names': PROOF })
     assert.deepEqual(

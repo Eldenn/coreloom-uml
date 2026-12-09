@@ -129,6 +129,17 @@ describe('generatedTaskSchema', () => {
   })
 })
 
+describe('the sentences for the owner', () => {
+  it('parses a task with or without followed and broken, refuses one over 300', () => {
+    expect(accepts({ ...minimal, followed: 'A docs: subject.', broken: 'No prefix.' })).toBe(true)
+    expect(accepts(minimal)).toBe(true)
+    const long = 'x'.repeat(GENERATED_TASK_LIMITS.sentenceLength + 1)
+    expect(accepts({ ...minimal, followed: long })).toBe(false)
+    expect(accepts({ ...minimal, broken: long })).toBe(false)
+    expect(accepts({ ...minimal, followed: '' })).toBe(false)
+  })
+})
+
 describe('taskFingerprint', () => {
   const task = generatedTaskSchema.parse(minimal)
 

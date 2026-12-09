@@ -114,7 +114,8 @@ test.group('Convention tests - the pilot command', (group) => {
       revision: 1,
     })
     await assert.rejects(() => run('mistral', theirs.id), PilotRefusal)
-    await assert.rejects(() => run('anthropic'), /blocked until #153/)
+    // A saved key runs on the harness too: without one, the plan refuses.
+    await assert.rejects(() => run('anthropic'), /the plan refuses: no_credential/)
     assert.lengthOf(await ConventionEvalRun.query().where('userId', admin.id), 0)
   })
 

@@ -10,7 +10,6 @@ import { type ProviderSettings, requiresApiKey } from '@coreloom-uml/llm'
 import type AgentConfig from '#app/agent-configs/models/agent-config'
 import { heldReadyRules } from '#app/agent-configs/serializers/agent-config-serializer'
 import {
-  CLI_AGENTS,
   CONVENTION_EVAL_LIMITS,
   EVAL_AGENT_LABELS,
   EvalAgent,
@@ -32,12 +31,11 @@ export const EVAL_CONDITIONS = [Condition.None, Condition.Full] as const
 export type EvalRoute = { path: EvalPath; agent: EvalAgent; providerHost: string | null }
 
 /**
- * Which path serves a kind: a saved Anthropic or OpenAI key drives that provider's coding agent
- * CLI (path I); every other kind, subscriptions included, goes through our harness (path II).
+ * Which path serves a kind: every kind, a saved Anthropic or OpenAI key included, goes through
+ * our harness (path II), which calls the model from the worker so no key enters a sandbox.
+ * Path I (`CLI_AGENTS`) stays, unused.
  */
-export function routeOf(kind: ProviderKind): EvalRoute {
-  const cli = CLI_AGENTS[kind]
-  if (cli) return { path: EvalPath.Cli, agent: cli.agent, providerHost: cli.providerHost }
+export function routeOf(_kind: ProviderKind): EvalRoute {
   return { path: EvalPath.Harness, agent: EvalAgent.Harness, providerHost: null }
 }
 

@@ -3,9 +3,6 @@
  * `convention-eval-sweep.spec.ts` do not prove. Two of them (the sweep's failed kill and its
  * queued-then-started run) failed on ed23be1 on purpose, each proving a finding of the review.
  */
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import app from '@adonisjs/core/services/app'
 import redis from '@adonisjs/redis/services/main'
@@ -15,6 +12,7 @@ import { test } from '@japa/runner'
 import { DateTime } from 'luxon'
 import AgentConfig from '#app/agent-configs/models/agent-config'
 import {
+  CONVENTION_EVAL_CAP_USD,
   CONVENTION_EVAL_LIMITS,
   EvalFailureReason,
   EvalRunStatus,
@@ -22,7 +20,7 @@ import {
 import ConventionEvalRun from '#app/convention-evals/models/convention-eval-run'
 import { acquireEvalLock, evalLockKey, lockSeconds } from '#app/convention-evals/services/eval-lock'
 import EvalSandboxes from '#app/convention-evals/services/eval-sandbox'
-import HarborRunner, { type HarborRunInput } from '#app/convention-evals/services/harbor-runner'
+import { evalCapUsd, saveEvalCapUsd } from '#app/convention-evals/services/eval-settings'
 import PruneConventionEvalSandboxesJob from '#app/jobs/prune-convention-eval-sandboxes_job'
 import type { RunConventionEvalJobData } from '#app/jobs/run-convention-eval_job'
 import LanguageModels from '#app/llm/services/language-models'
@@ -34,7 +32,6 @@ import llmConfig from '#config/llm'
 import {
   ANTHROPIC_KEY,
   allowCliPath,
-  anthropic,
   CANARY,
   claude,
   freeLock,
@@ -47,19 +44,12 @@ import {
   runJob,
   start,
   turnOn,
-  useHarbor,
   useModel,
   withDeadline,
 } from '#tests/helpers/convention-evals'
 import { FakeEvalSandboxes } from '#tests/helpers/fake-eval-sandbox'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
 import { dumpDatabase } from '#tests/helpers/leaks'
-
-/** The limits a test shortens for its length (`as const` is not frozen at runtime). */
-const limits = CONVENTION_EVAL_LIMITS as unknown as {
-  harborPollMs: number
-}
-const tmp = mkdtempSync(join(realpathSync(tmpdir()), 'coreloom-uml-evals-gaps-'))
 
 const usage = (input: number) => ({
   inputTokens: { total: input, noCache: input, cacheRead: 0, cacheWrite: 0 },
@@ -109,36 +99,6 @@ function tokenModel(tokens: number) {
       warnings: [],
     }),
   })
-}
-
-/** Harbor results with no state to grade (an agent error), each spending `input` tokens. */
-const spending =
-  (input: number, error: string | null = 'AgentTimeoutError', text = '') =>
-  (run: HarborRunInput) =>
-    run.trials.flatMap((trial) =>
-      Array.from({ length: run.attempts }, (_, index) => ({
-        taskId: trial.task.id,
-        condition: trial.condition,
-        attempt: index + 1,
-        state: null,
-        stateProblem: null,
-        outputs: [{ path: 'agent/claude-code.txt', text }],
-        outputsCut: false,
-        usage: { input, cachedInput: 0, cacheWrite: 0, output: 0 },
-        error,
-        durationMs: 1000,
-      })),
-    )
-
-/** Sets a limit for the length of `body`, then puts it back. */
-async function withLimit(key: 'harborPollMs', value: number, body: () => Promise<void>) {
-  const before = limits[key]
-  limits[key] = value
-  try {
-    await body()
-  } finally {
-    limits[key] = before
-  }
 }
 
 // ---- the routes --------------------------------------------------------------------------------
@@ -243,12 +203,14 @@ test.group('Convention tests (gaps) - routes', (group) => {
       noKey.response.assertStatus(422)
       assert.equal(noKey.response.body().refusal, 'no_credential')
 
-      // 18 Claude Code trials of the dearest model: even the lower estimate passes $5.
+      // 6 trials of the dearest model: the lower estimate ($4.50) passes the lowest cap ($1).
       await saveApiKey(user, 'anthropic', { apiKey: ANTHROPIC_KEY, baseUrl: null })
+      const capBefore = await evalCapUsd()
+      await saveEvalCapUsd(CONVENTION_EVAL_CAP_USD.min)
       const dear = await start(client, user, configId, {
         kind: 'anthropic',
         model: 'claude-fable-5-1',
-      })
+      }).finally(() => saveEvalCapUsd(capBefore))
       dear.response.assertStatus(422)
       assert.equal(dear.response.body().refusal, 'over_cap')
 
@@ -325,32 +287,6 @@ test.group('Convention tests (gaps) - the job', (group) => {
   group.each.setup(() => allowCliPath())
   group.each.teardown(() => {
     app.container.restore(LanguageModels)
-    app.container.restore(HarborRunner)
-  })
-  group.teardown(() => rmSync(tmp, { recursive: true, force: true }))
-
-  test('path I: Harbor leaving no result fails the run runner_failed, kills the run’s sandboxes, frees the lock', async ({
-    client,
-    assert,
-  }) => {
-    const sandboxes = new FakeEvalSandboxes().install()
-    try {
-      const user = await makeUser()
-      await turnOn(user)
-      await saveApiKey(user, 'anthropic', { apiKey: ANTHROPIC_KEY, baseUrl: null })
-      const configId = await makeConfig(client, user, 'commits')
-      useHarbor(() => [], { exit: 'now' })
-      const { sent } = await start(client, user, configId, anthropic)
-      const { run, trials } = await runJob(sent[0] as RunConventionEvalJobData)
-      assert.equal(run.status, EvalRunStatus.Failed)
-      assert.equal(run.failureReason, EvalFailureReason.RunnerFailed)
-      assert.isNotNull(run.endedAt)
-      assert.lengthOf(trials, 0)
-      assert.isTrue(sandboxes.listQueries.some((query) => query['coreloom.run'] === String(run.id)))
-      assert.isTrue(await lockIsFree(user.id))
-    } finally {
-      sandboxes.restore()
-    }
   })
 
   test('path II: no sandbox to be had stores every trial sandbox_unavailable and frees the lock', async ({
@@ -365,7 +301,7 @@ test.group('Convention tests (gaps) - the job', (group) => {
       useModel(tokenModel(10))
       const { sent } = await start(client, user, configId)
       const { run, trials } = await runJob(sent[0] as RunConventionEvalJobData)
-      assert.lengthOf(trials, 6)
+      assert.lengthOf(trials, 2)
       assert.isTrue(
         trials.every((trial) => trial.errorReason === EvalFailureReason.SandboxUnavailable),
       )
@@ -444,7 +380,7 @@ test.group('Convention tests (gaps) - the job', (group) => {
       const done = await runJob(first.sent[0] as RunConventionEvalJobData)
       assert.equal(done.run.status, EvalRunStatus.Done)
       assert.equal(done.run.path, 'harness')
-      assert.lengthOf(done.trials, 6)
+      assert.lengthOf(done.trials, 2)
       assert.equal(serial.seen.max, 1)
       // An equivalent cost, priced as the Anthropic key of the same model would be.
       assert.isAbove(done.run.costUsd ?? 0, 0)
@@ -476,62 +412,13 @@ test.group('Convention tests (gaps) - the job', (group) => {
         const { run, trials } = await runJob(sent[0] as RunConventionEvalJobData)
         assert.equal(run.status, EvalRunStatus.Cancelled)
         assert.equal(run.failureReason, EvalFailureReason.TimeLimit)
-        // The three under way were stopped and stored; the fifteen others never started.
+        // The three under way were stopped and stored; the others never started.
         assert.isAtMost(trials.length, CONVENTION_EVAL_LIMITS.concurrency)
         assert.isTrue(trials.every((trial) => trial.errorReason === EvalFailureReason.TimeLimit))
         assert.isAtMost(sandboxes.created.length, CONVENTION_EVAL_LIMITS.concurrency)
         assert.equal(sandboxes.killed.length, sandboxes.created.length)
       })
       assert.isTrue(await lockIsFree(user.id))
-    } finally {
-      sandboxes.restore()
-    }
-  })
-
-  test('path I: the hard limit kills Harbor’s process group and cancels the run time_limit', async ({
-    client,
-    assert,
-  }) => {
-    const sandboxes = new FakeEvalSandboxes().install()
-    try {
-      const user = await makeUser()
-      await turnOn(user)
-      await saveApiKey(user, 'anthropic', { apiKey: ANTHROPIC_KEY, baseUrl: null })
-      const configId = await makeConfig(client, user, 'commits')
-      const harbor = useHarbor(() => [], { exit: 'onKill' })
-      const { sent } = await start(client, user, configId, anthropic)
-      await withDeadline(300, async () => {
-        const { run } = await runJob(sent[0] as RunConventionEvalJobData)
-        assert.equal(run.status, EvalRunStatus.Cancelled)
-        assert.equal(run.failureReason, EvalFailureReason.TimeLimit)
-      })
-      assert.include(harbor.signals, 'SIGTERM')
-      assert.isTrue(await lockIsFree(user.id))
-    } finally {
-      sandboxes.restore()
-    }
-  })
-
-  test('path I: past the cap while Harbor runs, its process is killed and the run cancelled cap_reached', async ({
-    client,
-    assert,
-  }) => {
-    const sandboxes = new FakeEvalSandboxes().install()
-    try {
-      const user = await makeUser()
-      await turnOn(user)
-      await saveApiKey(user, 'anthropic', { apiKey: ANTHROPIC_KEY, baseUrl: null })
-      const configId = await makeConfig(client, user, 'commits')
-      // Each trial Harbor reports spent 1M uncached input tokens: $2 at Sonnet's price.
-      const harbor = useHarbor(spending(1_000_000), { exit: 'onKill' })
-      const { sent } = await start(client, user, configId, anthropic)
-      await withLimit('harborPollMs', 20, async () => {
-        const { run } = await runJob(sent[0] as RunConventionEvalJobData)
-        assert.equal(run.status, EvalRunStatus.Cancelled)
-        assert.equal(run.failureReason, EvalFailureReason.CapReached)
-        assert.isAbove(run.costUsd ?? 0, 5)
-      })
-      assert.include(harbor.signals, 'SIGTERM')
     } finally {
       sandboxes.restore()
     }
@@ -549,7 +436,7 @@ test.group('Convention tests (gaps) - the job', (group) => {
       const user = await makeUser()
       await turnOn(user)
       const configId = await makeConfig(client, user, 'both')
-      useModel(tokenModel(1_000_000))
+      useModel(tokenModel(2_000_000))
       await saveApiKey(user, 'ollama', { apiKey: '', baseUrl: OLLAMA })
       const { response, sent } = await start(client, user, configId, {
         kind: 'ollama',
@@ -560,8 +447,8 @@ test.group('Convention tests (gaps) - the job', (group) => {
       assert.equal(run.status, EvalRunStatus.Cancelled)
       assert.equal(run.failureReason, EvalFailureReason.CapReached)
       assert.isNull(run.costUsd)
-      assert.isBelow(trials.length, 18)
-      assert.isAtMost(run.inputTokens, CONVENTION_EVAL_LIMITS.maxTokens + 3 * 1_000_010)
+      assert.isBelow(trials.length, 6)
+      assert.isAtMost(run.inputTokens, CONVENTION_EVAL_LIMITS.maxTokens + 3 * 2_000_010)
     } finally {
       llmConfig.allowedOrigins.splice(0, Infinity, ...allowed)
       sandboxes.restore()
@@ -592,26 +479,6 @@ test.group('Convention tests (gaps) - the job', (group) => {
     }
   })
 
-  test('path I: the key in Harbor’s error text makes the run leaked', async ({
-    client,
-    assert,
-  }) => {
-    const sandboxes = new FakeEvalSandboxes().install()
-    try {
-      const user = await makeUser()
-      await turnOn(user)
-      await saveApiKey(user, 'anthropic', { apiKey: ANTHROPIC_KEY, baseUrl: null })
-      const configId = await makeConfig(client, user, 'commits')
-      useHarbor(spending(10, `AuthError ${ANTHROPIC_KEY}`), { exit: 'now' })
-      const { sent } = await start(client, user, configId, anthropic)
-      const { run } = await runJob(sent[0] as RunConventionEvalJobData)
-      assert.equal(run.status, EvalRunStatus.Leaked)
-      assert.notInclude(await dumpDatabase(), ANTHROPIC_KEY.slice(20))
-    } finally {
-      sandboxes.restore()
-    }
-  })
-
   test('the stored result says which path ran, through the show route', async ({
     client,
     assert,
@@ -631,7 +498,7 @@ test.group('Convention tests (gaps) - the job', (group) => {
       shown.assertStatus(200)
       assert.equal(shown.body().run.path, 'harness')
       assert.equal(shown.body().run.label, 'your model + your conventions')
-      assert.lengthOf(shown.body().trials, 6)
+      assert.lengthOf(shown.body().trials, 2)
     } finally {
       sandboxes.restore()
     }

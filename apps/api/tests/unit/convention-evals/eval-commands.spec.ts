@@ -33,23 +33,13 @@ function bash(command: string, envs: Record<string, string>) {
 }
 
 test.group('Convention tests - paths and prices', () => {
-  test('a saved Anthropic or OpenAI key drives its CLI; every other kind, the harness', ({
-    assert,
-  }) => {
-    assert.deepEqual(routeOf(ProviderKind.Anthropic), {
-      path: EvalPath.Cli,
-      agent: EvalAgent.ClaudeCode,
-      providerHost: 'api.anthropic.com',
-    })
-    assert.equal(routeOf(ProviderKind.OpenAI).agent, EvalAgent.Codex)
-    for (const kind of [
-      ProviderKind.ClaudeCode,
-      ProviderKind.OpenAICodex,
-      ProviderKind.Mistral,
-      ProviderKind.Ollama,
-      ProviderKind.OpenAICompatible,
-    ]) {
-      assert.equal(routeOf(kind).path, EvalPath.Harness, kind)
+  test('every kind runs on the harness, a saved Anthropic or OpenAI key included', ({ assert }) => {
+    for (const kind of Object.values(ProviderKind)) {
+      assert.deepEqual(
+        routeOf(kind),
+        { path: EvalPath.Harness, agent: EvalAgent.Harness, providerHost: null },
+        kind,
+      )
     }
   })
 

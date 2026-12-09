@@ -24,6 +24,7 @@ export const GENERATED_TASK_LIMITS = {
   fileBytes: 20_000,
   taskBytes: 100_000,
   scriptLength: 4_000,
+  sentenceLength: 300,
   perConfig: 30,
   perPlan: 8,
 } as const
@@ -108,6 +109,7 @@ function pathProblem(path: string): string | null {
 }
 
 const script = z.string().min(1).max(GENERATED_TASK_LIMITS.scriptLength)
+const sentence = z.string().min(1).max(GENERATED_TASK_LIMITS.sentenceLength).optional()
 
 export const generatedTaskSchema = z
   .object({
@@ -145,6 +147,10 @@ export const generatedTaskSchema = z
     compliance: script,
     reference: script,
     violation: script,
+    /** What following the rule looks like in this task, for the owner judging a trial. */
+    followed: sentence,
+    /** What breaking it looks like. */
+    broken: sentence,
   })
   .check((ctx) => {
     if (bytes(JSON.stringify(ctx.value)) > GENERATED_TASK_LIMITS.taskBytes) {

@@ -144,9 +144,9 @@ test.group('Convention tests - the assistant tasks', (group) => {
       const { run, trials } = await runJob(sent[0] as RunConventionEvalJobData)
 
       assert.equal(run.status, EvalRunStatus.Done)
-      assert.lengthOf(trials, 12)
+      assert.lengthOf(trials, 4)
       const mine = trials.filter((trial) => trial.generatedTaskId === row.id)
-      assert.lengthOf(mine, 6)
+      assert.lengthOf(mine, 2)
       assert.isTrue(mine.every((trial) => trial.ruleSlot === 'own'))
       assert.isTrue(mine.every((trial) => trial.ruleId === String(rule.id)))
       assert.isTrue(mine.every((trial) => trial.taskId === 'verb-names'))
@@ -154,37 +154,37 @@ test.group('Convention tests - the assistant tasks', (group) => {
       assert.isTrue(mine.every((trial) => trial.complianceVerdict === 'fail'))
       assert.isTrue(mine.every((trial) => trial.complianceReason === 'half is not a verb'))
       const fixed = trials.filter((trial) => trial.generatedTaskId === null)
-      assert.lengthOf(fixed, 6)
+      assert.lengthOf(fixed, 2)
       assert.isTrue(fixed.every((trial) => trial.ruleSlot === 'git.commit-messages'))
 
       // One sandbox per trial; the generated ones built from their files, the graders uploaded
       // and run as root.
-      assert.lengthOf(sandboxes.created, 12)
-      assert.lengthOf(sandboxes.killed, 12)
+      assert.lengthOf(sandboxes.created, 4)
+      assert.lengthOf(sandboxes.killed, 4)
       const setups = sandboxes.runs.filter((item) => item.command === SETUP_FILES)
-      assert.lengthOf(setups, 6)
+      assert.lengthOf(setups, 2)
       // Conventional Commits renders a Git hook: `full` turns the hooks on, `none` has none.
       assert.lengthOf(
         setups.filter((item) => item.envs.HOOKS === '1'),
-        3,
+        1,
       )
       const grades = sandboxes.runs.filter((item) => item.command === GRADE_SCRIPTS)
-      assert.lengthOf(grades, 6)
+      assert.lengthOf(grades, 2)
       assert.isTrue(grades.every((item) => item.user === 'root' && item.envs.BASE_COMMIT === BASE))
       const scripts = sandboxes.uploads.filter(
         (upload) => upload.path === EVAL_SANDBOX_PATHS.scriptArchive,
       )
-      assert.lengthOf(scripts, 6)
+      assert.lengthOf(scripts, 2)
       assert.isTrue(scripts.every((upload) => upload.user === 'root'))
       // `full` gets the configuration's files with the task's; `none` the task's alone.
       const archives = sandboxes.uploads
         .filter((upload) => upload.path === EVAL_SANDBOX_PATHS.filesArchive)
         .map((upload) => archiveNames(upload.data))
-      assert.lengthOf(archives, 6)
+      assert.lengthOf(archives, 2)
       assert.isTrue(archives.every((names) => names.includes('src/math.js')))
       assert.lengthOf(
         archives.filter((names) => names.includes('AGENTS.md')),
-        3,
+        1,
       )
     } finally {
       sandboxes.restore()
@@ -236,14 +236,14 @@ test.group('Convention tests - the assistant tasks', (group) => {
       useModel(DONE())
       const { response, sent } = await startWith(client, user, configId, [row.id])
       response.assertStatus(202)
-      assert.equal((await ConventionEvalRun.findOrFail(response.body().runId)).trialCount, 12)
+      assert.equal((await ConventionEvalRun.findOrFail(response.body().runId)).trialCount, 4)
       await rule.delete()
 
       const { run, trials } = await runJob(sent[0] as RunConventionEvalJobData)
 
       // The hand-written task alone: both conditions, every attempt.
-      assert.equal(run.trialCount, 6)
-      assert.lengthOf(trials, 6)
+      assert.equal(run.trialCount, 2)
+      assert.lengthOf(trials, 2)
     } finally {
       sandboxes.restore()
     }
@@ -271,7 +271,7 @@ test.group('Convention tests - the assistant tasks', (group) => {
       [row.id],
     )
     // The fixed task and the generated one, both conditions, every attempt.
-    assert.equal(run.trialCount, 12)
+    assert.equal(run.trialCount, 4)
     assert.lengthOf(sent, 1)
     await freeLock(user.id)
   })
@@ -309,7 +309,7 @@ test.group('Convention tests - the assistant tasks', (group) => {
     withTasks.assertStatus(200)
     assert.isNull(withTasks.body().refusal)
     // The generated task alone, both conditions, every attempt.
-    assert.equal(withTasks.body().trials, 6)
+    assert.equal(withTasks.body().trials, 2)
     assert.isNotNull(withTasks.body().estimate)
 
     ;(await plan([row.id + 1000])).assertStatus(422)
