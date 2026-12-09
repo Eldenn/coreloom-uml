@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { RulePack } from '@/lib/agent-configs'
+import { OWN_RULE_SLOT } from '@/lib/assistant-actions'
 import type { useEvalTrend } from '@/lib/convention-evals'
 import { trendRows, trendRules, type TrendView } from '@/lib/convention-trend'
 import { useT } from '@/lib/locale'
@@ -67,7 +68,7 @@ export function EvalTrend({
 
   const rules = trendRules(points)
   const ruleName = (item: { slot: string; rule: string }) =>
-    item.slot === 'own' ? t.trend.ownRule(ownRuleTexts.get(item.rule) ?? null) : title(item)
+    item.slot === OWN_RULE_SLOT ? t.trend.ownRule(ownRuleTexts.get(item.rule) ?? null) : title(item)
   const rows = trendRows(points, view, rule === ALL_RULES ? null : rule)
   const dateOf = new Map(rows.map((row) => [row.runId, format.dateTime(row.date)]))
   const value = (v: number) => (view === 'cost' ? format.usd(v) : format.rate(v))

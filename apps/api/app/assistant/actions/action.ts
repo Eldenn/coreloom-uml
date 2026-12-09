@@ -65,11 +65,6 @@ export type ActionContext = {
    * repository tools and by `search_web` (its query) only.
    */
   show?: (more: Pick<ToolActivity, 'detail' | 'output' | 'exitCode'>) => void
-  /**
-   * The loop's signal for the call that runs (set by `actionTools` for each call), aborted when
-   * the loop ends: work that outlasts a call stops with it.
-   */
-  signal?: AbortSignal
   read(file: AssistantFile): Promise<string>
   /** The conversation's repository sandbox, opened by the first repository tool called. */
   repository: RepositorySession

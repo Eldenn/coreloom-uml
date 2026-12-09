@@ -23,6 +23,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/components/ui/sonner'
 import type { RulePack } from '@/lib/agent-configs'
 import { useCreateConversation } from '@/lib/assistant'
+import { OWN_RULE_SLOT } from '@/lib/assistant-actions'
 import { useAssistant, useContextItem } from '@/lib/assistant-context'
 import { addItem, sameItem } from '@/lib/assistant-subject'
 import { getErrorMessage } from '@/lib/client'
@@ -100,7 +101,9 @@ function EvalsSection({
     () =>
       new Map(
         (tasks.data?.data ?? []).flatMap(({ rule }) =>
-          rule.slot === 'own' && rule.text !== null ? [[rule.rule, rule.text] as const] : [],
+          rule.slot === OWN_RULE_SLOT && rule.text !== null
+            ? [[rule.rule, rule.text] as const]
+            : [],
         ),
       ),
     [tasks.data],

@@ -571,6 +571,9 @@ const planSchema = z.object({
     .catch(null),
 })
 
+/** The slot a trial names an owner's own rule under, its id as the rule (the catalog's). */
+export const OWN_RULE_SLOT = 'own'
+
 /** A rule a task grades: a ready-made one by its slot and id, the owner's own by its text. */
 export type PlanRule =
   { kind: 'ready'; slot: string; rule: string } | { kind: 'own'; text: string | null }
@@ -627,7 +630,7 @@ export interface ConventionPlan {
 
 /** A rule as a trial names it (`own` and its id for an own rule), named for the card. */
 export function namedRule(slot: string, rule: string, ownRules: Record<string, string>): PlanRule {
-  return slot === 'own'
+  return slot === OWN_RULE_SLOT
     ? { kind: 'own', text: Object.hasOwn(ownRules, rule) ? ownRules[rule] : null }
     : { kind: 'ready', slot, rule }
 }

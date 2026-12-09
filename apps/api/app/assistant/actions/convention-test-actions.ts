@@ -127,7 +127,10 @@ async function chosenTasks(
   return ids && chosen.length !== new Set(ids).size ? null : chosen
 }
 
-/** The kept tasks still active that a plan's new tasks replace: the same id, retired by `storeTasks`. */
+/**
+ * The kept tasks still active that a plan's new tasks replace: the same id, retired by
+ * `storeTasks`.
+ */
 function replacedTasks(configId: number, tasks: readonly GeneratedTask[]) {
   return ConventionEvalTask.query()
     .where('agentConfigId', configId)

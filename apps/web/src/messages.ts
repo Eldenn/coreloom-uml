@@ -2598,7 +2598,7 @@ export const en = {
       notMeasured: 'not measured',
       skippedTitle: 'Left out of this test',
       skipped: {
-        to_review: 'Its rule changed since its proof: it waits for a new version.',
+        to_review: 'Its rule changed since it was written: it waits for a new version.',
         rule_gone: 'These conventions no longer hold its rule.',
         retired: 'Retired or replaced since.',
         cli_path: 'A coding agent’s CLI runs the hand-written tasks only.',
@@ -5263,7 +5263,7 @@ export const fr: Messages = {
       notMeasured: 'non mesuré',
       skippedTitle: 'Laissées hors de ce test',
       skipped: {
-        to_review: 'Sa règle a changé depuis sa preuve : elle attend une nouvelle version.',
+        to_review: 'Sa règle a changé depuis son écriture : elle attend une nouvelle version.',
         rule_gone: 'Ces conventions ne tiennent plus sa règle.',
         retired: 'Retirée ou remplacée depuis.',
         cli_path: 'La CLI d’un agent de code n’exécute que les tâches écrites à la main.',

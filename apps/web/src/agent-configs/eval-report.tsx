@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DescriptionList } from '@/components/ui/description-list'
 import type { RulePack } from '@/lib/agent-configs'
-import type { PlanRule } from '@/lib/assistant-actions'
+import { OWN_RULE_SLOT, type PlanRule } from '@/lib/assistant-actions'
 import type { EvalRunDetail } from '@/lib/convention-eval-results'
 import { useT } from '@/lib/locale'
 
@@ -25,7 +25,7 @@ export function RuleLabel({ rule, packs }: { rule: PlanRule; packs: RulePack[] }
 
 /** A report's rule as the card names one: an own rule is the `own` slot. */
 const reportRule = ({ slot, rule, text }: ReportTask['rule']): PlanRule =>
-  slot === 'own' ? { kind: 'own', text } : { kind: 'ready', slot, rule }
+  slot === OWN_RULE_SLOT ? { kind: 'own', text } : { kind: 'ready', slot, rule }
 
 /** A report's or a trial's rule, named as `RuleLabel` names it. */
 export function ReportRuleLabel({ rule, packs }: { rule: ReportTask['rule']; packs: RulePack[] }) {

@@ -126,8 +126,8 @@ export const CONVENTION_EVAL_LIMITS = {
   concurrency: 3,
   /**
    * The hard cap of a run, in US dollars, from measured tokens and `EVAL_PRICES` (an equivalent
-   * cost for a subscription). Revised from the pilot's measured p90 (ticket 8). The default: the
-   * admin may set another for the instance (`evalCapUsd`, within `CONVENTION_EVAL_CAP_USD`).
+   * cost for a subscription). The default: the admin may set another for the instance
+   * (`evalCapUsd`, within `CONVENTION_EVAL_CAP_USD`).
    */
   capUsd: 5,
   /** For a kind with no price (`ollama`, `openai-compatible`): the cap is in tokens. */
@@ -163,7 +163,7 @@ export const CONVENTION_EVAL_LIMITS = {
   killGraceMs: 10_000,
 } as const
 
-/** What the screen shows before it confirms: the per-trial tokens, until the pilot measures them. */
+/** Tokens of one trial, for the estimate the plan card shows. */
 export type EvalTokens = { input: number; cachedInput: number; cacheWrite: number; output: number }
 
 /**

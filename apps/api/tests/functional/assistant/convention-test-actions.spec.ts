@@ -99,7 +99,6 @@ async function call(
   name: string,
   input: unknown,
   provider: ActionContext['provider'] = PROVIDER,
-  signal?: AbortSignal,
 ) {
   const proposals: StoredAction[] = []
   const context: ActionContext = {
@@ -111,7 +110,7 @@ async function call(
   }
   const tool = (await actionTools(user, proposals, context)).find((item) => item.name === name)
   if (!tool) throw new Error(`${name} is not offered`)
-  return { answer: await tool.run(input, signal), proposals }
+  return { answer: await tool.run(input), proposals }
 }
 
 /** Stores the proposals as an assistant message and accepts the first, the job stubbed. */

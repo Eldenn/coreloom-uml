@@ -11,8 +11,8 @@ const checked = <T>(schema: { safeParse: (value: unknown) => { data?: T } }) => 
 /**
  * A convention task the assistant designed and the owner kept, for one agent configuration. It
  * grades a ready-made rule (`ruleSlot`, `ruleId`) or one of the owner's rules
- * (`agentConfigRuleId`, null once that rule is deleted, and `ruleTextHash`, its text when the task was kept).
- * Retired rather than deleted, so the runs that used it still name it.
+ * (`agentConfigRuleId`, null once that rule is deleted, and `ruleTextHash`, its text when the task
+ * was kept). Retired rather than deleted, so the runs that used it still name it.
  */
 export default class ConventionEvalTask extends BaseModel {
   static table = 'convention_eval_tasks'

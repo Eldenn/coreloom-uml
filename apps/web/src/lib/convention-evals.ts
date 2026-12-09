@@ -1,7 +1,8 @@
 // Convention tests of an agent configuration (behind `convention-evals`), planned and started
 // through the assistant: one run asked again while it goes (`GET …/evals/:runId`), the
 // configuration's past runs (`GET …/evals`), asked again while one of them goes, the trend of the
-// owner's verdicts, the kept tasks, and the owner's verdict on a trial. The API runs the trials in its worker; these routes call no model.
+// owner's verdicts, the kept tasks, and the owner's verdict on a trial. The API runs the trials in
+// its worker; these routes call no model.
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 
 import { client } from '@/lib/client'

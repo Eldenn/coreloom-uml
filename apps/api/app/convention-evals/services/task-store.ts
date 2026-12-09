@@ -60,9 +60,10 @@ async function ownRules(configId: number, client?: TransactionClientContract) {
 }
 
 /**
- * Keeps `tasks` for `config` in `trx`: a task with the slug of an active one retires it. Refuses (`TaskStoreError`, the caller's transaction then rolls back) a task whose
- * rule the configuration does not hold and more than `GENERATED_TASK_LIMITS.perConfig` active
- * tasks once stored. An own rule's text is hashed as it reads in this transaction.
+ * Keeps `tasks` for `config` in `trx`: a task with the slug of an active one retires it. Refuses
+ * (`TaskStoreError`, the caller's transaction then rolls back) a task whose rule the configuration
+ * does not hold and more than `GENERATED_TASK_LIMITS.perConfig` active tasks once stored. An own
+ * rule's text is hashed as it reads in this transaction.
  */
 export async function storeTasks(
   config: AgentConfig,
