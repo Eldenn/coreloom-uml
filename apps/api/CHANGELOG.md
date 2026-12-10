@@ -1,5 +1,22 @@
 # @coreloom-uml/api
 
+## 0.4.0
+
+### Minor Changes
+
+- 1b21a0e: Convention tests are judged by the owner. The assistant plans every test (the Tests tab no longer starts one: its button opens the assistant with a message ready), each task runs once without the conventions and once with them, and every provider runs on the harness. A task no longer carries scripts and is no longer proven before it is proposed. After each trial the agent's final repository is read in its sandbox and your model gives its opinion; you read both on the run's page and give the verdict, which alone counts. The Tests tab shows your verdicts over time as a chart, with the runs and the kept tasks.
+
+### Patch Changes
+
+- 987e465: The workspace assistant no longer stops after 80 seconds: a message takes the time its model takes, within its steps.
+- eb0fa1c: Hand-written convention tasks run again with a subscription or a Mistral key: the convention tests worker now has Git to build their starting repository. A task the assistant writes no longer asks for what its rule forbids.
+- 3fb68c2: The two largest rule packs are split. The Node.js back end leaves its database groups to a new
+  "Databases" pack and its authentication and web security groups to "Back end: authentication and
+  web security". The React front end keeps components, framework and server data; markup,
+  accessibility and front-end security go to "Front end: markup, accessibility and security", and
+  build tools, tests and delivery to "Front end: tools, tests and delivery". Slots, rule ids and
+  section names are unchanged. `CATALOG_VERSION` is 0.24.0.
+
 ## 0.3.0
 
 ### Minor Changes
