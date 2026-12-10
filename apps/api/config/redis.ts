@@ -17,8 +17,10 @@ const redisConfig = defineConfig({
       password: env.get('REDIS_PASSWORD', ''),
       db: 0,
       keyPrefix: '',
+      // Never give up: a process that stops reconnecting stays alive without Redis,
+      // so a worker started before Redis answers would wait on its queue forever.
       retryStrategy(times) {
-        return times > 10 ? null : times * 50
+        return Math.min(times * 50, 2000)
       },
       maxRetriesPerRequest: null,
     },
