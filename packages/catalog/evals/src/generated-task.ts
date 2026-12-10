@@ -15,15 +15,15 @@ import { CORELOOM_UML_TOOL } from '../../src/tools.ts'
 import { Polarity } from './task.ts'
 
 /**
- * A convention task the assistant designs for one agent configuration: its fixture's files and
- * four bash scripts (two graders, a solution that follows the rule, one that breaks it) instead of
- * the TypeScript functions of the hand-written tasks.
+ * A convention task the assistant designs for one agent configuration: its fixture's files, the
+ * instruction given to the agent and what following or breaking the rule looks like, for the
+ * owner who judges each trial.
  */
 export const GENERATED_TASK_LIMITS = {
   files: 20,
   fileBytes: 20_000,
   taskBytes: 100_000,
-  scriptLength: 4_000,
+  sentenceLength: 300,
   perConfig: 30,
   perPlan: 8,
 } as const
@@ -107,7 +107,7 @@ function pathProblem(path: string): string | null {
   return null
 }
 
-const script = z.string().min(1).max(GENERATED_TASK_LIMITS.scriptLength)
+const sentence = z.string().min(1).max(GENERATED_TASK_LIMITS.sentenceLength).optional()
 
 export const generatedTaskSchema = z
   .object({
@@ -141,10 +141,10 @@ export const generatedTaskSchema = z
         }
       }
     }),
-    success: script,
-    compliance: script,
-    reference: script,
-    violation: script,
+    /** What following the rule looks like in this task, for the owner judging a trial. */
+    followed: sentence,
+    /** What breaking it looks like. */
+    broken: sentence,
   })
   .check((ctx) => {
     if (bytes(JSON.stringify(ctx.value)) > GENERATED_TASK_LIMITS.taskBytes) {

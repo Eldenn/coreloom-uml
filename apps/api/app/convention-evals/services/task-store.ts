@@ -4,18 +4,21 @@ import {
   GENERATED_TASK_LIMITS,
   type GeneratedTask,
   generatedTaskSchema,
+  OWN_RULE_SLOT,
+  trialRule,
 } from '@coreloom-uml/catalog/evals'
 import AgentConfig from '#app/agent-configs/models/agent-config'
 import AgentConfigReadyRule from '#app/agent-configs/models/agent-config-ready-rule'
 import AgentConfigRule from '#app/agent-configs/models/agent-config-rule'
 import { heldReadyRules } from '#app/agent-configs/serializers/agent-config-serializer'
-import { type TaskProof, taskProofSchema } from '#app/convention-evals/constants/task-proof'
 import ConventionEvalTask from '#app/convention-evals/models/convention-eval-task'
+import type { ConventionKeptTaskListOutput } from '#app/convention-evals/validators/convention-evals-output'
+import { type PaginationParams, paginate } from '#app/shared/pagination/paginate'
 
 /**
- * Where a kept task stands: `active` runs again; `to_review` waits for a new proof (its own rule's
- * text changed, or the stored task or proof no longer reads); `rule_gone` is skipped, its rule no longer
- * held; `retired` was replaced, retired on request or lost its own rule.
+ * Where a kept task stands: `active` runs again; `to_review` waits for a new version (its own
+ * rule's text changed, or the stored task no longer reads); `rule_gone` is skipped, its rule no
+ * longer held; `retired` was replaced, retired on request or lost its own rule.
  */
 export type TaskState = 'active' | 'to_review' | 'rule_gone' | 'retired'
 
@@ -41,7 +44,7 @@ const retireNow = () => {
   return { retired_at: now, updated_at: now }
 }
 
-/** sha256 hex of an own rule's text, to tell later whether it changed since its task was proven. */
+/** sha256 hex of an own rule's text, to tell later whether it changed since its task was kept. */
 export const ruleTextHash = (text: string) => createHash('sha256').update(text).digest('hex')
 
 /** The ready-made rules the configuration holds that the catalog still knows, as `slot rule`. */
@@ -57,14 +60,14 @@ async function ownRules(configId: number, client?: TransactionClientContract) {
 }
 
 /**
- * Keeps `tasks` for `config` in `trx`, each with its proof: a task with the slug of an active one
- * retires it. Refuses (`TaskStoreError`, the caller's transaction then rolls back) a task whose
- * rule the configuration does not hold and more than `GENERATED_TASK_LIMITS.perConfig` active
- * tasks once stored. An own rule's text is hashed as it reads in this transaction.
+ * Keeps `tasks` for `config` in `trx`: a task with the slug of an active one retires it. Refuses
+ * (`TaskStoreError`, the caller's transaction then rolls back) a task whose rule the configuration
+ * does not hold and more than `GENERATED_TASK_LIMITS.perConfig` active tasks once stored. An own
+ * rule's text is hashed as it reads in this transaction.
  */
 export async function storeTasks(
   config: AgentConfig,
-  tasks: { task: GeneratedTask; proof: TaskProof }[],
+  tasks: readonly GeneratedTask[],
   trx: TransactionClientContract,
 ): Promise<ConventionEvalTask[]> {
   // One store per configuration at a time, so two cannot pass the limit together.
@@ -72,12 +75,11 @@ export async function storeTasks(
   const ready = await heldReady(config.id, trx)
   const own = await ownRules(config.id, trx)
   const stored: ConventionEvalTask[] = []
-  if (new Set(tasks.map(({ task }) => task.id)).size !== tasks.length) {
+  if (new Set(tasks.map((task) => task.id)).size !== tasks.length) {
     throw new TaskStoreError(TaskStoreRefusal.DuplicateSlug)
   }
   for (const item of tasks) {
-    const task = generatedTaskSchema.parse(item.task)
-    const proof = taskProofSchema.parse(item.proof)
+    const task = generatedTaskSchema.parse(item)
     const { rule } = task
     const ownRule = rule.kind === 'own' ? own.get(rule.ruleId) : undefined
     const held = rule.kind === 'ready' ? ready.has(`${rule.slot} ${rule.rule}`) : ownRule
@@ -99,7 +101,6 @@ export async function storeTasks(
           agentConfigRuleId: ownRule?.id ?? null,
           ruleTextHash: ownRule ? ruleTextHash(ownRule.text) : null,
           task,
-          proof,
           retiredAt: null,
         },
         { client: trx },
@@ -116,20 +117,22 @@ export async function storeTasks(
   return stored
 }
 
-/** Whether the stored task and its proof still read: either one lost waits for a new proof. */
-const readable = (row: ConventionEvalTask) => row.task !== null && row.proof !== null
+/** Whether the stored task still reads: one that no longer does waits for a new version. */
+const readable = (row: ConventionEvalTask) => row.task !== null
 
 /**
  * Every kept task of `config`, oldest first, with its state. A task whose own rule was deleted
- * reads `rule_gone` and is retired here, its only write (in `client` when one is given).
+ * reads `rule_gone` and is retired here, its only write (in `client` when one is given). `given`
+ * reads those rows of `config` only, in their order.
  */
 export async function taskStates(
   config: AgentConfig,
   client?: TransactionClientContract,
+  given?: ConventionEvalTask[],
 ): Promise<{ row: ConventionEvalTask; state: TaskState }[]> {
-  const rows = await ConventionEvalTask.query({ client })
-    .where('agentConfigId', config.id)
-    .orderBy('id')
+  const rows =
+    given ??
+    (await ConventionEvalTask.query({ client }).where('agentConfigId', config.id).orderBy('id'))
   const ready = await heldReady(config.id, client)
   const own = await ownRules(config.id, client)
   const lost: number[] = []
@@ -154,4 +157,46 @@ export async function taskStates(
       .update(retireNow())
   }
   return states
+}
+
+/**
+ * One page of the kept tasks of `config`, the ones not retired first, with their state, the rule
+ * they grade (an own rule with its text while it exists) and what following or breaking it looks
+ * like. Never a file of a task.
+ */
+export async function keptTasks(
+  config: AgentConfig,
+  pagination: PaginationParams,
+): Promise<ConventionKeptTaskListOutput> {
+  const page = await paginate(
+    ConventionEvalTask.query()
+      .where('agentConfigId', config.id)
+      .orderByRaw('retired_at is not null')
+      .orderBy('id'),
+    pagination,
+    (row) => row,
+  )
+  const own = await ownRules(config.id)
+  const states = await taskStates(config, undefined, page.data)
+  return {
+    meta: page.meta,
+    data: states.map(({ row, state }) => {
+      const named = row.task
+        ? trialRule(row.task.rule)
+        : {
+            slot: row.ruleSlot ?? OWN_RULE_SLOT,
+            rule: row.ruleId ?? String(row.agentConfigRuleId ?? ''),
+          }
+      const text = named.slot === OWN_RULE_SLOT ? (own.get(Number(named.rule))?.text ?? null) : null
+      return {
+        id: row.id,
+        slug: row.slug,
+        rule: { ...named, text },
+        instruction: row.task?.instruction ?? '',
+        followed: row.task?.followed ?? null,
+        broken: row.task?.broken ?? null,
+        state,
+      }
+    }),
+  }
 }

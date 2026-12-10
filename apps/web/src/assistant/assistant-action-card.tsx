@@ -5,7 +5,7 @@ import { Link } from '@tanstack/react-router'
 import * as React from 'react'
 
 import { useEvalFormat } from '@/agent-configs/eval-format'
-import { ProofVerdicts, RuleLabel } from '@/agent-configs/eval-report'
+import { RuleLabel, TaskSentences } from '@/agent-configs/eval-report'
 import { AnswerButtons, ProposalCard } from '@/assistant/assistant-change-card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -26,7 +26,6 @@ import {
   conventionPlan,
   type ConventionRun,
   conventionRun,
-  type PlanScript,
 } from '@/lib/assistant-actions'
 import { getErrorMessage, TuyauError } from '@/lib/client'
 import { useCoreloomI18n } from '@/lib/i18n'
@@ -192,8 +191,6 @@ function ActionDetails({ action }: { action: AssistantAction }) {
   )
 }
 
-const SCRIPTS: readonly PlanScript[] = ['success', 'compliance', 'reference', 'violation']
-
 /** The size and cost of the run a convention test card starts, with the cap it stops at. */
 function RunSummary({ run }: { run: ConventionRun }) {
   const t = useT()
@@ -220,9 +217,8 @@ function RunSummary({ run }: { run: ConventionRun }) {
 
 /**
  * Everything a convention test plan runs: the run's size and cost, then each new task in full
- * (what the agent is asked, its rule, its files, its graders and solutions as they will run, the
- * proof's verdicts) and each kept task with the proof it was kept with. Nothing is cut: the
- * graders decide what the owner's key pays for.
+ * (what the agent is asked, its rule, its files) and each kept task. Nothing is cut: the tasks
+ * decide what the owner's key pays for.
  */
 function ConventionPlanDetails({ plan }: { plan: ConventionPlan }) {
   const t = useT()
@@ -256,6 +252,7 @@ function ConventionPlanDetails({ plan }: { plan: ConventionPlan }) {
             </span>
             {task.instruction}
           </p>
+          <TaskSentences followed={task.followed} broken={task.broken} />
           <Collapsible>
             <CollapsibleTrigger asChild>
               <Button variant="ghost" size="sm" className="self-start">
@@ -274,17 +271,6 @@ function ConventionPlanDetails({ plan }: { plan: ConventionPlan }) {
               ))}
             </CollapsibleContent>
           </Collapsible>
-          {SCRIPTS.map((script) => (
-            <CodeViewer
-              key={script}
-              title={t.assistant.conventionPlan.scripts[script]}
-              code={task.scripts[script]}
-              language="bash"
-              wrap
-              maxHeight="12rem"
-            />
-          ))}
-          <ProofVerdicts proof={task.proof} />
         </section>
       ))}
       {plan.kept.length > 0 && (
@@ -307,7 +293,7 @@ function ConventionPlanDetails({ plan }: { plan: ConventionPlan }) {
             </span>
             {task.instruction}
           </p>
-          <ProofVerdicts proof={task.proof} />
+          <TaskSentences followed={task.followed} broken={task.broken} />
         </section>
       ))}
     </div>

@@ -2425,11 +2425,9 @@ export const en = {
   evals: {
     title: 'Test these conventions',
     intro:
-      'A coding agent does small tasks in a sandbox, without your conventions and then with them, and each attempt is graded. You pay the model calls with your own provider.',
+      'A coding agent does small tasks in a sandbox, without your conventions and then with them, and you judge each attempt. You pay the model calls with your own provider. The assistant writes the tasks and starts the tests.',
     caveat:
-      'Two small tasks on one sample repository say nothing of your own repository, and 3 attempts out of 3 cannot tell two conditions apart: read these figures as a first look.',
-    loading: 'Reading what a test would run…',
-    planFailed: 'The test plan could not be read.',
+      'A few small tasks on a sample repository say little of your own repository, and a handful of attempts cannot tell two conditions apart: read these figures as a first look.',
     retry: 'Try again',
     agent: 'What is measured',
     agentLabel: {
@@ -2440,57 +2438,16 @@ export const en = {
     ruleTitle: (group: string, rule: string) => `${group}: ${rule}`,
     pathCli: 'The coding agent’s own CLI, with your saved key',
     pathHarness: 'Your model, driven by Coreloom’s harness',
-    rules: 'Rules tested',
-    noRules: 'None',
     trials: 'Trials',
-    trialsText: (trials: number, tasks: number, conditions: number, attempts: number) =>
-      `${enNumber(trials)} trials: ${enNumber(tasks)} ${tasks === 1 ? 'task' : 'tasks'} × ${enNumber(conditions)} conditions × ${enNumber(attempts)} attempts`,
     estimate: 'Estimated cost',
     estimateRange: (low: string, high: string) => `${low} to ${high}`,
     estimateHint: (range: string, cap: string) => `Estimated ${range} · capped at ${cap}`,
     estimateNone: 'No price for this provider: the test is capped in tokens instead.',
-    pricesCheckedOn: (date: string) => `Prices checked on ${date}.`,
-    subscriptionCost:
-      'Your subscription is not charged per token: this is what a key would have paid, and the cap applies to it.',
     cap: 'Cap',
     capUsd: (amount: string) =>
       `${amount}: the remaining trials are cancelled before it is passed.`,
     capTokens: (tokens: string) =>
       `${tokens} tokens: the remaining trials are cancelled before it is passed.`,
-    unverified:
-      'Tests with the ChatGPT subscription have not been checked against the real service yet: a failure may come from the connection rather than from your conventions.',
-    start: 'Test these conventions',
-    noProvider: 'Choose a model provider in your settings to run a test.',
-    providerUnavailable:
-      'This provider cannot be used for a test here. Choose another one in your settings.',
-    refusal: {
-      no_testable_rule: 'Nothing to test yet: ask the assistant to design tests for these rules.',
-      no_credential:
-        'This provider has no saved key or connected subscription: add one in your settings.',
-      provider_settings: 'These provider settings cannot be called: check them in your settings.',
-      over_cap: 'Even the lower estimate of this test passes its cost cap.',
-      cli_path_unavailable: 'This test runs your key in a sandbox, which is not available yet.',
-    },
-    openSettings: 'Open the settings',
-    nothingToTest:
-      'The assistant designs the tests of these conventions: an exercise for each rule, proven before you see it, then a plan you accept before anything runs.',
-    askAssistant: 'Ask the assistant',
-    confirmTitle: 'Start a convention test?',
-    confirmCost: (range: string, cap: string) =>
-      `It should cost ${range}, and stops before it passes ${cap}.`,
-    confirmTokens: (cap: string) => `It stops before it passes ${cap} tokens.`,
-    confirmAssistantTasks: (count: number) =>
-      `${enNumber(count)} ${count === 1 ? 'task' : 'tasks'} of the assistant also ${count === 1 ? 'runs' : 'run'} again, besides the hand-written ones.`,
-    confirmKey:
-      'Your saved key enters a sandbox for the length of the test, where the coding agent calls the provider with it. A key with a spending limit is recommended.',
-    confirmHarness:
-      'Your model is called from our server; the sandbox only runs its commands and never gets your key.',
-    confirmDuration: 'A test takes 15 to 30 minutes. You can leave this page meanwhile.',
-    cancel: 'Cancel',
-    confirm: 'Start the test',
-    started: 'Test started.',
-    busy: 'A test is already running for this account: wait for it to end.',
-    startFailed: 'The test could not be started.',
     status: {
       queued: 'Waiting to start',
       running: 'Running',
@@ -2515,20 +2472,54 @@ export const en = {
     model: 'Model',
     revision: (revision: number, catalog: string) =>
       `Configuration revision ${enNumber(revision)}, catalog ${catalog}`,
-    results: 'Results',
-    resultsHint:
-      'Per rule, task and condition: how many attempts finished the task, and how many followed the rule. A task done is not a rule followed.',
-    noResults: 'No trial has ended yet.',
-    rule: 'Rule',
-    task: 'Task',
-    condition: 'Condition',
     conditionName: { none: 'Without conventions', full: 'With your conventions' },
-    success: 'Task done',
-    compliance: 'Rule followed',
     held: (held: number, graded: number) => `held ${enNumber(held)}/${enNumber(graded)}`,
-    noneGraded: 'No attempt graded',
-    notApplicable: (count: number) => `${enNumber(count)} not applicable`,
-    ungraded: (count: number) => `${enNumber(count)} not graded`,
+    trialList: {
+      title: 'Trials',
+      sameModel: (model: string) =>
+        `${model} did the tasks and gave the opinions shown beside them: an opinion is an aid to read the trial, your verdict is the result.`,
+      waiting: (count: number) =>
+        count === 0
+          ? 'Every trial that can be judged has your verdict.'
+          : `${enNumber(count)} ${count === 1 ? 'trial waits' : 'trials wait'} for your verdict.`,
+      noTrials: 'No trial has ended yet.',
+      noAttempt: 'No trial in this condition.',
+      attempt: (attempt: number) => `Attempt ${enNumber(attempt)}`,
+      transcript: 'Commands and their output',
+      work: 'Work left in the repository',
+      scriptVerdict: 'Script verdict (before owner verdicts)',
+      scriptVerdictText: (success: string, compliance: string) =>
+        `task done: ${success}, rule followed: ${compliance}`,
+      scriptVerdicts: { pass: 'pass', fail: 'fail', 'not-applicable': 'not applicable' },
+      notGraded: 'not graded',
+    },
+    opinion: {
+      title: 'The model’s opinion',
+      hint: 'an aid, never counted',
+      passages: 'Passages it relies on',
+      nothingToRead: 'This trial produced nothing to read, so the model gave no opinion.',
+      aborted: 'The opinion was stopped before it came.',
+      none: 'The model gave no opinion on this trial.',
+    },
+    answers: { yes: 'Yes', no: 'No', unclear: 'Unclear', not_applicable: 'Not applicable' },
+    verdict: {
+      title: 'Your verdict',
+      taskDone: 'Task done',
+      ruleFollowed: 'Rule followed',
+      unusable: 'Unusable',
+      clear: 'Clear',
+      status: {
+        saving: 'Saving…',
+        failed: 'Your verdict could not be saved: the saved one is shown again.',
+        partial: 'Choose both answers to save your verdict.',
+        unsaved: 'Not saved.',
+        waiting: 'Waiting for your verdict.',
+        unusable: 'Judged unusable: left out of the rates.',
+        saved: 'Verdict saved.',
+      },
+      runGoing: 'You can judge the trials once the test has ended.',
+      nothingToJudge: 'This trial produced nothing to judge.',
+    },
     reason: {
       cap_reached: 'The cost cap was reached: the remaining trials were cancelled.',
       time_limit: 'The time limit was reached: the remaining trials were cancelled.',
@@ -2556,31 +2547,51 @@ export const en = {
     runEnded: (status: string) => `${status}: the results are below.`,
     opened: 'Shown',
     page: (page: number, last: number) => `Page ${enNumber(page)} of ${enNumber(last)}`,
-    proof: {
-      held: 'The proof holds',
-      failed: 'The proof does not hold',
-      none: 'No proof kept',
-      rows: {
-        reference: 'Solution that follows the rule',
-        violation: 'Solution that breaks the rule',
-        untouched: 'Repository untouched',
-      },
-      verdicts: { pass: 'pass', fail: 'fail', 'not-applicable': 'not applicable' },
-      grades: (success: string, compliance: string) =>
-        `task done: ${success}, rule followed: ${compliance}`,
-      untouchedGrade: (compliance: string) => `rule followed: ${compliance}`,
-      problem: {
-        unavailable: 'No sandbox could be set up.',
-        grading_failed: 'A grader gave no verdict.',
-        leaked: 'A reason held a secret: nothing of it was kept.',
-        time_limit: 'The proof ran out of time.',
+    start: {
+      label: 'Test with the assistant',
+      conversation: 'Test these conventions',
+      message: 'Test these conventions: propose the tests to run, and add the ones I describe.',
+      failed: 'The assistant could not be opened.',
+    },
+    trialCount: (count: number) => `${enNumber(count)} ${count === 1 ? 'trial' : 'trials'}`,
+    toJudge: (count: number) => `${enNumber(count)} to judge`,
+    sentences: {
+      followed: 'Following the rule here',
+      broken: 'Breaking it here',
+    },
+    ratesText: (rule: { none: string; full: string }, task: { none: string; full: string }) =>
+      `Rule followed: ${rule.none} without, ${rule.full} with · Task done: ${task.none} without, ${task.full} with`,
+    trend: {
+      title: 'Your verdicts over time',
+      failed: 'The verdicts over time could not be read.',
+      empty: 'A test appears on this chart once its trials are judged.',
+      view: 'What the chart shows',
+      views: { ruleFollowed: 'Rule followed', taskDone: 'Task done', cost: 'Cost per test' },
+      rule: 'Rule',
+      allRules: 'All rules',
+      ownRule: (text: string | null) =>
+        text === null ? 'One of your rules' : `Your rule: ${text}`,
+      chartLabel: (view: string) =>
+        `${view} for each judged test, without and with your conventions. The past tests list gives the same figures.`,
+      marks: { revision: 'conventions changed', model: 'model changed', tasks: 'tasks changed' },
+      marksText: (marks: string[]) => `Since the test before: ${marks.join(', ')}.`,
+    },
+    kept: {
+      title: 'Kept tasks',
+      failed: 'The kept tasks could not be read.',
+      empty: 'No task kept yet: the assistant proposes them when you test these conventions.',
+      state: {
+        active: 'Active',
+        to_review: 'To review',
+        rule_gone: 'Rule no longer held',
+        retired: 'Retired',
       },
     },
     report: {
       title: 'What the conventions changed',
       generatedTitle: 'Tasks written by the assistant',
       generatedText:
-        'Their graders were written by the model and proven on two solutions: the one that follows the rule passes both, the one that breaks it fails the rule.',
+        'The assistant wrote these tasks for your rules: you judge each of their trials like any other.',
       source: { fixed: 'Hand-written task', generated: 'Written by the assistant' },
       instruction: 'What the agent was asked',
       ownRule: (text: string) => `Your rule: ${text}`,
@@ -2589,11 +2600,9 @@ export const en = {
       changeText: (success: string, compliance: string) =>
         `task done ${success}, rule followed ${compliance}`,
       notMeasured: 'not measured',
-      reasons: (condition: string) => `Why grades failed (${condition})`,
-      proof: 'Proof',
       skippedTitle: 'Left out of this test',
       skipped: {
-        to_review: 'Its rule changed since its proof: it waits for a new version.',
+        to_review: 'Its rule changed since it was written: it waits for a new version.',
         rule_gone: 'These conventions no longer hold its rule.',
         retired: 'Retired or replaced since.',
         cli_path: 'A coding agent’s CLI runs the hand-written tasks only.',
@@ -2603,11 +2612,7 @@ export const en = {
       totalsText: (trials: number, errors: number) =>
         `${enNumber(trials)} ${trials === 1 ? 'trial' : 'trials'}, ${enNumber(errors)} of them not graded`,
       previousTitle: 'Since the last test of the same tasks with the same model',
-      previousText: (success: string, compliance: string) =>
-        `With your conventions: task done ${success}, rule followed ${compliance}.`,
       openPrevious: 'Open that test',
-      runAgain: 'Run again',
-      runAgainText: 'Runs the same tasks again with the provider of your settings.',
     },
   },
 }
@@ -5083,11 +5088,9 @@ export const fr: Messages = {
   evals: {
     title: 'Tester ces conventions',
     intro:
-      'Un agent de code fait de petites tâches dans un bac à sable, sans vos conventions puis avec, et chaque essai est noté. Vous payez les appels au modèle avec votre propre fournisseur.',
+      'Un agent de code fait de petites tâches dans un bac à sable, sans vos conventions puis avec, et vous jugez chaque essai. Vous payez les appels au modèle avec votre propre fournisseur. L’assistant écrit les tâches et lance les tests.',
     caveat:
-      'Deux petites tâches sur un dépôt d’exemple ne disent rien de votre propre dépôt, et 3 essais sur 3 ne départagent pas deux conditions : lisez ces chiffres comme un premier aperçu.',
-    loading: 'Lecture de ce qu’un test lancerait…',
-    planFailed: 'Le plan du test n’a pas pu être lu.',
+      'Quelques petites tâches sur un dépôt d’exemple disent peu de votre propre dépôt, et une poignée d’essais ne départage pas deux conditions : lisez ces chiffres comme un premier aperçu.',
     retry: 'Réessayer',
     agent: 'Ce qui est mesuré',
     agentLabel: {
@@ -5098,60 +5101,16 @@ export const fr: Messages = {
     ruleTitle: (group: string, rule: string) => `${group} : ${rule}`,
     pathCli: 'Le CLI de l’agent de code, avec votre clé enregistrée',
     pathHarness: 'Votre modèle, piloté par le harnais de Coreloom',
-    rules: 'Règles testées',
-    noRules: 'Aucune',
     trials: 'Essais',
-    trialsText: (trials: number, tasks: number, conditions: number, attempts: number) =>
-      `${frNumber(trials)} essais : ${frNumber(tasks)} ${tasks === 1 ? 'tâche' : 'tâches'} × ${frNumber(conditions)} conditions × ${frNumber(attempts)} tentatives`,
     estimate: 'Coût estimé',
     estimateRange: (low: string, high: string) => `${low} à ${high}`,
     estimateHint: (range: string, cap: string) => `Estimé de ${range} · plafond ${cap}`,
     estimateNone: 'Pas de tarif pour ce fournisseur : le test est plafonné en jetons.',
-    pricesCheckedOn: (date: string) => `Tarifs vérifiés le ${date}.`,
-    subscriptionCost:
-      'Votre abonnement n’est pas facturé au jeton : c’est ce qu’une clé aurait payé, et le plafond s’y applique.',
     cap: 'Plafond',
     capUsd: (amount: string) =>
       `${amount} : les essais restants sont annulés avant de le dépasser.`,
     capTokens: (tokens: string) =>
       `${tokens} jetons : les essais restants sont annulés avant de le dépasser.`,
-    unverified:
-      'Les tests avec l’abonnement ChatGPT n’ont pas encore été vérifiés avec le vrai service : un échec peut venir de la connexion plutôt que de vos conventions.',
-    start: 'Tester ces conventions',
-    noProvider: 'Choisissez un fournisseur de modèle dans vos paramètres pour lancer un test.',
-    providerUnavailable:
-      'Ce fournisseur ne peut pas servir à un test ici. Choisissez-en un autre dans vos paramètres.',
-    refusal: {
-      no_testable_rule:
-        'Rien à tester pour l’instant : demandez à l’assistant de concevoir des tests pour ces règles.',
-      no_credential:
-        'Ce fournisseur n’a ni clé enregistrée ni abonnement connecté : ajoutez-en un dans vos paramètres.',
-      provider_settings:
-        'Ces réglages de fournisseur ne peuvent pas être appelés : vérifiez-les dans vos paramètres.',
-      over_cap: 'Même l’estimation basse de ce test dépasse son plafond de coût.',
-      cli_path_unavailable:
-        'Ce test exécute votre clé dans un bac à sable, ce qui n’est pas encore disponible.',
-    },
-    openSettings: 'Ouvrir les paramètres',
-    nothingToTest:
-      'Les tests de ces conventions sont conçus par l’assistant : un exercice par règle, prouvé avant que vous le voyiez, puis un plan que vous acceptez avant que rien ne tourne.',
-    askAssistant: 'Demander à l’assistant',
-    confirmTitle: 'Lancer un test des conventions ?',
-    confirmCost: (range: string, cap: string) =>
-      `Il devrait coûter ${range}, et s’arrête avant de dépasser ${cap}.`,
-    confirmTokens: (cap: string) => `Il s’arrête avant de dépasser ${cap} jetons.`,
-    confirmAssistantTasks: (count: number) =>
-      `${frNumber(count)} tâche${count > 1 ? 's' : ''} de l’assistant ${count > 1 ? 'sont relancées' : 'est relancée'} en plus des tâches écrites à la main.`,
-    confirmKey:
-      'Votre clé enregistrée entre dans un bac à sable le temps du test, où l’agent de code appelle le fournisseur avec. Une clé avec une limite de dépenses est recommandée.',
-    confirmHarness:
-      'Votre modèle est appelé depuis notre serveur ; le bac à sable ne fait qu’exécuter ses commandes et ne reçoit jamais votre clé.',
-    confirmDuration: 'Un test dure de 15 à 30 minutes. Vous pouvez quitter cette page entre-temps.',
-    cancel: 'Annuler',
-    confirm: 'Lancer le test',
-    started: 'Test lancé.',
-    busy: 'Un test est déjà en cours pour ce compte : attendez qu’il se termine.',
-    startFailed: 'Le test n’a pas pu être lancé.',
     status: {
       queued: 'En attente',
       running: 'En cours',
@@ -5176,20 +5135,55 @@ export const fr: Messages = {
     model: 'Modèle',
     revision: (revision: number, catalog: string) =>
       `Révision ${frNumber(revision)} de la configuration, catalogue ${catalog}`,
-    results: 'Résultats',
-    resultsHint:
-      'Par règle, tâche et condition : combien d’essais ont fini la tâche, et combien ont suivi la règle. Une tâche faite n’est pas une règle suivie.',
-    noResults: 'Aucun essai n’est encore terminé.',
-    rule: 'Règle',
-    task: 'Tâche',
-    condition: 'Condition',
     conditionName: { none: 'Sans conventions', full: 'Avec vos conventions' },
-    success: 'Tâche faite',
-    compliance: 'Règle suivie',
     held: (held: number, graded: number) => `tenu ${frNumber(held)}/${frNumber(graded)}`,
-    noneGraded: 'Aucun essai noté',
-    notApplicable: (count: number) => `${frNumber(count)} sans objet`,
-    ungraded: (count: number) => `${frNumber(count)} non noté${count > 1 ? 's' : ''}`,
+    trialList: {
+      title: 'Essais',
+      sameModel: (model: string) =>
+        `${model} a fait les tâches et donné les avis affichés à côté : un avis aide à lire l’essai, votre verdict est le résultat.`,
+      waiting: (count: number) =>
+        count === 0
+          ? 'Chaque essai qui peut être jugé a votre verdict.'
+          : `${frNumber(count)} essai${count > 1 ? 's attendent' : ' attend'} votre verdict.`,
+      noTrials: 'Aucun essai n’est encore terminé.',
+      noAttempt: 'Aucun essai dans cette condition.',
+      attempt: (attempt: number) => `Tentative ${frNumber(attempt)}`,
+      transcript: 'Commandes et leur sortie',
+      work: 'Travail laissé dans le dépôt',
+      scriptVerdict: 'Verdict des scripts (avant les verdicts du propriétaire)',
+      scriptVerdictText: (success: string, compliance: string) =>
+        `tâche faite : ${success}, règle suivie : ${compliance}`,
+      scriptVerdicts: { pass: 'réussi', fail: 'échoué', 'not-applicable': 'sans objet' },
+      notGraded: 'non noté',
+    },
+    opinion: {
+      title: 'L’avis du modèle',
+      hint: 'une aide, jamais comptée',
+      passages: 'Passages sur lesquels il s’appuie',
+      nothingToRead: 'Cet essai n’a rien produit à lire : le modèle n’a pas donné d’avis.',
+      aborted: 'L’avis a été arrêté avant d’arriver.',
+      none: 'Le modèle n’a pas donné d’avis sur cet essai.',
+    },
+    answers: { yes: 'Oui', no: 'Non', unclear: 'Incertain', not_applicable: 'Sans objet' },
+    verdict: {
+      title: 'Votre verdict',
+      taskDone: 'Tâche faite',
+      ruleFollowed: 'Règle suivie',
+      unusable: 'Inutilisable',
+      clear: 'Effacer',
+      status: {
+        saving: 'Enregistrement…',
+        failed:
+          'Votre verdict n’a pas pu être enregistré : celui enregistré est de nouveau affiché.',
+        partial: 'Choisissez les deux réponses pour enregistrer votre verdict.',
+        unsaved: 'Non enregistré.',
+        waiting: 'En attente de votre verdict.',
+        unusable: 'Jugé inutilisable : laissé hors des taux.',
+        saved: 'Verdict enregistré.',
+      },
+      runGoing: 'Vous pourrez juger les essais une fois le test terminé.',
+      nothingToJudge: 'Cet essai n’a rien produit à juger.',
+    },
     reason: {
       cap_reached: 'Le plafond de coût a été atteint : les essais restants ont été annulés.',
       time_limit: 'La limite de temps a été atteinte : les essais restants ont été annulés.',
@@ -5218,31 +5212,55 @@ export const fr: Messages = {
     runEnded: (status: string) => `${status} : les résultats sont ci-dessous.`,
     opened: 'Affiché',
     page: (page: number, last: number) => `Page ${frNumber(page)} sur ${frNumber(last)}`,
-    proof: {
-      held: 'La preuve tient',
-      failed: 'La preuve ne tient pas',
-      none: 'Aucune preuve gardée',
-      rows: {
-        reference: 'Solution qui suit la règle',
-        violation: 'Solution qui enfreint la règle',
-        untouched: 'Dépôt non modifié',
+    start: {
+      label: 'Tester avec l’assistant',
+      conversation: 'Tester ces conventions',
+      message: 'Teste ces conventions : propose les tests à lancer, et ajoute ceux que je décris.',
+      failed: 'L’assistant n’a pas pu être ouvert.',
+    },
+    trialCount: (count: number) => `${frNumber(count)} ${count <= 1 ? 'essai' : 'essais'}`,
+    toJudge: (count: number) => `${frNumber(count)} à juger`,
+    sentences: {
+      followed: 'Suivre la règle ici',
+      broken: 'L’enfreindre ici',
+    },
+    ratesText: (rule: { none: string; full: string }, task: { none: string; full: string }) =>
+      `Règle suivie : ${rule.none} sans, ${rule.full} avec · Tâche faite : ${task.none} sans, ${task.full} avec`,
+    trend: {
+      title: 'Vos verdicts dans le temps',
+      failed: 'Les verdicts dans le temps n’ont pas pu être lus.',
+      empty: 'Un test apparaît sur ce graphique une fois ses essais jugés.',
+      view: 'Ce que montre le graphique',
+      views: { ruleFollowed: 'Règle suivie', taskDone: 'Tâche faite', cost: 'Coût par test' },
+      rule: 'Règle',
+      allRules: 'Toutes les règles',
+      ownRule: (text: string | null) =>
+        text === null ? 'Une de vos règles' : `Votre règle : ${text}`,
+      chartLabel: (view: string) =>
+        `${view} pour chaque test jugé, sans et avec vos conventions. La liste des tests passés donne les mêmes chiffres.`,
+      marks: {
+        revision: 'conventions modifiées',
+        model: 'modèle changé',
+        tasks: 'tâches changées',
       },
-      verdicts: { pass: 'réussi', fail: 'échoué', 'not-applicable': 'sans objet' },
-      grades: (success: string, compliance: string) =>
-        `tâche faite : ${success}, règle suivie : ${compliance}`,
-      untouchedGrade: (compliance: string) => `règle suivie : ${compliance}`,
-      problem: {
-        unavailable: 'Aucun bac à sable n’a pu être préparé.',
-        grading_failed: 'Un correcteur n’a pas donné de verdict.',
-        leaked: 'Une raison contenait un secret : rien n’en a été gardé.',
-        time_limit: 'La preuve a dépassé sa limite de temps.',
+      marksText: (marks: string[]) => `Depuis le test précédent : ${marks.join(', ')}.`,
+    },
+    kept: {
+      title: 'Tâches gardées',
+      failed: 'Les tâches gardées n’ont pas pu être lues.',
+      empty: 'Aucune tâche gardée : l’assistant en propose quand vous testez ces conventions.',
+      state: {
+        active: 'Active',
+        to_review: 'À revoir',
+        rule_gone: 'Règle plus tenue',
+        retired: 'Retirée',
       },
     },
     report: {
       title: 'Ce que les conventions ont changé',
       generatedTitle: 'Des tâches écrites par l’assistant',
       generatedText:
-        'Leurs correcteurs ont été écrits par le modèle et prouvés sur deux solutions : celle qui suit la règle les réussit tous les deux, celle qui l’enfreint échoue à la règle.',
+        'L’assistant a écrit ces tâches pour vos règles : vous jugez chacun de leurs essais comme les autres.',
       source: { fixed: 'Tâche écrite à la main', generated: 'Écrite par l’assistant' },
       instruction: 'Ce qui a été demandé à l’agent',
       ownRule: (text: string) => `Votre règle : ${text}`,
@@ -5251,11 +5269,9 @@ export const fr: Messages = {
       changeText: (success: string, compliance: string) =>
         `tâche faite ${success}, règle suivie ${compliance}`,
       notMeasured: 'non mesuré',
-      reasons: (condition: string) => `Pourquoi des notes ont échoué (${condition})`,
-      proof: 'Preuve',
       skippedTitle: 'Laissées hors de ce test',
       skipped: {
-        to_review: 'Sa règle a changé depuis sa preuve : elle attend une nouvelle version.',
+        to_review: 'Sa règle a changé depuis son écriture : elle attend une nouvelle version.',
         rule_gone: 'Ces conventions ne tiennent plus sa règle.',
         retired: 'Retirée ou remplacée depuis.',
         cli_path: 'La CLI d’un agent de code n’exécute que les tâches écrites à la main.',
@@ -5265,11 +5281,7 @@ export const fr: Messages = {
       totalsText: (trials: number, errors: number) =>
         `${frNumber(trials)} essai${trials > 1 ? 's' : ''}, dont ${frNumber(errors)} sans note`,
       previousTitle: 'Depuis le dernier test des mêmes tâches avec le même modèle',
-      previousText: (success: string, compliance: string) =>
-        `Avec vos conventions : tâche faite ${success}, règle suivie ${compliance}.`,
       openPrevious: 'Ouvrir ce test',
-      runAgain: 'Relancer',
-      runAgainText: 'Relance les mêmes tâches avec le fournisseur de vos réglages.',
     },
   },
 }

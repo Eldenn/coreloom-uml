@@ -1,39 +1,16 @@
+import type { TrialOpinion } from '@coreloom-uml/llm'
 import type {
   EvalAgent,
   EvalPath,
-  EvalRefusal,
   EvalRunStatus,
   SkippedTaskReason,
 } from '#app/convention-evals/constants/convention-evals'
-import type { TaskProof } from '#app/convention-evals/constants/task-proof'
+import type { TaskState } from '#app/convention-evals/services/task-store'
+import type { OwnerVerdict, VerdictCounts } from '#app/convention-evals/services/trial-verdict'
 import type { Paginated } from '#app/shared/pagination/paginate'
-
-/** What `GET /agent-configs/:id/evals/plan` answers. */
-export type ConventionEvalPlanOutput = {
-  path: EvalPath
-  agent: EvalAgent
-  /** What the result will say it measured. */
-  label: string
-  rules: { slot: string; rule: string }[]
-  tasks: { id: string; slot: string; rule: string; polarity: string }[]
-  conditions: string[]
-  attempts: number
-  trials: number
-  /** [p50, p90] in US dollars; null for a kind with no price, capped in tokens. */
-  estimate: { lowUsd: number; highUsd: number } | null
-  pricesCheckedOn: string
-  capUsd: number
-  maxTokens: number
-  /** Why it cannot run, or null. */
-  refusal: EvalRefusal | null
-  /** The configuration's kept tasks that can run now: the screen plans and starts with them. */
-  keptTaskIds: number[]
-}
 
 /** The instance's cap as the admin screen shows it, with the bounds a new one must fit. */
 export type ConventionEvalSettingsOutput = { capUsd: number; minCapUsd: number; maxCapUsd: number }
-
-export type ConventionEvalStartOutput = { runId: number }
 
 export type ConventionEvalTokensOutput = {
   input: number
@@ -58,6 +35,8 @@ export type ConventionEvalRunOutput = {
   costUsd: number | null
   tokens: ConventionEvalTokensOutput
   trialCount: number
+  /** Trials that can take a verdict and have none. */
+  waiting: number
   configRevision: number
   catalogVersion: string
   startedAt: string | null
@@ -71,6 +50,7 @@ export type ConventionEvalTrialOutput = {
   rule: { slot: string; rule: string }
   condition: string
   attempt: number
+  /** The graders' verdicts of a run made before the owner judged trials; null since. */
   success: { verdict: string; reason: string } | null
   compliance: { verdict: string; reason: string } | null
   errorReason: string | null
@@ -79,25 +59,33 @@ export type ConventionEvalTrialOutput = {
   durationMs: number
   /** Filtered for secrets and capped; null when there was none, or when it leaked. */
   output: string | null
+  /** What the agent left in its repository, filtered; null when not captured. */
+  work: string | null
+  /** The model's opinion: an aid to the owner, never a result. */
+  opinion: TrialOpinion | null
+  opinionFailure: string | null
+  /** The owner's verdict, the result; null while it waits. */
+  ownerVerdict: OwnerVerdict | null
 }
 
-/** Trials whose grade passed, over those graded pass or fail. */
-export type ConventionReportRate = { passed: number; graded: number }
+export type ConventionReportTrial = {
+  trialId: number
+  verdict: OwnerVerdict | null
+  /** Shown beside the verdict; never counted. */
+  opinion: TrialOpinion | null
+}
 
 export type ConventionReportCondition = {
-  success: ConventionReportRate
-  compliance: ConventionReportRate
-  /** The reasons of the grades that did not pass, each once, cut: filtered when stored. */
-  reasons: string[]
+  counts: VerdictCounts
+  /** Trials that can take a verdict and have none. */
+  waiting: number
+  unusable: number
+  notApplicable: number
+  trials: ConventionReportTrial[]
 }
 
-export type ConventionReportRates = {
-  success: ConventionReportRate
-  compliance: ConventionReportRate
-}
-
-/** A change of rate (from 0 to 1), or null when a side has nothing graded. */
-export type ConventionReportDelta = { success: number | null; compliance: number | null }
+/** A change of rate (from 0 to 1), or null when a side has nothing judged. */
+export type ConventionReportDelta = { ruleFollowed: number | null; taskDone: number | null }
 
 export type ConventionReportTask = {
   /** The task's id (its slug for the assistant's). */
@@ -108,10 +96,11 @@ export type ConventionReportTask = {
   /** As a trial names it; `text` is an own rule's text, while it exists. */
   rule: { slot: string; rule: string; text: string | null }
   instruction: string
-  /** The proof the task was kept with; null for a hand-written task. */
-  proof: TaskProof | null
+  /** What following the rule and breaking it look like in this task (the assistant's tasks). */
+  followed: string | null
+  broken: string | null
   byCondition: { none: ConventionReportCondition; full: ConventionReportCondition }
-  /** `full` minus `none`: what the conventions changed. */
+  /** `full` minus `none`: what the conventions changed, by the owner's verdicts. */
   delta: ConventionReportDelta
 }
 
@@ -121,12 +110,16 @@ export type ConventionReportOutput = {
   skipped: { id: string; state: SkippedTaskReason }[]
   totals: {
     trials: number
-    /** Trials that ended with an error instead of grades. */
+    /** Trials that ended with an error. */
     errors: number
-    none: ConventionReportRates
-    full: ConventionReportRates
+    /** Trials that can take a verdict and have none. */
+    waiting: number
+    none: VerdictCounts
+    full: VerdictCounts
   }
-  /** The newest finished run of the same tasks, and how `full` changed since. */
+  /** The run has ended and every trial that can take a verdict has one. */
+  fullyJudged: boolean
+  /** The newest fully judged `done` run of the same tasks, and how `full` changed since. */
   previous: { runId: number; delta: ConventionReportDelta } | null
 }
 
@@ -137,3 +130,34 @@ export type ConventionEvalRunDetailOutput = {
 }
 
 export type ConventionEvalRunListOutput = Paginated<ConventionEvalRunOutput>
+
+export type ConventionTrendPoint = {
+  runId: number
+  endedAt: string
+  configRevision: number
+  providerKind: string
+  model: string
+  /** A fingerprint of the tasks counted in `byRule`: it changes when the set of them does. */
+  taskSet: string
+  costUsd: number | null
+  /** Trials of the run that can take a verdict and have none. */
+  waiting: number
+  /** Counted over the tasks whose every trial that can take a verdict has one. */
+  byRule: { slot: string; rule: string; none: VerdictCounts; full: VerdictCounts }[]
+}
+
+export type ConventionTrendOutput = { points: ConventionTrendPoint[] }
+
+/** A kept task of the configuration as the Tests tab lists it: never a file of it. */
+export type ConventionKeptTaskOutput = {
+  id: number
+  slug: string
+  /** As a trial names it; `text` is an own rule's text, null when it no longer exists. */
+  rule: { slot: string; rule: string; text: string | null }
+  instruction: string
+  followed: string | null
+  broken: string | null
+  state: TaskState
+}
+
+export type ConventionKeptTaskListOutput = Paginated<ConventionKeptTaskOutput>

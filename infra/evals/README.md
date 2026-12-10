@@ -5,6 +5,9 @@ record is `packages/catalog/evals/decision-record.md`. Each trial runs in an E2B
 Harbor, from the `convention-evals` worker of the API. Nothing of it is installed on the host: no
 Python, no uv, no Harbor, no agent CLI.
 
+This is path I (a coding agent's CLI with a saved key). Every provider now runs on path II, our own
+harness, so no run reaches Harbor today: it stays, unused, behind `CONVENTION_EVALS_CLI_PATH`.
+
 ## What it is
 
 - **Worker image**: stage `convention-evals` of `apps/api/Dockerfile` (image

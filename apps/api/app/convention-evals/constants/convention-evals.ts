@@ -103,7 +103,7 @@ export const REFUSAL_MESSAGES: Readonly<Record<EvalRefusal, string>> = {
 
 /** Why a run left out one of the assistant's tasks it was started with (`skipped_tasks`). */
 export const SkippedTaskReason = {
-  /** Its own rule's text changed, or the stored task no longer reads: it waits for a new proof. */
+  /** Its own rule's text changed, or the stored task no longer reads: it waits for a new version. */
   ToReview: 'to_review',
   /** The configuration no longer holds its rule. */
   RuleGone: 'rule_gone',
@@ -120,14 +120,14 @@ export type SkippedTaskReason = (typeof SkippedTaskReason)[keyof typeof SkippedT
 export type SkippedTask = { taskId: number; slug: string; reason: SkippedTaskReason }
 
 export const CONVENTION_EVAL_LIMITS = {
-  /** Trials of each task and condition (k). */
-  attempts: 3,
+  /** Trials of each task and condition (k): one, the owner judges each. */
+  attempts: 1,
   /** Trials at once (one for `SERIAL_KINDS`). */
   concurrency: 3,
   /**
    * The hard cap of a run, in US dollars, from measured tokens and `EVAL_PRICES` (an equivalent
-   * cost for a subscription). Revised from the pilot's measured p90 (ticket 8). The default: the
-   * admin may set another for the instance (`evalCapUsd`, within `CONVENTION_EVAL_CAP_USD`).
+   * cost for a subscription). The default: the admin may set another for the instance
+   * (`evalCapUsd`, within `CONVENTION_EVAL_CAP_USD`).
    */
   capUsd: 5,
   /** For a kind with no price (`ollama`, `openai-compatible`): the cap is in tokens. */
@@ -149,10 +149,12 @@ export const CONVENTION_EVAL_LIMITS = {
   shellOutputMaxBytes: 20_000,
   /** The grading of one trial in its sandbox. */
   gradeSeconds: 120,
-  /** Most of a generated task's grader output kept as its reason, in bytes. */
-  scriptOutputMaxBytes: 2_000,
-  /** What is kept of a trial's filtered output. */
-  outputMaxChars: 20_000,
+  /** The reading of a trial's final repository in its sandbox (`CAPTURE`). */
+  captureSeconds: 60,
+  /** Most of a trial's captured work read back from the sandbox, in bytes. */
+  workMaxBytes: 40_000,
+  /** What is kept of a trial's filtered output: the whole transcript the harness keeps. */
+  outputMaxChars: 60_000,
   /** What is kept of a grader's reason. */
   reasonMaxChars: 500,
   /** How often a running Harbor job's folder is read for the cost so far. */
@@ -161,7 +163,7 @@ export const CONVENTION_EVAL_LIMITS = {
   killGraceMs: 10_000,
 } as const
 
-/** What the screen shows before it confirms: the per-trial tokens, until the pilot measures them. */
+/** Tokens of one trial, for the estimate the plan card shows. */
 export type EvalTokens = { input: number; cachedInput: number; cacheWrite: number; output: number }
 
 /**
@@ -173,6 +175,13 @@ export const EVAL_TRIAL_TOKENS: Readonly<Record<EvalAgent, EvalTokens>> = {
   [EvalAgent.ClaudeCode]: { input: 0, cachedInput: 198_000, cacheWrite: 22_000, output: 3000 },
   [EvalAgent.Codex]: { input: 30_000, cachedInput: 120_000, cacheWrite: 0, output: 5000 },
   [EvalAgent.Harness]: { input: 60_000, cachedInput: 0, cacheWrite: 0, output: 3000 },
+}
+/** Tokens of the model's opinion of one harness trial: the transcript and the work, read once. */
+export const EVAL_OPINION_TOKENS: EvalTokens = {
+  input: 25_000,
+  cachedInput: 0,
+  cacheWrite: 0,
+  output: 800,
 }
 export const EVAL_ESTIMATE_P90_FACTOR = 2.5
 
@@ -193,12 +202,6 @@ export const EVAL_SWEEP_SCHEDULE = {
   maxAgeMs: 50 * 60_000,
 } as const
 
-/**
- * A generated task's proof runs inside a chat request (`RESEARCH_REQUEST_BUDGET_MS`): past
- * `totalMs`, every proof sandbox is killed and the proof answers `time_limit`.
- */
-export const PROOF_LIMITS = { totalMs: 60_000 } as const
-
 /** The bounds of the cap the admin sets for the instance, in US dollars. */
 export const CONVENTION_EVAL_CAP_USD = { min: 1, max: 100 } as const
 
@@ -206,8 +209,12 @@ export const CONVENTION_EVALS_NOT_FOUND = { error: { message: 'Not found' } } as
 export const CONVENTION_EVAL_RUN_NOT_FOUND = {
   error: { message: 'Convention test not found' },
 } as const
-export const CONVENTION_EVAL_TASKS_INACTIVE = {
-  error: { message: 'Some of these convention tasks are not active for this configuration.' },
+export const CONVENTION_EVAL_TRIAL_NOT_FOUND = { error: { message: 'Trial not found' } } as const
+export const CONVENTION_EVAL_NOT_ENDED = {
+  error: { message: 'This convention test has not ended yet.' },
+} as const
+export const CONVENTION_EVAL_TRIAL_NO_OUTPUT = {
+  error: { message: 'This trial stored nothing to judge.' },
 } as const
 export const CONVENTION_EVAL_BUSY = {
   error: { message: 'A convention test is already running for this account.' },

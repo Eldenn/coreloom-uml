@@ -285,10 +285,13 @@ export interface ApiDefinition {
       store: typeof routes['agent_configs.imports.store']
     }
     evals: {
-      plan: typeof routes['agent_configs.evals.plan']
       index: typeof routes['agent_configs.evals.index']
+      trend: typeof routes['agent_configs.evals.trend']
+      tasks: typeof routes['agent_configs.evals.tasks']
       show: typeof routes['agent_configs.evals.show']
-      store: typeof routes['agent_configs.evals.store']
+      trials: {
+        judge: typeof routes['agent_configs.evals.trials.judge']
+      }
     }
   }
   llm: {

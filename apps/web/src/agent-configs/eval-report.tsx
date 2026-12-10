@@ -1,23 +1,19 @@
 // The report of a convention test (`report` of `GET …/evals/:runId`): per task its rule, what the
-// agent was asked, its proof and what the conventions changed, with the graders' reasons; the
-// tasks left out and why; the totals; the change since the last test of the same tasks; and a
-// button that runs the same tasks again. A banner says when the assistant wrote some of the
-// tasks. The proof and the rule are also shown on the assistant's plan card.
-import { RotateCcwIcon } from 'lucide-react'
-
-import { type EvalMessages, useEvalFormat, useRuleTitle } from '@/agent-configs/eval-format'
+// agent was asked and what the conventions changed, by the owner's verdicts; the tasks left
+// out and why; the totals; and the change since the last test of the same tasks. A banner says
+// when the assistant wrote some of the tasks. The rule is also shown on the assistant's plan card.
+import { useEvalFormat, useRuleTitle } from '@/agent-configs/eval-format'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DescriptionList } from '@/components/ui/description-list'
 import type { RulePack } from '@/lib/agent-configs'
-import type { PlanProof, PlanRule } from '@/lib/assistant-actions'
-import { type EvalRunDetail, runAgainTaskIds } from '@/lib/convention-eval-results'
+import { OWN_RULE_SLOT, type PlanRule } from '@/lib/assistant-actions'
+import type { EvalRunDetail } from '@/lib/convention-eval-results'
 import { useT } from '@/lib/locale'
-import { cn } from '@/lib/utils'
 
 type Report = EvalRunDetail['report']
-type ReportTask = Report['tasks'][number]
+export type ReportTask = Report['tasks'][number]
 
 /** A ready-made rule by its title, an own rule by its text (or as deleted). */
 export function RuleLabel({ rule, packs }: { rule: PlanRule; packs: RulePack[] }) {
@@ -27,83 +23,50 @@ export function RuleLabel({ rule, packs }: { rule: PlanRule; packs: RulePack[] }
   return <>{rule.text === null ? t.ownRuleGone : t.ownRule(rule.text)}</>
 }
 
-/** A report's rule as the card names one: an own rule is the `own` slot. */
-const reportRule = ({ slot, rule, text }: ReportTask['rule']): PlanRule =>
-  slot === 'own' ? { kind: 'own', text } : { kind: 'ready', slot, rule }
-
-function verdictName(t: EvalMessages['proof'], verdict: string): string {
-  return Object.hasOwn(t.verdicts, verdict)
-    ? t.verdicts[verdict as keyof typeof t.verdicts]
-    : verdict
+/**
+ * What following the task's rule and breaking it look like, when the task says: written by a
+ * model, so shown as plain text only. Nothing when neither is given.
+ */
+export function TaskSentences({
+  followed,
+  broken,
+}: {
+  followed: string | null
+  broken: string | null
+}) {
+  const t = useT().evals.sentences
+  if (followed === null && broken === null) return null
+  return (
+    <DescriptionList
+      layout="inline"
+      items={[
+        ...(followed === null ? [] : [{ term: t.followed, value: followed }]),
+        ...(broken === null ? [] : [{ term: t.broken, value: broken }]),
+      ]}
+    />
+  )
 }
 
-/** Whether a proof held, why not, and each solution's verdicts. */
-export function ProofVerdicts({ proof }: { proof: PlanProof | null }) {
-  const t = useT().evals.proof
-  if (!proof) return <span className="text-muted-foreground">{t.none}</span>
-  const name = (verdict: string) => verdictName(t, verdict)
-  const problem = proof.problem
-  return (
-    <span className="flex flex-col gap-1">
-      <span className={cn('font-medium', proof.holds ? 'text-success' : 'text-destructive')}>
-        {proof.holds ? t.held : t.failed}
-      </span>
-      {problem !== null && Object.hasOwn(t.problem, problem) && (
-        <span>{t.problem[problem as keyof typeof t.problem]}</span>
-      )}
-      <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-[13px]">
-        {(['reference', 'violation'] as const).map((solution) => {
-          const grades = proof[solution]
-          return (
-            grades && (
-              <li key={solution}>
-                <span className="text-muted-foreground">{t.rows[solution]}: </span>
-                {t.grades(name(grades.success.verdict), name(grades.compliance.verdict))}
-              </li>
-            )
-          )
-        })}
-        {proof.untouched !== null && (
-          <li>
-            <span className="text-muted-foreground">{t.rows.untouched}: </span>
-            {t.untouchedGrade(name(proof.untouched))}
-          </li>
-        )}
-      </ul>
-    </span>
-  )
+/** A report's rule as the card names one: an own rule is the `own` slot. */
+const reportRule = ({ slot, rule, text }: ReportTask['rule']): PlanRule =>
+  slot === OWN_RULE_SLOT ? { kind: 'own', text } : { kind: 'ready', slot, rule }
+
+/** A report's or a trial's rule, named as `RuleLabel` names it. */
+export function ReportRuleLabel({ rule, packs }: { rule: ReportTask['rule']; packs: RulePack[] }) {
+  return <RuleLabel rule={reportRule(rule)} packs={packs} />
 }
 
 function useChangeText() {
   const t = useT().evals.report
   const format = useEvalFormat()
   const shown = (value: number | null) => (value === null ? t.notMeasured : format.change(value))
-  return (delta: { success: number | null; compliance: number | null }) =>
-    t.changeText(shown(delta.success), shown(delta.compliance))
+  return (delta: ReportTask['delta']) =>
+    t.changeText(shown(delta.taskDone), shown(delta.ruleFollowed))
 }
 
 function ReportTaskItem({ task, packs }: { task: ReportTask; packs: RulePack[] }) {
   const t = useT().evals
   const changeText = useChangeText()
-  const reasons = (['none', 'full'] as const).flatMap((condition) => {
-    const list = task.byCondition[condition].reasons
-    return list.length === 0
-      ? []
-      : [
-          {
-            term: t.report.reasons(t.conditionName[condition]),
-            value: (
-              <ul className="m-0 flex list-disc flex-col gap-0.5 pl-4">
-                {list.map((reason) => (
-                  <li key={reason} className="break-words whitespace-pre-wrap">
-                    {reason}
-                  </li>
-                ))}
-              </ul>
-            ),
-          },
-        ]
-  })
   return (
     <li className="flex flex-col gap-2 rounded-md border border-border p-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -121,10 +84,6 @@ function ReportTaskItem({ task, packs }: { task: ReportTask; packs: RulePack[] }
             value: <span className="whitespace-pre-wrap">{task.instruction}</span>,
           },
           { term: t.report.change, value: changeText(task.delta) },
-          ...reasons,
-          ...(task.source === 'generated'
-            ? [{ term: t.report.proof, value: <ProofVerdicts proof={task.proof} /> }]
-            : []),
         ]}
       />
     </li>
@@ -135,24 +94,20 @@ export function EvalReport({
   report,
   packs,
   onOpenRun,
-  onRunAgain,
 }: {
   report: Report
   packs: RulePack[]
   onOpenRun: (runId: number) => void
-  /** Runs the same tasks again; absent while a test cannot start. */
-  onRunAgain?: (taskIds: number[]) => void
 }) {
   const t = useT().evals
   const changeText = useChangeText()
-  const generated = runAgainTaskIds(report)
   if (report.tasks.length === 0 && report.skipped.length === 0) return null
   return (
     <section className="flex flex-col gap-3" aria-labelledby="convention-eval-report">
       <h4 id="convention-eval-report" className="m-0 text-[14px] font-semibold">
         {t.report.title}
       </h4>
-      {generated.length > 0 && (
+      {report.tasks.some((task) => task.source === 'generated') && (
         <Alert>
           <AlertTitle>{t.report.generatedTitle}</AlertTitle>
           <AlertDescription>{t.report.generatedText}</AlertDescription>
@@ -198,21 +153,10 @@ export function EvalReport({
       <p className="m-0 text-[13px] text-muted-foreground">
         {t.report.totals}: {t.report.totalsText(report.totals.trials, report.totals.errors)} ·{' '}
         {t.conditionName.none}:{' '}
-        {t.held(report.totals.none.compliance.passed, report.totals.none.compliance.graded)} ·{' '}
+        {t.held(report.totals.none.ruleFollowed, report.totals.none.ruleJudged)} ·{' '}
         {t.conditionName.full}:{' '}
-        {t.held(report.totals.full.compliance.passed, report.totals.full.compliance.graded)}
+        {t.held(report.totals.full.ruleFollowed, report.totals.full.ruleJudged)}
       </p>
-      <div className="flex flex-wrap items-center gap-3">
-        <Button
-          variant="outline"
-          className="w-fit"
-          disabled={!onRunAgain}
-          onClick={() => onRunAgain?.(generated)}
-        >
-          <RotateCcwIcon /> {t.report.runAgain}
-        </Button>
-        <span className="text-[13px] text-muted-foreground">{t.report.runAgainText}</span>
-      </div>
     </section>
   )
 }

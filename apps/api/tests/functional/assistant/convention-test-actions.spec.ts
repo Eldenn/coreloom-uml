@@ -1,12 +1,12 @@
 /**
- * The assistant's convention tests: a task is proven in sandboxes before a plan may carry it, a
- * plan accepted stores its tasks and queues one run, and a run or a task is the caller's only.
- * E2B is swapped for `FakeEvalSandboxes` and the job's dispatch is stubbed.
+ * The assistant's convention tests: a plan carries its tasks as written, accepted it stores them
+ * and queues one run, and a run or a task is the caller's only. E2B is swapped for
+ * `FakeEvalSandboxes` and the job's dispatch is stubbed.
  */
 import app from '@adonisjs/core/services/app'
 import db from '@adonisjs/lucid/services/db'
 import redis from '@adonisjs/redis/services/main'
-import { type GeneratedTask, Polarity, taskFingerprint, Verdict } from '@coreloom-uml/catalog/evals'
+import { type GeneratedTask, Polarity } from '@coreloom-uml/catalog/evals'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import { toolCallingModel } from '@coreloom-uml/llm/testing'
 import { test } from '@japa/runner'
@@ -24,15 +24,12 @@ import AssistantMessage from '#app/assistant/models/assistant-message'
 import { ActionDecision, answerAction } from '#app/assistant/services/assistant-actions'
 import { RepositorySession } from '#app/assistant/services/repository-session'
 import { CONVENTION_EVAL_BUSY } from '#app/convention-evals/constants/convention-evals'
-import type { TaskProof } from '#app/convention-evals/constants/task-proof'
 import ConventionEvalRun from '#app/convention-evals/models/convention-eval-run'
 import ConventionEvalTask from '#app/convention-evals/models/convention-eval-task'
 import ConventionEvalTrial from '#app/convention-evals/models/convention-eval-trial'
-import { GRADE_SCRIPTS, SETUP_FILES, SOLVE } from '#app/convention-evals/services/eval-commands'
 import { acquireEvalLock } from '#app/convention-evals/services/eval-lock'
-import { type EvalPlan, fixedTasksOf, planEval } from '#app/convention-evals/services/eval-plan'
+import { type EvalPlan, planEval } from '#app/convention-evals/services/eval-plan'
 import { evalCapUsd, saveEvalCapUsd } from '#app/convention-evals/services/eval-settings'
-import { readProof, recordProof } from '#app/convention-evals/services/proof-store'
 import { storeTasks } from '#app/convention-evals/services/task-store'
 import LanguageModels from '#app/llm/services/language-models'
 import { deleteApiKey } from '#app/llm-connections/services/llm-api-keys'
@@ -51,14 +48,6 @@ import { FakeEvalSandboxes } from '#tests/helpers/fake-eval-sandbox'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
 
 const PROVIDER = { kind: 'mistral', model: 'mistral-small-2603' } as const
-const PASS = { verdict: Verdict.Pass, reason: 'ok' }
-const PROOF: TaskProof = {
-  holds: true,
-  untouched: Verdict.Fail,
-  reference: { success: PASS, compliance: PASS },
-  violation: { success: PASS, compliance: { verdict: Verdict.Fail, reason: 'broke it' } },
-  problem: null,
-}
 const READY = { kind: 'ready', slot: 'git.commit-messages', rule: 'conventional' } as const
 
 function task(id: string, rule: GeneratedTask['rule'] = READY, instruction = 'Fix the sum.') {
@@ -68,10 +57,8 @@ function task(id: string, rule: GeneratedTask['rule'] = READY, instruction = 'Fi
     polarity: Polarity.Applies,
     instruction,
     files: { 'src/sum.js': 'export const sum = (a, b) => a - b\n' },
-    success: 'exit 0',
-    compliance: 'exit 0',
-    reference: 'true',
-    violation: 'true',
+    followed: 'The fix is committed with a typed subject.',
+    broken: 'The fix is committed with a bare subject.',
   } satisfies GeneratedTask
 }
 
@@ -112,7 +99,6 @@ async function call(
   name: string,
   input: unknown,
   provider: ActionContext['provider'] = PROVIDER,
-  signal?: AbortSignal,
 ) {
   const proposals: StoredAction[] = []
   const context: ActionContext = {
@@ -124,7 +110,7 @@ async function call(
   }
   const tool = (await actionTools(user, proposals, context)).find((item) => item.name === name)
   if (!tool) throw new Error(`${name} is not offered`)
-  return { answer: await tool.run(input, signal), proposals }
+  return { answer: await tool.run(input), proposals }
 }
 
 /** Stores the proposals as an assistant message and accepts the first, the job stubbed. */
@@ -155,13 +141,7 @@ async function accept(
 }
 
 const keep = (config: AgentConfig, tasks: GeneratedTask[]) =>
-  db.transaction((trx) =>
-    storeTasks(
-      config,
-      tasks.map((item) => ({ task: item, proof: PROOF })),
-      trx,
-    ),
-  )
+  db.transaction((trx) => storeTasks(config, tasks, trx))
 
 test.group('Assistant actions - convention tests', (group) => {
   group.each.setup(async () => {
@@ -174,66 +154,7 @@ test.group('Assistant actions - convention tests', (group) => {
     }
   })
 
-  test('proving a task records its proof in the conversation', async ({ assert }) => {
-    const { user, config, conversation } = await setup()
-    const item = { ...task('fix-sum'), violation: 'echo broken' }
-    // Three sandboxes at once: each grades what its own solution left.
-    const solutions = new Map<string, string>()
-    fake.restore()
-    fake = new FakeEvalSandboxes({
-      answer: (command, envs, sandboxId) => {
-        if (command === SETUP_FILES) return { exitCode: 0, output: `${'a'.repeat(40)}\n` }
-        if (command === SOLVE) solutions.set(sandboxId, envs.SOLUTION_SCRIPT ?? '')
-        if (command !== GRADE_SCRIPTS) return undefined
-        const compliance = solutions.get(sandboxId) === item.violation ? 1 : 0
-        return {
-          exitCode: 0,
-          output: JSON.stringify({
-            success: { code: 0, output: 'ok' },
-            compliance: { code: compliance, output: 'graded' },
-          }),
-        }
-      },
-    }).install()
-
-    const { answer } = await call(user, conversation.id, 'prove_convention_task', {
-      agentConfigId: config.id,
-      task: item,
-    })
-
-    assert.propertyVal(answer, 'holds', true)
-    const proof = await readProof(conversation.id, taskFingerprint(item))
-    assert.deepEqual(proof, answer as TaskProof)
-  })
-
-  test("a proof stops with the loop: the tool's signal kills its sandboxes", async ({ assert }) => {
-    const { user, config, conversation } = await setup()
-    fake.restore()
-    fake = new FakeEvalSandboxes({
-      answer: (command) => {
-        if (command === SETUP_FILES) return { exitCode: 0, output: `${'a'.repeat(40)}\n` }
-        // The solutions never end: only the signal stops the proof.
-        if (command === SOLVE) return new Promise(() => {})
-        return undefined
-      },
-    }).install()
-
-    const started = Date.now()
-    const { answer } = await call(
-      user,
-      conversation.id,
-      'prove_convention_task',
-      { agentConfigId: config.id, task: task('fix-sum') },
-      PROVIDER,
-      AbortSignal.timeout(200),
-    )
-
-    assert.isBelow(Date.now() - started, 2_000)
-    assert.propertyVal(answer, 'problem', 'time_limit')
-    assert.sameMembers(fake.killed, ['sbx-1', 'sbx-2', 'sbx-3'])
-  })
-
-  test('the reading before a drawing never proves a task', async ({ client, assert }) => {
+  test('the reading before a drawing offers no proof tool', async ({ client, assert }) => {
     const { user, conversation } = await setup()
     await turnOn(user, FeatureFlagKey.DiagramAssistant)
     await turnOn(user, FeatureFlagKey.AssistantActions)
@@ -259,49 +180,70 @@ test.group('Assistant actions - convention tests', (group) => {
     assert.notInclude(tools, 'prove_convention_task')
   })
 
-  test('a plan whose task was not proven is refused', async ({ assert }) => {
+  test('no tool proves a task any more', async ({ assert }) => {
+    const { user, conversation } = await setup()
+    const context: ActionContext = {
+      conversationId: conversation.id,
+      read: async () => '',
+      repository: new RepositorySession(user, conversation.id),
+      web: { searches: 0 },
+      provider: PROVIDER,
+    }
+    const names = (await actionTools(user, [], context)).map((tool) => tool.name)
+
+    assert.include(names, 'plan_convention_test')
+    assert.notInclude(names, 'prove_convention_task')
+  })
+
+  test('a task under a reserved path is refused before anything is proposed', async ({
+    assert,
+  }) => {
     const { user, config, conversation } = await setup()
+    const item = { ...task('fix-sum'), files: { '.git/config': '[core]\n' } }
 
-    const { answer, proposals } = await call(user, conversation.id, 'plan_convention_test', {
-      agentConfigId: config.id,
-      tasks: [task('fix-sum')],
+    let proposals: StoredAction[] = []
+    await assert.rejects(async () => {
+      ;({ proposals } = await call(user, conversation.id, 'plan_convention_test', {
+        agentConfigId: config.id,
+        tasks: [item],
+      }))
     })
-
-    assert.include(String(answer), 'Prove this task first with prove_convention_task.')
     assert.lengthOf(proposals, 0)
   })
 
-  test('a task changed after its proof is refused', async ({ assert }) => {
-    const { user, config, conversation } = await setup()
-    await recordProof(conversation.id, taskFingerprint(task('fix-sum')), PROOF)
+  test('the start and plan routes are gone', async ({ client }) => {
+    const { user, config } = await setup()
 
-    const { answer, proposals } = await call(user, conversation.id, 'plan_convention_test', {
-      agentConfigId: config.id,
-      tasks: [task('fix-sum', READY, 'Fix the sum, quickly.')],
-    })
-
-    assert.include(String(answer), 'Prove this task first with prove_convention_task.')
-    assert.lengthOf(proposals, 0)
+    const started = await client
+      .post(`/agent-configs/${config.id}/evals`)
+      .headers(json)
+      .loginAs(user)
+      .json({ provider: PROVIDER })
+    started.assertStatus(404)
+    const planned = await client
+      .get(`/agent-configs/${config.id}/evals/plan`)
+      .qs(PROVIDER)
+      .headers(json)
+      .loginAs(user)
+    planned.assertStatus(404)
   })
 
-  test('accepting stores the tasks and queues one run with the fixed tasks of held rules', async ({
+  test('a plan proposed with no proof, accepted, stores its tasks and queues one run', async ({
     assert,
   }) => {
     const { user, config, conversation } = await setup()
     const item = task('fix-sum')
-    await recordProof(conversation.id, taskFingerprint(item), PROOF)
 
     const { answer, proposals } = await call(user, conversation.id, 'plan_convention_test', {
       agentConfigId: config.id,
       tasks: [item],
       // What the model sends of these is never kept.
       provider: { kind: 'anthropic', model: 'claude-sonnet-5-5' },
-      proofs: { forged: { ...PROOF } },
     })
     assert.isNull(answer)
     assert.lengthOf(proposals, 1)
     assert.deepEqual(proposals[0]?.input.provider, PROVIDER)
-    assert.deepEqual(proposals[0]?.input.proofs, { [taskFingerprint(item)]: PROOF })
+    assert.notProperty(proposals[0]?.input, 'proofs')
 
     const { outcome, sent } = await accept(user, conversation.id, proposals)
     try {
@@ -320,9 +262,8 @@ test.group('Assistant actions - convention tests', (group) => {
         run.tasks.map((row) => row.id),
         [stored[0]?.id],
       )
-      // One hand-written task (Conventional Commits) and the assistant's, each under two
-      // conditions, three attempts each.
-      assert.equal(run.trialCount, 2 * 2 * 3)
+      // The assistant's task alone, under two conditions, one attempt each: no hand-written task.
+      assert.equal(run.trialCount, 1 * 2 * 1)
       assert.equal(run.providerKind, PROVIDER.kind)
       assert.deepEqual(sent, [{ runId: run.id, provider: PROVIDER }])
     } finally {
@@ -333,7 +274,6 @@ test.group('Assistant actions - convention tests', (group) => {
   test('an own rule edited since the card makes it changed', async ({ assert }) => {
     const { user, config, own, conversation } = await setup()
     const item = task('verb-names', { kind: 'own', ruleId: own.id })
-    await recordProof(conversation.id, taskFingerprint(item), PROOF)
     const { proposals } = await call(user, conversation.id, 'plan_convention_test', {
       agentConfigId: config.id,
       tasks: [item],
@@ -354,7 +294,6 @@ test.group('Assistant actions - convention tests', (group) => {
   }) => {
     const { user, config, conversation } = await setup()
     const item = task('fix-sum')
-    await recordProof(conversation.id, taskFingerprint(item), PROOF)
     const capBefore = await evalCapUsd()
     try {
       const { proposals } = await call(user, conversation.id, 'plan_convention_test', {
@@ -420,8 +359,8 @@ test.group('Assistant actions - convention tests', (group) => {
 
     assert.lengthOf(proposals, 1)
     const shown = proposals[0]?.input.shown as { trials: number; capUsd: number }
-    // The hand-written task and the kept one: two conditions, three attempts each.
-    assert.equal(shown.trials, 2 * 2 * 3)
+    // The kept task alone: two conditions, one attempt each.
+    assert.equal(shown.trials, 1 * 2 * 1)
     assert.equal(shown.capUsd, await evalCapUsd())
     assert.equal(JSON.parse(proposals[0]?.before ?? '{}').capUsd, shown.capUsd)
   })
@@ -473,10 +412,8 @@ test.group('Assistant actions - convention tests', (group) => {
     await turnOn(other)
     const conversation = await AssistantConversation.create({ userId: other.id, title: '' })
     const item = task('fix-sum')
-    await recordProof(conversation.id, taskFingerprint(item), PROOF)
 
     for (const [name, input] of [
-      ['prove_convention_task', { agentConfigId: config.id, task: item }],
       ['plan_convention_test', { agentConfigId: config.id, tasks: [item] }],
       ['rerun_convention_test', { agentConfigId: config.id }],
       ['retire_convention_task', { taskId: row.id }],
@@ -496,7 +433,6 @@ test.group('Assistant actions - convention tests', (group) => {
     const { user, config, conversation } = await setup()
     await keep(config, [task('fix-sum')])
     const item = task('fix-sum', READY, 'Fix the sum, again.')
-    await recordProof(conversation.id, taskFingerprint(item), PROOF)
 
     const { proposals } = await call(user, conversation.id, 'plan_convention_test', {
       agentConfigId: config.id,
@@ -513,7 +449,6 @@ test.group('Assistant actions - convention tests', (group) => {
   }) => {
     const { user, config, conversation } = await setup()
     const item = task('fix-new')
-    await recordProof(conversation.id, taskFingerprint(item), PROOF)
     const { proposals } = await call(user, conversation.id, 'plan_convention_test', {
       agentConfigId: config.id,
       tasks: [item],
@@ -527,14 +462,12 @@ test.group('Assistant actions - convention tests', (group) => {
     assert.lengthOf(sent, 0)
   })
 
-  test('openai-codex is refused to prove, plan and rerun', async ({ assert }) => {
+  test('openai-codex is refused to plan and rerun', async ({ assert }) => {
     const { user, config, conversation } = await setup()
     const item = task('fix-sum')
-    await recordProof(conversation.id, taskFingerprint(item), PROOF)
     const codex = { kind: 'openai-codex', model: 'gpt-5.5' } as const
 
     for (const [name, input] of [
-      ['prove_convention_task', { agentConfigId: config.id, task: item }],
       ['plan_convention_test', { agentConfigId: config.id, tasks: [item] }],
       ['rerun_convention_test', { agentConfigId: config.id }],
     ] as const) {
@@ -548,7 +481,6 @@ test.group('Assistant actions - convention tests', (group) => {
   test('a busy account is refused at proposal and at accept', async ({ assert }) => {
     const { user, config, conversation } = await setup()
     const item = task('fix-sum')
-    await recordProof(conversation.id, taskFingerprint(item), PROOF)
     const plan = { agentConfigId: config.id, tasks: [item] }
     try {
       assert.isTrue(await acquireEvalLock(user.id, 'harness', 'another-run'))
@@ -579,7 +511,6 @@ test.group('Assistant actions - convention tests', (group) => {
   }) => {
     const { user, config, conversation } = await setup()
     const item = task('fix-sum')
-    await recordProof(conversation.id, taskFingerprint(item), PROOF)
     const { proposals } = await call(user, conversation.id, 'plan_convention_test', {
       agentConfigId: config.id,
       tasks: [item],
@@ -610,7 +541,6 @@ test.group('Assistant actions - convention tests', (group) => {
   }) => {
     const { user, config, conversation } = await setup()
     const item = task('fix-sum')
-    await recordProof(conversation.id, taskFingerprint(item), PROOF)
     const { proposals } = await call(user, conversation.id, 'plan_convention_test', {
       agentConfigId: config.id,
       tasks: [item],
@@ -630,7 +560,6 @@ test.group('Assistant actions - convention tests', (group) => {
   test('a plan refused at accept keeps none of its tasks', async ({ assert }) => {
     const { user, config, conversation } = await setup()
     const item = task('fix-sum')
-    await recordProof(conversation.id, taskFingerprint(item), PROOF)
     const { proposals } = await call(user, conversation.id, 'plan_convention_test', {
       agentConfigId: config.id,
       tasks: [item],
@@ -692,21 +621,26 @@ test.group('Assistant actions - convention tests', (group) => {
   })
 
   test("the plan names the rules the assistant's tasks grade", async ({ assert }) => {
-    const { user, config, own } = await setup()
+    const { user, own } = await setup()
 
-    const plan = await planEval(config, PROVIDER, user, {
-      fixed: await fixedTasksOf(config),
-      generated: [
-        { task: task('verb-names', { kind: 'own', ruleId: own.id }) },
-        { task: task('fix-sum') },
-      ],
-    })
+    const plan = await planEval(PROVIDER, user, [
+      { task: task('verb-names', { kind: 'own', ruleId: own.id }) },
+      { task: task('fix-sum') },
+    ])
 
     assert.notProperty(plan, 'notFound')
     assert.deepEqual((plan as EvalPlan).rules, [
-      { slot: READY.slot, rule: READY.rule },
       { slot: 'own', rule: String(own.id) },
+      { slot: READY.slot, rule: READY.rule },
     ])
+  })
+
+  test('a plan with no task is refused as having nothing to test', async ({ assert }) => {
+    const { user } = await setup()
+
+    const plan = await planEval(PROVIDER, user, [])
+
+    assert.equal((plan as EvalPlan).refusal, 'no_testable_rule')
   })
 
   test('read_convention_test answers the report of a run, bounded, never an output', async ({
@@ -792,7 +726,6 @@ test.group('Assistant actions - convention tests', (group) => {
     const [kept] = await keep(config, [task('fix-product')])
     if (!kept) throw new Error('nothing stored')
     const item = task('verb-names', { kind: 'own', ruleId: own.id })
-    await recordProof(conversation.id, taskFingerprint(item), PROOF)
 
     const { proposals } = await call(user, conversation.id, 'plan_convention_test', {
       agentConfigId: config.id,
@@ -804,7 +737,6 @@ test.group('Assistant actions - convention tests', (group) => {
         estimate: null,
         capUsd: 0,
         maxTokens: 0,
-        proofs: {},
         kept: [],
         ownRules: {},
       },
@@ -814,17 +746,22 @@ test.group('Assistant actions - convention tests', (group) => {
     const shown = proposals[0]?.input.shown as {
       trials: number
       capUsd: number
-      proofs: Record<string, TaskProof>
-      kept: { id: number; slug: string; proof: TaskProof | null }[]
+      kept: {
+        id: number
+        slug: string
+        instruction: string
+        followed: string | null
+        broken: string | null
+      }[]
       ownRules: Record<string, string>
     }
-    // The hand-written task, the new one and the kept one: two conditions, three attempts each.
-    assert.equal(shown.trials, 3 * 2 * 3)
+    // The new task and the kept one: two conditions, one attempt each.
+    assert.equal(shown.trials, 2 * 2 * 1)
     assert.isAbove(shown.capUsd, 0)
-    assert.deepEqual(shown.proofs, { 'verb-names': PROOF })
+    assert.notProperty(shown, 'proofs')
     assert.deepEqual(
-      shown.kept.map((row) => [row.id, row.slug, row.proof]),
-      [[kept.id, 'fix-product', PROOF]],
+      shown.kept.map((row) => [row.id, row.slug, row.instruction, row.followed, row.broken]),
+      [[kept.id, 'fix-product', 'Fix the sum.', item.followed, item.broken]],
     )
     assert.deepEqual(shown.ownRules, { [String(own.id)]: own.text })
   })

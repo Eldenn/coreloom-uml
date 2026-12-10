@@ -133,7 +133,7 @@ export function AgentConfigSummary({
           <AgentConfigSkills configId={configId} config={config} />
         </TabsContent>
         <TabsContent value="tests" className="min-w-0">
-          <AgentConfigEvals configId={configId} packs={packs} run={run} />
+          <AgentConfigEvals configId={configId} name={config.name} packs={packs} run={run} />
         </TabsContent>
         <TabsContent value="settings" className="flex min-w-0 flex-col gap-6">
           <div className="grid items-start gap-6 xl:grid-cols-2">

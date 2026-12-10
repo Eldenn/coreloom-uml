@@ -1,39 +1,26 @@
-import { mkdir, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { Condition, type GeneratedTask, isHookFile } from '@coreloom-uml/catalog/evals'
 import {
-  Condition,
-  createWorkspace,
-  type EvalTask,
-  type GeneratedTask,
-  isHookFile,
-} from '@coreloom-uml/catalog/evals'
-import { type LanguageModel, runCodingTrial } from '@coreloom-uml/llm'
-import { EvalFailureReason } from '#app/convention-evals/constants/convention-evals'
+  addUsage,
+  type LanguageModel,
+  NO_USAGE,
+  reviewTrial,
+  runCodingTrial,
+} from '@coreloom-uml/llm'
+import {
+  CONVENTION_EVAL_LIMITS,
+  EvalFailureReason,
+} from '#app/convention-evals/constants/convention-evals'
 import { BASE_ENVS, SHELL } from '#app/convention-evals/services/eval-commands'
-import type { OpenEvalSandbox } from '#app/convention-evals/services/eval-sandbox'
 import type { RunLedger, TrialOutcome, TrialSpec } from '#app/convention-evals/services/run-ledger'
-import {
-  gradeInSandbox,
-  gradeScriptsInSandbox,
-  openFilesSandbox,
-  openTrialSandbox,
-  packScripts,
-  packWorkspace,
-} from '#app/convention-evals/services/trial-sandbox'
+import { captureWork, openFilesSandbox } from '#app/convention-evals/services/trial-sandbox'
 
-/** A hand-written task, or one the assistant designed (`rowId`, its `convention_eval_tasks` row). */
-export type HarnessTask =
-  | { kind: 'fixed'; task: EvalTask }
-  | { kind: 'generated'; task: GeneratedTask; rowId: number }
+/**
+ * A task the assistant designed: `rowId`, its `convention_eval_tasks` row; `ruleText`, the text
+ * of the rule it is about, for the model's opinion.
+ */
+export type HarnessTask = { task: GeneratedTask; rowId: number; ruleText: string }
 
 export type HarnessTrial = TrialSpec & { source: HarnessTask }
-
-/** A trial's sandbox once set up, and how to grade what the model left there. */
-type TrialSandbox = {
-  sandbox: OpenEvalSandbox
-  close(): Promise<void>
-  grade(): ReturnType<typeof gradeInSandbox>
-}
 
 export type HarnessContext = {
   model: LanguageModel
@@ -42,9 +29,7 @@ export type HarnessContext = {
   files: Readonly<Record<string, string>>
   /** Its AGENTS.md, given to the model in `full` as a coding agent's instruction file. */
   agentsMd: string | null
-  graderArchive: Buffer
   ledger: RunLedger
-  dir: string
   /** Aborts at the job's hard limit. */
   deadline: AbortSignal
   concurrency: number
@@ -53,9 +38,11 @@ export type HarnessContext = {
 
 /**
  * Path II: our loop calls the user's model from the worker, one sandbox per trial runs its
- * commands, and the trial is graded in that sandbox. At most `concurrency` trials at once; none
- * starts once the run is stopped, or when it could pass the cap. A trial under way is aborted
- * when the measured cost passes the cap or the hard limit is reached.
+ * commands. Each trial's work is captured there and the same model gives its opinion of it, for
+ * the owner to judge. At most
+ * `concurrency` trials at once; none starts once the run is stopped, or when it could pass the
+ * cap. A trial under way is aborted when the measured cost passes the cap or the hard limit is
+ * reached.
  */
 export async function runHarness(context: HarnessContext): Promise<void> {
   const { ledger } = context
@@ -80,7 +67,7 @@ export async function runHarness(context: HarnessContext): Promise<void> {
       const trial = context.trials[next++] as HarnessTrial
       running++
       try {
-        const outcome = await runTrial(context, trial, next, stopAll.signal, () => {
+        const outcome = await runTrial(context, trial, stopAll.signal, () => {
           if (ledger.overCap()) stop(EvalFailureReason.CapReached)
         })
         if (!(await ledger.record(outcome))) stopAll.abort()
@@ -106,7 +93,6 @@ export async function runHarness(context: HarnessContext): Promise<void> {
 async function runTrial(
   context: HarnessContext,
   trial: HarnessTrial,
-  index: number,
   signal: AbortSignal,
   afterUsage: () => void,
 ): Promise<TrialOutcome> {
@@ -120,7 +106,14 @@ async function runTrial(
     texts,
   })
 
-  const opened = await openSandboxFor(context, trial, index)
+  // Built in the sandbox from the task's files and, in `full`, the configuration's (its hooks on
+  // when it has any).
+  const conventions = trial.condition === Condition.Full ? context.files : {}
+  const opened = await openFilesSandbox(
+    { runId: context.ledger.run.id, accountId: context.accountId },
+    { ...trial.source.task.files, ...conventions },
+    { hooks: Object.keys(conventions).some(isHookFile) },
+  )
   if (!opened) return failed(EvalFailureReason.SandboxUnavailable)
   try {
     const result = await runCodingTrial(
@@ -136,18 +129,23 @@ async function runTrial(
       },
       { signal },
     )
-    const grades = await opened.grade()
-    const errorReason =
+    const failure =
       result.failure === 'aborted'
         ? (context.ledger.stopped ?? EvalFailureReason.TimeLimit)
-        : (result.failure ?? (grades ? null : EvalFailureReason.GradingFailed))
+        : result.failure
+    const work = await captureWork(opened.sandbox, opened.base)
+    const reviewed = await opinionOf(context, trial, result.transcript, work, signal)
+    afterUsage()
     return {
       spec: trial,
-      grades,
-      errorReason,
-      usage: result.usage,
+      grades: null,
+      errorReason: failure,
+      usage: addUsage(result.usage, reviewed.usage),
       durationMs: performance.now() - started,
       texts: [result.transcript],
+      work,
+      opinion: reviewed.opinion,
+      opinionFailure: reviewed.failure,
     }
   } finally {
     await opened.close()
@@ -155,57 +153,35 @@ async function runTrial(
 }
 
 /**
- * The trial's sandbox. A hand-written task's workspace is built here from our own fixture, then
- * lives only in the sandbox, graded by the grader archive. A generated task's is built in the
- * sandbox from its files (in `full` with the configuration's, its hooks on when it has any),
- * graded by its own scripts.
+ * The model's opinion of a trial, on the transcript as it is stored: none for a trial that left
+ * no transcript, and none asked for once the cap is passed. Its usage is counted.
  */
-async function openSandboxFor(
+async function opinionOf(
   context: HarnessContext,
   trial: HarnessTrial,
-  index: number,
-): Promise<TrialSandbox | null> {
-  const meta = { runId: context.ledger.run.id, accountId: context.accountId }
-  const full = trial.condition === Condition.Full
+  transcript: string,
+  work: string | null,
+  signal: AbortSignal,
+) {
+  const none = (failure: string | null) => ({ opinion: null, usage: NO_USAGE, failure })
   const { source } = trial
-  if (source.kind === 'generated') {
-    const conventions = full ? context.files : {}
-    const scripts = await packScripts(source.task)
-    const opened = await openFilesSandbox(
-      meta,
-      { ...source.task.files, ...conventions },
-      { hooks: Object.keys(conventions).some(isHookFile) },
-    )
-    return (
-      opened && {
-        ...opened,
-        grade: () => gradeScriptsInSandbox(opened.sandbox, { scripts, base: opened.base }),
-      }
-    )
-  }
-
-  const folder = join(context.dir, `trial-${String(index)}`)
-  await mkdir(folder, { recursive: true })
-  let base: string
-  let workspace: Buffer
-  try {
-    const conventions = full ? context.files : {}
-    const state = createWorkspace(source.task, trial.condition as Condition, folder, conventions)
-    base = state.base
-    workspace = await packWorkspace(state, join(folder, 'stage'))
-  } finally {
-    await rm(folder, { recursive: true, force: true })
-  }
-  const opened = await openTrialSandbox(meta, workspace)
-  return (
-    opened && {
-      ...opened,
-      grade: () =>
-        gradeInSandbox(opened.sandbox, {
-          taskId: source.task.id,
-          base,
-          graderArchive: context.graderArchive,
-        }),
-    }
+  const stored = transcript.slice(0, CONVENTION_EVAL_LIMITS.outputMaxChars)
+  if (stored === '') return none(null)
+  if (context.ledger.overCap()) return none(EvalFailureReason.CapReached)
+  const { task } = source
+  const reviewed = await reviewTrial(
+    context.model,
+    {
+      rule: source.ruleText,
+      instruction: task.instruction,
+      polarity: task.polarity,
+      followed: task.followed ?? null,
+      broken: task.broken ?? null,
+      transcript: stored,
+      work,
+    },
+    { signal },
   )
+  context.ledger.addUsage(reviewed.usage)
+  return reviewed
 }

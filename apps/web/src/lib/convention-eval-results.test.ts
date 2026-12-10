@@ -2,19 +2,17 @@ import { describe, expect, it } from 'vitest'
 
 import {
   activeRunId,
+  draftOf,
   durationParts,
-  evalBlocker,
+  EMPTY_DRAFT,
   type EvalTrial,
-  heldCell,
   isRunActive,
   isSubscriptionKind,
-  isUnverifiedKind,
   knownFailureReason,
-  ruleResults,
-  runAgainTaskIds,
+  pairTrials,
   runDurationMs,
-  startFailure,
   totalTokens,
+  verdictStatus,
 } from './convention-eval-results'
 
 const NO_TOKENS = { input: 0, cachedInput: 0, cacheWrite: 0, output: 0 }
@@ -39,6 +37,10 @@ function trial(
     costUsd: null,
     durationMs: 1000,
     output: null,
+    work: null,
+    opinion: null,
+    opinionFailure: null,
+    ownerVerdict: null,
   }
 }
 
@@ -51,138 +53,87 @@ describe('isRunActive', () => {
   })
 })
 
-describe('ruleResults', () => {
-  it('counts success and compliance apart, per rule and condition, none before full', () => {
-    const results = ruleResults([
-      trial('git.commit-messages:conventional', 'full', { success: 'pass', compliance: 'pass' }),
-      trial('git.commit-messages:conventional', 'none', { success: 'pass', compliance: 'fail' }),
-      trial('git.commit-messages:conventional', 'full', { success: 'fail', compliance: 'pass' }),
-      trial('git.commit-messages:conventional', 'none', {
-        success: 'pass',
-        compliance: 'not-applicable',
-      }),
-      trial('tooling.package-manager:pnpm', 'none', { success: null, compliance: null }),
-    ])
-    expect(results).toEqual([
-      {
-        slot: 'git.commit-messages',
-        rule: 'conventional',
-        tasks: [
-          {
-            taskId: 'git.commit-messages:conventional-task',
-            conditions: [
-              {
-                condition: 'none',
-                trials: 2,
-                success: { held: 2, graded: 2, notApplicable: 0 },
-                compliance: { held: 0, graded: 1, notApplicable: 1 },
-                ungraded: 0,
-              },
-              {
-                condition: 'full',
-                trials: 2,
-                success: { held: 1, graded: 2, notApplicable: 0 },
-                compliance: { held: 2, graded: 2, notApplicable: 0 },
-                ungraded: 0,
-              },
-            ],
-          },
-        ],
-      },
-      {
-        slot: 'tooling.package-manager',
-        rule: 'pnpm',
-        tasks: [
-          {
-            taskId: 'tooling.package-manager:pnpm-task',
-            conditions: [
-              {
-                condition: 'none',
-                trials: 1,
-                success: { held: 0, graded: 0, notApplicable: 0 },
-                compliance: { held: 0, graded: 0, notApplicable: 0 },
-                ungraded: 1,
-              },
-            ],
-          },
-        ],
-      },
-    ])
+describe('pairTrials', () => {
+  const at = (taskId: string, condition: string, attempt: number): EvalTrial => ({
+    ...trial(
+      'git.commit-messages:conventional',
+      condition,
+      { success: null, compliance: null },
+      taskId,
+    ),
+    attempt,
   })
 
-  it('keeps the tasks of one rule apart, so k is the attempts of one task', () => {
-    const results = ruleResults([
-      trial(
-        'tooling.package-manager:pnpm',
-        'none',
-        { success: 'pass', compliance: 'pass' },
-        'pnpm-applies',
-      ),
-      trial(
-        'tooling.package-manager:pnpm',
-        'none',
-        { success: 'pass', compliance: 'fail' },
-        'pnpm-idle',
-      ),
+  it('groups the trials by task, none and full apart, in the order the tasks ran', () => {
+    const pairs = pairTrials([
+      at('commit', 'full', 1),
+      at('branch', 'none', 1),
+      at('commit', 'none', 1),
+      at('branch', 'full', 1),
     ])
-    expect(results).toHaveLength(1)
-    expect(
-      results.flatMap((rule) =>
-        rule.tasks.map((task) => [task.taskId, task.conditions.map((c) => c.compliance)]),
-      ),
-    ).toEqual([
-      ['pnpm-applies', [{ held: 1, graded: 1, notApplicable: 0 }]],
-      ['pnpm-idle', [{ held: 0, graded: 1, notApplicable: 0 }]],
-    ])
+    expect(pairs.map((pair) => pair.taskId)).toEqual(['commit', 'branch'])
+    expect(pairs[0]?.rule).toEqual({ slot: 'git.commit-messages', rule: 'conventional' })
+    expect(pairs[0]?.none.map((t) => t.condition)).toEqual(['none'])
+    expect(pairs[0]?.full.map((t) => t.condition)).toEqual(['full'])
   })
 
-  it('answers nothing for no trial', () => {
-    expect(ruleResults([])).toEqual([])
+  it('keeps the three attempts of an old run in order', () => {
+    const [pair] = pairTrials([
+      at('commit', 'none', 3),
+      at('commit', 'none', 1),
+      at('commit', 'none', 2),
+    ])
+    expect(pair.none.map((t) => t.attempt)).toEqual([1, 2, 3])
+  })
+
+  it('puts a task with only a none trial in with an empty full', () => {
+    expect(pairTrials([at('commit', 'none', 1)])).toEqual([
+      expect.objectContaining({ taskId: 'commit', full: [] }),
+    ])
   })
 })
 
-describe('evalBlocker', () => {
-  const provider = { kind: 'anthropic' as const, model: 'claude-sonnet-5-5' }
+describe('the verdict controls', () => {
+  const stored = { taskDone: 'yes', ruleFollowed: 'no' } as const
+  const idle = { pending: false, failed: false }
 
-  it('asks for a provider first', () => {
-    expect(evalBlocker(null, null, false)).toEqual({ kind: 'no-provider' })
+  it('reads a stored verdict back as the draft, an unusable or missing one as empty', () => {
+    expect(draftOf(stored)).toEqual(stored)
+    expect(draftOf({ unusable: true })).toEqual(EMPTY_DRAFT)
+    expect(draftOf(null)).toEqual(EMPTY_DRAFT)
   })
 
-  it('reads a 404 plan as a provider this account cannot use', () => {
-    expect(evalBlocker(provider, null, true)).toEqual({ kind: 'provider-unavailable' })
+  it('says saved only when what is on screen is the stored verdict', () => {
+    expect(verdictStatus({ draft: stored, stored, ...idle })).toBe('saved')
+    expect(verdictStatus({ draft: EMPTY_DRAFT, stored: { unusable: true }, ...idle })).toBe(
+      'unusable',
+    )
+    expect(verdictStatus({ draft: EMPTY_DRAFT, stored: null, ...idle })).toBe('waiting')
+    expect(verdictStatus({ draft: { taskDone: 'no', ruleFollowed: 'no' }, stored, ...idle })).toBe(
+      'unsaved',
+    )
   })
 
-  it('passes the plan’s refusal on, and lets a plan without one start', () => {
-    expect(evalBlocker(provider, { refusal: 'no_testable_rule' }, false)).toEqual({
-      kind: 'refused',
-      refusal: 'no_testable_rule',
-    })
-    expect(evalBlocker(provider, { refusal: null }, false)).toBeNull()
+  it('says saving while a save runs, never saved', () => {
+    const draft = { taskDone: 'no', ruleFollowed: 'no' } as const
+    expect(verdictStatus({ draft, stored, pending: true, failed: false })).toBe('saving')
   })
-})
 
-describe('runAgainTaskIds', () => {
-  it('names the assistant’s kept tasks a run ran, never a hand-written one', () => {
-    const tasks = [
-      { source: 'fixed', rowId: null },
-      { source: 'generated', rowId: 4 },
-      { source: 'generated', rowId: null },
-      { source: 'generated', rowId: 9 },
-    ] as const
-    expect(runAgainTaskIds({ tasks })).toEqual([4, 9])
+  it('asks for the second answer while only one is chosen', () => {
+    const draft = { taskDone: 'yes', ruleFollowed: null } as const
+    expect(verdictStatus({ draft, stored: null, ...idle })).toBe('partial')
   })
-})
 
-describe('startFailure', () => {
-  it('tells a running test, a refusal and anything else apart', () => {
-    expect(startFailure(409, { error: { message: 'busy' } })).toEqual({ kind: 'busy' })
-    expect(startFailure(422, { error: { message: 'x' }, refusal: 'over_cap' })).toEqual({
-      kind: 'refused',
-      refusal: 'over_cap',
-    })
-    expect(startFailure(422, { errors: [] })).toEqual({ kind: 'refused', refusal: null })
-    expect(startFailure(500, null)).toEqual({ kind: 'other' })
-    expect(startFailure(undefined, null)).toEqual({ kind: 'other' })
+  it('after "Unusable" fails over a stored verdict, shows that verdict again and the failure', () => {
+    const draft = draftOf(stored)
+    expect(draft).toEqual(stored)
+    expect(verdictStatus({ draft, stored, pending: false, failed: true })).toBe('failed')
+  })
+
+  it('after a changed answer fails, the stored answer is pressed again, so the change can be resent', () => {
+    const draft = draftOf(stored)
+    expect(draft.taskDone).toBe('yes')
+    expect(verdictStatus({ draft, stored, pending: false, failed: true })).toBe('failed')
   })
 })
 
@@ -214,18 +165,6 @@ describe('knownFailureReason', () => {
   })
 })
 
-describe('evalBlocker, a run still going', () => {
-  const provider = { kind: 'anthropic' as const, model: 'claude-sonnet-5-5' }
-
-  it('blocks a start while a run is going, after what the owner must change', () => {
-    expect(evalBlocker(provider, { refusal: null }, false, true)).toEqual({ kind: 'busy' })
-    expect(evalBlocker(provider, { refusal: 'over_cap' }, false, true)).toEqual({
-      kind: 'refused',
-      refusal: 'over_cap',
-    })
-  })
-})
-
 describe('activeRunId', () => {
   it('picks the newest run still going, or none', () => {
     expect(
@@ -240,143 +179,11 @@ describe('activeRunId', () => {
   })
 })
 
-describe('heldCell', () => {
-  it('writes no ratio when nothing was graded, and counts what k leaves out', () => {
-    expect(heldCell({ held: 0, graded: 0, notApplicable: 0 }, 2)).toEqual({
-      ratio: null,
-      notApplicable: 0,
-      ungraded: 2,
-    })
-    expect(heldCell({ held: 2, graded: 2, notApplicable: 0 }, 3)).toEqual({
-      ratio: { held: 2, graded: 2 },
-      notApplicable: 0,
-      ungraded: 1,
-    })
-    expect(heldCell({ held: 1, graded: 2, notApplicable: 1 }, 3).ungraded).toBe(0)
-  })
-})
-
-// QA's cases for PR #152.
-let nextId = 1
-
-function qaTrial(
-  condition: string,
-  success: string | null,
-  compliance: string | null,
-  taskId = 'commit-conventional',
-): EvalTrial {
-  return {
-    id: nextId++,
-    taskId,
-    rule: { slot: 'git.commit-messages', rule: 'conventional' },
-    condition,
-    attempt: 1,
-    success: success === null ? null : { verdict: success, reason: '' },
-    compliance: compliance === null ? null : { verdict: compliance, reason: '' },
-    errorReason: success === null && compliance === null ? 'agent_error' : null,
-    tokens: NO_TOKENS,
-    costUsd: null,
-    durationMs: 1000,
-    output: null,
-  }
-}
-
-/** The conditions of the first task of the first rule. */
-function firstConditions(trials: EvalTrial[]) {
-  return ruleResults(trials).flatMap((rule) => rule.tasks.slice(0, 1))[0]?.conditions ?? []
-}
-
-describe('ruleResults, edge cases', () => {
-  it('orders none, full, then an unknown condition, whatever the order trials ran in', () => {
-    const conditions = firstConditions([
-      qaTrial('partial', 'pass', 'pass'),
-      qaTrial('full', 'pass', 'pass'),
-      qaTrial('none', 'pass', 'fail'),
-    ])
-    expect(conditions.map((c) => c.condition)).toEqual(['none', 'full', 'partial'])
-  })
-
-  it('never lets a task passed hide a rule broken: success and compliance stay independent', () => {
-    const full = firstConditions([
-      qaTrial('full', 'pass', 'fail'),
-      qaTrial('full', 'pass', 'fail'),
-      qaTrial('full', 'pass', 'fail'),
-    ]).at(0)
-    expect(full?.success).toEqual({ held: 3, graded: 3, notApplicable: 0 })
-    expect(full?.compliance).toEqual({ held: 0, graded: 3, notApplicable: 0 })
-  })
-
-  it('counts a trial graded on one side only as graded, not as ungraded', () => {
-    const none = firstConditions([qaTrial('none', 'pass', null)]).at(0)
-    expect(none?.ungraded).toBe(0)
-    expect(none?.success.graded).toBe(1)
-    expect(none?.compliance).toEqual({ held: 0, graded: 0, notApplicable: 0 })
-  })
-
-  it('a condition whose every trial is ungraded has k = 0 on both sides (the screen writes —)', () => {
-    const full = firstConditions([qaTrial('full', null, null), qaTrial('full', null, null)]).at(0)
-    expect(full).toMatchObject({ trials: 2, ungraded: 2 })
-    expect(full?.success.graded).toBe(0)
-    expect(full?.compliance.graded).toBe(0)
-  })
-
-  it('keeps two rules of the same slot apart', () => {
-    const results = ruleResults([
-      qaTrial('none', 'pass', 'pass'),
-      {
-        ...qaTrial('none', 'pass', 'pass', 'commit-imperative'),
-        rule: { slot: 'git.commit-messages', rule: 'imperative' },
-      },
-    ])
-    expect(results.map((r) => r.rule)).toEqual(['conventional', 'imperative'])
-  })
-})
-
-describe('evalBlocker precedence', () => {
-  const provider = { kind: 'claude-code' as const, model: 'sonnet' }
-
-  it('a 404 plan wins over any refusal a stale plan still holds', () => {
-    expect(evalBlocker(provider, { refusal: 'over_cap' }, true)).toEqual({
-      kind: 'provider-unavailable',
-    })
-  })
-
-  it('no provider wins over everything', () => {
-    expect(evalBlocker(null, { refusal: 'no_testable_rule' }, true, true)).toEqual({
-      kind: 'no-provider',
-    })
-  })
-
-  it('passes every refusal of the API through', () => {
-    for (const refusal of [
-      'no_testable_rule',
-      'no_credential',
-      'provider_settings',
-      'over_cap',
-      'cli_path_unavailable',
-    ] as const)
-      expect(evalBlocker(provider, { refusal }, false)).toEqual({ kind: 'refused', refusal })
-  })
-})
-
-describe('startFailure, hostile bodies', () => {
-  it('reads an unknown refusal, or a non-object body, as a refusal without words', () => {
-    expect(startFailure(422, { refusal: 'something_new' })).toEqual({
-      kind: 'refused',
-      refusal: null,
-    })
-    expect(startFailure(422, 'refusal')).toEqual({ kind: 'refused', refusal: null })
-    expect(startFailure(422, null)).toEqual({ kind: 'refused', refusal: null })
-  })
-})
-
 describe('kinds', () => {
-  it('prices the two subscriptions as equivalent cost, and flags only openai-codex as unverified', () => {
+  it('prices the two subscriptions as equivalent cost', () => {
     for (const kind of ['claude-code', 'openai-codex']) expect(isSubscriptionKind(kind)).toBe(true)
     for (const kind of ['anthropic', 'openai', 'mistral', 'ollama', 'openai-compatible'])
       expect(isSubscriptionKind(kind)).toBe(false)
-    expect(isUnverifiedKind('openai-codex')).toBe(true)
-    expect(isUnverifiedKind('claude-code')).toBe(false)
   })
 })
 
