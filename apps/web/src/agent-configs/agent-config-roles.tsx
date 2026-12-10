@@ -100,7 +100,7 @@ export function AgentConfigRoles({ configId, config }: { configId: number; confi
       <CardContent className="flex flex-col gap-3">
         {full && <p className="m-0 text-[13px] text-muted-foreground">{t.roles.full(ROLES_MAX)}</p>}
         {config.roles.length === 0 ? (
-          <Empty className="border border-dashed border-border py-6">
+          <Empty className="border py-6">
             <EmptyHeader>
               <EmptyTitle className="text-[14px] font-normal text-muted-foreground">
                 {t.roles.empty}
