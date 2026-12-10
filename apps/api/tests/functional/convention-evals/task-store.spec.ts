@@ -1,6 +1,6 @@
 /**
  * The assistant's convention tasks as they are kept: a new task retires the active one of the same
- * slug, and each task reads as whether its rule still holds as it was proven.
+ * slug, and each task reads as whether its rule still holds as it was kept.
  */
 import db from '@adonisjs/lucid/services/db'
 import {
@@ -8,13 +8,11 @@ import {
   type GeneratedRule,
   type GeneratedTask,
   Polarity,
-  Verdict,
 } from '@coreloom-uml/catalog/evals'
 import { test } from '@japa/runner'
 import AgentConfig from '#app/agent-configs/models/agent-config'
 import AgentConfigReadyRule from '#app/agent-configs/models/agent-config-ready-rule'
 import AgentConfigRule from '#app/agent-configs/models/agent-config-rule'
-import type { TaskProof } from '#app/convention-evals/constants/task-proof'
 import ConventionEvalTask from '#app/convention-evals/models/convention-eval-task'
 import {
   ruleTextHash,
@@ -24,15 +22,6 @@ import {
   taskStates,
 } from '#app/convention-evals/services/task-store'
 import { makeUser } from '#tests/helpers/convention-evals'
-
-const PASS = { verdict: Verdict.Pass, reason: 'ok' }
-const PROOF: TaskProof = {
-  holds: true,
-  untouched: Verdict.Fail,
-  reference: { success: PASS, compliance: PASS },
-  violation: { success: PASS, compliance: { verdict: Verdict.Fail, reason: 'broke it' } },
-  problem: null,
-}
 
 const READY = {
   kind: 'ready',
@@ -47,10 +36,8 @@ function task(id: string, rule: GeneratedRule, instruction = 'Fix the sum.'): Ge
     polarity: Polarity.Applies,
     instruction,
     files: { 'src/sum.js': 'export const sum = (a, b) => a - b\n' },
-    success: 'exit 0',
-    compliance: 'exit 0',
-    reference: 'true',
-    violation: 'true',
+    followed: 'The fix is committed with a typed subject.',
+    broken: 'The fix is committed with a bare subject.',
   }
 }
 
@@ -80,13 +67,7 @@ async function makeConfig() {
 }
 
 const store = (config: AgentConfig, tasks: GeneratedTask[]) =>
-  db.transaction((trx) =>
-    storeTasks(
-      config,
-      tasks.map((item) => ({ task: item, proof: PROOF })),
-      trx,
-    ),
-  )
+  db.transaction((trx) => storeTasks(config, tasks, trx))
 
 /** Stores one task and answers its row. */
 async function storeOne(config: AgentConfig, item: GeneratedTask) {
@@ -110,7 +91,6 @@ test.group('Convention tests - storing the assistant tasks', () => {
     assert.equal(await stateOf(config, first.id), 'retired')
     assert.equal(await stateOf(config, second.id), 'active')
     assert.equal(second.task?.instruction, 'Fix the sum again.')
-    assert.deepEqual(second.proof, PROOF)
     assert.equal(second.ruleSlot, READY.slot)
     assert.equal(second.ruleId, READY.rule)
   })
@@ -160,15 +140,18 @@ test.group('Convention tests - storing the assistant tasks', () => {
     assert.equal(await stateOf(config, row.id), 'to_review')
   })
 
-  test('a proof that no longer parses reads to_review', async ({ assert }) => {
+  test('a task kept with the old scripts still reads active, without them', async ({ assert }) => {
     const { config } = await makeConfig()
     const row = await storeOne(config, task('fix-sum', READY))
+    const scripts = { success: 'exit 0', compliance: 'exit 0', reference: 'true', violation: 'x' }
     await db
       .from('convention_eval_tasks')
       .where('id', row.id)
-      .update({ proof: JSON.stringify({ holds: 'yes' }) })
+      .update({ task: JSON.stringify({ ...row.task, ...scripts }) })
 
-    assert.equal(await stateOf(config, row.id), 'to_review')
+    assert.equal(await stateOf(config, row.id), 'active')
+    const stored = await ConventionEvalTask.findOrFail(row.id)
+    assert.deepEqual(stored.task, task('fix-sum', READY))
   })
 
   test('refuses an unheld rule, a slug twice in one batch and storing past the limit', async ({

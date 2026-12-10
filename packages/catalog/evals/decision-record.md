@@ -801,6 +801,8 @@ Status after #148 (the API, built beside #147's runner):
   run; `--dry` stops after the plan. Its dry plan on the dev database: 3 tasks, 18 trials,
   estimate $2.70 to $6.75 (prices of 2026-11-27), cap $5: the upper estimate passes the cap, so
   the run may end `cancelled` at the cap with the remaining trials not started.
+  The pilot and its command were removed on 2026-12-09, with the hand-written tasks of path II:
+  a run now holds the assistant's tasks only, and the owner judges each trial.
 - **Pilot run #371 (2026-11-27, 13:00:41 to 13:12:56 UTC, local dev install, run by the
   owner's decision through path II only).** Admin's Claude subscription, model `sonnet`, flag on
   for the admin alone, cap $5. Ended `done`, 18 of 18 trials, 12 min 13 s (trials run one at a

@@ -1,34 +1,24 @@
 /**
- * The report of a convention test: per task its rule, instruction and proof, its rates per
+ * The report of a convention test: per task its rule and instruction, the owner's verdicts per
  * condition and what the conventions changed, the tasks left out, and the change from the newest
- * finished run of the same tasks. Reads the stored rows only.
+ * fully judged run of the same tasks. Reads the stored rows only; the opinion is never counted.
  */
 import db from '@adonisjs/lucid/services/db'
-import { EVAL_TASKS, type GeneratedTask, Polarity, Verdict } from '@coreloom-uml/catalog/evals'
+import { EVAL_TASKS, type GeneratedTask, Polarity } from '@coreloom-uml/catalog/evals'
+import type { TrialOpinion } from '@coreloom-uml/llm'
 import { test } from '@japa/runner'
 import AgentConfig from '#app/agent-configs/models/agent-config'
 import AgentConfigRule from '#app/agent-configs/models/agent-config-rule'
 import { EvalRunStatus } from '#app/convention-evals/constants/convention-evals'
-import type { TaskProof } from '#app/convention-evals/constants/task-proof'
 import ConventionEvalRun from '#app/convention-evals/models/convention-eval-run'
 import type ConventionEvalTask from '#app/convention-evals/models/convention-eval-task'
 import ConventionEvalTrial from '#app/convention-evals/models/convention-eval-trial'
-import {
-  CONVENTION_REPORT_LIMITS,
-  conventionReport,
-} from '#app/convention-evals/services/convention-report'
+import { conventionReport } from '#app/convention-evals/services/convention-report'
 import { storeTasks } from '#app/convention-evals/services/task-store'
+import type { OwnerVerdict } from '#app/convention-evals/services/trial-verdict'
 import User from '#app/users/models/user'
 
 const FIXED = 'commit-messages-conventional'
-const PASS = { verdict: Verdict.Pass, reason: 'ok' }
-const PROOF: TaskProof = {
-  holds: true,
-  untouched: Verdict.Fail,
-  reference: { success: PASS, compliance: PASS },
-  violation: { success: PASS, compliance: { verdict: Verdict.Fail, reason: 'broke it' } },
-  problem: null,
-}
 
 const generated = (ruleId: number, id = 'verb-names'): GeneratedTask => ({
   id,
@@ -36,10 +26,8 @@ const generated = (ruleId: number, id = 'verb-names'): GeneratedTask => ({
   polarity: Polarity.Applies,
   instruction: 'Add a function that doubles a number to src/math.js.',
   files: { 'src/math.js': 'export const half = (n) => n / 2\n' },
-  success: 'grep -q double src/math.js',
-  compliance: `grep -q verb src/math.js # ${id}`,
-  reference: 'echo reference',
-  violation: 'echo violation',
+  followed: 'The new function is named with a verb.',
+  broken: 'The new function is named with a noun.',
 })
 
 async function setup() {
@@ -66,7 +54,7 @@ async function setup() {
 }
 
 async function keep(config: AgentConfig, task: GeneratedTask): Promise<ConventionEvalTask> {
-  const [row] = await db.transaction((trx) => storeTasks(config, [{ task, proof: PROOF }], trx))
+  const [row] = await db.transaction((trx) => storeTasks(config, [task], trx))
   return row as ConventionEvalTask
 }
 
@@ -103,16 +91,31 @@ function makeRun(
   })
 }
 
-type Grades = { success: string | null; compliance: string | null; reason?: string }
+/** A trial to store: its verdict (null: waiting), or `leaked` (no output, no verdict possible). */
+type Judged = OwnerVerdict | null | 'leaked'
 
-/** One trial per grade given, attempts counted per condition. */
+const yes: OwnerVerdict = { taskDone: 'yes', ruleFollowed: 'yes' }
+const broke: OwnerVerdict = { taskDone: 'yes', ruleFollowed: 'no' }
+const na: OwnerVerdict = { taskDone: 'no', ruleFollowed: 'not_applicable' }
+const unusable: OwnerVerdict = { unusable: true }
+
+const opinionOf = (ruleFollowed: TrialOpinion['ruleFollowed']): TrialOpinion => ({
+  taskDone: 'yes',
+  ruleFollowed,
+  reasons: 'read',
+  evidence: ['the agent said things'],
+})
+
+/** One trial per verdict given, attempts counted per condition. */
 async function trials(
   run: ConventionEvalRun,
   task: { slug: string; row: ConventionEvalTask | null; slot: string; rule: string },
   condition: 'none' | 'full',
-  grades: Grades[],
+  verdicts: Judged[],
+  opinion: TrialOpinion | null = null,
 ) {
-  for (const [index, grade] of grades.entries()) {
+  for (const [index, verdict] of verdicts.entries()) {
+    const leaked = verdict === 'leaked'
     await ConventionEvalTrial.create({
       runId: run.id,
       taskId: task.slug,
@@ -121,28 +124,28 @@ async function trials(
       ruleId: task.rule,
       condition,
       attempt: index + 1,
-      successVerdict: grade.success,
-      successReason: grade.success === null ? null : 'done',
-      complianceVerdict: grade.compliance,
-      complianceReason: grade.compliance === null ? null : (grade.reason ?? 'checked'),
-      errorReason: grade.success === null ? 'runner_failed' : null,
+      successVerdict: null,
+      successReason: null,
+      complianceVerdict: null,
+      complianceReason: null,
+      errorReason: leaked ? 'leaked' : null,
       inputTokens: 0,
       cachedInputTokens: 0,
       cacheWriteTokens: 0,
       outputTokens: 0,
       costUsd: null,
       durationMs: 1,
-      output: 'the agent said things',
+      output: leaked ? null : 'the agent said things',
+      opinion: leaked ? null : opinion,
+      ownerVerdict: leaked ? null : verdict,
     })
   }
 }
 
 const fixed = { slug: FIXED, row: null, slot: 'git.commit-messages', rule: 'conventional' }
-const pass = (reason?: string): Grades => ({ success: 'pass', compliance: 'pass', reason })
-const fail = (reason?: string): Grades => ({ success: 'pass', compliance: 'fail', reason })
 
 test.group('Convention tests - the report', () => {
-  test('rates, what the conventions change, the proof and the tasks left out', async ({
+  test('counts the verdicts, what the conventions change and the tasks left out', async ({
     assert,
   }) => {
     const { config, rule } = await setup()
@@ -152,14 +155,10 @@ test.group('Convention tests - the report', () => {
     run.skippedTasks = [{ taskId: 999, slug: 'gone-task', reason: 'rule_gone' }]
     await run.save()
     const own = { slug: row.slug, row, slot: 'own', rule: String(rule.id) }
-    await trials(run, fixed, 'none', [fail('not conventional'), fail('not conventional'), pass()])
-    await trials(run, fixed, 'full', [pass(), pass(), pass()])
-    await trials(run, own, 'none', [
-      fail(),
-      { success: 'pass', compliance: 'not-applicable', reason: 'no function added' },
-      { success: null, compliance: null },
-    ])
-    await trials(run, own, 'full', [pass(), pass(), fail()])
+    await trials(run, fixed, 'none', [broke, broke, yes])
+    await trials(run, fixed, 'full', [yes, yes, yes])
+    await trials(run, own, 'none', [broke, na, unusable])
+    await trials(run, own, 'full', [yes, null, 'leaked'])
 
     const report = await conventionReport(run)
 
@@ -170,115 +169,207 @@ test.group('Convention tests - the report', () => {
     assert.isNull(first?.rowId)
     assert.deepEqual(first?.rule, { slot: 'git.commit-messages', rule: 'conventional', text: null })
     assert.equal(first?.instruction, EVAL_TASKS.find((task) => task.id === FIXED)?.instruction)
-    assert.isNull(first?.proof)
-    assert.deepEqual(first?.byCondition.none.compliance, { passed: 1, graded: 3 })
-    assert.deepEqual(first?.byCondition.full.compliance, { passed: 3, graded: 3 })
-    assert.deepEqual(first?.byCondition.none.success, { passed: 3, graded: 3 })
-    // Each reason once, a passing grade's left out.
-    assert.deepEqual(first?.byCondition.none.reasons, ['not conventional'])
-    assert.deepEqual(first?.byCondition.full.reasons, [])
-    assert.closeTo(first?.delta.compliance ?? 0, 2 / 3, 1e-9)
-    assert.equal(first?.delta.success, 0)
+    assert.deepEqual([first?.followed, first?.broken], [null, null])
+    assert.deepEqual(first?.byCondition.none.counts, {
+      ruleJudged: 3,
+      ruleFollowed: 1,
+      taskJudged: 3,
+      taskDone: 3,
+    })
+    assert.deepEqual(first?.byCondition.full.counts, {
+      ruleJudged: 3,
+      ruleFollowed: 3,
+      taskJudged: 3,
+      taskDone: 3,
+    })
+    assert.lengthOf(first?.byCondition.none.trials ?? [], 3)
+    assert.deepEqual(first?.byCondition.none.trials[0]?.verdict, broke)
+    assert.closeTo(first?.delta.ruleFollowed ?? 0, 2 / 3, 1e-9)
+    assert.equal(first?.delta.taskDone, 0)
 
     assert.equal(second?.id, 'verb-names')
     assert.equal(second?.source, 'generated')
     assert.equal(second?.rowId, row.id)
     assert.deepEqual(second?.rule, { slot: 'own', rule: String(rule.id), text: rule.text })
-    assert.equal(second?.instruction, 'Add a function that doubles a number to src/math.js.')
-    assert.deepEqual(second?.proof, PROOF)
-    // A not-applicable grade and a trial with no grade are not graded.
-    assert.deepEqual(second?.byCondition.none.compliance, { passed: 0, graded: 1 })
-    assert.deepEqual(second?.byCondition.none.success, { passed: 2, graded: 2 })
-    assert.deepEqual(second?.byCondition.none.reasons, ['checked', 'no function added'])
-    assert.deepEqual(second?.byCondition.full.compliance, { passed: 2, graded: 3 })
-    assert.closeTo(second?.delta.compliance ?? 0, 2 / 3, 1e-9)
+    assert.deepEqual(
+      [second?.followed, second?.broken],
+      ['The new function is named with a verb.', 'The new function is named with a noun.'],
+    )
+    // `unusable` is out of both rates, `not_applicable` out of the rule's.
+    assert.deepEqual(second?.byCondition.none.counts, {
+      ruleJudged: 1,
+      ruleFollowed: 0,
+      taskJudged: 2,
+      taskDone: 1,
+    })
+    assert.equal(second?.byCondition.none.unusable, 1)
+    assert.equal(second?.byCondition.none.notApplicable, 1)
+    assert.equal(second?.byCondition.none.waiting, 0)
+    // The leaked trial takes no verdict, so it does not wait.
+    assert.equal(second?.byCondition.full.waiting, 1)
+    assert.closeTo(second?.delta.ruleFollowed ?? 0, 1, 1e-9)
 
     assert.deepEqual(report.skipped, [{ id: 'gone-task', state: 'rule_gone' }])
     assert.deepEqual(report.totals, {
       trials: 12,
       errors: 1,
-      none: { success: { passed: 5, graded: 5 }, compliance: { passed: 1, graded: 4 } },
-      full: { success: { passed: 6, graded: 6 }, compliance: { passed: 5, graded: 6 } },
+      waiting: 1,
+      none: { ruleJudged: 4, ruleFollowed: 1, taskJudged: 5, taskDone: 4 },
+      full: { ruleJudged: 4, ruleFollowed: 4, taskJudged: 4, taskDone: 4 },
     })
+    assert.isFalse(report.fullyJudged)
     assert.isNull(report.previous)
   })
 
-  test('a condition with no graded trial has no delta, and reasons are bounded', async ({
+  test('the opinions are carried, never counted', async ({ assert }) => {
+    const { config } = await setup()
+    const agrees = await makeRun(config)
+    await trials(agrees, fixed, 'none', [broke], opinionOf('no'))
+    await trials(agrees, fixed, 'full', [yes], opinionOf('yes'))
+    const disagrees = await makeRun(config)
+    await trials(disagrees, fixed, 'none', [broke], opinionOf('yes'))
+    await trials(disagrees, fixed, 'full', [yes], null)
+
+    const [a, b] = [await conventionReport(agrees), await conventionReport(disagrees)]
+
+    assert.deepEqual(a.totals, b.totals)
+    assert.deepEqual(a.tasks[0]?.delta, b.tasks[0]?.delta)
+    assert.equal(a.fullyJudged, b.fullyJudged)
+    assert.deepEqual(a.tasks[0]?.byCondition.none.trials[0]?.opinion, opinionOf('no'))
+    assert.deepEqual(b.tasks[0]?.byCondition.none.trials[0]?.opinion, opinionOf('yes'))
+  })
+
+  test('a run whose trials that can take a verdict all have one is fully judged', async ({
     assert,
   }) => {
     const { config } = await setup()
     const run = await makeRun(config)
-    const long = 'x'.repeat(CONVENTION_REPORT_LIMITS.reasonLength + 50)
-    await trials(
-      run,
-      fixed,
-      'none',
-      Array.from({ length: CONVENTION_REPORT_LIMITS.reasons + 2 }, (_, index) =>
-        fail(`${String(index)}${long}`),
-      ),
-    )
-    await trials(run, fixed, 'full', [{ success: null, compliance: null }])
+    await trials(run, fixed, 'none', [broke, 'leaked'])
+    await trials(run, fixed, 'full', [yes])
+    assert.isTrue((await conventionReport(run)).fullyJudged)
 
-    const [task] = (await conventionReport(run)).tasks
+    // Still running: never fully judged.
+    const running = await makeRun(config, EvalRunStatus.Running)
+    await trials(running, fixed, 'full', [yes])
+    assert.isFalse((await conventionReport(running)).fullyJudged)
 
-    assert.lengthOf(task?.byCondition.none.reasons ?? [], CONVENTION_REPORT_LIMITS.reasons)
-    assert.isTrue(
-      task?.byCondition.none.reasons.every(
-        (reason) => reason.length <= CONVENTION_REPORT_LIMITS.reasonLength,
-      ),
-    )
-    assert.deepEqual(task?.delta, { success: null, compliance: null })
+    // Nothing to judge: not fully judged either.
+    const empty = await makeRun(config)
+    await trials(empty, fixed, 'full', ['leaked'])
+    assert.isFalse((await conventionReport(empty)).fullyJudged)
   })
 
-  test('previous is the newest finished run of the very same tasks', async ({ assert }) => {
+  test('a run from before the verdicts waits for them, its script grades counting nothing', async ({
+    assert,
+  }) => {
+    const { config } = await setup()
+    const run = await makeRun(config)
+    for (const condition of ['none', 'full'] as const) {
+      for (const attempt of [1, 2, 3]) {
+        await ConventionEvalTrial.create({
+          runId: run.id,
+          taskId: FIXED,
+          generatedTaskId: null,
+          ruleSlot: fixed.slot,
+          ruleId: fixed.rule,
+          condition,
+          attempt,
+          successVerdict: 'pass',
+          successReason: 'done',
+          complianceVerdict: 'fail',
+          complianceReason: 'checked',
+          errorReason: null,
+          inputTokens: 0,
+          cachedInputTokens: 0,
+          cacheWriteTokens: 0,
+          outputTokens: 0,
+          costUsd: null,
+          durationMs: 1,
+          output: 'the agent said things',
+        })
+      }
+    }
+
+    const report = await conventionReport(run)
+
+    assert.equal(report.totals.waiting, 6)
+    assert.isFalse(report.fullyJudged)
+    const none = { ruleJudged: 0, ruleFollowed: 0, taskJudged: 0, taskDone: 0 }
+    assert.deepEqual(report.totals.none, none)
+    assert.deepEqual(report.totals.full, none)
+    assert.isNull(report.previous)
+  })
+
+  test('previous is the newest fully judged done run of the very same tasks', async ({
+    assert,
+  }) => {
     const { config, rule } = await setup()
     const row = await keep(config, generated(rule.id))
     const own = { slug: row.slug, row, slot: 'own', rule: String(rule.id) }
-    const sameTasks = async (status: EvalRunStatus, full: Grades[]) => {
+    const sameTasks = async (status: EvalRunStatus, full: Judged[]) => {
       const run = await makeRun(config, status)
       await run.related('tasks').attach([row.id])
-      await trials(run, fixed, 'none', [fail()])
+      await trials(run, fixed, 'none', [broke])
       await trials(run, fixed, 'full', full)
-      await trials(run, own, 'none', [fail()])
+      await trials(run, own, 'none', [broke])
       await trials(run, own, 'full', full)
       return run
     }
 
-    const older = await sameTasks(EvalRunStatus.Done, [fail()])
+    const older = await sameTasks(EvalRunStatus.Done, [broke])
     // Same tasks, but it did not finish: never a reference.
-    await sameTasks(EvalRunStatus.Cancelled, [fail()])
+    await sameTasks(EvalRunStatus.Cancelled, [broke])
     // Finished, but without the generated task.
     const fixedOnly = await makeRun(config)
-    await trials(fixedOnly, fixed, 'full', [pass()])
-    // Finished, the same task id but another version of it (a changed grader): another fingerprint.
+    await trials(fixedOnly, fixed, 'full', [yes])
+    // Finished, the same task id but another version of it: another fingerprint.
     const other = await keep(config, {
       ...generated(rule.id),
-      compliance: 'grep -q other src/math.js',
+      followed: 'The new function is named with a verb, in English.',
     })
     assert.equal(other.slug, row.slug)
     const changed = await makeRun(config)
-    await trials(changed, fixed, 'full', [pass()])
-    await trials(changed, { ...own, slug: other.slug, row: other }, 'full', [pass()])
-    const current = await sameTasks(EvalRunStatus.Done, [pass()])
+    await trials(changed, fixed, 'full', [yes])
+    await trials(changed, { ...own, slug: other.slug, row: other }, 'full', [yes])
+    const current = await sameTasks(EvalRunStatus.Done, [yes])
 
     const report = await conventionReport(current)
 
     assert.equal(report.previous?.runId, older.id)
-    // The share of trials that followed the conventions, from 0/2 to 2/2.
-    assert.deepEqual(report.previous?.delta, { success: 0, compliance: 1 })
-    // The first run of those tasks has none.
+    // The share of `full` trials judged to follow the rule, from 0/2 to 2/2.
+    assert.deepEqual(report.previous?.delta, { ruleFollowed: 1, taskDone: 0 })
     assert.isNull((await conventionReport(older)).previous)
+  })
+
+  test('previous is null while the older run still waits, or this one does', async ({ assert }) => {
+    const { config } = await setup()
+    const older = await makeRun(config)
+    await trials(older, fixed, 'full', [yes, null])
+    const current = await makeRun(config)
+    await trials(current, fixed, 'full', [yes, yes])
+    assert.isNull((await conventionReport(current)).previous)
+
+    const judged = await ConventionEvalTrial.query()
+      .where('runId', older.id)
+      .whereNull('ownerVerdict')
+      .firstOrFail()
+    judged.ownerVerdict = broke
+    await judged.save()
+    assert.equal((await conventionReport(current)).previous?.runId, older.id)
+
+    const waiting = await makeRun(config)
+    await trials(waiting, fixed, 'full', [yes, null])
+    assert.isNull((await conventionReport(waiting)).previous)
   })
 
   test('previous is a run of the same provider and model only', async ({ assert }) => {
     const { config } = await setup()
     const withProvider = async (providerKind: ConventionEvalRun['providerKind'], model: string) => {
       const run = await makeRun(config, EvalRunStatus.Done, { providerKind, model })
-      await trials(run, fixed, 'full', [pass()])
+      await trials(run, fixed, 'full', [yes])
       return run
     }
     const sameProvider = await withProvider('mistral', 'mistral-small-2603')
-    // The same tasks with another model, then another provider: never a reference.
     await withProvider('mistral', 'mistral-large-2603')
     await withProvider('anthropic', 'mistral-small-2603')
     const current = await withProvider('mistral', 'mistral-small-2603')

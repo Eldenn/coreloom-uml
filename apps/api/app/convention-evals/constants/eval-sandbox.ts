@@ -69,11 +69,6 @@ export const EVAL_SANDBOX_PATHS = {
   trialArchive: '/tmp/coreloom-trial.tgz',
   graderRoot: '/opt/coreloom-grader',
   graderArchive: '/tmp/coreloom-grader.tgz',
-  /** A generated task: its repository's files, and its two graders (`success.sh`, `compliance.sh`). */
+  /** A generated task: its repository's files. */
   filesArchive: '/tmp/coreloom-files.tgz',
-  scriptRoot: '/opt/coreloom-scripts',
-  scriptArchive: '/tmp/coreloom-scripts.tgz',
 } as const
-
-/** What a generated task's grader answers by its exit code; anything else is a grading failure. */
-export const SCRIPT_VERDICT = { pass: 0, fail: 1, notApplicable: 2 } as const

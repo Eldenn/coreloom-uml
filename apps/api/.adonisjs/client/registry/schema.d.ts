@@ -1183,18 +1183,6 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-config-imports-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
-  'agent_configs.evals.plan': {
-    methods: ["GET","HEAD"]
-    pattern: '/agent-configs/:id/evals/plan'
-    types: {
-      body: {}
-      paramsTuple: [ParamValue]
-      params: { id: ParamValue }
-      query: ExtractQueryForGet<InferInput<(typeof import('#app/convention-evals/validators/convention-evals-input').planConventionEvalInput)>>
-      response: ExtractResponse<Awaited<ReturnType<import('#app/convention-evals/controllers/convention-evals-controller').default['plan']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/convention-evals/controllers/convention-evals-controller').default['plan']>>> | { status: 422; response: { errors: SimpleError[] } }
-    }
-  }
   'agent_configs.evals.index': {
     methods: ["GET","HEAD"]
     pattern: '/agent-configs/:id/evals'
@@ -1205,6 +1193,30 @@ export interface Registry {
       query: ExtractQueryForGet<InferInput<(typeof import('#app/convention-evals/validators/convention-evals-input').listConventionEvalsInput)>>
       response: ExtractResponse<Awaited<ReturnType<import('#app/convention-evals/controllers/convention-evals-controller').default['index']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/convention-evals/controllers/convention-evals-controller').default['index']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'agent_configs.evals.trend': {
+    methods: ["GET","HEAD"]
+    pattern: '/agent-configs/:id/evals/trend'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/convention-evals/controllers/convention-evals-controller').default['trend']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/convention-evals/controllers/convention-evals-controller').default['trend']>>>
+    }
+  }
+  'agent_configs.evals.tasks': {
+    methods: ["GET","HEAD"]
+    pattern: '/agent-configs/:id/evals/tasks'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQueryForGet<InferInput<(typeof import('#app/convention-evals/validators/convention-evals-input').listConventionEvalsInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/convention-evals/controllers/convention-evals-controller').default['tasks']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/convention-evals/controllers/convention-evals-controller').default['tasks']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
   'agent_configs.evals.show': {
@@ -1219,16 +1231,16 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/convention-evals/controllers/convention-evals-controller').default['show']>>>
     }
   }
-  'agent_configs.evals.store': {
-    methods: ["POST"]
-    pattern: '/agent-configs/:id/evals'
+  'agent_configs.evals.trials.judge': {
+    methods: ["PATCH"]
+    pattern: '/agent-configs/:id/evals/:runId/trials/:trialId'
     types: {
-      body: ExtractBody<InferInput<(typeof import('#app/convention-evals/validators/convention-evals-input').startConventionEvalInput)>>
-      paramsTuple: [ParamValue]
-      params: { id: ParamValue }
-      query: ExtractQuery<InferInput<(typeof import('#app/convention-evals/validators/convention-evals-input').startConventionEvalInput)>>
-      response: ExtractResponse<Awaited<ReturnType<import('#app/convention-evals/controllers/convention-evals-controller').default['store']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/convention-evals/controllers/convention-evals-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+      body: ExtractBody<InferInput<(typeof import('#app/convention-evals/validators/convention-evals-input').judgeTrialInput)>>
+      paramsTuple: [ParamValue, ParamValue, ParamValue]
+      params: { id: ParamValue; runId: ParamValue; trialId: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/convention-evals/validators/convention-evals-input').judgeTrialInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/convention-evals/controllers/convention-evals-controller').default['judge']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/convention-evals/controllers/convention-evals-controller').default['judge']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
   'llm.providers': {

@@ -424,7 +424,7 @@ const ROWS: Record<
     { label: 'replaces', value: subject },
     ...decisionRows(input),
   ],
-  // The tasks, the run and its cost are shown apart (`conventionPlan`): files and scripts.
+  // The tasks, the run and its cost are shown apart (`conventionPlan`): files and all.
   plan_convention_test: (input, subject) => [
     { label: 'in', value: subject },
     { label: 'provider', value: providerText(input.provider) },
@@ -537,15 +537,6 @@ export function actionImpact(
   })
 }
 
-const grade = z.object({ verdict: z.string(), reason: z.string() })
-const grades = z.object({ success: grade, compliance: grade }).nullable()
-const proofSchema = z.object({
-  holds: z.boolean(),
-  untouched: z.string().nullable(),
-  reference: grades,
-  violation: grades,
-  problem: z.string().nullable(),
-})
 const planTaskSchema = z.object({
   id: z.string(),
   rule: z.union([
@@ -554,10 +545,8 @@ const planTaskSchema = z.object({
   ]),
   instruction: z.string(),
   files: z.record(z.string(), z.string()),
-  success: z.string(),
-  compliance: z.string(),
-  reference: z.string(),
-  violation: z.string(),
+  followed: z.string().nullish(),
+  broken: z.string().nullish(),
 })
 const runSchema = z.object({
   trials: z.number(),
@@ -570,14 +559,15 @@ const planSchema = z.object({
   provider: z.object({ kind: z.string(), model: z.string() }).nullable().catch(null),
   shown: runSchema
     .extend({
-      proofs: z.record(z.string(), proofSchema),
       kept: z.array(
         z.object({
           id: z.number(),
           slug: z.string(),
           rule: z.object({ slot: z.string(), rule: z.string() }),
           instruction: z.string(),
-          proof: proofSchema.nullable(),
+          // Absent from a card stored before they were shown.
+          followed: z.string().nullish(),
+          broken: z.string().nullish(),
         }),
       ),
       ownRules: z.record(z.string(), z.string()),
@@ -586,31 +576,33 @@ const planSchema = z.object({
     .catch(null),
 })
 
-export type PlanProof = z.output<typeof proofSchema>
+/** The slot a trial names an owner's own rule under, its id as the rule (the catalog's). */
+export const OWN_RULE_SLOT = 'own'
 
 /** A rule a task grades: a ready-made one by its slot and id, the owner's own by its text. */
 export type PlanRule =
   { kind: 'ready'; slot: string; rule: string } | { kind: 'own'; text: string | null }
 
-export type PlanScript = 'success' | 'compliance' | 'reference' | 'violation'
+/** What following the task's rule and breaking it look like, written by the model, if given. */
+export interface TaskSentences {
+  followed: string | null
+  broken: string | null
+}
 
 /** A task of a plan as its card shows it: everything that runs, nothing cut. */
-export interface PlanTask {
+export interface PlanTask extends TaskSentences {
   id: string
   rule: PlanRule
   instruction: string
   files: { path: string; content: string }[]
-  scripts: Record<PlanScript, string>
-  proof: PlanProof | null
 }
 
-/** A kept task the plan runs again, with the proof it was kept with. */
-export interface KeptPlanTask {
+/** A kept task the plan runs again. */
+export interface KeptPlanTask extends TaskSentences {
   id: number
   slug: string
   rule: PlanRule
   instruction: string
-  proof: PlanProof | null
 }
 
 /** What a convention test card shows of the run it starts: its size and what it may cost. */
@@ -649,14 +641,14 @@ export interface ConventionPlan {
 
 /** A rule as a trial names it (`own` and its id for an own rule), named for the card. */
 export function namedRule(slot: string, rule: string, ownRules: Record<string, string>): PlanRule {
-  return slot === 'own'
+  return slot === OWN_RULE_SLOT
     ? { kind: 'own', text: Object.hasOwn(ownRules, rule) ? ownRules[rule] : null }
     : { kind: 'ready', slot, rule }
 }
 
 /**
  * What a `plan_convention_test` card shows: the provider, the run's size and cost, each new task
- * in full with its proof, and the kept tasks with theirs. The cap is the one `before` holds (the
+ * in full, and the kept tasks. The cap is the one `before` holds (the
  * one the run takes now, refreshed when the card goes stale), else the one kept at proposal.
  * Tasks that do not read make the whole plan unreadable: never a plan shown without them.
  */
@@ -680,20 +672,16 @@ export function conventionPlan(
           : namedRule('own', String(task.rule.ruleId), ownRules),
       instruction: task.instruction,
       files: Object.entries(task.files).map(([path, content]) => ({ path, content })),
-      scripts: {
-        success: task.success,
-        compliance: task.compliance,
-        reference: task.reference,
-        violation: task.violation,
-      },
-      proof: shown && Object.hasOwn(shown.proofs, task.id) ? shown.proofs[task.id] : null,
+      followed: task.followed ?? null,
+      broken: task.broken ?? null,
     })),
     kept: (shown?.kept ?? []).map((task) => ({
       id: task.id,
       slug: task.slug,
       rule: namedRule(task.rule.slot, task.rule.rule, ownRules),
       instruction: task.instruction,
-      proof: task.proof,
+      followed: task.followed ?? null,
+      broken: task.broken ?? null,
     })),
   }
 }

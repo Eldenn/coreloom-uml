@@ -1,7 +1,6 @@
 import { BaseModel, column } from '@adonisjs/lucid/orm'
 import { type GeneratedTask, generatedTaskSchema } from '@coreloom-uml/catalog/evals'
 import type { DateTime } from 'luxon'
-import { type TaskProof, taskProofSchema } from '#app/convention-evals/constants/task-proof'
 
 /** Stored as JSON, read back through `schema`: null when the stored value no longer parses. */
 const checked = <T>(schema: { safeParse: (value: unknown) => { data?: T } }) => ({
@@ -12,8 +11,8 @@ const checked = <T>(schema: { safeParse: (value: unknown) => { data?: T } }) => 
 /**
  * A convention task the assistant designed and the owner kept, for one agent configuration. It
  * grades a ready-made rule (`ruleSlot`, `ruleId`) or one of the owner's rules
- * (`agentConfigRuleId`, null once that rule is deleted, and `ruleTextHash`, its text when proven).
- * Retired rather than deleted, so the runs that used it still name it.
+ * (`agentConfigRuleId`, null once that rule is deleted, and `ruleTextHash`, its text when the task
+ * was kept). Retired rather than deleted, so the runs that used it still name it.
  */
 export default class ConventionEvalTask extends BaseModel {
   static table = 'convention_eval_tasks'
@@ -46,10 +45,6 @@ export default class ConventionEvalTask extends BaseModel {
   /** Null when the stored task no longer reads as a `GeneratedTask`. */
   @column(checked<GeneratedTask>(generatedTaskSchema))
   declare task: GeneratedTask | null
-
-  /** The proof when it was kept; null when it no longer reads. */
-  @column(checked<TaskProof>(taskProofSchema))
-  declare proof: TaskProof | null
 
   @column.dateTime()
   declare retiredAt: DateTime | null

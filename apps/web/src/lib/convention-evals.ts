@@ -1,65 +1,33 @@
-// Convention tests of an agent configuration (behind `convention-evals`): what a test would run
-// with the provider this browser keeps (`GET …/evals/plan`), starting one (`POST …/evals`, 202
-// with its id at once, 409 while one runs for the account), one run asked again while it goes
-// (`GET …/evals/:runId`) and the configuration's past runs (`GET …/evals`), asked again while one
-// of them goes. The API runs the trials in its worker; these routes call no model.
+// Convention tests of an agent configuration (behind `convention-evals`), planned and started
+// through the assistant: one run asked again while it goes (`GET …/evals/:runId`), the
+// configuration's past runs (`GET …/evals`), asked again while one of them goes, the trend of the
+// owner's verdicts, the kept tasks, and the owner's verdict on a trial. The API runs the trials in
+// its worker; these routes call no model.
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 
 import { client } from '@/lib/client'
 import { isRunActive } from '@/lib/convention-eval-results'
-import { callBody, type StoredProvider } from '@/lib/llm-provider-body'
 import { queryClient } from '@/lib/query'
-import { jobLaunched } from '@/lib/queue-jobs'
 
 /** How often the screen asks how a running test stands. */
 const RUN_POLL_INTERVAL_MS = 3000
 /** Past runs per page. */
 export const EVAL_RUNS_PER_PAGE = 10
+/**
+ * Kept tasks asked in one page: `GENERATED_TASK_LIMITS.perConfig` (30) active ones, plus room for
+ * the retired ones, which come last.
+ */
+const KEPT_TASKS_MAX = 100
 
 export const conventionEvalKeys = {
   all: (configId: number) => ['agent-configs', 'detail', configId, 'evals'] as const,
-  plan: (configId: number, provider: StoredProvider | null, taskIds: readonly number[]) =>
-    [
-      'agent-configs',
-      'detail',
-      configId,
-      'evals',
-      'plan',
-      provider?.kind,
-      provider?.model,
-      taskIds,
-    ] as const,
   runs: (configId: number) => ['agent-configs', 'detail', configId, 'evals', 'runs'] as const,
   runsPage: (configId: number, page: number) =>
     ['agent-configs', 'detail', configId, 'evals', 'runs', page] as const,
   run: (configId: number, runId: number) =>
     ['agent-configs', 'detail', configId, 'evals', 'run', runId] as const,
-}
-
-/**
- * What a test would run with this provider, or why it cannot; not asked without a provider. With
- * `taskIds`, the assistant's kept tasks it runs too (a run started again from its report).
- */
-export function useEvalPlan(
-  configId: number,
-  provider: StoredProvider | null,
-  taskIds: readonly number[] = [],
-) {
-  return useQuery({
-    queryKey: conventionEvalKeys.plan(configId, provider, taskIds),
-    queryFn: provider
-      ? () =>
-          client.api.agentConfigs.evals.plan({
-            params: { id: configId },
-            query: {
-              kind: provider.kind,
-              model: provider.model,
-              ...(taskIds.length > 0 ? { taskIds: [...taskIds] } : {}),
-            },
-          })
-      : skipToken,
-    retry: false,
-  })
+  trend: (configId: number) => ['agent-configs', 'detail', configId, 'evals', 'trend'] as const,
+  tasks: (configId: number) => ['agent-configs', 'detail', configId, 'evals', 'tasks'] as const,
 }
 
 /**
@@ -98,21 +66,46 @@ export function useEvalRun(configId: number, runId: number | null) {
   })
 }
 
+/** The owner's verdict on a trial: both answers, `unusable`, or null to remove it. */
+export type TrialVerdict = Parameters<
+  typeof client.api.agentConfigs.evals.trials.judge
+>[0]['body']['verdict']
+
 /**
- * Starts a test with the provider this browser keeps: its kind and model, never a key; with
- * `taskIds`, the assistant's kept tasks it runs too (a run started again from its report).
+ * Sets or removes the owner's verdict on one trial of an ended run, then reads the run, the list
+ * and the trend again (all under the configuration's evals key): each counts the verdicts.
  */
-export function useStartEval(configId: number) {
+export function useSetTrialVerdict(configId: number, runId: number) {
   return useMutation({
-    mutationFn: ({ provider, taskIds }: { provider: StoredProvider; taskIds: number[] }) =>
-      client.api.agentConfigs.evals.store({
-        params: { id: configId },
-        body: { ...callBody(provider), ...(taskIds.length > 0 ? { taskIds } : {}) },
+    mutationFn: ({ trialId, verdict }: { trialId: number; verdict: TrialVerdict }) =>
+      client.api.agentConfigs.evals.trials.judge({
+        params: { id: configId, runId, trialId },
+        body: { verdict },
       }),
-    onSuccess: () => {
-      jobLaunched()
-      return queryClient.invalidateQueries({ queryKey: conventionEvalKeys.runs(configId) })
-    },
+    // Read again whether it saved or not: of two overlapping saves, the screen shows the server's.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: conventionEvalKeys.all(configId) }),
+  })
+}
+
+/** The owner's verdicts of the newest ended runs, oldest first: the chart's points. */
+export function useEvalTrend(configId: number) {
+  return useQuery({
+    queryKey: conventionEvalKeys.trend(configId),
+    queryFn: () => client.api.agentConfigs.evals.trend({ params: { id: configId } }),
+    retry: false,
+  })
+}
+
+/** The configuration's kept tasks with their state: at most `KEPT_TASKS_MAX`, one page. */
+export function useKeptTasks(configId: number) {
+  return useQuery({
+    queryKey: conventionEvalKeys.tasks(configId),
+    queryFn: () =>
+      client.api.agentConfigs.evals.tasks({
+        params: { id: configId },
+        query: { perPage: KEPT_TASKS_MAX },
+      }),
+    retry: false,
   })
 }
 
@@ -126,7 +119,7 @@ export function useEvalSettings() {
   })
 }
 
-/** Saves the instance's cap; every plan is asked again, since each one shows it. */
+/** Saves the instance's cap. */
 export function useSaveEvalSettings() {
   return useMutation({
     mutationFn: (capUsd: number) => client.api.admin.conventionEvals.update({ body: { capUsd } }),

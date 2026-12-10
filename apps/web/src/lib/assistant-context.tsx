@@ -85,6 +85,11 @@ interface AssistantControls {
   briefOf: (conversationId: number) => number | null
   /** The brief to send first, once: `null` when there is none or it was taken already. */
   takeBrief: (conversationId: number) => string | null
+  /** Opens the chat on the conversation with `text` in its prompt, never sent by itself. */
+  prefill: (conversationId: number, text: string) => void
+  /** The prompt's text the conversation opens with, until `clearPrefill`. */
+  readPrefill: (conversationId: number) => string | null
+  clearPrefill: (conversationId: number) => void
 }
 
 const StateContext = React.createContext<AssistantState | null>(null)
@@ -98,6 +103,8 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
   // Read when a conversation opens, never rendered: a ref, not a state.
   const briefs = React.useRef<Map<number, DesignBrief> | null>(null)
   const readBriefs = () => (briefs.current ??= storedBriefs())
+  // Read when the conversation mounts, never rendered: a ref, not a state.
+  const prefilled = React.useRef<{ conversationId: number; text: string } | null>(null)
   // The setters of `useState`: stable, so the object is too.
   const held = React.useRef(items)
   React.useEffect(() => {
@@ -122,6 +129,16 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
         const first = brief?.first ?? null
         if (brief) brief.first = null
         return first
+      },
+      prefill: (conversationId, text) => {
+        prefilled.current = { conversationId, text }
+        setConversationId(conversationId)
+        setOpen(true)
+      },
+      readPrefill: (conversationId) =>
+        prefilled.current?.conversationId === conversationId ? prefilled.current.text : null,
+      clearPrefill: (conversationId) => {
+        if (prefilled.current?.conversationId === conversationId) prefilled.current = null
       },
     }),
     [],

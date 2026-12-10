@@ -89,8 +89,7 @@ export async function actionTools(
         description,
         inputSchema,
         kind: action.kind,
-        run: (input, signal) =>
-          followed(name, { ...context, signal }, (shown) => action.read(input, user, shown)),
+        run: (input) => followed(name, context, (shown) => action.read(input, user, shown)),
       }
     }
     return {
@@ -98,8 +97,8 @@ export async function actionTools(
       description,
       inputSchema,
       kind: action.kind,
-      run: (input, signal) =>
-        followed(name, { ...context, signal }, async (shown) => {
+      run: (input) =>
+        followed(name, context, async (shown) => {
           const problem = action.problem?.(input)
           if (problem) return problem
           const subject = await action.subject(input, user)

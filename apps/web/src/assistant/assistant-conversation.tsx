@@ -120,7 +120,7 @@ export function Conversation({
     conversationId,
     workspace && { architectureId: workspace.architecture.id, autosave: workspace.autosave },
   )
-  const [draft, setDraft] = React.useState('')
+  const [draft, setDraft] = usePrefilledDraft(conversationId)
   /** Why the file attached to the last message could not be sent. */
   const [fileProblem, setFileProblem] = React.useState<FileProblem | null>(null)
   /** A message the server handed over, from its answer until it was sent again that way. */
@@ -249,6 +249,20 @@ export function Conversation({
       />
     </>
   )
+}
+
+/**
+ * The prompt's text: a page may open the conversation with a message ready (`prefill`), which the
+ * owner sends or not. Read in the initializer and cleared once mounted, so a double initializer
+ * reads it both times.
+ */
+function usePrefilledDraft(conversationId: number) {
+  const { readPrefill, clearPrefill } = useAssistant()
+  const [draft, setDraft] = React.useState(() => readPrefill(conversationId) ?? '')
+  React.useEffect(() => {
+    clearPrefill(conversationId)
+  }, [clearPrefill, conversationId])
+  return [draft, setDraft] as const
 }
 
 /**
