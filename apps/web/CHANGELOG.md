@@ -1,5 +1,20 @@
 # @coreloom-uml/web
 
+## 0.4.0
+
+### Minor Changes
+
+- 6288c2c: Agent conventions show one section at a time (rules, roles, tools, skills, tests, settings) beside a section list, with the files' state and "Generate" always in view, and the three ways to add rules share one "Add" menu.
+- 1b21a0e: Convention tests are judged by the owner. The assistant plans every test (the Tests tab no longer starts one: its button opens the assistant with a message ready), each task runs once without the conventions and once with them, and every provider runs on the harness. A task no longer carries scripts and is no longer proven before it is proposed. After each trial the agent's final repository is read in its sandbox and your model gives its opinion; you read both on the run's page and give the verdict, which alone counts. The Tests tab shows your verdicts over time as a chart, with the runs and the kept tasks.
+
+### Patch Changes
+
+- Updated dependencies [987e465]
+- Updated dependencies [eb0fa1c]
+- Updated dependencies [1b21a0e]
+- Updated dependencies [3fb68c2]
+  - @coreloom-uml/api@0.4.0
+
 ## 0.3.0
 
 ### Minor Changes
