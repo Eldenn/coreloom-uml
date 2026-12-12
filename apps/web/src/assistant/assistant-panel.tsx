@@ -100,7 +100,16 @@ export function AssistantPanel({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div
+      data-page={picker ? undefined : ''}
+      // On the chat page everything sits in one centred column, with no rule between its parts;
+      // the gutter is padding, so the messages' scrollbar stays at the edge of the page.
+      className={cn(
+        'group/chat flex min-h-0 flex-1 flex-col',
+        !picker &&
+          '[--gutter:max(1rem,calc((100%-48rem)/2))] [&>button]:ml-(--gutter) [&>div]:border-0 [&>div]:px-(--gutter)',
+      )}
+    >
       <ConversationHeader
         list={list}
         conversations={conversations}
@@ -168,10 +177,54 @@ function ConversationHeader({
   const failed = (error: unknown) => toast.error(getErrorMessage(error, t.actionFailed))
   const total = list.data?.pages.at(-1)?.meta.total ?? 0
   const conversationId = current?.id ?? null
+  const remover = current && (
+    <Popconfirm
+      title={t.deleteConversationConfirm}
+      confirmLabel={t.delete}
+      destructive
+      onConfirm={() =>
+        remove
+          .mutateAsync(current.id, {
+            onSuccess: () => {
+              onChoose(null)
+            },
+            onError: failed,
+          })
+          // Told by the toast above; the popover only waits for the call.
+          .catch(() => undefined)
+      }
+    >
+      <Button size="icon-sm" variant="ghost" aria-label={t.deleteConversation}>
+        <Trash2Icon />
+      </Button>
+    </Popconfirm>
+  )
+  const heading = current && (
+    <EditableText
+      key={current.id}
+      value={current.title}
+      label={t.conversationTitle}
+      placeholder={t.untitled}
+      required
+      maxLength={CONVERSATION_TITLE_MAX_LENGTH}
+      className="text-[13px] font-semibold text-foreground"
+      onValueChange={(title) => {
+        rename.mutate({ conversationId: current.id, title }, { onError: failed })
+      }}
+    />
+  )
+  // The chat page lists the conversations itself: here, the open one's title and deleting it.
+  if (!picker)
+    return (
+      <div className="flex items-center gap-2 p-3">
+        <div className="min-w-0 flex-1">{heading}</div>
+        {remover}
+      </div>
+    )
   return (
     <div className="flex flex-col gap-2 border-b border-border p-3">
-      <div className={cn('flex items-center gap-2', !picker && 'justify-end')}>
-        {picker && conversations.length > 0 && (
+      <div className="flex items-center gap-2">
+        {conversations.length > 0 && (
           <Select
             value={conversationId === null ? '' : String(conversationId)}
             onValueChange={(value) => {
@@ -200,30 +253,9 @@ function ConversationHeader({
         >
           <PlusIcon />
         </Button>
-        {current && (
-          <Popconfirm
-            title={t.deleteConversationConfirm}
-            confirmLabel={t.delete}
-            destructive
-            onConfirm={() =>
-              remove
-                .mutateAsync(current.id, {
-                  onSuccess: () => {
-                    onChoose(null)
-                  },
-                  onError: failed,
-                })
-                // Told by the toast above; the popover only waits for the call.
-                .catch(() => undefined)
-            }
-          >
-            <Button size="icon-sm" variant="ghost" aria-label={t.deleteConversation}>
-              <Trash2Icon />
-            </Button>
-          </Popconfirm>
-        )}
+        {remover}
       </div>
-      {picker && list.hasNextPage && (
+      {list.hasNextPage && (
         <p className="m-0 flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground">
           {t.shownOf(conversations.length, total)}
           <Button
@@ -236,20 +268,7 @@ function ConversationHeader({
           </Button>
         </p>
       )}
-      {current && (
-        <EditableText
-          key={current.id}
-          value={current.title}
-          label={t.conversationTitle}
-          placeholder={t.untitled}
-          required
-          maxLength={CONVERSATION_TITLE_MAX_LENGTH}
-          className="text-[13px] font-semibold text-foreground"
-          onValueChange={(title) => {
-            rename.mutate({ conversationId: current.id, title }, { onError: failed })
-          }}
-        />
-      )}
+      {heading}
     </div>
   )
 }

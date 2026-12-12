@@ -15,8 +15,10 @@ export const Route = createFileRoute('/_authed/chat')({
 function ChatPage() {
   if (!useFeature('diagram-assistant')) return null
   return (
-    <div className="flex h-[calc(100svh-7.5rem)] min-h-0 overflow-hidden rounded-lg border border-border bg-card max-md:flex-col">
-      <ConversationList className="border-border max-md:max-h-56 max-md:border-b md:w-80 md:shrink-0 md:border-r" />
+    // Fills the page under the header (the shell's gutters taken back): only the list and the
+    // messages scroll, never the page.
+    <div className="-mx-4 -mb-8 flex h-[calc(100svh-3.5rem)] min-h-0 overflow-hidden first:-mt-8 max-md:flex-col md:-mx-8">
+      <ConversationList className="border-border-subtle max-md:max-h-56 max-md:border-b md:w-72 md:shrink-0 md:border-r" />
       <AssistantPanel picker={false} />
     </div>
   )

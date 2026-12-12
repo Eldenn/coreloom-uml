@@ -1,6 +1,6 @@
 // The account's conversations on the chat page: a search of their titles and messages, which one
 // is open, and deleting the ticked ones at once. The open one is the floating chat's too.
-import { PlusIcon, Trash2Icon } from 'lucide-react'
+import { SquarePenIcon, Trash2Icon } from 'lucide-react'
 import * as React from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -62,7 +62,22 @@ export function ConversationList({ className }: { className?: string }) {
 
   return (
     <aside className={cn('flex min-h-0 flex-col', className)} aria-label={t.conversations}>
-      <div className="flex flex-col gap-2 border-b border-border p-3">
+      <div className="flex flex-col gap-1 p-2">
+        <Button
+          variant="ghost"
+          className="justify-start"
+          disabled={create.isPending}
+          onClick={() => {
+            create.mutate(undefined, {
+              onSuccess: ({ conversation }) => {
+                showConversation(conversation.id)
+              },
+              onError: (error) => toast.error(getErrorMessage(error, t.actionFailed)),
+            })
+          }}
+        >
+          <SquarePenIcon /> {t.newConversation}
+        </Button>
         <Input
           type="search"
           value={typed}
@@ -72,56 +87,35 @@ export function ConversationList({ className }: { className?: string }) {
           placeholder={t.searchConversations}
           aria-label={t.searchConversations}
         />
-        <div className="flex items-center gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={create.isPending}
-            onClick={() => {
-              create.mutate(undefined, {
-                onSuccess: ({ conversation }) => {
-                  showConversation(conversation.id)
-                },
-                onError: (error) => toast.error(getErrorMessage(error, t.actionFailed)),
-              })
-            }}
-          >
-            <PlusIcon /> {t.newConversation}
-          </Button>
-          {selected.length > 0 && (
-            <Popconfirm
-              title={t.deleteSelectedConfirm(selected.length)}
-              description={t.deleteSelectedHint}
-              confirmLabel={t.delete}
-              destructive
-              onConfirm={deleteTicked}
-            >
-              <Button size="sm" variant="ghost" className="ml-auto">
-                <Trash2Icon /> {t.deleteSelected(selected.length)}
-              </Button>
-            </Popconfirm>
-          )}
-        </div>
       </div>
-      <ul className="m-0 flex min-h-0 flex-1 list-none flex-col gap-0.5 overflow-y-auto p-2">
+      <div className="flex min-h-8 items-center px-4 text-[12px] text-muted-foreground">
+        {t.conversations}
+        {selected.length > 0 && (
+          <Popconfirm
+            title={t.deleteSelectedConfirm(selected.length)}
+            description={t.deleteSelectedHint}
+            confirmLabel={t.delete}
+            destructive
+            onConfirm={deleteTicked}
+          >
+            <Button size="sm" variant="ghost" className="-mr-2 ml-auto">
+              <Trash2Icon /> {t.deleteSelected(selected.length)}
+            </Button>
+          </Popconfirm>
+        )}
+      </div>
+      {/* `relative`: each checkbox's hidden input scrolls with the list, not with the page. */}
+      <ul className="relative m-0 flex min-h-0 flex-1 list-none flex-col gap-px overflow-y-auto p-2 pt-0">
         {conversations.map((c) => {
           const title = c.title || t.untitled
           return (
             <li
               key={c.id}
               className={cn(
-                'flex items-start gap-2 rounded-md px-2 py-1.5',
+                'group flex items-start gap-2 rounded-md px-2 py-1.5',
                 c.id === open ? 'bg-secondary' : 'hover:bg-secondary/60',
               )}
             >
-              <Checkbox
-                className="mt-0.5"
-                aria-label={t.selectConversation(title)}
-                checked={ticked.has(c.id)}
-                onCheckedChange={(on) => {
-                  tick(c.id, on === true)
-                }}
-              />
               <button
                 type="button"
                 aria-current={c.id === open ? 'true' : undefined}
@@ -130,13 +124,28 @@ export function ConversationList({ className }: { className?: string }) {
                   showConversation(c.id)
                 }}
               >
-                <span className="truncate text-[13px] font-medium text-foreground">{title}</span>
-                {c.excerpt !== null && (
+                <span className="truncate text-[13px] text-foreground">{title}</span>
+                {/* Where a search found its words; a plain list is titles only. */}
+                {search !== '' && c.excerpt !== null && (
                   <span className="line-clamp-2 text-[12px] break-words text-muted-foreground">
                     {c.excerpt}
                   </span>
                 )}
               </button>
+              {/* Out of the way until the row is pointed at or reached by keyboard, or one is
+                  ticked; always there without a pointer that hovers. */}
+              <Checkbox
+                className={cn(
+                  'size-4',
+                  selected.length === 0 &&
+                    'pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:focus-visible:opacity-100',
+                )}
+                aria-label={t.selectConversation(title)}
+                checked={ticked.has(c.id)}
+                onCheckedChange={(on) => {
+                  tick(c.id, on === true)
+                }}
+              />
             </li>
           )
         })}

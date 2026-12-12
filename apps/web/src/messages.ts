@@ -1980,6 +1980,7 @@ export const en = {
     viewsHint: 'The open view is always read.',
     viewsSearch: 'Search views',
     skipped: (titles: string) => `Left out, too long to fit: ${titles}.`,
+    greeting: 'What can I do for you?',
     empty:
       'Ask for a change or a new view of an architecture, for agent conventions from web pages, or anything else.',
     placeholder: 'Ask about this architecture',
@@ -4639,6 +4640,7 @@ export const fr: Messages = {
     viewsHint: 'La vue ouverte est toujours lue.',
     viewsSearch: 'Rechercher une vue',
     skipped: (titles: string) => `Laissées de côté, trop longues : ${titles}.`,
+    greeting: 'Que puis-je faire pour vous ?',
     empty:
       'Demandez une modification ou une nouvelle vue d’une architecture, des conventions d’agents à partir de pages web, ou autre chose.',
     placeholder: 'Posez une question sur cette architecture',
