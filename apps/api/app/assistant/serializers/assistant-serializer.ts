@@ -5,6 +5,7 @@ import type {
   ActionOutput,
   ChangeOutput,
   ConversationOutput,
+  ListedConversationOutput,
   MessageOutput,
 } from '#app/assistant/validators/assistant-output'
 
@@ -14,6 +15,17 @@ export function serializeConversation(conversation: AssistantConversation): Conv
     title: conversation.title,
     createdAt: conversation.createdAt.toISO() ?? '',
     updatedAt: conversation.updatedAt.toISO() ?? '',
+  }
+}
+
+/** A conversation of the list, with the passage its search found (`$extras.excerpt`). */
+export function serializeListedConversation(
+  conversation: AssistantConversation,
+): ListedConversationOutput {
+  const excerpt: unknown = conversation.$extras.excerpt
+  return {
+    ...serializeConversation(conversation),
+    excerpt: typeof excerpt === 'string' ? excerpt : null,
   }
 }
 

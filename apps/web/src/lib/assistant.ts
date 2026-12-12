@@ -167,12 +167,18 @@ export interface ViewSelection {
   diagramIds?: number[]
 }
 
-/** The account's conversations, newest first, a page at a time: `fetchNextPage` reads the next. */
-export function useConversations() {
+/**
+ * The account's conversations, newest first, a page at a time: `fetchNextPage` reads the next.
+ * With `search`, those whose title or a message's text holds it, each with the passage found.
+ */
+export function useConversations(search = '') {
   return useInfiniteQuery({
-    queryKey: assistantKeys.list,
+    queryKey: [...assistantKeys.list, search],
     queryFn: ({ pageParam }) =>
-      api.conversations.index({ query: { page: pageParam, perPage: CONVERSATIONS_PER_PAGE } }),
+      api.conversations.index({
+        query: { page: pageParam, perPage: CONVERSATIONS_PER_PAGE, search: search || undefined },
+      }),
+    placeholderData: keepPreviousData,
     initialPageParam: 1,
     getNextPageParam: ({ meta }) => (meta.page < meta.lastPage ? meta.page + 1 : undefined),
   })

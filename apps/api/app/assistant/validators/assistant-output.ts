@@ -14,7 +14,10 @@ export type ConversationOutput = {
   updatedAt: string
 }
 
-export type ConversationsListOutput = Paginated<ConversationOutput>
+/** `excerpt`: where the first message a search found says it; null without one. */
+export type ListedConversationOutput = ConversationOutput & { excerpt: string | null }
+
+export type ConversationsListOutput = Paginated<ListedConversationOutput>
 
 /** A stored change without its internal base fields, plus its position in the message. */
 export type ChangeOutput = Omit<

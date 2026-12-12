@@ -1,4 +1,5 @@
-// The assistant, the same on every page (inside the floating chat of `assistant-widget.tsx`): the
+// The assistant, the same on every page (inside the floating chat of `assistant-widget.tsx`, and
+// beside the list of conversations on the chat page, which then picks the conversation): the
 // account's conversations, the context gauge, the messages with the view changes, the actions or
 // the rules proposed, the context of the next message and the prompt. Over an architecture's page
 // it knows the open view. Model calls use the provider stored in this browser; without one the
@@ -23,6 +24,7 @@ import {
 import { toast } from '@/components/ui/sonner'
 import {
   type ConversationSummary,
+  useConversation,
   useConversations,
   useCreateConversation,
   useDeleteConversation,
@@ -32,6 +34,7 @@ import { useAssistant } from '@/lib/assistant-context'
 import { getErrorMessage } from '@/lib/client'
 import { useStoredProvider } from '@/lib/llm-provider'
 import { useT } from '@/lib/locale'
+import { cn } from '@/lib/utils'
 
 /** As the API's `ASSISTANT_TITLE_MAX_LENGTH`. */
 const CONVERSATION_TITLE_MAX_LENGTH = 200
@@ -50,13 +53,32 @@ function usePageId(routeId: PageRoute, name: 'id' | 'projectId'): number | null 
   })
 }
 
-export function AssistantPanel() {
+/**
+ * The conversation the panel shows: the chosen one, else the newest. One chosen from a search may
+ * be further down than the pages read: it is read by itself, and never another one meanwhile,
+ * since the header deletes what it shows.
+ */
+function useOpenConversation(chosen: number | null) {
+  const list = useConversations()
+  const conversations = list.data?.pages.flatMap((page) => page.data) ?? []
+  const listed = conversations.find((c) => c.id === chosen)
+  const further = useConversation(listed ? null : chosen)
+  const reading = chosen !== null && !listed && further.isPending
+  const current: Pick<ConversationSummary, 'id' | 'title'> | undefined =
+    listed ?? further.data?.conversation ?? (reading ? undefined : conversations.at(0))
+  return { list, conversations, current, reading }
+}
+
+export function AssistantPanel({
+  picker = true,
+}: {
+  /** Whether the header lists the conversations; false where the page lists them itself. */
+  picker?: boolean
+}) {
   const t = useT().assistant
   const provider = useStoredProvider()
-  const list = useConversations()
   const { conversationId: chosen, showConversation: setChosen, workspace, items } = useAssistant()
-  const conversations = list.data?.pages.flatMap((page) => page.data) ?? []
-  const current = conversations.find((c) => c.id === chosen) ?? conversations.at(0)
+  const { list, conversations, current, reading } = useOpenConversation(chosen)
   const create = useCreateConversation()
   // Held here, not in a conversation: "Draw from the code" switched off holds when another
   // conversation opens.
@@ -86,6 +108,7 @@ export function AssistantPanel() {
         onChoose={setChosen}
         onStart={startConversation}
         starting={create.isPending}
+        picker={picker}
       />
       {current ? (
         <Conversation
@@ -100,7 +123,7 @@ export function AssistantPanel() {
       ) : (
         <div className="flex flex-1 flex-col items-start gap-3 p-4">
           {provider === null && <NoProvider />}
-          {!list.isPending && (
+          {!list.isPending && !reading && (
             <>
               <p className="m-0 text-[13px] text-muted-foreground">{t.noConversation}</p>
               {/* What the owner already put in the context waits for the conversation. */}
@@ -129,10 +152,12 @@ function ConversationHeader({
   onChoose,
   onStart,
   starting,
+  picker,
 }: {
   list: ReturnType<typeof useConversations>
   conversations: ConversationSummary[]
-  current: ConversationSummary | undefined
+  current: Pick<ConversationSummary, 'id' | 'title'> | undefined
+  picker: boolean
   onChoose: (conversationId: number | null) => void
   onStart: () => void
   starting: boolean
@@ -145,8 +170,8 @@ function ConversationHeader({
   const conversationId = current?.id ?? null
   return (
     <div className="flex flex-col gap-2 border-b border-border p-3">
-      <div className="flex items-center gap-2">
-        {conversations.length > 0 && (
+      <div className={cn('flex items-center gap-2', !picker && 'justify-end')}>
+        {picker && conversations.length > 0 && (
           <Select
             value={conversationId === null ? '' : String(conversationId)}
             onValueChange={(value) => {
@@ -198,7 +223,7 @@ function ConversationHeader({
           </Popconfirm>
         )}
       </div>
-      {list.hasNextPage && (
+      {picker && list.hasNextPage && (
         <p className="m-0 flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground">
           {t.shownOf(conversations.length, total)}
           <Button

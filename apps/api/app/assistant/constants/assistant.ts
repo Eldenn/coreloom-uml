@@ -31,6 +31,8 @@ export const ASSISTANT_MESSAGE_MAX_LENGTH = 4000
 /** As the `file_name` column. */
 export const ASSISTANT_FILE_NAME_MAX_LENGTH = 255
 export const ASSISTANT_TITLE_MAX_LENGTH = 200
+/** What a search of the conversations shows of the first message found, and how much before it. */
+export const CONVERSATION_EXCERPT = { length: 160, before: 40 } as const
 /** Folder of the conversations' files in Drive: `assistant-files/<conversationId>/<uuid>.txt.gz`. */
 export const ASSISTANT_FILES_STORAGE_FOLDER = 'assistant-files'
 /** Most files one conversation holds. */

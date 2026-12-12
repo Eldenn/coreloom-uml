@@ -22,6 +22,8 @@ export const listConversationsInput = vine.create(
   vine.object({
     page: vine.number().withoutDecimals().min(1).optional(),
     perPage: vine.number().withoutDecimals().min(1).optional(),
+    /** Words of a title or of a message's text. */
+    search: vine.string().trim().maxLength(ASSISTANT_TITLE_MAX_LENGTH).optional(),
   }),
 )
 
