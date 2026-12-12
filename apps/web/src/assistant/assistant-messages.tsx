@@ -60,9 +60,16 @@ export function MessageList({
     end.current?.scrollIntoView({ block: 'end' })
   }, [messages.length, waiting, asking, draft?.text, draft?.reading, draft?.activity])
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
+    // `relative`: what is hidden from the eye only (`sr-only`) scrolls with the messages, instead
+    // of making the page behind as tall as the conversation.
+    <div className="relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 group-data-[page]/chat:gap-4 group-data-[page]/chat:py-6">
       {loaded && messages.length === 0 && asking === null && (
-        <p className="m-0 text-[13px] text-muted-foreground">{t.empty}</p>
+        <div className="flex flex-col gap-2 group-data-[page]/chat:m-auto group-data-[page]/chat:max-w-md group-data-[page]/chat:text-center">
+          <p className="m-0 hidden font-display text-[28px] leading-[1.15] font-semibold tracking-[-0.02em] text-foreground group-data-[page]/chat:block">
+            {t.greeting}
+          </p>
+          <p className="m-0 text-[13px] text-muted-foreground">{t.empty}</p>
+        </div>
       )}
       {messages.map((message) => (
         <Message
