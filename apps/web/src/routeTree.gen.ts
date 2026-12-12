@@ -16,6 +16,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
+import { Route as AuthedChatRouteImport } from './routes/_authed.chat'
 import { Route as AuthedFeatureFlagsRouteImport } from './routes/_authed.feature-flags'
 import { Route as AuthedSettingsRouteImport } from './routes/_authed.settings'
 import { Route as AuthedSkillsRouteImport } from './routes/_authed.skills'
@@ -66,6 +67,11 @@ const VerifyEmailRoute = VerifyEmailRouteImport.update({
   id: '/verify-email',
   path: '/verify-email',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AuthedChatRoute = AuthedChatRouteImport.update({
+  id: '/chat',
+  path: '/chat',
+  getParentRoute: () => AuthedRoute,
 } as any)
 const AuthedFeatureFlagsRoute = AuthedFeatureFlagsRouteImport.update({
   id: '/feature-flags',
@@ -156,6 +162,7 @@ export interface FileRoutesByFullPath {
   '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
   '/verify-email': typeof VerifyEmailRoute
+  '/chat': typeof AuthedChatRoute
   '/feature-flags': typeof AuthedFeatureFlagsRoute
   '/settings': typeof AuthedSettingsRoute
   '/skills': typeof AuthedSkillsRoute
@@ -180,6 +187,7 @@ export interface FileRoutesByTo {
   '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
   '/verify-email': typeof VerifyEmailRoute
+  '/chat': typeof AuthedChatRoute
   '/feature-flags': typeof AuthedFeatureFlagsRoute
   '/settings': typeof AuthedSettingsRoute
   '/skills': typeof AuthedSkillsRoute
@@ -206,6 +214,7 @@ export interface FileRoutesById {
   '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
   '/verify-email': typeof VerifyEmailRoute
+  '/_authed/chat': typeof AuthedChatRoute
   '/_authed/feature-flags': typeof AuthedFeatureFlagsRoute
   '/_authed/settings': typeof AuthedSettingsRoute
   '/_authed/skills': typeof AuthedSkillsRoute
@@ -232,6 +241,7 @@ export interface FileRouteTypes {
     | '/register'
     | '/reset-password'
     | '/verify-email'
+    | '/chat'
     | '/feature-flags'
     | '/settings'
     | '/skills'
@@ -256,6 +266,7 @@ export interface FileRouteTypes {
     | '/register'
     | '/reset-password'
     | '/verify-email'
+    | '/chat'
     | '/feature-flags'
     | '/settings'
     | '/skills'
@@ -281,6 +292,7 @@ export interface FileRouteTypes {
     | '/register'
     | '/reset-password'
     | '/verify-email'
+    | '/_authed/chat'
     | '/_authed/feature-flags'
     | '/_authed/settings'
     | '/_authed/skills'
@@ -360,6 +372,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/verify-email'
       preLoaderRoute: typeof VerifyEmailRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_authed/chat': {
+      id: '/_authed/chat'
+      path: '/chat'
+      fullPath: '/chat'
+      preLoaderRoute: typeof AuthedChatRouteImport
+      parentRoute: typeof AuthedRoute
     }
     '/_authed/feature-flags': {
       id: '/_authed/feature-flags'
@@ -477,6 +496,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthedRouteChildren {
+  AuthedChatRoute: typeof AuthedChatRoute
   AuthedFeatureFlagsRoute: typeof AuthedFeatureFlagsRoute
   AuthedSettingsRoute: typeof AuthedSettingsRoute
   AuthedSkillsRoute: typeof AuthedSkillsRoute
@@ -495,6 +515,7 @@ interface AuthedRouteChildren {
 }
 
 const AuthedRouteChildren: AuthedRouteChildren = {
+  AuthedChatRoute: AuthedChatRoute,
   AuthedFeatureFlagsRoute: AuthedFeatureFlagsRoute,
   AuthedSettingsRoute: AuthedSettingsRoute,
   AuthedSkillsRoute: AuthedSkillsRoute,

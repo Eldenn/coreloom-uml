@@ -2,12 +2,17 @@ import type { HttpContext } from '@adonisjs/core/http'
 import logger from '@adonisjs/core/services/logger'
 import db from '@adonisjs/lucid/services/db'
 import { LlmCallError, summarizeConversation } from '@coreloom-uml/llm'
-import { ASSISTANT_TITLE_MAX_LENGTH, AssistantRole } from '#app/assistant/constants/assistant'
+import {
+  ASSISTANT_TITLE_MAX_LENGTH,
+  AssistantRole,
+  CONVERSATION_EXCERPT,
+} from '#app/assistant/constants/assistant'
 import AssistantConversation from '#app/assistant/models/assistant-conversation'
 import AssistantMessage from '#app/assistant/models/assistant-message'
 import AssistantSandbox from '#app/assistant/models/assistant-sandbox'
 import {
   serializeConversation,
+  serializeListedConversation,
   serializeMessage,
 } from '#app/assistant/serializers/assistant-serializer'
 import { conversationHistory } from '#app/assistant/services/assistant-context'
@@ -29,6 +34,7 @@ import {
 } from '#app/assistant/validators/assistant-input'
 import { LlmFailureReason, llmFailure, userLanguageModel } from '#app/llm/services/language-models'
 import { SUBSCRIPTION_NOT_FOUND } from '#app/llm-connections/constants/llm-connections'
+import { likePattern } from '#app/shared/database/like-pattern'
 import { paginate } from '#app/shared/pagination/paginate'
 
 const NOTHING_TO_SUMMARIZE = {
@@ -47,13 +53,37 @@ export default class AssistantConversationsController {
     const user = auth.getUserOrFail()
     if (!(await assistantEnabled(user))) return response.notFound(ASSISTANT_NOT_FOUND)
 
-    const { page, perPage } = await request.validateUsing(listConversationsInput)
+    const { page, perPage, search } = await request.validateUsing(listConversationsInput)
     const query = AssistantConversation.query()
       .where('userId', user.id)
       .orderBy('updatedAt', 'desc')
       .orderBy('id', 'desc')
+    if (search) {
+      // ponytail: a scan of the account's messages, no index; a trigram index on `content` if an
+      // account's search gets slow.
+      const pattern = likePattern(search)
+      const found = 'assistant_messages.conversation_id = assistant_conversations.id'
+      query
+        .where((inner) =>
+          inner
+            .whereILike('title', pattern)
+            .orWhereRaw(
+              `exists (select 1 from assistant_messages where ${found} and content ilike ?)`,
+              [pattern],
+            ),
+        )
+        .select(
+          'assistant_conversations.*',
+          db.raw(
+            `(select substring(content from greatest(position(lower(?) in lower(content)) - ?, 1) for ?)
+              from assistant_messages where ${found} and content ilike ?
+              order by assistant_messages.id limit 1) as excerpt`,
+            [search, CONVERSATION_EXCERPT.before, CONVERSATION_EXCERPT.length, pattern],
+          ),
+        )
+    }
 
-    return response.ok(await paginate(query, { page, perPage }, serializeConversation))
+    return response.ok(await paginate(query, { page, perPage }, serializeListedConversation))
   }
 
   async store({ request, auth, response }: HttpContext) {

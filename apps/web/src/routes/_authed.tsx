@@ -14,6 +14,7 @@ import {
   FlagIcon,
   FolderIcon,
   LanguagesIcon,
+  MessagesSquareIcon,
   NetworkIcon,
   NewspaperIcon,
   PlusIcon,
@@ -105,6 +106,7 @@ function useCommands(isAdmin: boolean) {
   const t = useT()
   const navigate = useNavigate()
   const watch = useFeature('tech-watch')
+  const assistant = useFeature('diagram-assistant')
   return [
     {
       heading: t.shell.goTo,
@@ -149,6 +151,15 @@ function useCommands(isAdmin: boolean) {
                 label: t.nav.tools,
                 icon: WrenchIcon,
                 onSelect: () => void navigate({ to: '/tools' }),
+              },
+            ]
+          : []),
+        ...(assistant
+          ? [
+              {
+                label: t.nav.chat,
+                icon: MessagesSquareIcon,
+                onSelect: () => void navigate({ to: '/chat' }),
               },
             ]
           : []),
@@ -197,6 +208,7 @@ function AuthedLayout() {
   const crumbs = useCrumbs()
   const commands = useCommands(user?.isAdmin ?? false)
   const watch = useFeature('tech-watch')
+  const assistant = useFeature('diagram-assistant')
 
   const fullWidth = useRouterState({
     select: (state) => state.matches.some((match) => match.staticData.fullWidth),
@@ -273,6 +285,16 @@ function AuthedLayout() {
                 icon: SparklesIcon,
                 isActive: isActive('/skills'),
               },
+              ...(assistant
+                ? [
+                    {
+                      title: t.nav.chat,
+                      url: '/chat',
+                      icon: MessagesSquareIcon,
+                      isActive: isActive('/chat'),
+                    },
+                  ]
+                : []),
               ...(watch
                 ? [
                     {

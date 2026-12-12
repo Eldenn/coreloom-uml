@@ -25,6 +25,7 @@ export const en = {
     agentConfigs: 'Agent conventions',
     skills: 'Skills',
     watch: 'Watch',
+    chat: 'Chat',
     featureFlags: 'Feature flags',
     tools: 'Tool catalog',
     settings: 'Settings',
@@ -1962,6 +1963,18 @@ export const en = {
       'No conversation yet. Start one to ask about your architectures or your agent conventions.',
     deleteConversation: 'Delete this conversation',
     deleteConversationConfirm: 'Delete this conversation?',
+    conversations: 'Conversations',
+    searchConversations: 'Search the conversations',
+    noConversationFound: 'No conversation says that.',
+    selectConversation: (title: string) => `Select “${title}”`,
+    deleteSelected: (count: number) => `Delete (${String(count)})`,
+    deleteSelectedConfirm: (count: number) =>
+      count === 1 ? 'Delete this conversation?' : `Delete these ${String(count)} conversations?`,
+    deleteSelectedHint: 'Their messages and files go with them. This cannot be undone.',
+    deleteSelectedFailed: (count: number) =>
+      count === 1
+        ? 'One conversation could not be deleted.'
+        : `${String(count)} conversations could not be deleted.`,
     delete: 'Delete',
     views: 'Views read',
     viewsHint: 'The open view is always read.',
@@ -2627,6 +2640,7 @@ export const fr: Messages = {
     agentConfigs: 'Conventions d’agents',
     skills: 'Skills',
     watch: 'Veille',
+    chat: 'Chat',
     featureFlags: 'Feature flags',
     tools: 'Catalogue d’outils',
     settings: 'Réglages',
@@ -4606,6 +4620,20 @@ export const fr: Messages = {
       'Aucune conversation pour l’instant. Commencez-en une pour poser vos questions sur vos architectures ou vos conventions d’agents.',
     deleteConversation: 'Supprimer cette conversation',
     deleteConversationConfirm: 'Supprimer cette conversation ?',
+    conversations: 'Conversations',
+    searchConversations: 'Rechercher dans les conversations',
+    noConversationFound: 'Aucune conversation ne dit cela.',
+    selectConversation: (title: string) => `Sélectionner « ${title} »`,
+    deleteSelected: (count: number) => `Supprimer (${String(count)})`,
+    deleteSelectedConfirm: (count: number) =>
+      count === 1
+        ? 'Supprimer cette conversation ?'
+        : `Supprimer ces ${String(count)} conversations ?`,
+    deleteSelectedHint: 'Leurs messages et leurs fichiers partent avec. C’est irréversible.',
+    deleteSelectedFailed: (count: number) =>
+      count === 1
+        ? 'Une conversation n’a pas pu être supprimée.'
+        : `${String(count)} conversations n’ont pas pu être supprimées.`,
     delete: 'Supprimer',
     views: 'Vues lues',
     viewsHint: 'La vue ouverte est toujours lue.',

@@ -189,6 +189,51 @@ test.group('Assistant conversations', (group) => {
     assert.isNull(await AssistantConversation.find(id))
   })
 
+  test('searches titles and message texts, of the caller only', async ({ client, assert }) => {
+    const { user, base } = await setup('assist-search@example.com')
+    const { user: other } = await setup('assist-search-other@example.com')
+    const [byTitle, byMessage, unrelated, theirs] = await AssistantConversation.createMany([
+      { userId: user.id, title: 'Payment queue' },
+      { userId: user.id, title: 'Plan' },
+      { userId: user.id, title: 'Other' },
+      { userId: other.id, title: 'Payment queue' },
+    ])
+    await AssistantMessage.createMany([
+      {
+        conversationId: byMessage.id,
+        role: AssistantRole.User,
+        content: `${'x'.repeat(100)} the PAYMENT queue is 50% full`,
+      },
+      { conversationId: unrelated.id, role: AssistantRole.User, content: 'Half full: 50 of 100' },
+      { conversationId: theirs.id, role: AssistantRole.User, content: 'payment queue' },
+    ])
+    const search = async (text: string) => {
+      const response = await client.get(base).qs({ search: text }).headers(json).loginAs(user)
+      response.assertStatus(200)
+      return response.body().data as { id: number; excerpt: string | null }[]
+    }
+
+    const found = await search('payment queue')
+    assert.sameMembers(
+      found.map((c) => c.id),
+      [byTitle.id, byMessage.id],
+    )
+    assert.isNull(found.find((c) => c.id === byTitle.id)?.excerpt)
+    const excerpt = found.find((c) => c.id === byMessage.id)?.excerpt ?? ''
+    assert.include(excerpt, 'the PAYMENT queue')
+    assert.isBelow(excerpt.length, 161)
+
+    // A wildcard is text.
+    assert.deepEqual(
+      (await search('50%')).map((c) => c.id),
+      [byMessage.id],
+    )
+
+    const all = await client.get(base).headers(json).loginAs(user)
+    assert.lengthOf(all.body().data, 3)
+    assert.isNull(all.body().data[0].excerpt)
+  })
+
   test("hides another account's conversation behind 404", async ({ client, assert }) => {
     const { user, base } = await setup('assist-owner@example.com')
     const { user: other, about: othersArchitecture } = await setup('assist-other@example.com')
