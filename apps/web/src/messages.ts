@@ -477,7 +477,6 @@ export const en = {
       'What AGENTS.md says: ready-made rules from the catalog, and the rules you write yourself.',
     add: 'Add',
     sections: {
-      label: 'Sections of the conventions',
       skills: 'Skills',
       tests: 'Tests',
       settings: 'Settings',
@@ -3098,7 +3097,6 @@ export const fr: Messages = {
       'Ce que dit AGENTS.md : des règles prêtes à l’emploi du catalogue, et les règles que vous écrivez vous-même.',
     add: 'Ajouter',
     sections: {
-      label: 'Sections des conventions',
       skills: 'Skills',
       tests: 'Tests',
       settings: 'Réglages',

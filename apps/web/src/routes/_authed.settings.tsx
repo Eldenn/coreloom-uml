@@ -2,18 +2,19 @@
 // keeps its email and password read-only: only its display name can change here.
 import { PASSWORD_POLICY } from '@coreloom-uml/auth-policy'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createFileRoute } from '@tanstack/react-router'
-import { InfoIcon } from 'lucide-react'
+import { createFileRoute, Link } from '@tanstack/react-router'
+import { BookOpenIcon, InfoIcon } from 'lucide-react'
 import { z } from 'zod'
 
 import { EvalSettingsSection } from '@/agent-configs/eval-settings-section'
 import { useAuth } from '@/auth/auth-context'
-import { CliCommandsCard } from '@/cli/cli-commands'
+import { CliCommandList } from '@/cli/cli-commands'
 import { type ApiKeyInput, ApiKeys } from '@/components/api-keys'
 import { SettingsLayout } from '@/components/settings-layout'
 import { SettingsRow, SettingsSection } from '@/components/settings-section'
 import { AccentPicker, ThemeMenu } from '@/components/theme-toggle'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
 import { useAppForm } from '@/components/ui/form'
 import { toast } from '@/components/ui/sonner'
 import { GithubAppSection } from '@/github/github-app-section'
@@ -55,10 +56,14 @@ function SettingsPage() {
         <PasswordSection />
       )}
       <ApiTokensSection />
-      <CliCommandsCard
-        description={t.cli.connectText}
-        commands={connectCommands(apiBaseUrl, { secrets: agentTools })}
-      />
+      <SettingsSection title={t.cli.cardTitle} description={t.cli.connectText}>
+        <CliCommandList commands={connectCommands(apiBaseUrl, { secrets: agentTools })} />
+        <Button variant="outline" size="sm" className="w-fit" asChild>
+          <Link to="/cli">
+            <BookOpenIcon /> {t.cli.guideLink}
+          </Link>
+        </Button>
+      </SettingsSection>
       <LlmProviderSection />
       <ImportExportSection />
       {user.isAdmin && codeMaps ? <GithubAppSection /> : null}

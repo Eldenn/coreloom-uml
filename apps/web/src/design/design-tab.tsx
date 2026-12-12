@@ -231,7 +231,7 @@ function Section({
       </CardHeader>
       <CardContent>
         {children.length === 0 ? (
-          <Empty>
+          <Empty className="border py-6">
             <EmptyHeader>
               <EmptyTitle>{emptyLabel}</EmptyTitle>
             </EmptyHeader>

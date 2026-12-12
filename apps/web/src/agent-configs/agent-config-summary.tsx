@@ -1,7 +1,7 @@
 // A configuration: where its files stand (impact) with "Generate" as the main action, then one
 // section at a time (`?section=`): the rules, roles, tools and skills it holds, its tests, and its
 // settings (the project notes, the coding tools, deleting it).
-import { FileTextIcon, SparklesIcon, Trash2Icon } from 'lucide-react'
+import { FileTextIcon, SparklesIcon } from 'lucide-react'
 import * as React from 'react'
 import { z } from 'zod'
 
@@ -11,6 +11,8 @@ import { AgentConfigRules } from '@/agent-configs/agent-config-rules'
 import { AgentConfigSkills } from '@/agent-configs/agent-config-skills'
 import { AgentConfigTools } from '@/agent-configs/agent-config-tools'
 import { type AgentConfigSection, isNotFound, useTargetOptions } from '@/agent-configs/catalog'
+import { SettingsLayout } from '@/components/settings-layout'
+import { DangerZone, SettingsSection } from '@/components/settings-section'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   AlertDialog,
@@ -22,13 +24,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useAppForm } from '@/components/ui/form'
 import { toast } from '@/components/ui/sonner'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { useIsMobile } from '@/hooks/use-mobile'
 import {
   type AgentConfig,
   type AgentImpact,
@@ -73,7 +71,6 @@ export function AgentConfigSummary({
   const t = useT()
   const roles = useFeature('agent-roles')
   const tools = useFeature('agent-tools')
-  const isMobile = useIsMobile()
   // The server cannot run tests (no sandbox service): no section for them.
   const runs = useEvalRuns(configId, 1)
   const testable = !(runs.isError && isNotFound(runs.error))
@@ -101,48 +98,31 @@ export function AgentConfigSummary({
         impact={impact}
         onShowGeneration={onShowGeneration}
       />
-      <Tabs
-        orientation={isMobile ? 'horizontal' : 'vertical'}
-        value={active}
-        onValueChange={(next) => {
+      <SettingsLayout
+        title={null}
+        nav={sections}
+        active={active}
+        onNavigate={(next) => {
           onSectionChange(next as AgentConfigSection)
         }}
-        className="md:gap-8"
       >
-        <TabsList
-          aria-label={t.agents.sections.label}
-          className="max-md:max-w-full max-md:justify-start max-md:overflow-x-auto md:sticky md:top-20 md:w-52 md:shrink-0"
-        >
-          {sections.map(({ id, label, count }) => (
-            <TabsTrigger key={id} value={id}>
-              {label}
-              {count !== undefined && <Badge className="md:ml-auto">{count}</Badge>}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        <TabsContent value="rules" className="min-w-0">
+        {active === 'rules' && (
           <AgentConfigRules configId={configId} config={config} packs={packs} onBrowse={onBrowse} />
-        </TabsContent>
-        <TabsContent value="roles" className="min-w-0">
-          <AgentConfigRoles configId={configId} config={config} />
-        </TabsContent>
-        <TabsContent value="tools" className="min-w-0">
-          <AgentConfigTools configId={configId} config={config} />
-        </TabsContent>
-        <TabsContent value="skills" className="min-w-0">
-          <AgentConfigSkills configId={configId} config={config} />
-        </TabsContent>
-        <TabsContent value="tests" className="min-w-0">
+        )}
+        {active === 'roles' && <AgentConfigRoles configId={configId} config={config} />}
+        {active === 'tools' && <AgentConfigTools configId={configId} config={config} />}
+        {active === 'skills' && <AgentConfigSkills configId={configId} config={config} />}
+        {active === 'tests' && (
           <AgentConfigEvals configId={configId} name={config.name} packs={packs} run={run} />
-        </TabsContent>
-        <TabsContent value="settings" className="flex min-w-0 flex-col gap-6">
-          <div className="grid items-start gap-6 xl:grid-cols-2">
+        )}
+        {active === 'settings' && (
+          <>
             <NotesCard configId={configId} config={config} />
             <TargetsCard configId={configId} config={config} />
-          </div>
-          <DeleteConfig configId={configId} onDeleted={onDeleted} />
-        </TabsContent>
-      </Tabs>
+            <DeleteConfig configId={configId} config={config} onDeleted={onDeleted} />
+          </>
+        )}
+      </SettingsLayout>
     </div>
   )
 }
@@ -255,38 +235,18 @@ function NotesCard({ configId, config }: { configId: number; config: AgentConfig
     },
   })
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t.agents.notesTitle}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <form
-          noValidate
-          className="flex flex-col gap-4"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void form.handleSubmit()
-          }}
-        >
-          <form.AppForm>
-            <form.AppField name="notes">
-              {(field) => (
-                <field.TextareaField
-                  label={t.agents.notesTitle}
-                  hideLabel
-                  description={t.agents.notesHint}
-                  rows={6}
-                  maxCount={NOTES_MAX_LENGTH}
-                />
-              )}
-            </form.AppField>
-            <div className="flex justify-end">
-              <form.SubmitButton variant="outline">{t.agents.save}</form.SubmitButton>
-            </div>
-          </form.AppForm>
-        </form>
-      </CardContent>
-    </Card>
+    <SettingsSection title={t.agents.notesTitle} description={t.agents.notesHint} form={form}>
+      <form.AppField name="notes">
+        {(field) => (
+          <field.TextareaField
+            label={t.agents.notesTitle}
+            hideLabel
+            rows={6}
+            maxCount={NOTES_MAX_LENGTH}
+          />
+        )}
+      </form.AppField>
+    </SettingsSection>
   )
 }
 
@@ -309,60 +269,46 @@ function TargetsCard({ configId, config }: { configId: number; config: AgentConf
     },
   })
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t.agents.targetsLabel}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <form
-          noValidate
-          className="flex flex-col gap-4"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void form.handleSubmit()
-          }}
-        >
-          <form.AppForm>
-            <form.AppField name="targets">
-              {(field) => (
-                <field.CheckboxCardField
-                  label={t.agents.targetsLabel}
-                  hideLabel
-                  description={t.agents.targetsHint}
-                  options={options}
-                />
-              )}
-            </form.AppField>
-            <div className="flex justify-end">
-              <form.SubmitButton variant="outline">{t.agents.save}</form.SubmitButton>
-            </div>
-          </form.AppForm>
-        </form>
-      </CardContent>
-    </Card>
+    <SettingsSection title={t.agents.targetsLabel} description={t.agents.targetsHint} form={form}>
+      <form.AppField name="targets">
+        {(field) => (
+          <field.CheckboxCardField label={t.agents.targetsLabel} hideLabel options={options} />
+        )}
+      </form.AppField>
+    </SettingsSection>
   )
 }
 
-function DeleteConfig({ configId, onDeleted }: { configId: number; onDeleted: () => void }) {
+/** Deleting the configuration, as the settings block ends a page: its name is typed to confirm. */
+function DeleteConfig({
+  configId,
+  config,
+  onDeleted,
+}: {
+  configId: number
+  config: AgentConfig
+  onDeleted: () => void
+}) {
   const t = useT()
-  const [open, setOpen] = React.useState(false)
+  const remove = useDeleteAgentConfig(configId)
   return (
-    <div className="flex justify-end">
-      <Button
-        variant="ghost"
-        onClick={() => {
-          setOpen(true)
-        }}
-      >
-        <Trash2Icon /> {t.agents.deleteConfig}
-      </Button>
-      <DeleteAgentConfigDialog
-        configId={configId}
-        open={open}
-        onOpenChange={setOpen}
-        onDeleted={onDeleted}
-      />
-    </div>
+    <DangerZone
+      description={t.agents.deleteText}
+      actionLabel={t.agents.deleteConfig}
+      confirmTitle={t.agents.deleteTitle}
+      confirmDescription={t.agents.deleteText}
+      resourceName={config.name}
+      pending={remove.isPending}
+      onConfirm={async () => {
+        try {
+          await remove.mutateAsync()
+          toast.success(t.agents.deleted)
+          onDeleted()
+        } catch (error) {
+          toast.error(getErrorMessage(error, t.agents.failed))
+        }
+      }}
+    />
   )
 }
 
