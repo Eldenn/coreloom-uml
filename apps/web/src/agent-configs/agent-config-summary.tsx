@@ -11,6 +11,7 @@ import { AgentConfigRules } from '@/agent-configs/agent-config-rules'
 import { AgentConfigSkills } from '@/agent-configs/agent-config-skills'
 import { AgentConfigTools } from '@/agent-configs/agent-config-tools'
 import { type AgentConfigSection, isNotFound, useTargetOptions } from '@/agent-configs/catalog'
+import { SettingsLayout } from '@/components/settings-layout'
 import { DangerZone, SettingsSection } from '@/components/settings-section'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
@@ -23,12 +24,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useAppForm } from '@/components/ui/form'
 import { toast } from '@/components/ui/sonner'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { useIsMobile } from '@/hooks/use-mobile'
 import {
   type AgentConfig,
   type AgentImpact,
@@ -73,7 +71,6 @@ export function AgentConfigSummary({
   const t = useT()
   const roles = useFeature('agent-roles')
   const tools = useFeature('agent-tools')
-  const isMobile = useIsMobile()
   // The server cannot run tests (no sandbox service): no section for them.
   const runs = useEvalRuns(configId, 1)
   const testable = !(runs.isError && isNotFound(runs.error))
@@ -101,46 +98,31 @@ export function AgentConfigSummary({
         impact={impact}
         onShowGeneration={onShowGeneration}
       />
-      <Tabs
-        orientation={isMobile ? 'horizontal' : 'vertical'}
-        value={active}
-        onValueChange={(next) => {
+      <SettingsLayout
+        title={null}
+        nav={sections}
+        active={active}
+        onNavigate={(next) => {
           onSectionChange(next as AgentConfigSection)
         }}
-        className="md:gap-8"
       >
-        <TabsList
-          aria-label={t.agents.sections.label}
-          className="max-md:max-w-full max-md:justify-start max-md:overflow-x-auto md:sticky md:top-20 md:w-52 md:shrink-0"
-        >
-          {sections.map(({ id, label, count }) => (
-            <TabsTrigger key={id} value={id}>
-              {label}
-              {count !== undefined && <Badge className="md:ml-auto">{count}</Badge>}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        <TabsContent value="rules" className="min-w-0">
+        {active === 'rules' && (
           <AgentConfigRules configId={configId} config={config} packs={packs} onBrowse={onBrowse} />
-        </TabsContent>
-        <TabsContent value="roles" className="min-w-0">
-          <AgentConfigRoles configId={configId} config={config} />
-        </TabsContent>
-        <TabsContent value="tools" className="min-w-0">
-          <AgentConfigTools configId={configId} config={config} />
-        </TabsContent>
-        <TabsContent value="skills" className="min-w-0">
-          <AgentConfigSkills configId={configId} config={config} />
-        </TabsContent>
-        <TabsContent value="tests" className="min-w-0">
+        )}
+        {active === 'roles' && <AgentConfigRoles configId={configId} config={config} />}
+        {active === 'tools' && <AgentConfigTools configId={configId} config={config} />}
+        {active === 'skills' && <AgentConfigSkills configId={configId} config={config} />}
+        {active === 'tests' && (
           <AgentConfigEvals configId={configId} name={config.name} packs={packs} run={run} />
-        </TabsContent>
-        <TabsContent value="settings" className="flex min-w-0 flex-col gap-6">
-          <NotesCard configId={configId} config={config} />
-          <TargetsCard configId={configId} config={config} />
-          <DeleteConfig configId={configId} config={config} onDeleted={onDeleted} />
-        </TabsContent>
-      </Tabs>
+        )}
+        {active === 'settings' && (
+          <>
+            <NotesCard configId={configId} config={config} />
+            <TargetsCard configId={configId} config={config} />
+            <DeleteConfig configId={configId} config={config} onDeleted={onDeleted} />
+          </>
+        )}
+      </SettingsLayout>
     </div>
   )
 }
