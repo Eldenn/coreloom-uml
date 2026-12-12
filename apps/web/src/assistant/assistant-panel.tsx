@@ -53,6 +53,22 @@ function usePageId(routeId: PageRoute, name: 'id' | 'projectId'): number | null 
   })
 }
 
+/**
+ * The conversation the panel shows: the chosen one, else the newest. One chosen from a search may
+ * be further down than the pages read: it is read by itself, and never another one meanwhile,
+ * since the header deletes what it shows.
+ */
+function useOpenConversation(chosen: number | null) {
+  const list = useConversations()
+  const conversations = list.data?.pages.flatMap((page) => page.data) ?? []
+  const listed = conversations.find((c) => c.id === chosen)
+  const further = useConversation(listed ? null : chosen)
+  const reading = chosen !== null && !listed && further.isPending
+  const current: Pick<ConversationSummary, 'id' | 'title'> | undefined =
+    listed ?? further.data?.conversation ?? (reading ? undefined : conversations.at(0))
+  return { list, conversations, current, reading }
+}
+
 export function AssistantPanel({
   picker = true,
 }: {
@@ -61,13 +77,8 @@ export function AssistantPanel({
 }) {
   const t = useT().assistant
   const provider = useStoredProvider()
-  const list = useConversations()
   const { conversationId: chosen, showConversation: setChosen, workspace, items } = useAssistant()
-  const conversations = list.data?.pages.flatMap((page) => page.data) ?? []
-  const listed = conversations.find((c) => c.id === chosen)
-  // One chosen from a search may be further down than the pages read: it is read by itself.
-  const further = useConversation(listed ? null : chosen).data?.conversation
-  const current = listed ?? further ?? conversations.at(0)
+  const { list, conversations, current, reading } = useOpenConversation(chosen)
   const create = useCreateConversation()
   // Held here, not in a conversation: "Draw from the code" switched off holds when another
   // conversation opens.
@@ -112,7 +123,7 @@ export function AssistantPanel({
       ) : (
         <div className="flex flex-1 flex-col items-start gap-3 p-4">
           {provider === null && <NoProvider />}
-          {!list.isPending && (
+          {!list.isPending && !reading && (
             <>
               <p className="m-0 text-[13px] text-muted-foreground">{t.noConversation}</p>
               {/* What the owner already put in the context waits for the conversation. */}

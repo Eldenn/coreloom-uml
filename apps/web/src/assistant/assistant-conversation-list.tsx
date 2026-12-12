@@ -33,7 +33,13 @@ export function ConversationList({ className }: { className?: string }) {
   const conversations = list.data?.pages.flatMap((page) => page.data) ?? []
   const total = list.data?.pages.at(-1)?.meta.total ?? 0
   const { conversationId: chosen, showConversation } = useAssistant()
+  // With none chosen the panel opens the newest one: the same here, whatever the search shows.
+  const newest = useConversations().data?.pages.at(0)?.data.at(0)?.id
+  const open = chosen ?? newest
   const [ticked, setTicked] = React.useState<ReadonlySet<number>>(() => new Set())
+  // Only what is on screen is ever deleted: one ticked under another search, or deleted since
+  // from the panel, does not count.
+  const selected = conversations.filter((c) => ticked.has(c.id)).map((c) => c.id)
   const create = useCreateConversation()
   const remove = useDeleteConversation()
 
@@ -46,11 +52,11 @@ export function ConversationList({ className }: { className?: string }) {
     })
   }
   const deleteTicked = async () => {
-    const ids = [...ticked]
+    const ids = selected
     const results = await Promise.allSettled(ids.map((id) => remove.mutateAsync(id)))
     const kept = ids.filter((_, index) => results[index]?.status === 'rejected')
     setTicked(new Set(kept))
-    if (chosen !== null && ticked.has(chosen) && !kept.includes(chosen)) showConversation(null)
+    if (chosen !== null && ids.includes(chosen) && !kept.includes(chosen)) showConversation(null)
     if (kept.length > 0) toast.error(t.deleteSelectedFailed(kept.length))
   }
 
@@ -82,16 +88,16 @@ export function ConversationList({ className }: { className?: string }) {
           >
             <PlusIcon /> {t.newConversation}
           </Button>
-          {ticked.size > 0 && (
+          {selected.length > 0 && (
             <Popconfirm
-              title={t.deleteSelectedConfirm(ticked.size)}
+              title={t.deleteSelectedConfirm(selected.length)}
               description={t.deleteSelectedHint}
               confirmLabel={t.delete}
               destructive
               onConfirm={deleteTicked}
             >
               <Button size="sm" variant="ghost" className="ml-auto">
-                <Trash2Icon /> {t.deleteSelected(ticked.size)}
+                <Trash2Icon /> {t.deleteSelected(selected.length)}
               </Button>
             </Popconfirm>
           )}
@@ -105,7 +111,7 @@ export function ConversationList({ className }: { className?: string }) {
               key={c.id}
               className={cn(
                 'flex items-start gap-2 rounded-md px-2 py-1.5',
-                c.id === chosen ? 'bg-secondary' : 'hover:bg-secondary/60',
+                c.id === open ? 'bg-secondary' : 'hover:bg-secondary/60',
               )}
             >
               <Checkbox
@@ -118,7 +124,7 @@ export function ConversationList({ className }: { className?: string }) {
               />
               <button
                 type="button"
-                aria-current={c.id === chosen ? 'true' : undefined}
+                aria-current={c.id === open ? 'true' : undefined}
                 className="flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5 rounded-sm border-0 bg-transparent p-0 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
                 onClick={() => {
                   showConversation(c.id)
