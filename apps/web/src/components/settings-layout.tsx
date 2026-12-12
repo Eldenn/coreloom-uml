@@ -1,9 +1,6 @@
-'use client'
-
-// Coreloom UI — SettingsLayout (settings block). Page title, a section nav (a column on desktop,
-// a scrolling row on phones) and the active section's content.
 import * as React from 'react'
 
+import { Badge } from '@/components/ui/badge'
 import { useCoreloomI18n } from '@/lib/i18n'
 import { type IconLike, renderIcon } from '@/lib/icon'
 import { AppLink } from '@/lib/link'
@@ -14,6 +11,8 @@ interface SettingsNavItem {
   label: string
   icon?: IconLike
   href?: string
+  /** How many things the section holds, shown after its label. */
+  count?: number
 }
 
 function SettingsLayout({
@@ -25,6 +24,7 @@ function SettingsLayout({
   children,
   className,
 }: {
+  /** `null` leaves the heading out, for a layout under a page that already has its title. */
   title?: React.ReactNode
   description?: React.ReactNode
   nav: SettingsNavItem[]
@@ -36,17 +36,19 @@ function SettingsLayout({
   className?: string
 }) {
   const t = useCoreloomI18n().messages
-  title ??= t.settings.title
+  const heading = title === undefined ? t.settings.title : title
   return (
     <div className={cn('flex flex-col gap-6', className)}>
-      <div>
-        <h1 className="m-0 font-display text-[28px] leading-[1.15] font-semibold tracking-[-0.02em] text-foreground">
-          {title}
-        </h1>
-        {!!description && (
-          <p className="mt-1 mb-0 text-[14px] text-muted-foreground">{description}</p>
-        )}
-      </div>
+      {heading !== null && (
+        <div>
+          <h1 className="m-0 font-display text-[28px] leading-[1.15] font-semibold tracking-[-0.02em] text-foreground">
+            {heading}
+          </h1>
+          {!!description && (
+            <p className="mt-1 mb-0 text-[14px] text-muted-foreground">{description}</p>
+          )}
+        </div>
+      )}
       <div className="flex flex-col gap-6 md:flex-row md:gap-10">
         <nav
           aria-label={t.settings.sections}
@@ -65,6 +67,7 @@ function SettingsLayout({
                 <>
                   {renderIcon(item.icon)}
                   {item.label}
+                  {item.count !== undefined && <Badge className="md:ml-auto">{item.count}</Badge>}
                 </>
               )
               return (

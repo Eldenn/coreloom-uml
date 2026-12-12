@@ -180,7 +180,7 @@ function ReadyRules({
   if (config.readyRules.length === 0) {
     const ruleCount = groups.reduce((count, group) => count + group.rules.length, 0)
     return (
-      <Empty className="border border-dashed border-border py-8 md:p-8">
+      <Empty className="border py-6">
         <EmptyHeader className="max-w-lg">
           <EmptyMedia variant="icon">
             <BookOpenCheckIcon aria-hidden />
