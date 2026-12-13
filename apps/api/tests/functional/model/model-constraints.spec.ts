@@ -4,6 +4,7 @@ import { ModelCodeLinkMatch } from '#app/model/constants/model'
 import ModelElement from '#app/model/models/model-element'
 import ModelElementCodeLink from '#app/model/models/model-element-code-link'
 import ModelRelation from '#app/model/models/model-relation'
+import { readProjectModel } from '#app/model/services/model-rows'
 import Project from '#app/projects/models/project'
 import User from '#app/users/models/user'
 import ProjectConstraints from '#database/migrations/1736100000004_add-model-project-constraints'
@@ -115,5 +116,12 @@ test.group('Model constraints', (group) => {
 
     await migration().execUp()
     assert.equal(await errorCode(() => element(project, 'web', erp.id)), FOREIGN_KEY_VIOLATION)
+  })
+})
+
+test.group('Model read', () => {
+  // No global transaction here, so the read opens its own `REPEATABLE READ` transaction.
+  test('reads a model from its own repeatable-read transaction', async ({ assert }) => {
+    assert.deepEqual(await readProjectModel(0), { elements: [], relations: [] })
   })
 })

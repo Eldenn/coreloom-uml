@@ -20,6 +20,26 @@ export function projectRelations(
 }
 
 /**
+ * The elements and relations of a project's model from one snapshot (a `REPEATABLE READ`
+ * transaction), so no relation names an element missing from the elements read. Inside a
+ * transaction already (the test runner's global one), a savepoint cannot change the isolation
+ * level: the reads keep the enclosing transaction's.
+ */
+export function readProjectModel(
+  projectId: number,
+): Promise<{ elements: ModelElement[]; relations: ModelRelation[] }> {
+  const client = db.connection()
+  return client.transaction(
+    async (trx) => {
+      const elements = await projectElements(projectId, trx)
+      const relations = await projectRelations(projectId, trx)
+      return { elements, relations }
+    },
+    client.isTransaction ? undefined : { isolationLevel: 'repeatable read' },
+  )
+}
+
+/**
  * The revision of a project's model: the highest revision of its elements, `null` for a model
  * with none. Only element inserts and updates move it; a relation write or a deletion does not.
  */
@@ -37,7 +57,10 @@ export async function projectModelRevision(
 
 /**
  * The keys of the project's elements inserted or updated after `revision`, sorted. A deleted
- * element is not among them: it is simply no longer in the model.
+ * element is not among them: it is simply no longer in the model. That is by design, with no
+ * tombstone table: deleting an element from the Model tab rewrites every view that draws it with
+ * its `version + 1`, so a tab that read one of those views before gets the usual 409 when it
+ * saves, and a view that does not draw the element cannot recreate it.
  */
 export async function keysChangedSince(
   projectId: number,
