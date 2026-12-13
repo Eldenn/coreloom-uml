@@ -19,6 +19,7 @@ export const FeatureFlagKey = {
   TechWatch: 'tech-watch',
   ComputedSkillAffinities: 'computed-skill-affinities',
   AgentTools: 'agent-tools',
+  RequirementExtraction: 'requirement-extraction',
 } as const
 
 export type FeatureFlagKey = (typeof FeatureFlagKey)[keyof typeof FeatureFlagKey]
@@ -152,6 +153,14 @@ export const FEATURE_FLAGS: readonly FeatureFlagDeclaration[] = [
     description:
       "Tools in agent conventions: MCP servers and HTTP APIs written into each coding tool's settings, with the values they need stored encrypted. Keep off until the CLI starts servers with `coreloom-uml mcp run`.",
     tags: ['agents'],
+    defaultState: OFF,
+  },
+  {
+    key: FeatureFlagKey.RequirementExtraction,
+    name: 'Requirements from a document',
+    description:
+      'Lets the owner of a project have their own model propose requirements from a document they upload (Markdown or PDF), to accept one by one. Needs Requirements and decisions on too.',
+    tags: ['design', 'llm'],
     defaultState: OFF,
   },
 ]
