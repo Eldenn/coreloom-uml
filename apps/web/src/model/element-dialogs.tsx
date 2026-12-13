@@ -110,7 +110,11 @@ function viewItems(views: readonly ImpactView[], t: ReturnType<typeof useT>['mod
 }
 
 /** A view named by an impact list or a refusal: opens its architecture on it. */
-function ViewLink({ view }: { view: ImpactView }) {
+export function ViewLink({
+  view,
+}: {
+  view: Pick<ImpactView, 'architectureId' | 'architectureTitle' | 'diagramId' | 'title'>
+}) {
   const t = useT().model
   const name = t.viewRef(view.architectureTitle, view.title)
   return (
