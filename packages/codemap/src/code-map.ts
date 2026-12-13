@@ -2,9 +2,9 @@ import { z } from 'zod'
 
 /**
  * A code map: the structure of a repository (files, symbols and the links between them, and since
- * version 2 the routes, tables, validators and business domains a framework declares) in a format
- * of our own, so that the extractor that produced it stays replaceable. It holds names, paths and
- * links only, never source code.
+ * version 2 the applications, business domains, routes, tables, validators, guards and outside
+ * services a framework declares) in a format of our own, so that the extractor that produced it
+ * stays replaceable. It holds names, paths, links and content hashes only, never source code.
  */
 
 /** The version of this format. A change that an older reader would misread bumps it. */
@@ -31,8 +31,23 @@ const V1_NODE_KINDS = ['file', 'class', 'function', 'method', 'variable', 'modul
  *   table `contains` it.
  * - `validator`: a symbol that checks input (a VineJS validator, a DTO class). It is the symbol's
  *   own node with this kind instead of `variable` or `class`, so its key stays `path#Name`.
+ * - `guard`: a symbol that protects a route or code (a NestJS guard, an AdonisJS middleware, an
+ *   ownership check such as `assertOwner`). Like a validator, the symbol's own node with this
+ *   kind, keyed `path#Name`; it `guards` what it protects.
  * - `domain`: a business module of an application, such as `app/projects/` (key `domainKey`);
  *   `path` is its folder. It `contains` its files.
+ * - `app`: an application of the repository, such as `apps/api` (key `appKey`); `path` is its
+ *   folder, absent for an application at the repository root (key `app:.`). It `contains` its
+ *   domains and the files that are in none.
+ * - `external`: a service outside the repository the code talks to at run time (an HTTP host, a
+ *   queue, a storage bucket, a mail service), key `externalKey(name)`, no path. The code reaches
+ *   it with `calls`. Not a `module`, which is a package the code imports.
+ *
+ * Two things have no kind of their own, so that their keys stay those of version 1:
+ * - a job is the class, function or method it is in version 1, with `entry: 'job'`; the code
+ *   that queues it `dispatches` it;
+ * - a model (Lucid, TypeORM) is a `class`; it `references` its table, and the models it relates
+ *   to (`belongsTo`, `@ManyToOne`...).
  */
 export const NODE_KINDS = [
   ...V1_NODE_KINDS,
@@ -40,7 +55,10 @@ export const NODE_KINDS = [
   'table',
   'column',
   'validator',
+  'guard',
   'domain',
+  'app',
+  'external',
 ] as const
 export type CodeNodeKind = (typeof NODE_KINDS)[number]
 
@@ -54,14 +72,29 @@ const V1_EDGE_KINDS = [
 ] as const
 
 /**
- * Every edge reads from `from` to `to`. `contains`: a file holds a symbol, a class holds a method,
- * a table holds a column, a domain holds a file. `imports`: any import, re-export or dynamic
- * import. `calls`: a call, or a function passed to be called (`confidence: inferred`).
- * `references`: a type named by a field, a parameter or a return value. `serves`: code (usually a
- * controller method) handles a route. `reads` / `writes`: code reads from / writes to a table or a
- * column. `validates`: a validator checks the input of a route, a function or a method.
+ * Every edge reads from `from` to `to`.
+ * - `contains`: a file holds a symbol, a class holds a method, a table holds a column, a domain
+ *   holds a file, an application holds a domain or a file.
+ * - `imports`: any import, re-export or dynamic import.
+ * - `calls`: a call, or a function passed to be called (`confidence: inferred`); also code that
+ *   talks to an `external` service.
+ * - `references`: a type named by a field, a parameter or a return value; also a model and its
+ *   table, and a model and the models it relates to.
+ * - `serves`: code (usually a controller method) handles a route.
+ * - `reads` / `writes`: code reads from / writes to a table or a column.
+ * - `validates`: a validator checks the input of a route, a function or a method.
+ * - `guards`: a guard protects a route, a function or a method.
+ * - `dispatches`: code queues a job (a class, function or method with `entry: 'job'`).
  */
-export const EDGE_KINDS = [...V1_EDGE_KINDS, 'serves', 'reads', 'writes', 'validates'] as const
+export const EDGE_KINDS = [
+  ...V1_EDGE_KINDS,
+  'serves',
+  'reads',
+  'writes',
+  'validates',
+  'guards',
+  'dispatches',
+] as const
 export type CodeEdgeKind = (typeof EDGE_KINDS)[number]
 
 /** `extracted`: read as written in the code. `inferred`: deduced by the extractor. */
@@ -117,14 +150,15 @@ const nodeFields = {
    * Stable across commits, unlike the extractor's own ids: the path for a file (`src/a.ts`),
    * `path#Name` for a symbol (a validator included), `path#Class.method` for a method,
    * `module:name` for a package the code imports from outside the repository, and the keys of
-   * `routeKey`, `tableKey`, `columnKey` and `domainKey` for the kinds of version 2.
+   * `routeKey`, `tableKey`, `columnKey`, `domainKey`, `appKey` and `externalKey` for the kinds of
+   * version 2 (a validator and a guard keep their symbol's `path#Name`).
    */
   key: z
     .string()
     .min(1)
     .max(CODE_MAP_LIMITS.path + CODE_MAP_LIMITS.name + 32),
   name,
-  /** Absent for a module from outside the repository. */
+  /** Absent for what is outside the repository (a module, an external) and for a root `app`. */
   path: repoPath.optional(),
   line: z.number().int().positive().optional(),
   /** The cluster the extractor put it in. */
@@ -137,6 +171,15 @@ const nodeFields = {
 export const codeNodeSchema = z.object({
   ...nodeFields,
   kind: z.enum(NODE_KINDS),
+  /**
+   * The sha256 of the node's own text (a file's bytes, a symbol's span), lower-case hex, computed
+   * where the extractor runs: it tells what changed between two maps without storing any source.
+   * graphify gives none, so `importGraphify` never sets it.
+   */
+  contentHash: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/, { message: 'Expected a lower-case sha256 in hex (64 characters)' })
+    .optional(),
   /** A `route`'s verb and path, as the application declares them: `GET`, `/projects/:id`. */
   route: z.object({ method: z.enum(HTTP_METHODS), path: routePath }).optional(),
   /**
@@ -214,14 +257,31 @@ function checkGraph(map: Graph, context: z.RefinementCtx) {
   }
 }
 
+/** The kinds that are code someone wrote: what serves, reads, writes, dispatches. */
+const CODE_KINDS = [
+  'file',
+  'class',
+  'function',
+  'method',
+  'variable',
+  'validator',
+  'guard',
+] as const satisfies readonly CodeNodeKind[]
+
+/** What a route, a validator or a guard may be attached to. */
+const HANDLER_KINDS = ['route', 'function', 'method'] as const satisfies readonly CodeNodeKind[]
+
 /** The ends each kind of edge of version 2 accepts; the edges of version 1 accept any node. */
 const EDGE_ENDS: Partial<
   Record<CodeEdgeKind, { from?: readonly CodeNodeKind[]; to?: readonly CodeNodeKind[] }>
 > = {
-  serves: { to: ['route'] },
-  reads: { to: ['table', 'column'] },
-  writes: { to: ['table', 'column'] },
-  validates: { from: ['validator'], to: ['route', 'function', 'method'] },
+  serves: { from: CODE_KINDS, to: ['route'] },
+  reads: { from: CODE_KINDS, to: ['table', 'column'] },
+  writes: { from: CODE_KINDS, to: ['table', 'column'] },
+  validates: { from: ['validator'], to: HANDLER_KINDS },
+  guards: { from: ['guard'], to: HANDLER_KINDS },
+  // A job is a class, a function or a method (`entry: 'job'` once entry points are detected).
+  dispatches: { from: CODE_KINDS, to: ['class', 'function', 'method'] },
 }
 
 /** What the kinds of version 2 add: keys built from their fields, fields on their kind only. */
@@ -241,11 +301,16 @@ function checkKinds(map: { nodes: CodeNode[]; edges: CodeEdge[] }, context: z.Re
         context.addIssue({
           code: 'custom',
           path: ['edges', index, end],
-          message: `A ${edge.kind} edge cannot ${end === 'from' ? 'start' : 'end'} at a ${kind}`,
+          message: `A ${edge.kind} edge cannot ${end === 'from' ? 'start' : 'end'} at ${article(kind)}`,
         })
       }
     }
   }
+}
+
+/** `a table`, `an external`. */
+function article(kind: CodeNodeKind): string {
+  return `${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind}`
 }
 
 function nodeProblem(node: CodeNode): string | undefined {
@@ -273,13 +338,24 @@ function nodeProblem(node: CodeNode): string | undefined {
       return undefined
     }
     case 'validator':
+    case 'guard':
       if (node.path === undefined || !node.key.startsWith(`${node.path}#`)) {
-        return 'A validator is a symbol: it has a path and is keyed path#Name'
+        return `A ${node.kind} is a symbol: it has a path and is keyed path#Name`
       }
       return undefined
     case 'domain':
       if (node.path === undefined || node.key !== domainKey(node.path)) {
         return 'A domain has a path, its folder, and is keyed domainKey(path)'
+      }
+      return undefined
+    case 'app':
+      if (node.key !== appKey(node.path ?? '')) {
+        return 'An app is keyed appKey(path), its folder; app:. without a path at the root'
+      }
+      return undefined
+    case 'external':
+      if (node.path !== undefined || node.key !== externalKey(node.name)) {
+        return 'An external has no path and is keyed externalKey(name)'
       }
       return undefined
     default:
@@ -396,6 +472,19 @@ export function columnKey(table: string, column: string, scope = ''): string {
 /** The key of a business domain: its folder, `domain:apps/api/app/projects`. */
 export function domainKey(folder: string): string {
   return `domain:${folder}`
+}
+
+/** The key of an application: its folder, `app:apps/api`, or `app:.` at the repository root. */
+export function appKey(folder: string): string {
+  return `app:${folder === '' ? '.' : folder}`
+}
+
+/**
+ * The key of an outside service: `external:api.stripe.com`, `external:redis`. `name` is what the
+ * extractor can tell of it (a host, a queue or bucket name, a provider), the same on every run.
+ */
+export function externalKey(name: string): string {
+  return `external:${name}`
 }
 
 function scoped(prefix: string, scope: string, rest: string): string {

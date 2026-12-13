@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  appKey,
   type CodeEdge,
   type CodeNode,
   columnKey,
   dirname,
   domainKey,
+  externalKey,
   folderKey,
   isRepoPath,
   parseCodeMap,
@@ -17,10 +19,15 @@ import {
 import { fixtureMap } from './test-fixtures.ts'
 
 const CONTROLLER = 'apps/api/app/projects/controllers/projects-controller.ts'
+const STORE = `${CONTROLLER}#ProjectsController.store`
 const INPUT = 'apps/api/app/projects/validators/projects-input.ts'
 const MIGRATION = 'apps/api/database/migrations/1720000000000_create-projects-table.ts'
+const OWNER = 'apps/api/app/shared/authorization/assert-owner.ts'
+const JOB = 'apps/api/app/jobs/refresh-skills_job.ts'
+const MODEL = 'apps/api/app/projects/models/project.ts'
+const HASH = 'a'.repeat(64)
 
-/** A map of version 2 with one node of each new kind and one edge of each new kind. */
+/** A map of version 2 with nodes and edges of every new kind. */
 function frameworkMap(nodes: CodeNode[] = [], edges: CodeEdge[] = []) {
   const all: CodeNode[] = [
     { key: CONTROLLER, name: 'projects-controller.ts', kind: 'file', path: CONTROLLER },
@@ -67,6 +74,24 @@ function frameworkMap(nodes: CodeNode[] = [], edges: CodeEdge[] = []) {
       kind: 'domain',
       path: 'apps/api/app/projects',
     },
+    {
+      key: `${OWNER}#assertOwner`,
+      name: 'assertOwner',
+      kind: 'guard',
+      path: OWNER,
+      line: 8,
+      contentHash: HASH,
+    },
+    { key: appKey('apps/api'), name: 'api', kind: 'app', path: 'apps/api' },
+    { key: externalKey('api.github.com'), name: 'api.github.com', kind: 'external' },
+    {
+      key: `${JOB}#RefreshSkillsJob`,
+      name: 'RefreshSkillsJob',
+      kind: 'class',
+      path: JOB,
+      entry: 'job',
+    },
+    { key: `${MODEL}#Project`, name: 'Project', kind: 'class', path: MODEL, contentHash: HASH },
     ...nodes,
   ]
   const allEdges: CodeEdge[] = [
@@ -106,6 +131,21 @@ function frameworkMap(nodes: CodeNode[] = [], edges: CodeEdge[] = []) {
       kind: 'contains',
       confidence: 'extracted',
     },
+    {
+      from: 'app:apps/api',
+      to: 'domain:apps/api/app/projects',
+      kind: 'contains',
+      confidence: 'extracted',
+    },
+    { from: `${OWNER}#assertOwner`, to: STORE, kind: 'guards', confidence: 'extracted' },
+    { from: STORE, to: `${JOB}#RefreshSkillsJob`, kind: 'dispatches', confidence: 'extracted' },
+    { from: STORE, to: 'external:api.github.com', kind: 'calls', confidence: 'inferred' },
+    {
+      from: `${MODEL}#Project`,
+      to: 'table:apps/api projects',
+      kind: 'references',
+      confidence: 'inferred',
+    },
     ...edges,
   ]
   return {
@@ -127,7 +167,7 @@ describe('parseCodeMap', () => {
     expect(parseCodeMap(JSON.parse(JSON.stringify(map)))).toEqual({ ok: true, map })
   })
 
-  it('accepts routes, tables, columns, validators and domains with their edges', () => {
+  it('accepts every kind of version 2 with its edges, and content hashes', () => {
     const map = frameworkMap()
     expect(parseCodeMap(JSON.parse(JSON.stringify(map)))).toEqual({ ok: true, map })
   })
@@ -154,6 +194,19 @@ describe('parseCodeMap', () => {
             path: 'src/a.ts',
             route: { method: 'GET', path: '/a' },
           },
+          { key: 'src/g.ts#g', name: 'g', kind: 'guard' },
+          { key: 'app:', name: 'root', kind: 'app' },
+          { key: 'app:apps/web', name: 'web', kind: 'app', path: 'apps/api' },
+          { key: 'external:s3', name: 's3', kind: 'external', path: 'src/s3.ts' },
+          { key: 'external:other', name: 'mail', kind: 'external' },
+          {
+            key: 'src/h.ts',
+            name: 'h.ts',
+            kind: 'file',
+            path: 'src/h.ts',
+            contentHash: 'A'.repeat(64),
+          },
+          { key: 'src/i.ts', name: 'i.ts', kind: 'file', path: 'src/i.ts', contentHash: 'ab' },
         ],
         [
           {
@@ -168,21 +221,44 @@ describe('parseCodeMap', () => {
             kind: 'validates',
             confidence: 'extracted',
           },
+          { from: STORE, to: STORE, kind: 'guards', confidence: 'extracted' },
+          {
+            from: STORE,
+            to: 'table:apps/api projects',
+            kind: 'dispatches',
+            confidence: 'extracted',
+          },
+          {
+            from: 'external:api.github.com',
+            to: 'route:apps/api POST /projects',
+            kind: 'serves',
+            confidence: 'extracted',
+          },
         ],
       ),
     )
     expect(result).toEqual({
       ok: false,
       problems: [
-        "nodes.7: A route's key is routeKey(GET, /projects, scope)",
-        'nodes.8: A route needs its method and path',
-        'nodes.9: A table is named without spaces or dots, and keyed tableKey(name, scope)',
-        'nodes.10: A column is named without spaces or dots, and keyed columnKey(table, name, scope)',
-        'nodes.11: A domain has a path, its folder, and is keyed domainKey(path)',
-        'nodes.12: A validator is a symbol: it has a path and is keyed path#Name',
-        'nodes.13: Only a route has a route field',
-        'edges.6.to: A serves edge cannot end at a file',
-        'edges.7.from: A validates edge cannot start at a method',
+        'nodes.24.contentHash: Expected a lower-case sha256 in hex (64 characters)',
+        'nodes.25.contentHash: Expected a lower-case sha256 in hex (64 characters)',
+        "nodes.12: A route's key is routeKey(GET, /projects, scope)",
+        'nodes.13: A route needs its method and path',
+        'nodes.14: A table is named without spaces or dots, and keyed tableKey(name, scope)',
+        'nodes.15: A column is named without spaces or dots, and keyed columnKey(table, name, scope)',
+        'nodes.16: A domain has a path, its folder, and is keyed domainKey(path)',
+        'nodes.17: A validator is a symbol: it has a path and is keyed path#Name',
+        'nodes.18: Only a route has a route field',
+        'nodes.19: A guard is a symbol: it has a path and is keyed path#Name',
+        'nodes.20: An app is keyed appKey(path), its folder; app:. without a path at the root',
+        'nodes.21: An app is keyed appKey(path), its folder; app:. without a path at the root',
+        'nodes.22: An external has no path and is keyed externalKey(name)',
+        'nodes.23: An external has no path and is keyed externalKey(name)',
+        'edges.11.to: A serves edge cannot end at a file',
+        'edges.12.from: A validates edge cannot start at a method',
+        'edges.13.from: A guards edge cannot start at a method',
+        'edges.14.to: A dispatches edge cannot end at a table',
+        'edges.15.from: A serves edge cannot start at an external',
       ],
     })
   })
@@ -297,6 +373,9 @@ describe('keys of version 2', () => {
     expect(columnKey('projects', 'name')).toBe('table:projects.name')
     expect(columnKey('projects', 'name', 'apps/api')).toBe('table:apps/api projects.name')
     expect(domainKey('apps/api/app/projects')).toBe('domain:apps/api/app/projects')
+    expect(appKey('apps/api')).toBe('app:apps/api')
+    expect(appKey('')).toBe('app:.')
+    expect(externalKey('api.stripe.com')).toBe('external:api.stripe.com')
   })
 })
 

@@ -255,6 +255,8 @@ describe('importGraphify, excluded paths', () => {
     for (const name of ['adonis', 'frameworks'] as const) {
       const byDefault = imported(readGraph(name)).map
       expect(imported(readGraph(name), { exclude: [] }).map).toEqual(byDefault)
+      // graphify gives no content hash: only an extractor that reads the files sets one.
+      expect(byDefault.nodes.some((node) => node.contentHash !== undefined)).toBe(false)
     }
   })
 })

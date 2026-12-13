@@ -1,5 +1,6 @@
 export { normalizeModule } from './code-graph.ts'
 export {
+  appKey,
   CODE_MAP_LIMITS,
   CODE_MAP_VERSION,
   CONFIDENCES,
@@ -21,6 +22,7 @@ export {
   EDGE_KINDS,
   ENTRY_KINDS,
   type EntryKind,
+  externalKey,
   folderKey,
   HTTP_METHODS,
   type HttpMethod,

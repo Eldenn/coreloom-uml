@@ -1,12 +1,13 @@
 import { type CodeMap, type CodeNodeKind, compare, dirname, type EntryKind } from './code-map.ts'
 
-/** The kinds counted as symbols; routes, tables, columns and domains are none. */
+/** The kinds counted as symbols; routes, tables, columns, domains, apps and externals are none. */
 const SYMBOL_KINDS: ReadonlySet<CodeNodeKind> = new Set([
   'class',
   'function',
   'method',
   'variable',
   'validator',
+  'guard',
 ])
 
 export type CodeMapSummary = {

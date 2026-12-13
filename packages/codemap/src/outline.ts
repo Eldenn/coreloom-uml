@@ -222,7 +222,8 @@ export const OUTLINE_DEFAULTS = {
   maxModules: 25,
 } as const
 
-const SYMBOL_KINDS = new Set(['class', 'function', 'method'])
+/** A validator or a guard is the node of a class or a function read as such: still a symbol. */
+const SYMBOL_KINDS = new Set(['class', 'function', 'method', 'validator', 'guard'])
 const DEPENDENCY_KINDS = new Set(['imports', 'calls', 'extends', 'implements', 'references'])
 /** Roots that reach fewer nodes are too small to be worth a diagram. */
 const MIN_ROOT_REACH = 3
