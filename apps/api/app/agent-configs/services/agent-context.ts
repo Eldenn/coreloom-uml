@@ -30,6 +30,7 @@ import { heldReadyRules } from '#app/agent-configs/serializers/agent-config-seri
 import { whereConfigArchitecture } from '#app/agent-configs/services/agent-config-diagrams'
 import Architecture from '#app/architectures/models/architecture'
 import { agentContextDesign } from '#app/decisions/services/project-design'
+import { agentContextModel } from '#app/model/services/model-context'
 import Project from '#app/projects/models/project'
 
 /** Everything a configuration's files are rendered from. */
@@ -111,6 +112,7 @@ export async function projectContext(config: AgentConfig): Promise<AgentContextP
       })),
     })),
     ...(project && (await agentContextDesign(project.id, config.userId))),
+    ...(project && (await agentContextModel(project.id, config.userId))),
   }
 }
 
