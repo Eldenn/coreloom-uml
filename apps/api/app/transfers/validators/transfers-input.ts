@@ -43,12 +43,13 @@ import {
   descriptionInput as projectDescriptionInput,
   nameInput as projectNameInput,
 } from '#app/projects/validators/projects-input'
+import { REQUIREMENT_LIMITS } from '#app/requirements/constants/requirement'
 import {
-  REQUIREMENT_CATEGORIES,
-  REQUIREMENT_LIMITS,
-  REQUIREMENT_PRIORITIES,
-} from '#app/requirements/constants/requirement'
-import { measureInput, statementInput } from '#app/requirements/validators/requirements-input'
+  categoryInput,
+  measureInput,
+  priorityInput,
+  statementInput,
+} from '#app/requirements/validators/requirements-input'
 import {
   TRANSFER_FORMAT,
   TRANSFER_LIMITS,
@@ -175,8 +176,8 @@ const projectBundle = () =>
       .array(
         vine.object({
           ref: refInput(),
-          category: vine.enum(REQUIREMENT_CATEGORIES),
-          priority: vine.enum(REQUIREMENT_PRIORITIES),
+          category: categoryInput(),
+          priority: priorityInput(),
           statement: statementInput(),
           measure: measureInput(),
         }),

@@ -161,7 +161,7 @@ export const DESIGN_ACTIONS: readonly AssistantAction[] = [
   readAction({
     name: 'read_design_review',
     description:
-      "Reads what the requirements and decisions of one of the owner's projects say against themselves: a requirement that must hold and that no accepted decision serves, an accepted decision that names no view, a superseded decision still named on views, a decision still standing that names a part its view no longer has. Each finding names the requirement or the decision it is about.",
+      "Reads what the requirements and decisions of one of the owner's projects say against themselves: a requirement that must hold, is not functional (code serves those) and that no accepted decision serves, an accepted decision that names no view, a superseded decision still named on views, a decision still standing that names a part its view no longer has. Each finding names the requirement or the decision it is about.",
     input: z.object({ projectId: idInput() }),
     kind: AssistantToolKind.Read,
     available,
@@ -188,7 +188,7 @@ export const DESIGN_ACTIONS: readonly AssistantAction[] = [
   writeAction({
     name: 'add_requirement',
     description:
-      "Proposes to add a requirement to one of the owner's projects: one sentence someone can check (a quality the architecture has to reach or a constraint it has to keep), with the measure that says it is met when there is a number.",
+      "Proposes to add a requirement to one of the owner's projects: one sentence someone can check (functional: a behaviour the product must have, such as a rule the code enforces; otherwise a quality the architecture has to reach or a constraint it has to keep), with the measure that says it is met when there is a number.",
     input: z.object({
       projectId: idInput(),
       category: z.enum(REQUIREMENT_CATEGORIES),

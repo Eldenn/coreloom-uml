@@ -224,6 +224,32 @@ test.group('Export and import', (group) => {
     assert.equal(plain(again.body()), plain(bundle))
   })
 
+  test('a functional requirement goes through the file as it is', async ({ client, assert }) => {
+    const { user, project } = await setup()
+    await Requirement.create({
+      projectId: project.id,
+      userId: user.id,
+      category: 'functional',
+      priority: 'must',
+      statement: 'A project keeps its five most recent code maps.',
+      measure: null,
+    })
+    const bundle = (await client.post('/exports').headers(json).loginAs(user).json({})).body()
+    assert.includeMembers(
+      bundle.projects[0].requirements.map((item: { category: string }) => item.category),
+      ['availability', 'functional'],
+    )
+
+    const other = await makeUser()
+    ;(await upload(client, other, bundle)).assertStatus(201)
+    const imported = await Project.query().where('userId', other.id).firstOrFail()
+    const functional = await Requirement.query()
+      .where('projectId', imported.id)
+      .where('category', 'functional')
+      .firstOrFail()
+    assert.equal(functional.statement, 'A project keeps its five most recent code maps.')
+  })
+
   test('exports only what is named, and nothing of another account', async ({ client, assert }) => {
     const { user, architecture, alone } = await setup()
     const some = await client
