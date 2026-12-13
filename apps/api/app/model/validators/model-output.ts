@@ -4,9 +4,12 @@ import type {
   ModelElementStatus,
   ModelLink,
   ModelRelationInteraction,
+  ModelSignalCode,
 } from '@coreloom-uml/uml'
+import type { DecisionStatus } from '#app/decisions/constants/decision'
 import type { DiagramKind } from '#app/diagrams/constants/diagram'
 import type { ModelCodeLinkMatch, ModelKeyChangeErrorCode } from '#app/model/constants/model'
+import type { RequirementPriority } from '#app/requirements/constants/requirement'
 
 /** JSON shape of an element of the model: its database `id` and its `key` both. */
 export type ModelElementOutput = {
@@ -106,6 +109,30 @@ export type ModelElementSheetOutput = {
   incoming: ModelSheetRelationOutput[]
   appearances: ModelViewRefOutput[]
   appearanceCount: number
+  /**
+   * With `design-records` on: the decisions that name the element (never a coding agent's still
+   * waiting for review), oldest first, with the requirements they serve.
+   */
+  decisions?: ModelSheetDecisionOutput[]
+  /** With `design-records` on: the design review's signals of the model about the element. */
+  signals?: ModelSheetSignalOutput[]
+}
+
+/** A decision an element's sheet lists. */
+export type ModelSheetDecisionOutput = {
+  id: number
+  title: string
+  status: DecisionStatus
+  requirements: { id: number; statement: string; priority: RequirementPriority }[]
+}
+
+/** A signal of the model about an element, as its sheet shows it (see `modelSignals`). */
+export type ModelSheetSignalOutput = {
+  kind: ModelSignalCode
+  /** The element's label, or the line of the relation it is about. */
+  subject: string
+  /** The keys it is about: the element, a relation's ends, or the deprecated one then its caller. */
+  keys: string[]
 }
 
 /** A view an operation rewrites, with the version it is at before. */

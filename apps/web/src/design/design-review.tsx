@@ -46,7 +46,7 @@ export function DesignReview({ projectId }: { projectId: number }) {
           <ItemGroup aria-labelledby="design-review-title" className="gap-2">
             {review.findings.map((finding) => (
               <Item
-                key={`${finding.kind}-${String(finding.requirementId ?? finding.decisionId)}`}
+                key={`${finding.kind}-${String(finding.requirementId ?? finding.decisionId ?? finding.elementKey)}-${finding.subject}`}
                 variant="outline"
                 size="sm"
               >
