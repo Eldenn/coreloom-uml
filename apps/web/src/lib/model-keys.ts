@@ -10,4 +10,6 @@ export const modelKeys = {
     ['model', projectId, 'element-impact', elementId] as const,
   relationImpact: (projectId: number, relationId: number) =>
     ['model', projectId, 'relation-impact', relationId] as const,
+  /** Under the project's key: every write of the model reads the analysis again too. */
+  adoption: (projectId: number) => ['model', projectId, 'adoption'] as const,
 }
