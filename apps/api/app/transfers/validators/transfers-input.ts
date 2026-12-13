@@ -211,6 +211,12 @@ const projectBundle = () =>
               }),
             )
             .maxLength(DECISION_LIMITS.parts),
+          /** The elements of the project's `model` it names, by their `ref`; absent without one. */
+          elementRefs: vine
+            .array(refInput())
+            .maxLength(DECISION_LIMITS.elements)
+            .distinct()
+            .optional(),
         }),
       )
       .maxLength(DECISION_LIMITS.perProject),

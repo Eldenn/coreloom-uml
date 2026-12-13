@@ -222,7 +222,12 @@ async function importAgentConfig(run: Run, projectId: number | null, bundle: Age
 }
 
 /** The requirements and decisions of the file, their links pointed at the new rows. */
-async function importDesignRecords(run: Run, project: Project, bundle: ProjectBundle) {
+async function importDesignRecords(
+  run: Run,
+  project: Project,
+  bundle: ProjectBundle,
+  elements: Map<number, number> | null,
+) {
   const { trx } = run
   const requirements = new Map<number, number>()
   for (const { ref, ...fields } of bundle.requirements) {
@@ -253,6 +258,10 @@ async function importDesignRecords(run: Run, project: Project, bundle: ProjectBu
           type,
           label,
         })),
+        // The elements it names, by the `ref` of the model imported with it (none left out).
+        ...(elements && item.elementRefs
+          ? { elements: item.elementRefs.map((ref) => resolve(elements, ref, item.title)) }
+          : {}),
       },
       trx,
     )
@@ -289,9 +298,11 @@ async function importProject(run: Run, bundle: ProjectBundle) {
   }
   const project = await createProject(run.user, bundle, run.trx)
   // The model first, so the views that came linked are linked to it.
+  let elements: Map<number, number> | null = null
   if (run.flags.model && bundle.model) {
-    const refused = await importModel(project, bundle.model, run.trx)
-    if (refused) refuse(`${bundle.name}: ${refused}`)
+    const created = await importModel(project, bundle.model, run.trx)
+    if (typeof created === 'string') refuse(`${bundle.name}: ${created}`)
+    elements = created
   } else {
     run.result.skipped.model += modelRows(bundle.model)
   }
@@ -300,7 +311,7 @@ async function importProject(run: Run, bundle: ProjectBundle) {
     await importArchitecture(run, project.id, architecture, linked)
   }
   if (bundle.agentConfig) await importAgentConfig(run, project.id, bundle.agentConfig)
-  if (run.flags.records) await importDesignRecords(run, project, bundle)
+  if (run.flags.records) await importDesignRecords(run, project, bundle, elements)
   else run.result.skipped.designRecords += bundle.requirements.length + bundle.decisions.length
   run.result.projects += 1
 }

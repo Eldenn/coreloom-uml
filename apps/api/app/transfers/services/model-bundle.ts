@@ -128,18 +128,25 @@ export function modelOf(bundle: ModelBundle): ArchitectureModel | string {
 }
 
 /**
- * Creates the file's model in a new project, through `createModel`; answers why not (the
- * import refuses the whole file then).
+ * Creates the file's model in a new project, through `createModel`: the new id of each element
+ * by its `ref`, or why not (the import refuses the whole file then).
  */
 export async function importModel(
   project: Project,
   bundle: ModelBundle,
   trx: TransactionClientContract,
-): Promise<string | null> {
+): Promise<Map<number, number> | string> {
   const model = modelOf(bundle)
   if (typeof model === 'string') return model
   const created = await createModel(project, model, trx)
-  if (created.ok) return null
+  if (created.ok) {
+    const ids = new Map<number, number>()
+    for (const { ref, key } of bundle.elements) {
+      const element = created.value.get(key)
+      if (element) ids.set(ref, element.id)
+    }
+    return ids
+  }
   if (created.reason === 'invalid')
     return `its architecture model is not valid: ${created.problems[0]?.message ?? 'unreadable'}`
   if (created.reason === 'full') return MODEL_ELEMENTS_FULL.error.message
