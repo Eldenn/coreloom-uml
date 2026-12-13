@@ -53,6 +53,8 @@ export type ExtractStats = {
   /** Edges version 2 refuses, left out (`MapBuilder.build`). */
   droppedEdges: number
   found: LinkCounts
+  /** What `importGraphify` dropped: graphify nodes of excluded paths, and of no place in a map. */
+  graphSkipped: { nodes: number; edges: number }
   /** graphify nodes of excluded paths (`importGraphify`). */
   excluded: number
 }
@@ -115,6 +117,7 @@ export function extractFromRepository(
   const layout = readLayout(repository.files)
   let base = emptyMap()
   let excluded = 0
+  let graphSkipped = { nodes: 0, edges: 0 }
   if (options.graph !== undefined) {
     const imported = importGraphify(options.graph, {
       ...filter,
@@ -124,6 +127,7 @@ export function extractFromRepository(
     if (!imported.ok) return imported
     base = imported.map
     excluded = imported.excluded
+    graphSkipped = imported.skipped
   }
 
   const skipped = { ...repository.skipped }
@@ -146,17 +150,26 @@ export function extractFromRepository(
 
   const builder = new MapBuilder(base)
   const found = linkFacts(builder, layout, files, limits.hashMinBytes)
+  const built = builder.build({ extractor: base.header.extractor, ...pick(base.header, options) })
+  const { dropped } = built
+  // Signed by both only when the readers added something: graphify's map alone stays its own.
+  const added = toCodeMapV1(built.map) === null
   const graphifyVersion =
     base.header.extractor.name === 'graphify' ? base.header.extractor.version : null
-  const { map, dropped } = builder.build({
-    extractor: graphifyVersion
-      ? {
-          name: `graphify+${EXTRACTOR.name}`,
-          version: cleanName(`${graphifyVersion}+${EXTRACTOR.version}`),
-        }
-      : { ...EXTRACTOR },
-    ...pick(base.header, options),
-  })
+  const map: CodeMap = added
+    ? {
+        ...built.map,
+        header: {
+          ...built.map.header,
+          extractor: graphifyVersion
+            ? {
+                name: `graphify+${EXTRACTOR.name}`,
+                version: cleanName(`${graphifyVersion}+${EXTRACTOR.version}`),
+              }
+            : { ...EXTRACTOR },
+        },
+      }
+    : built.map
   if (map.nodes.length > CODE_MAP_LIMITS.nodes || map.edges.length > CODE_MAP_LIMITS.edges) {
     return {
       ok: false,
@@ -170,8 +183,17 @@ export function extractFromRepository(
   return {
     ok: true,
     map: checked.map,
-    added: toCodeMapV1(checked.map) === null,
-    stats: { parsed, unparsed, skipped, truncated, droppedEdges: dropped, found, excluded },
+    added,
+    stats: {
+      parsed,
+      unparsed,
+      skipped,
+      truncated,
+      droppedEdges: dropped,
+      found,
+      excluded,
+      graphSkipped,
+    },
   }
 }
 

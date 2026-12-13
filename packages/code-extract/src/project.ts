@@ -14,7 +14,10 @@ import type { RepositoryFile } from './repository.ts'
 export type ProjectLayout = {
   /** Folders holding a `package.json`, `''` for the root. */
   packages: string[]
-  /** The applications: every package below the root, else the root alone (`''`). */
+  /**
+   * The applications: every package below the root; else the root (`''`) when it holds a
+   * `package.json`; else none.
+   */
   apps: string[]
   /** A package's `name` in its manifest, else its folder's last segment (`.` at the root). */
   packageName(folder: string): string
@@ -144,7 +147,7 @@ export function readLayout(files: readonly RepositoryFile[]): ProjectLayout {
   const { aliases, dependencies } = importAliasesFrom({ tsconfigs, packages: manifests })
   const packages = manifests.map((entry) => entry.folder).sort(compare)
   const nested = packages.filter((folder) => folder !== '')
-  const apps = nested.length > 0 ? nested : ['']
+  const apps = nested.length > 0 ? nested : packages.includes('') ? [''] : []
   // Longest first, so the nearest folder wins.
   const byDepth = (list: string[]) => [...list].sort((a, b) => b.length - a.length || compare(a, b))
   const packagesByDepth = byDepth(packages)
