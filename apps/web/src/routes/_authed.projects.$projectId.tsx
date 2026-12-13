@@ -1,7 +1,7 @@
 // One project: its architectures as cards, its agent conventions in a second tab, its code (maps
 // of the repository, matched against the diagrams) in a third when `code-maps` is on, its
-// requirements and decisions in another when `design-records` is on, and the project's own
-// actions (rename, delete).
+// requirements and decisions in another when `design-records` is on, its settings (webhooks) when
+// `architecture-agents` is on, and the project's own actions (rename, delete).
 import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
 import { PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import * as React from 'react'
@@ -29,6 +29,24 @@ import { useFeature } from '@/lib/feature-flags'
 import { useT } from '@/lib/locale'
 import { type Project, projectQueryOptions, useProject } from '@/lib/projects'
 import { DeleteProjectDialog, EditProjectDialog } from '@/projects/project-dialogs'
+import { WebhooksSection } from '@/webhooks/webhooks-section'
+
+const PROJECT_TABS = ['architectures', 'agents', 'code', 'design', 'settings'] as const
+type ProjectTab = (typeof PROJECT_TABS)[number]
+/** The tabs behind a flag, each with whether its flag is on. */
+type FlaggedTabs = Record<Extract<ProjectTab, 'code' | 'design' | 'settings'>, boolean>
+
+/** While its flag is off (or still loading), a tab falls back to the architectures. */
+function shownTab(requested: ProjectTab, flags: FlaggedTabs): ProjectTab {
+  const flagged: Partial<Record<ProjectTab, boolean>> = flags
+  return flagged[requested] === false ? 'architectures' : requested
+}
+
+/** The search of a tab: the architectures, the default one, need none. */
+function tabSearch(next: string): { tab?: Exclude<ProjectTab, 'architectures'> } {
+  const tab = PROJECT_TABS.find((name) => name === next)
+  return tab && tab !== 'architectures' ? { tab } : {}
+}
 
 export const Route = createFileRoute('/_authed/projects/$projectId')({
   params: {
@@ -39,10 +57,10 @@ export const Route = createFileRoute('/_authed/projects/$projectId')({
   // with `step=rules` for the catalog of ready-made rules (and `pack=<id>`, `group=<slot>`) and
   // `generation=<id>` for generated files and `section=<id>` for a section of the summary;
   // `?tab=code` shows the code maps, with `view`, `map=<id>`, `diagram=<id>` and `review=<id>`;
-  // `?tab=design` shows the requirements and decisions.
+  // `?tab=design` shows the requirements and decisions; `?tab=settings` the project's settings.
   validateSearch: z.object({
     new: z.boolean().optional().catch(undefined),
-    tab: z.enum(['architectures', 'agents', 'code', 'design']).optional().catch(undefined),
+    tab: z.enum(PROJECT_TABS).optional().catch(undefined),
     step: z.enum(['rules']).optional().catch(undefined),
     pack: z.string().optional().catch(undefined),
     group: z.string().optional().catch(undefined),
@@ -99,10 +117,9 @@ function ProjectView({ project }: { project: Project }) {
   } = Route.useSearch()
   const codeMaps = useFeature('code-maps')
   const designRecords = useFeature('design-records')
-  // While its flag is off (or still loading), a tab falls back to the architectures.
-  const hidden =
-    (requestedTab === 'code' && !codeMaps) || (requestedTab === 'design' && !designRecords)
-  const tab = hidden ? 'architectures' : requestedTab
+  // The Settings tab (webhooks) comes with the architecture agents.
+  const settings = useFeature('architecture-agents')
+  const tab = shownTab(requestedTab, { code: codeMaps, design: designRecords, settings })
   const [editing, setEditing] = React.useState(false)
   const [deleting, setDeleting] = React.useState(false)
   const [search, setSearch] = React.useState('')
@@ -124,11 +141,7 @@ function ProjectView({ project }: { project: Project }) {
   )
   const setCreating = (open: boolean) =>
     void navigate({ search: open ? { new: true } : {}, replace: true })
-  const setTab = (next: string) =>
-    void navigate({
-      search: next === 'agents' || next === 'code' || next === 'design' ? { tab: next } : {},
-      replace: true,
-    })
+  const setTab = (next: string) => void navigate({ search: tabSearch(next), replace: true })
   const setCodeState = (state: CodeTabState) =>
     void navigate({ search: { tab: 'code', ...state }, replace: true })
   const setAgentView = (view: AgentConfigView) =>
@@ -167,6 +180,7 @@ function ProjectView({ project }: { project: Project }) {
             </TabsTrigger>
           )}
           {designRecords && <TabsTrigger value="design">{t.design.tab}</TabsTrigger>}
+          {settings && <TabsTrigger value="settings">{t.projectSettings.tab}</TabsTrigger>}
         </TabsList>
         <TabsContent value="architectures" className="flex flex-col gap-4">
           <Input
@@ -208,6 +222,11 @@ function ProjectView({ project }: { project: Project }) {
         {designRecords && (
           <TabsContent value="design">
             <DesignTab projectId={project.id} />
+          </TabsContent>
+        )}
+        {settings && (
+          <TabsContent value="settings" className="flex flex-col gap-4">
+            <WebhooksSection projectId={project.id} />
           </TabsContent>
         )}
       </Tabs>
