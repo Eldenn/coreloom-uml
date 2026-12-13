@@ -5,17 +5,30 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { gunzipSync } from 'node:zlib'
 import { parseCodeMap } from '@coreloom-uml/codemap'
-import { describe, expect, it } from 'vitest'
+import { build, type Options } from 'tsup'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import config from '../tsup.config.ts'
 import { ADONIS_FIXTURE } from './test-fixtures.ts'
 
 /**
- * The bundle the sandbox runs (`dist/code-extract.mjs`, built by this package's `test` script
- * before vitest runs): it reads no environment variable but `NODE_ENV`, and it maps the fixture
- * the way the TypeScript source does.
+ * The bundle the sandbox runs (`dist/code-extract.mjs`), built here from `tsup.config.ts` into a
+ * folder of the test's own (so a build running beside it is never disturbed): it reads no
+ * environment variable but `NODE_ENV`, and it maps the fixture the way the TypeScript source does.
  */
 
-const BUNDLE = join(import.meta.dirname, '..', 'dist', 'code-extract.mjs')
 const GRAPH = join(import.meta.dirname, '..', '..', 'codemap', 'fixtures', 'adonis-graph.json')
+let folder: string
+let BUNDLE: string
+
+beforeAll(async () => {
+  folder = await mkdtemp(join(tmpdir(), 'code-extract-bundle-'))
+  BUNDLE = join(folder, 'code-extract.mjs')
+  await build({ ...(config as Options), config: false, silent: true, outDir: folder })
+}, 60_000)
+
+afterAll(async () => {
+  await rm(folder, { recursive: true, force: true })
+})
 
 describe('the sandbox bundle', () => {
   it('reads no environment variable but NODE_ENV', async () => {
@@ -26,9 +39,9 @@ describe('the sandbox bundle', () => {
   })
 
   it('maps the fixture from its arguments, prints nothing and writes the map gzipped', async () => {
-    const folder = await mkdtemp(join(tmpdir(), 'code-extract-bundle-'))
+    const work = await mkdtemp(join(tmpdir(), 'code-extract-map-'))
     try {
-      const out = join(folder, 'map.json.gz')
+      const out = join(work, 'map.json.gz')
       const { stdout, stderr } = await promisify(execFile)(
         process.execPath,
         [BUNDLE, ADONIS_FIXTURE, GRAPH, out],
@@ -40,7 +53,7 @@ describe('the sandbox bundle', () => {
       const routes = parsed.ok ? parsed.map.nodes.filter((node) => node.kind === 'route') : []
       expect(routes.length).toBeGreaterThan(200)
     } finally {
-      await rm(folder, { recursive: true, force: true })
+      await rm(work, { recursive: true, force: true })
     }
   })
 
