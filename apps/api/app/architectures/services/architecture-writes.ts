@@ -84,7 +84,8 @@ export async function updateArchitecture(
   if (moving && projectId !== null && !(await findOwnedProject(projectId, user))) return false
 
   await (client ?? db).transaction(async (trx) => {
-    if (moving && architecture.modelLinkedAt !== null) await unlinkViews(architecture, trx)
+    // Read again under the lock by `unlinkViews`: the adoption may have linked it meanwhile.
+    if (moving && architecture.projectId !== null) await unlinkViews(architecture, trx)
     if (moving) architecture.projectId = projectId
     if (title !== undefined) architecture.title = title
     if (description !== undefined) architecture.description = description

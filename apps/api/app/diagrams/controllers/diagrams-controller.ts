@@ -20,11 +20,17 @@ import {
   touchArchitecture,
 } from '#app/diagrams/services/owned-diagram'
 import { createDiagramInput, updateDiagramInput } from '#app/diagrams/validators/diagrams-input'
+import type {
+  DiagramCreatedOutput,
+  DiagramSavedOutput,
+} from '#app/diagrams/validators/diagrams-output'
 import {
   invalidLinkedView,
+  linkAfterSave,
   linkOfLocked,
   lockViewSave,
   syncView,
+  type ViewSyncResult,
 } from '#app/model/services/linked-views'
 
 /** The diagrams (views) of an architecture the signed-in user owns. */
@@ -67,11 +73,12 @@ export default class DiagramsController {
       })
       await touchArchitecture(architecture)
 
-      return response.created({
-        diagram: serializeDiagram(diagram, await linkOfLocked(project, trx)),
+      const output: DiagramCreatedOutput = {
+        diagram: serializeDiagram(diagram, await linkAfterSave(synced, project, trx)),
         problems: checked?.problems ?? [],
-        modelProblems: synced?.problems ?? [],
-      })
+        modelProblems: synced?.ok ? synced.problems : [],
+      }
+      return response.created(output)
     })
   }
 
@@ -99,12 +106,14 @@ export default class DiagramsController {
         .first()
       if (!diagram) return response.notFound(DIAGRAM_NOT_FOUND)
 
+      let synced: ViewSyncResult | null = null
       if (content !== undefined) {
         // Checked against the shared UML schema (and the 1 MB limit) before anything else.
         const checked = checkDiagramValue(content)
         if (!checked.diagram) return response.unprocessableEntity(invalidDiagram(checked.problems))
         // RM-16: two tabs on one diagram — the later save must not silently win.
-        if (version !== diagram.version && !force) {
+        const stale = version !== diagram.version
+        if (stale && !force) {
           const link = await linkOfLocked(project, trx)
           return response.conflict({
             error: DIAGRAM_CHANGED,
@@ -112,9 +121,9 @@ export default class DiagramsController {
           })
         }
         // Stored as sent; what changed against the stored copy goes to the model.
-        const synced = await syncView(
+        synced = await syncView(
           project,
-          { view: checked.diagram, base: diagram.content, modelRevision },
+          { view: checked.diagram, base: diagram.content, modelRevision, forced: stale },
           trx,
         )
         if (!synced.ok) return response.unprocessableEntity(invalidLinkedView(synced.problems))
@@ -127,7 +136,11 @@ export default class DiagramsController {
       await diagram.save()
       await touchArchitecture(architecture)
 
-      return response.ok({ diagram: serializeDiagram(diagram, await linkOfLocked(project, trx)) })
+      const output: DiagramSavedOutput = {
+        diagram: serializeDiagram(diagram, await linkAfterSave(synced, project, trx)),
+        modelProblems: synced?.ok ? synced.problems : [],
+      }
+      return response.ok(output)
     })
   }
 

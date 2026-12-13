@@ -187,7 +187,13 @@ const STEPS: Record<ApplyChangeAction, StepFn> = {
     diagram.version += 1
     await diagram.save()
     return {
-      change: { ...accepted, appliedVersion: diagram.version, baseKind },
+      change: {
+        ...accepted,
+        appliedVersion: diagram.version,
+        baseKind,
+        // An undo leaves to the model the elements changed after this (`staleKeys`).
+        ...(synced.link ? { acceptedModelRevision: synced.link.modelRevision } : {}),
+      },
       diagram,
       wrote: true,
     }
@@ -255,8 +261,17 @@ const STEPS: Record<ApplyChangeAction, StepFn> = {
     const checked = change.before === null ? null : checkDiagramValue(change.before)
     if (checked && !checked.diagram) return { invalid: checked.problems }
     if (checked?.diagram) {
-      // The undo changes the view back from what the accept wrote.
-      const synced = await syncView(project, { view: checked.diagram, base: change.after }, trx)
+      // The undo changes the view back from what the accept wrote; an element changed in the
+      // model since the accept (another view renamed it) keeps its newer value.
+      const synced = await syncView(
+        project,
+        {
+          view: checked.diagram,
+          base: change.after,
+          staleSince: change.acceptedModelRevision ?? null,
+        },
+        trx,
+      )
       if (!synced.ok) return { invalidModel: synced.problems }
     }
     diagram.content = checked?.diagram ?? null

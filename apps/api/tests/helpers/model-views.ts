@@ -85,7 +85,7 @@ export function saveView(
   user: User,
   architectureId: number,
   diagramId: number,
-  body: { content: UmlSpec; version: number; modelRevision?: number | null },
+  body: { content: UmlSpec; version: number; modelRevision?: number | null; force?: boolean },
 ) {
   return client
     .patch(`/architectures/${architectureId}/diagrams/${diagramId}`)

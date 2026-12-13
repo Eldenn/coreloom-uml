@@ -39,7 +39,7 @@ export default class DesignReviewController {
     const project = await findOwnedProject(params.id, user)
     if (!project) return response.notFound(PROJECT_NOT_FOUND)
     const [findings, modelFindings] = await Promise.all([
-      projectDesignFindings(project.id),
+      projectDesignFindings(project.id, user),
       projectModelFindings(project.id),
     ])
     return response.ok({ findings, modelFindings: modelFindings.map(serializeDesignFinding) })

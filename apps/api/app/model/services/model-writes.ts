@@ -612,7 +612,19 @@ export function renameElementKey(
 export type ViewExtractor = (
   model: ArchitectureModel,
   trx: TransactionClientContract,
+  /** The rows the model was built from, with their revisions. */
+  rows: { elements: readonly ModelElement[] },
 ) => Promise<ModelExtraction>
+
+/**
+ * What `writeViewChanges` wrote: the warnings, and the model as it is after the write with its
+ * revision (0 for an empty model), built from the rows in hand rather than read again.
+ */
+export type ViewChangesWritten = {
+  problems: ModelProblem[]
+  model: ArchitectureModel
+  modelRevision: number
+}
 
 const hasError = (problems: readonly ModelProblem[]) =>
   problems.some((problem) => problem.severity === 'error')
@@ -637,20 +649,21 @@ function createdFields(spec: ModelElementSpec): ElementFields {
  * Writes what a save of a linked view changed, in one batch: the model is loaded once under the
  * project's lock, `extract` reads it (its problems come from one `checkModel` of the model as it
  * would be after), and an error refuses the whole write. Otherwise every element created and
- * updated takes one new revision, then relations are created and updated. Answers the warnings.
+ * updated takes one new revision, then relations are created and updated. Answers the warnings
+ * and the model after the write.
  */
 export function writeViewChanges(
   project: Project,
   extract: ViewExtractor,
   client?: TransactionClientContract,
-): Promise<ModelWriteResult<ModelProblem[]>> {
+): Promise<ModelWriteResult<ViewChangesWritten>> {
   return lockedWrite(
     project.id,
     DUPLICATE_KEY,
     async (trx) => {
       const elements = await projectElements(project.id, trx)
       const relations = await projectRelations(project.id, trx)
-      const extraction = await extract(modelFromRows(elements, relations), trx)
+      const extraction = await extract(modelFromRows(elements, relations), trx, { elements })
       if (hasError(extraction.problems)) return invalid(extraction.problems)
       const { createElements, updateElements, createRelations, updateRelations } = extraction
       const writesElements = createElements.length > 0 || updateElements.length > 0
@@ -700,11 +713,12 @@ export function writeViewChanges(
           relation,
         ]),
       )
+      const createdRelations: ModelRelation[] = []
       for (const spec of createRelations) {
         const fromId = idOf(spec.fromKey)
         const toId = idOf(spec.toKey)
         if (fromId === null || toId === null) continue
-        await ModelRelation.create(
+        const created = await ModelRelation.create(
           {
             fromId,
             toId,
@@ -716,6 +730,7 @@ export function writeViewChanges(
           },
           { client: trx },
         )
+        createdRelations.push(created)
       }
       for (const { fromKey, toKey, label, changes } of updateRelations) {
         const fromId = idOf(fromKey)
@@ -730,7 +745,16 @@ export function writeViewChanges(
         if (changes.interaction !== undefined) relation.interaction = changes.interaction
         await relation.save()
       }
-      return { ok: true, value: extraction.problems }
+      // The rows in hand are the model after the write: no second read under the lock.
+      const after = [...byKey.values()].sort((a, b) => a.id - b.id)
+      return {
+        ok: true,
+        value: {
+          problems: extraction.problems,
+          model: modelFromRows(after, [...relations, ...createdRelations]),
+          modelRevision: after.reduce((highest, element) => Math.max(highest, element.revision), 0),
+        },
+      }
     },
     client,
   )

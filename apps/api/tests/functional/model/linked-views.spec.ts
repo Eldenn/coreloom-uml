@@ -1,6 +1,7 @@
 import { test } from '@japa/runner'
 import { DateTime } from 'luxon'
 import Architecture from '#app/architectures/models/architecture'
+import { updateArchitecture } from '#app/architectures/services/architecture-writes'
 import { AssistantRole, ChangeStatus } from '#app/assistant/constants/assistant'
 import AssistantConversation from '#app/assistant/models/assistant-conversation'
 import AssistantMessage from '#app/assistant/models/assistant-message'
@@ -31,9 +32,10 @@ const API = { id: 'api', label: 'API', technology: 'AdonisJS' }
 test.group('Linked views - flag off or outside a project', (group) => {
   group.each.setup(() => withDefaultFlags())
 
-  for (const [what, flagged, inProject] of [
-    ['flag off', false, true],
-    ['flag on, outside any project', true, false],
+  for (const [what, flagged, inProject, linkedAtCreation] of [
+    ['flag off', false, true, false],
+    ['flag on, outside any project', true, false, false],
+    ['flag on, in a project, model_linked_at null', true, true, true],
   ] as const) {
     test(`${what}: reads and saves behave as without the model`, async ({ client, assert }) => {
       const { user, project, secret } = await owner(
@@ -42,9 +44,14 @@ test.group('Linked views - flag off or outside a project', (group) => {
         { model: flagged },
       )
       const created = await architecture(client, user, inProject ? project.id : null)
-      assert.isFalse(created.modelLinked)
-      // Even marked linked by hand, nothing applies without the flag and a project.
-      await Architecture.query().where('id', created.id).update({ modelLinkedAt: DateTime.now() })
+      assert.equal(created.modelLinked, linkedAtCreation)
+      if (linkedAtCreation) {
+        // As an architecture moved into the project: in it, flag on, not linked.
+        await Architecture.query().where('id', created.id).update({ modelLinkedAt: null })
+      } else {
+        // Even marked linked by hand, nothing applies without the flag and a project.
+        await Architecture.query().where('id', created.id).update({ modelLinkedAt: DateTime.now() })
+      }
       await createElement(project, { key: 'api', kind: 'container', label: 'Model name' })
 
       const { diagram, modelProblems } = await addView(client, user, created.id, c4([API]))
@@ -67,6 +74,9 @@ test.group('Linked views - flag off or outside a project', (group) => {
         assert.deepEqual(served, stored.content)
       assert.isNull(read.editor.modelRevision)
       assert.isNull(read.sourceRevision)
+      // `modelLinked` reads the column only: with the flag off it may say true, nothing applies.
+      if (flagged) assert.isFalse(read.modelLinked)
+      assert.deepEqual(saved.body().modelProblems, [])
       // The model is as it was: only the element made by hand.
       assert.deepEqual(
         (await elementsOf(project.id)).map((element) => [element.key, element.label]),
@@ -437,8 +447,9 @@ test.group('Linked views - refused and warned saves', (group) => {
 test.group('Linked views - assistant, move, duplicate, design review', (group) => {
   group.each.setup(() => withDefaultFlags())
 
-  test("the assistant's accepted change writes the model", async ({ client, assert }) => {
-    const { user, project } = await owner(client, 'views-assistant@example.com')
+  /** A linked view drawing `api`, and an accepted-to-be assistant change renaming it Backend. */
+  async function assistantRename(client: Parameters<typeof owner>[0], email: string) {
+    const { user, project } = await owner(client, email)
     const a = await architecture(client, user, project.id)
     const { diagram } = await addView(client, user, a.id, c4([API]))
     const stored = await storedView(diagram.id)
@@ -469,15 +480,51 @@ test.group('Linked views - assistant, move, duplicate, design review', (group) =
       ],
     })
     const prefix = `/architectures/${a.id}/assistant/conversations/${conversation.id}/messages/${message.id}/changes`
+    const act = (action: 'accept' | 'undo') =>
+      client.post(`${prefix}/0/${action}`).headers(json).loginAs(user)
+    return { user, project, message, act }
+  }
 
-    const accepted = await client.post(`${prefix}/0/accept`).headers(json).loginAs(user)
+  test("the assistant's accepted change writes the model, its undo writes it back", async ({
+    client,
+    assert,
+  }) => {
+    const { project, message, act } = await assistantRename(client, 'views-assistant@example.com')
+
+    const accepted = await act('accept')
     accepted.assertStatus(200)
     assert.equal((await elementOf(project.id, 'api')).label, 'Backend')
-    assert.equal(accepted.body().diagram.modelRevision, await projectModelRevision(project.id))
+    const revision = await projectModelRevision(project.id)
+    assert.equal(accepted.body().diagram.modelRevision, revision)
+    await message.refresh()
+    assert.equal(message.changes?.[0].acceptedModelRevision, revision)
 
-    const undone = await client.post(`${prefix}/0/undo`).headers(json).loginAs(user)
+    const undone = await act('undo')
     undone.assertStatus(200)
     assert.equal((await elementOf(project.id, 'api')).label, 'API')
+  })
+
+  test('an undo after another view renamed the element keeps the newer name', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project, act } = await assistantRename(client, 'views-assistant-undo@example.com')
+    ;(await act('accept')).assertStatus(200)
+    // Another architecture's view renames `api` after the accept.
+    const b = await architecture(client, user, project.id)
+    const viewB = (await addView(client, user, b.id, c4([{ ...API, label: 'Backend' }]))).diagram
+    const renamed = await saveView(client, user, b.id, viewB.id, {
+      content: c4([{ ...API, label: 'Gateway' }]),
+      version: viewB.version,
+    })
+    renamed.assertStatus(200)
+
+    const undone = await act('undo')
+
+    undone.assertStatus(200)
+    assert.equal((await elementOf(project.id, 'api')).label, 'Gateway')
+    // The view itself is back to what it was before the change.
+    assert.equal(labelIn((await storedView(undone.body().diagram.id)).content, 'api'), 'API')
   })
 
   test('moving a linked architecture out unlinks it, its views keeping what they showed', async ({
@@ -558,5 +605,107 @@ test.group('Linked views - assistant, move, duplicate, design review', (group) =
       ['Named API'],
     )
     assert.lengthOf(await Diagram.query().where('id', diagram.id), 1)
+  })
+})
+
+test.group('Linked views - revisions, forced saves, unlinking', (group) => {
+  group.each.setup(() => withDefaultFlags())
+
+  test('a linked view of an empty model reads at revision 0, an unlinked one at null', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await owner(client, 'views-revision-zero@example.com')
+    const linked = await architecture(client, user, project.id)
+    const outside = await architecture(client, user, null)
+
+    const read = async (id: number) =>
+      (await client.get(`/architectures/${id}`).headers(json).loginAs(user)).body().architecture
+        .diagrams[0].modelRevision
+
+    assert.strictEqual(await read(linked.id), 0)
+    assert.isNull(await read(outside.id))
+  })
+
+  test('a forced save over a key change warns that it recreates the old key', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await owner(client, 'views-forced-recreate@example.com')
+    const a = await architecture(client, user, project.id)
+    const { diagram } = await addView(client, user, a.id, c4([API]))
+    const api = await elementOf(project.id, 'api')
+    // The tab loaded the view at this version, then the key changed.
+    ;(
+      await client
+        .put(`/projects/${project.id}/model/elements/${api.id}/key`)
+        .headers(json)
+        .loginAs(user)
+        .json({ key: 'gateway' })
+    ).assertStatus(200)
+
+    const saved = await saveView(client, user, a.id, diagram.id, {
+      content: c4([{ ...API, label: 'Still API' }]),
+      version: diagram.version,
+      force: true,
+    })
+
+    saved.assertStatus(200)
+    const warning = saved
+      .body()
+      .modelProblems.find(
+        (problem: { code: string }) => problem.code === 'recreated_after_key_change',
+      )
+    assert.deepEqual(warning?.keys, ['api'])
+    assert.equal(warning?.severity, 'warning')
+    assert.deepEqual(
+      (await elementsOf(project.id)).map((element) => element.key),
+      ['api', 'gateway'],
+    )
+  })
+
+  test('a forced save that only adds a box does not warn', async ({ client, assert }) => {
+    const { user, project } = await owner(client, 'views-forced-plain@example.com')
+    const a = await architecture(client, user, project.id)
+    const { diagram } = await addView(client, user, a.id, c4([API]))
+    ;(
+      await saveView(client, user, a.id, diagram.id, {
+        content: c4([{ ...API, description: 'Serves the shop' }]),
+        version: diagram.version,
+      })
+    ).assertStatus(200)
+
+    const saved = await saveView(client, user, a.id, diagram.id, {
+      content: c4([API, { id: 'cache', label: 'Cache' }]),
+      version: diagram.version,
+      force: true,
+    })
+
+    saved.assertStatus(200)
+    assert.deepEqual(saved.body().modelProblems, [])
+    assert.include(
+      (await elementsOf(project.id)).map((element) => element.key),
+      'cache',
+    )
+  })
+
+  test('a move reads model_linked_at again under the lock', async ({ client, assert }) => {
+    const { user, project } = await owner(client, 'views-move-relock@example.com')
+    const a = await architecture(client, user, project.id)
+    const { diagram } = await addView(client, user, a.id, c4([API]))
+    await renameInModel(project, 'api', 'Backend')
+    // Loaded while unlinked, linked meanwhile (as the adoption will), then moved out.
+    await Architecture.query().where('id', a.id).update({ modelLinkedAt: null })
+    const loaded = await Architecture.findOrFail(a.id)
+    await Architecture.query().where('id', a.id).update({ modelLinkedAt: DateTime.now() })
+
+    assert.isTrue(await updateArchitecture(loaded, user, { projectId: null }))
+
+    const stored = await storedView(diagram.id)
+    assert.equal(labelIn(stored.content, 'api'), 'Backend')
+    assert.equal(stored.version, diagram.version + 1)
+    const after = await Architecture.findOrFail(a.id)
+    assert.isNull(after.modelLinkedAt)
+    assert.isNull(after.projectId)
   })
 })

@@ -17,10 +17,14 @@ import {
   showDiagramSourceInput,
   updateDiagramSourceInput,
 } from '#app/diagrams/validators/diagrams-input'
-import type { DiagramSourceOutput } from '#app/diagrams/validators/diagrams-output'
+import type {
+  DiagramSourceOutput,
+  DiagramSourceSavedOutput,
+} from '#app/diagrams/validators/diagrams-output'
 import {
   hydrateContent,
   invalidLinkedView,
+  linkAfterSave,
   linkOfLocked,
   loadViewLink,
   lockViewSave,
@@ -89,7 +93,8 @@ export default class DiagramSourceController {
       if (!diagram) return response.notFound(DIAGRAM_NOT_FOUND)
 
       // RM-16, as for a content save: a stale version is refused unless forced.
-      if (version !== diagram.version && !force) {
+      const stale = version !== diagram.version
+      if (stale && !force) {
         const link = await linkOfLocked(project, trx)
         return response.conflict({
           error: DIAGRAM_CHANGED,
@@ -98,7 +103,7 @@ export default class DiagramSourceController {
       }
       const synced = await syncView(
         project,
-        { view: content, base: diagram.content, modelRevision },
+        { view: content, base: diagram.content, modelRevision, forced: stale },
         trx,
       )
       if (!synced.ok) return response.unprocessableEntity(invalidLinkedView(synced.problems))
@@ -110,11 +115,12 @@ export default class DiagramSourceController {
       await diagram.save()
       await touchArchitecture(architecture)
 
-      return response.ok({
-        diagram: serializeDiagram(diagram, await linkOfLocked(project, trx)),
+      const output: DiagramSourceSavedOutput = {
+        diagram: serializeDiagram(diagram, await linkAfterSave(synced, project, trx)),
         problems: checked.problems,
         modelProblems: synced.problems,
-      })
+      }
+      return response.ok(output)
     })
   }
 }
