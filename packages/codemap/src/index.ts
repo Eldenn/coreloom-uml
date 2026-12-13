@@ -1,5 +1,6 @@
 export { normalizeModule } from './code-graph.ts'
 export {
+  appKey,
   CODE_MAP_LIMITS,
   CODE_MAP_VERSION,
   CONFIDENCES,
@@ -9,19 +10,31 @@ export {
   type CodeMap,
   type CodeMapHeader,
   type CodeMapParseResult,
+  type CodeMapV1,
   type CodeNode,
   type CodeNodeKind,
   codeEdgeSchema,
   codeMapHeaderSchema,
   codeMapSchema,
   codeNodeSchema,
+  columnKey,
+  domainKey,
   EDGE_KINDS,
   ENTRY_KINDS,
   type EntryKind,
+  externalKey,
   folderKey,
+  HASHED_KINDS,
+  HTTP_METHODS,
+  type HttpMethod,
   isFolderKey,
   NODE_KINDS,
   parseCodeMap,
+  READABLE_CODE_MAP_VERSIONS,
+  routeKey,
+  tableKey,
+  toCodeMapV1,
+  upgradeCodeMap,
 } from './code-map.ts'
 export {
   CONFORMANCE_LEVELS,
@@ -32,6 +45,16 @@ export {
   reachesLevel,
 } from './conformance.ts'
 export { detectEntryPoints } from './entry-points.ts'
+export {
+  DEFAULT_EXCLUDE,
+  DEFAULT_EXCLUDED_PATHS,
+  isExcludedPath,
+  matchesPathPattern,
+  type PathFilter,
+  pathPatternProblem,
+  SOURCE_FOLDERS,
+  WORKSPACE_FOLDERS,
+} from './excluded-paths.ts'
 export {
   type CodeFlow,
   DEFAULT_FLOW_DEPTH,
@@ -55,6 +78,13 @@ export {
   type GraphifyImportResult,
   importGraphify,
 } from './graphify.ts'
+export {
+  type ImportAlias,
+  type ImportAliases,
+  type ImportAliasSources,
+  importAliasesFrom,
+  NODE_BUILTIN_MODULES,
+} from './import-aliases.ts'
 export {
   type DiagramCodeLink,
   type DiagramMatch,
