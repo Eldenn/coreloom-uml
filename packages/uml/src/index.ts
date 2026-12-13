@@ -160,6 +160,13 @@ export {
   modelRelationSchema,
 } from './uml-model.ts'
 export {
+  extractFromView,
+  type ModelElementChanges,
+  type ModelExtraction,
+  type ModelRelationChanges,
+} from './uml-model-extract.ts'
+export { hydrateView } from './uml-model-views.ts'
+export {
   hasUmlPart,
   UML_PART_ROLES,
   type UmlPart,
