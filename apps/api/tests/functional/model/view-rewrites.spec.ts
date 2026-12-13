@@ -206,6 +206,77 @@ test.group('Model deletion rewrites views', (group) => {
     )
   })
 
+  test('leaves a box of another kind with that id, and the impact does not list it', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project, d, dataView, remove } = await setup(client, 'delete-kind@example.com')
+    // A linked view draws `db` as a system: not the model's container `db`, so not linked.
+    const other = (
+      await addView(client, user, d.id, c4([{ id: 'db', kind: 'system', label: 'Billing' }]))
+    ).diagram
+    const db = await elementOf(project.id, 'db')
+
+    const impact = await client
+      .get(`/projects/${project.id}/model/elements/${db.id}/impact`)
+      .headers(json)
+      .loginAs(user)
+    impact.assertStatus(200)
+    const listed = impact.body().deletion.views.map((view: { diagramId: number }) => view.diagramId)
+    assert.include(listed, dataView.id)
+    assert.notInclude(listed, other.id)
+
+    const response = await remove(`elements/${db.id}`)
+
+    response.assertStatus(200)
+    assert.notInclude(
+      response.body().views.map((view: { id: number }) => view.id),
+      other.id,
+    )
+    const kept = await c4Of(other.id)
+    assert.deepEqual(
+      kept.elements.map((e) => [e.id, e.kind]),
+      [['db', 'system']],
+    )
+    assert.equal(await versionOf(other.id), other.version)
+  })
+
+  test('rolls the rewritten views back when the model refuses the deletion last', async ({
+    client,
+    assert,
+  }) => {
+    const { project, shopView, dataView, remove } = await setup(client, 'delete-late@example.com')
+    const db = await elementOf(project.id, 'db')
+    const customer = await elementOf(project.id, 'customer')
+    const before = await c4Of(shopView.id)
+    // Written around the checks: a container under a person breaks the model, so `deleteElement`
+    // refuses the deletion after the views were rewritten in the same transaction.
+    await ModelElement.create({
+      projectId: project.id,
+      userId: project.userId,
+      key: 'broken',
+      kind: 'container',
+      parentId: customer.id,
+      label: 'Broken',
+      status: 'current',
+      external: false,
+      tags: [],
+      links: [],
+    })
+
+    const response = await remove(`elements/${db.id}`)
+
+    response.assertStatus(422)
+    assert.include(
+      response.body().error.problems.map((problem: { code: string }) => problem.code),
+      'parent_kind',
+    )
+    assert.equal(await versionOf(shopView.id), shopView.version)
+    assert.equal(await versionOf(dataView.id), dataView.version)
+    assert.deepEqual(await c4Of(shopView.id), before)
+    assert.isNotNull(await ModelElement.find(db.id))
+  })
+
   test('is 404 for another account, writing nothing', async ({ client, assert }) => {
     const { project, shopView, remove } = await setup(client, 'delete-owner@example.com')
     const { user: stranger } = await owner(client, 'delete-stranger@example.com')

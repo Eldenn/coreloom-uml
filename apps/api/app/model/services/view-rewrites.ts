@@ -114,28 +114,41 @@ async function linkedViews(
 type Rewrite = { view: LinkedView; after: UmlSpec }
 
 /**
- * The views `rewrite` changes, each checked again; refused at the first view it cannot rewrite
- * (`ModelRemoveError`) or that would no longer pass the schema. Writes nothing.
+ * One view through `rewrite`: unchanged (null), rewritten and checked again, or refused when it
+ * cannot be rewritten (`ModelRemoveError`) or would no longer pass the schema. Writes nothing:
+ * the writes and the impact routes both go through it, so an impact never announces a view the
+ * write would refuse.
  */
+function planRewrite(
+  view: LinkedView,
+  rewrite: (content: UmlSpec) => UmlSpec,
+): Rewrite | null | ViewRewriteRefusal {
+  const ref = { id: view.diagram.id, title: view.diagram.title }
+  let after: UmlSpec
+  try {
+    after = rewrite(view.content)
+  } catch (error) {
+    if (error instanceof ModelRemoveError) return { ok: false, reason: 'in_use', view: ref }
+    throw error
+  }
+  if (after === view.content) return null
+  const checked = checkDiagramValue(after)
+  if (!checked.diagram)
+    return { ok: false, reason: 'invalid_view', view: ref, problems: checked.problems }
+  return { view, after: checked.diagram }
+}
+
+/** The views `rewrite` changes, refused at the first one `planRewrite` refuses. */
 function planRewrites(
   views: readonly LinkedView[],
   rewrite: (content: UmlSpec) => UmlSpec,
 ): Rewrite[] | ViewRewriteRefusal {
   const out: Rewrite[] = []
   for (const view of views) {
-    const ref = { id: view.diagram.id, title: view.diagram.title }
-    let after: UmlSpec
-    try {
-      after = rewrite(view.content)
-    } catch (error) {
-      if (error instanceof ModelRemoveError) return { ok: false, reason: 'in_use', view: ref }
-      throw error
-    }
-    if (after === view.content) continue
-    const checked = checkDiagramValue(after)
-    if (!checked.diagram)
-      return { ok: false, reason: 'invalid_view', view: ref, problems: checked.problems }
-    out.push({ view, after: checked.diagram })
+    const planned = planRewrite(view, rewrite)
+    if (planned === null) continue
+    if ('ok' in planned) return planned
+    out.push(planned)
   }
   return out
 }
@@ -204,7 +217,7 @@ export function deleteElementEverywhere(
       .first()
     if (!element) return { ok: false, reason: 'not_found' }
     const plan = planRewrites(await linkedViews(project.id, trx), (content) =>
-      removeElementFromView(content, element.key),
+      removeElementFromView(content, element),
     )
     if (isRefusal(plan)) return plan
     const views = await writeRewrites(plan, trx)
@@ -291,15 +304,12 @@ export async function elementImpact(
   const element = elements.find((candidate) => candidate.id === elementId)
   if (!element) return null
   const views = await linkedViews(project.id)
+  // Through the delete's own `planRewrite`: a view it would refuse (a step names the element, or
+  // the rewritten view fails the schema) is listed `removable: false`.
   const removed: ModelElementImpactOutput['deletion']['views'] = []
   for (const view of views) {
-    try {
-      if (removeElementFromView(view.content, element.key) !== view.content)
-        removed.push({ ...impactView(view), removable: true })
-    } catch (error) {
-      if (!(error instanceof ModelRemoveError)) throw error
-      removed.push({ ...impactView(view), removable: false })
-    }
+    const planned = planRewrite(view, (content) => removeElementFromView(content, element))
+    if (planned !== null) removed.push({ ...impactView(view), removable: !('ok' in planned) })
   }
   const byId = new Map(elements.map((candidate) => [candidate.id, candidate]))
   const { outgoing, incoming } = serializeSheetRelations(element, relations, byId)
@@ -338,7 +348,7 @@ export async function relationImpact(
   return {
     relation: serializeModelRelation(relation),
     views: views
-      .filter((view) => ref && removeRelationFromView(view.content, ref) !== view.content)
+      .filter((view) => ref && planRewrite(view, (c) => removeRelationFromView(c, ref)) !== null)
       .map(impactView),
   }
 }
