@@ -178,6 +178,16 @@ export {
 } from './uml-model-adoption.ts'
 export { checkModel } from './uml-model-check.ts'
 export {
+  MODEL_ELEMENT_ATTRIBUTES,
+  type ModelDelta,
+  type ModelDeltaOptions,
+  type ModelElementAttribute,
+  type ModelElementDelta,
+  type ModelKeyRename,
+  type ModelRenamedElement,
+  modelDelta,
+} from './uml-model-delta.ts'
+export {
   extractFromView,
   type ModelElementChanges,
   type ModelExtraction,
