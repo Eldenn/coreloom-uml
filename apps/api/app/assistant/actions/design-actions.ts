@@ -27,7 +27,7 @@ import {
   updateDecision,
   withLinks,
 } from '#app/decisions/services/decision-writes'
-import { projectDesignFindings } from '#app/decisions/services/design-review'
+import { projectReviewFindings } from '#app/decisions/services/model-signal-findings'
 import { findOwnedProject } from '#app/projects/services/owned-project'
 import {
   REQUIREMENT_CATEGORIES,
@@ -169,7 +169,7 @@ export const DESIGN_ACTIONS: readonly AssistantAction[] = [
     async read({ projectId }, user) {
       const project = await findOwnedProject(projectId, user)
       if (!project) return { error: NOT_FOUND_SENTENCE }
-      return { findings: await projectDesignFindings(project.id, user) }
+      return { findings: await projectReviewFindings(project.id, user) }
     },
   }),
   readAction({

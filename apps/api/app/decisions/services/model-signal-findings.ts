@@ -1,11 +1,15 @@
 import type { ModelSignalCode } from '@coreloom-uml/uml'
+import { type DesignFinding, projectDesignFindings } from '#app/decisions/services/design-review'
 import { projectModelSignals, signalSubject } from '#app/model/services/model-signals'
+import type User from '#app/users/models/user'
 
 /*
- * The architecture model's signals as findings of the design review (`reviewDesign`'s list, read
- * by `GET /projects/:id/design-review` and the assistant's `read_design_review`), with
- * `architecture-model` on for the owner as well as `design-records`. A finding of these kinds is
- * about an element (`elementId`, `elementKey`), never a requirement or a decision.
+ * The architecture model's signals as findings of the design review, after what the records say
+ * against themselves (`projectReviewFindings`, answered by `GET /projects/:id/design-review` and
+ * the assistant's `read_design_review`), with `architecture-model` on for the owner as well as
+ * `design-records`. A finding of these kinds is about an element (`elementId`, `elementKey`),
+ * never a requirement or a decision. Their kinds are their own (`ModelFindingKind`), combined
+ * with `DesignFindingKind` only where the review is answered.
  */
 
 /** The model's signals, one kind each: the codes of `MODEL_SIGNAL_CODES`. */
@@ -67,4 +71,19 @@ export async function modelSignalFindings(projectId: number): Promise<ModelSigna
       },
     ]
   })
+}
+
+/** A finding the design review answers: one of the records, or one of the model. */
+export type ReviewFinding = DesignFinding | ModelSignalFinding
+
+/** The design review's findings of a project: its records' first, then its model's. */
+export async function projectReviewFindings(
+  projectId: number,
+  owner?: User,
+): Promise<ReviewFinding[]> {
+  const [records, model] = await Promise.all([
+    projectDesignFindings(projectId, owner),
+    modelSignalFindings(projectId),
+  ])
+  return [...records, ...model]
 }

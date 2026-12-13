@@ -3,10 +3,6 @@ import { type DecisionPartRef, DecisionStatus } from '#app/decisions/constants/d
 import Decision from '#app/decisions/models/decision'
 import { reviewed } from '#app/decisions/services/agent-proposals'
 import { withLinks } from '#app/decisions/services/decision-writes'
-import {
-  ModelFindingKind,
-  modelSignalFindings,
-} from '#app/decisions/services/model-signal-findings'
 import Diagram from '#app/diagrams/models/diagram'
 import { hydrateStoredViews } from '#app/model/services/linked-views'
 import { RequirementPriority } from '#app/requirements/constants/requirement'
@@ -23,8 +19,6 @@ export const DesignFindingKind = {
   SupersededStillLinked: 'superseded_still_linked',
   /** A decision still standing names a part its view no longer has: renamed or removed since. */
   StalePart: 'stale_part',
-  /** The architecture model's signals (`model-signal-findings.ts`). */
-  ...ModelFindingKind,
 } as const
 export type DesignFindingKind = (typeof DesignFindingKind)[keyof typeof DesignFindingKind]
 
@@ -34,9 +28,6 @@ export type DesignFinding = {
   requirementId: number | null
   decisionId: number | null
   subject: string
-  /** For a signal of the architecture model: the element it is about. */
-  elementId?: number
-  elementKey?: string
 }
 
 type ReviewedRequirement = { id: number; priority: RequirementPriority; statement: string }
@@ -109,7 +100,7 @@ export async function projectDesignFindings(
   const views = viewIds.length
     ? await Diagram.query().whereIn('id', viewIds).select('id', 'architectureId', 'content')
     : []
-  const records = reviewDesign(
+  return reviewDesign(
     requirements,
     decisions.map((decision) => ({
       id: decision.id,
@@ -122,5 +113,4 @@ export async function projectDesignFindings(
     // Parts are named as the owner sees them: a linked view as the model names its elements.
     await hydrateStoredViews(views, owner),
   )
-  return [...records, ...(await modelSignalFindings(projectId))]
 }
