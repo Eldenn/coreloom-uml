@@ -499,3 +499,65 @@ it('does not leave a graph behind when it only reads one', async () => {
   await expect(stat(join(dir.path, 'graphify-out'))).rejects.toThrow()
   await expect(stat(join(dir.path, '.graphifyignore'))).rejects.toThrow()
 })
+
+describe('with the extractors', () => {
+  const fixture = join(
+    import.meta.dirname,
+    '..',
+    '..',
+    '..',
+    'packages',
+    'code-extract',
+    'fixtures',
+  )
+  const adonis = join(fixture, 'adonis')
+  const graph = join(fixture, '..', '..', 'codemap', 'fixtures', 'adonis-graph.json')
+
+  it('sends a map of version 2 holding the routes, tables and validators of the code', async () => {
+    const recorder = recordingIo()
+    await mapPush({
+      cwd: adonis,
+      io: recorder.io,
+      env,
+      run: fakeRunner().run,
+      apiUrl: api.url,
+      project: '7',
+      graph,
+    })
+
+    const file = (api.uploads[0] as Upload).form.get('file') as File
+    const map = JSON.parse(gunzipSync(Buffer.from(await file.arrayBuffer())).toString())
+    expect(map.header).toMatchObject({
+      version: 2,
+      extractor: { name: 'graphify+code-extract', version: '0.9.108+1' },
+      commit: COMMIT,
+    })
+    const keys = map.nodes.map((node: { key: string }) => node.key)
+    expect(keys).toContain('route:apps/api GET /projects/:id')
+    expect(keys).toContain('table:apps/api users')
+    expect(keys).toContain('apps/api/app/projects/validators/projects-input.ts#createProjectInput')
+    expect(map.nodes.filter((node: { kind: string }) => node.kind === 'route')).toHaveLength(212)
+    expect(recorder.output()).toContain('Read from the code: 212 routes, 3 tables, 3 models')
+  })
+
+  it('writes a .graphifyignore that anchors build folders to each package', async () => {
+    await mkdir(join(dir.path, 'apps', 'api'), { recursive: true })
+    await writeFile(join(dir.path, 'package.json'), '{"name":"root"}')
+    await writeFile(join(dir.path, 'apps', 'api', 'package.json'), '{"name":"api"}')
+
+    await mapPush({
+      cwd: dir.path,
+      io: recordingIo().io,
+      env,
+      run: fakeRunner({ graphify: '0.9.108' }).run,
+      apiUrl: api.url,
+      project: '7',
+    })
+
+    const lines = (await readFile(join(dir.path, '.graphifyignore'), 'utf8')).split('\n')
+    expect(lines).toEqual(expect.arrayContaining(['node_modules/', '/dist/', '/apps/api/dist/']))
+    // `packages/build/` or `src/vendor/` would be source: never ignored at any depth.
+    expect(lines).not.toContain('dist/')
+    expect(lines).not.toContain('vendor/')
+  })
+})
