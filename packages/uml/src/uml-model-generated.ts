@@ -175,7 +175,10 @@ function containerView(
  * - `container`: a `system` boundary holding the system's containers, the stored relations between
  *   them and with what they talk to outside: an outside element is drawn as its outermost box (a
  *   container of another system as that system), and a component inside the system as its
- *   container. A relation drawn between other boxes than its own ends loses its technology.
+ *   container. A relation drawn between other boxes than its own ends loses its technology. A
+ *   relation stored at system level with the system itself as an end (`shop → pay`) does not
+ *   appear: the system is the boundary here, not a box (as in C4); store it between containers to
+ *   see it.
  *
  * Ids are the model's keys and attributes the model's; elements are sorted by key, relations by
  * `(fromKey, toKey, label)`, and there is no `layout`: the same model gives the same view, which
