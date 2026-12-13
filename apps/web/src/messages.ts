@@ -1791,6 +1791,8 @@ export const en = {
       `${count === 1 ? '1 requirement or decision was' : `${count} requirements and decisions were`} left out: they are not enabled on this account.`,
     skippedRoles: (count: number) =>
       `${count === 1 ? '1 role was' : `${count} roles were`} left out: roles are not enabled on this account.`,
+    skippedModel: (count: number) =>
+      `${count === 1 ? '1 element or relation of an architecture model was' : `${count} elements and relations of architecture models were`} left out: the architecture model is not enabled on this account.`,
   },
   settings: {
     title: 'Settings',
@@ -4748,6 +4750,8 @@ export const fr: Messages = {
       `${count <= 1 ? `${count} exigence ou décision a été laissée` : `${count} exigences et décisions ont été laissées`} de côté : elles ne sont pas activées sur ce compte.`,
     skippedRoles: (count: number) =>
       `${count <= 1 ? `${count} rôle a été laissé` : `${count} rôles ont été laissés`} de côté : les rôles ne sont pas activés sur ce compte.`,
+    skippedModel: (count: number) =>
+      `${count <= 1 ? `${count} élément ou relation d’un modèle d’architecture a été laissé` : `${count} éléments et relations de modèles d’architecture ont été laissés`} de côté : le modèle d’architecture n’est pas activé sur ce compte.`,
   },
   settings: {
     title: 'Réglages',
