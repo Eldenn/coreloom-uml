@@ -3,7 +3,8 @@
 // again at its next save. These are the pure rewrites of one view; the API runs them over every
 // linked view of the project, in the transaction of the model's write.
 import type { C4Diagram, C4Relation, SequenceDiagram, SequenceStep, UmlSpec } from './uml.ts'
-import type { ModelRelationRef } from './uml-model.ts'
+import type { ModelElement, ModelRelationRef } from './uml-model.ts'
+import { isModelBoundaryKind } from './uml-model-views.ts'
 
 const MODEL_REMOVE_ERROR_CODES = ['participant_in_use'] as const
 type ModelRemoveErrorCode = (typeof MODEL_REMOVE_ERROR_CODES)[number]
@@ -51,24 +52,34 @@ function namedInSteps(steps: readonly SequenceStep[], out = new Set<string>()): 
   return out
 }
 
-function removeFromC4(source: C4Diagram, key: string): C4Diagram {
+/** The element `removeElementFromView` removes: its key and its kind in the model. */
+type RemovedElement = Pick<ModelElement, 'key' | 'kind'>
+
+function removeFromC4(source: C4Diagram, { key, kind }: RemovedElement): C4Diagram {
+  // Only a box the model links (`linkedKeys`): an element of the same kind, or a system or
+  // container boundary of the same kind. A box of another kind with that id is not the element:
+  // it stays, with its relations.
+  const box = source.elements.some((e) => e.id === key && e.kind === kind)
+  const frame = (source.boundaries ?? []).some(
+    (b) => b.id === key && isModelBoundaryKind(b.kind) && b.kind === kind,
+  )
+  if (!box && !frame) return source
   const touches = (r: C4Relation) => r.from === key || r.to === key
-  if (!drawsKey(source, key) && !source.relations.some(touches)) return source
   const view = structuredClone(source)
   // The children of a removed boundary move to its own parent boundary, or out of any.
-  const removed = view.boundaries?.find((b) => b.id === key)
+  const removed = frame ? view.boundaries?.find((b) => b.id === key) : undefined
   const moveTo = removed?.parent === key ? undefined : removed?.parent
   const elements = view.elements
-    .filter((e) => e.id !== key)
+    .filter((e) => !(box && e.id === key))
     .map((e) => {
-      if (e.boundary !== key) return e
+      if (!frame || e.boundary !== key) return e
       const { boundary: _removed, ...rest } = e
       return moveTo === undefined ? rest : { ...rest, boundary: moveTo }
     })
   const boundaries = view.boundaries
-    ?.filter((b) => b.id !== key)
+    ?.filter((b) => !(frame && b.id === key))
     .map((b) => {
-      if (b.parent !== key) return b
+      if (!frame || b.parent !== key) return b
       const { parent: _removed, ...rest } = b
       return moveTo === undefined ? rest : { ...rest, parent: moveTo }
     })
@@ -92,17 +103,19 @@ function removeFromSequence(source: SequenceDiagram, key: string): SequenceDiagr
 }
 
 /**
- * The view without the element of that key: a C4 element or boundary of that id (the children of
- * a boundary move to its parent boundary, or out of any), every relation from or to it and its
- * layout entry; a sequence participant of that id. Throws a `ModelRemoveError`
- * (`participant_in_use`) when a step of the sequence still names the participant: removing the
- * steps would change the scenario, which only its author can do. The view comes back unchanged
- * (the same object) when it does not name the key, and for kinds other than C4 and sequence;
- * otherwise as a copy sharing nothing with the input.
+ * The view without the element (`key`, `kind`), where the model links it (`linkedKeys`): a C4
+ * element of that id and kind, or a system or container boundary of that id and kind (the
+ * children of a boundary move to its parent boundary, or out of any), with every relation from or
+ * to it and its layout entry; a sequence participant of that id, whatever its kind. A C4 box of
+ * that id but another kind is not the element and stays, with its relations. Throws a
+ * `ModelRemoveError` (`participant_in_use`) when a step of the sequence still names the
+ * participant: removing the steps would change the scenario, which only its author can do. The
+ * view comes back unchanged (the same object) when it does not link the element, and for kinds
+ * other than C4 and sequence; otherwise as a copy sharing nothing with the input.
  */
-function removeElementFromView(view: UmlSpec, key: string): UmlSpec {
-  if (view.kind === 'c4') return removeFromC4(view, key)
-  if (view.kind === 'sequence') return removeFromSequence(view, key)
+function removeElementFromView(view: UmlSpec, element: RemovedElement): UmlSpec {
+  if (view.kind === 'c4') return removeFromC4(view, element)
+  if (view.kind === 'sequence') return removeFromSequence(view, element.key)
   return view
 }
 

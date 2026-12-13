@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   type C4Diagram,
   drawsKey,
+  type ModelElementKind,
   ModelRemoveError,
   relabelRelationInView,
   removeElementFromView,
@@ -50,6 +51,8 @@ const SEQUENCE: SequenceDiagram = {
   ],
 }
 
+const el = (key: string, kind: ModelElementKind) => ({ key, kind })
+
 const deepFrozen = <T>(value: T): T => {
   if (value && typeof value === 'object') {
     for (const inner of Object.values(value)) deepFrozen(inner)
@@ -70,7 +73,10 @@ describe('drawsKey', () => {
 
 describe('removeElementFromView', () => {
   it('removes a C4 element, its relations and its layout entry', () => {
-    const view = removeElementFromView(deepFrozen(structuredClone(C4)), 'orders') as C4Diagram
+    const view = removeElementFromView(
+      deepFrozen(structuredClone(C4)),
+      el('orders', 'component'),
+    ) as C4Diagram
     expect(view.elements.map((e) => e.id)).toEqual(['customer', 'db'])
     expect(view.relations).toEqual([{ from: 'customer', to: 'api', label: 'Uses' }])
     expect(view.layout).toEqual({ api: { x: 1, y: 2 } })
@@ -78,7 +84,7 @@ describe('removeElementFromView', () => {
   })
 
   it('moves the children of a removed boundary to its parent boundary', () => {
-    const view = removeElementFromView(C4, 'api') as C4Diagram
+    const view = removeElementFromView(C4, el('api', 'container')) as C4Diagram
     expect(view.boundaries).toEqual([
       { id: 'shop', label: 'Shop', kind: 'system' },
       { id: 'internals', label: 'Internals', parent: 'shop' },
@@ -89,7 +95,7 @@ describe('removeElementFromView', () => {
   })
 
   it('moves the children of a top boundary out of any boundary', () => {
-    const view = removeElementFromView(C4, 'shop') as C4Diagram
+    const view = removeElementFromView(C4, el('shop', 'system')) as C4Diagram
     expect(view.boundaries?.find((b) => b.id === 'api')).toEqual({
       id: 'api',
       label: 'API',
@@ -100,15 +106,15 @@ describe('removeElementFromView', () => {
   })
 
   it('removes a sequence participant no step names', () => {
-    const view = removeElementFromView(SEQUENCE, 'idle') as SequenceDiagram
+    const view = removeElementFromView(SEQUENCE, el('idle', 'container')) as SequenceDiagram
     expect(view.participants.map((p) => p.id)).toEqual(['customer', 'api', 'db'])
     expect(view.steps).toEqual(SEQUENCE.steps)
   })
 
   it('refuses a participant a step names, nested blocks included', () => {
-    expect(() => removeElementFromView(SEQUENCE, 'api')).toThrow(ModelRemoveError)
+    expect(() => removeElementFromView(SEQUENCE, el('api', 'container'))).toThrow(ModelRemoveError)
     try {
-      removeElementFromView(SEQUENCE, 'db')
+      removeElementFromView(SEQUENCE, el('db', 'container'))
       expect.unreachable()
     } catch (error) {
       expect(error).toBeInstanceOf(ModelRemoveError)
@@ -118,14 +124,39 @@ describe('removeElementFromView', () => {
   })
 
   it('returns the same view when the key is not drawn, and other kinds as they are', () => {
-    expect(removeElementFromView(C4, 'nope')).toBe(C4)
-    expect(removeElementFromView(SEQUENCE, 'nope')).toBe(SEQUENCE)
+    expect(removeElementFromView(C4, el('nope', 'system'))).toBe(C4)
+    expect(removeElementFromView(SEQUENCE, el('nope', 'container'))).toBe(SEQUENCE)
     const other = { kind: 'class', classes: [], relations: [] } as unknown as UmlSpec
-    expect(removeElementFromView(other, 'orders')).toBe(other)
+    expect(removeElementFromView(other, el('orders', 'component'))).toBe(other)
+  })
+
+  it('leaves a box or a boundary of that id but another kind, with its relations', () => {
+    const view: C4Diagram = {
+      kind: 'c4',
+      level: 'context',
+      elements: [
+        { id: 'api', kind: 'system', label: 'API system' },
+        { id: 'web', kind: 'container', label: 'Web', boundary: 'shop' },
+      ],
+      boundaries: [{ id: 'shop', label: 'Shop', kind: 'enterprise' }],
+      relations: [
+        { from: 'web', to: 'api', label: 'Calls' },
+        { from: 'api', to: 'shop' },
+      ],
+      layout: { api: { x: 1, y: 1 } },
+    }
+    // The model's `api` is a container, its `shop` a system: neither is linked here.
+    expect(removeElementFromView(view, el('api', 'container'))).toBe(view)
+    expect(removeElementFromView(view, el('shop', 'system'))).toBe(view)
+    // The same id with the model's kind is removed.
+    const removed = removeElementFromView(view, el('api', 'system')) as C4Diagram
+    expect(removed.elements.map((e) => e.id)).toEqual(['web'])
+    expect(removed.relations).toEqual([])
+    expect(removed.layout).toEqual({})
   })
 
   it('shares nothing with the input', () => {
-    const view = removeElementFromView(C4, 'customer') as C4Diagram
+    const view = removeElementFromView(C4, el('customer', 'person')) as C4Diagram
     expect(view.elements[0]).not.toBe(C4.elements[0])
     expect(view.elements[0]).toEqual(C4.elements[0])
   })

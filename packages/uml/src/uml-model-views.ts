@@ -251,6 +251,7 @@ export {
   c4Nodes,
   enclosingModelBoundary,
   hydrateView,
+  isModelBoundaryKind,
   linkedElement,
   linkedKeys,
   MODEL_BOUNDARY_KINDS,
