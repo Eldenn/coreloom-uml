@@ -67,7 +67,7 @@ export function GeneratedViewDialog({
           <>
             <UmlDiagram diagram={view.diagram} label={title} height="min(60vh, 560px)" />
             <SaveGeneratedForm
-              // A new view (or a new model) starts the form again.
+              // Another generated view (another title) starts the form again.
               key={title}
               projectId={projectId}
               view={{ ...view, diagram: view.diagram }}
@@ -112,10 +112,12 @@ function SaveGeneratedForm({
     onSubmit: async ({ value }) => {
       try {
         const architectureId = Number(value.architecture)
+        const title = value.title.trim()
         const { diagram } = await save.mutateAsync({
           architectureId,
-          title: value.title.trim(),
-          diagram: view.diagram,
+          title,
+          // The content's own title is the generator's English one: the title typed wins.
+          diagram: { ...view.diagram, title },
         })
         toast.success(t.saved(diagram.title), {
           action: {

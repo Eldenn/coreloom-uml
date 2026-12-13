@@ -49,7 +49,8 @@ export function useDrillDown(
       const here = {
         architectureId: architecture.id,
         diagramId: Number(viewId),
-        title: left?.title ?? '',
+        // An empty title would leave a crumb with no text.
+        title: left?.title.trim() ? left.title : t.generated.viewFallback,
       }
       const next = trailAfter(trail, here, target.view)
       await navigate({
