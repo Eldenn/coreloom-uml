@@ -962,6 +962,91 @@ export class LlmConnectionSchema extends BaseModel {
   declare userId: number
 }
 
+export class ModelElementCodeLinkSchema extends BaseModel {
+  static $columns = ['codeKeyPattern', 'createdAt', 'id', 'match', 'modelElementId', 'projectId', 'updatedAt', 'userId'] as const
+  $columns = ModelElementCodeLinkSchema.$columns
+  @column()
+  declare codeKeyPattern: string
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare match: string
+  @column()
+  declare modelElementId: number
+  @column()
+  declare projectId: number
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare userId: number
+}
+
+export class ModelElementSchema extends BaseModel {
+  static $columns = ['createdAt', 'description', 'external', 'id', 'key', 'kind', 'label', 'links', 'owner', 'parentId', 'projectId', 'shape', 'status', 'tags', 'technology', 'updatedAt', 'userId'] as const
+  $columns = ModelElementSchema.$columns
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare description: string | null
+  @column()
+  declare external: boolean
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare key: string
+  @column()
+  declare kind: string
+  @column()
+  declare label: string
+  @column()
+  declare links: any
+  @column()
+  declare owner: string | null
+  @column()
+  declare parentId: number | null
+  @column()
+  declare projectId: number
+  @column()
+  declare shape: string | null
+  @column()
+  declare status: string
+  @column()
+  declare tags: any
+  @column()
+  declare technology: string | null
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare userId: number
+}
+
+export class ModelRelationSchema extends BaseModel {
+  static $columns = ['createdAt', 'fromId', 'id', 'interaction', 'label', 'projectId', 'technology', 'toId', 'updatedAt', 'userId'] as const
+  $columns = ModelRelationSchema.$columns
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare fromId: number
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare interaction: string | null
+  @column()
+  declare label: string
+  @column()
+  declare projectId: number
+  @column()
+  declare technology: string | null
+  @column()
+  declare toId: number
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare userId: number
+}
+
 export class ProjectSchema extends BaseModel {
   static $columns = ['createdAt', 'description', 'id', 'name', 'updatedAt', 'userId'] as const
   $columns = ProjectSchema.$columns
