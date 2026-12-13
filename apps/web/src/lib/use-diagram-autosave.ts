@@ -1,6 +1,8 @@
 // Autosave for the diagrams of one architecture: keeps each view's text while it's edited, and
 // saves the diagram it reads (UML JSON) a moment after the last change, with the version it was
-// based on so a save from another tab is never overwritten silently (RM-16).
+// based on so a save from another tab is never overwritten silently (RM-16). A view linked to the
+// project's architecture model also sends the model revision its text was read at, so that a name
+// changed in the model since is not written back over (`model-revision.ts`).
 import { isPlantUml, type UmlParseResult, type UmlSpec } from '@coreloom-uml/uml'
 import { useQueryClient } from '@tanstack/react-query'
 import * as React from 'react'
@@ -20,6 +22,7 @@ import {
 } from '@/lib/architectures'
 import type { FlushResult } from '@/lib/assistant-changes'
 import { TuyauError } from '@/lib/client'
+import { afterLinkedSave } from '@/lib/model-revision'
 
 /** Quiet time after the last change before the changes are saved. */
 const AUTOSAVE_DELAY_MS = 1200
@@ -56,6 +59,11 @@ export function useDiagramAutosave(architecture: ArchitectureDetail) {
   const [savedAt, setSavedAt] = React.useState<Date>()
   const [conflictId, setConflictId] = React.useState<number | null>(null)
   const pending = React.useRef(new Map<number, Pending>())
+  /**
+   * The model revision each edited view's text was read at, kept while its draft lives: the cached
+   * copy's revision moves when a write of the model elsewhere refetches it, the text does not.
+   */
+  const basedOn = React.useRef(new Map<number, number | null>())
   /** Views whose text does not read as a diagram: kept as a draft, never saved. */
   const unreadable = React.useRef(new Set<number>())
   const queryClient = useQueryClient()
@@ -90,14 +98,27 @@ export function useDiagramAutosave(architecture: ArchitectureDetail) {
         pending.current.delete(diagramId)
         return
       }
-      await save.mutateAsync({
+      const modelRevision = basedOn.current.has(diagramId)
+        ? basedOn.current.get(diagramId)
+        : current.modelRevision
+      const { diagram } = await save.mutateAsync({
         diagramId,
         content: change.content,
         format: change.format,
         version: current.version,
         force,
+        ...(modelRevision === null || modelRevision === undefined ? {} : { modelRevision }),
       })
-      if (pending.current.get(diagramId) === change) pending.current.delete(diagramId)
+      const newerPending = pending.current.get(diagramId) !== change
+      if (!newerPending) pending.current.delete(diagramId)
+      if (diagram.modelRevision === null) return
+      const next = afterLinkedSave({ sent: change.content, answered: diagram, newerPending })
+      if (next.action === 'rebase') basedOn.current.set(diagramId, next.base)
+      if (next.action === 'reload') {
+        // The model kept newer names: the editor shows the view as the API answered it.
+        basedOn.current.delete(diagramId)
+        setDrafts(({ [diagramId]: _dropped, ...rest }) => rest)
+      }
     },
     [save, queryClient, architectureId],
   )
@@ -165,6 +186,8 @@ export function useDiagramAutosave(architecture: ArchitectureDetail) {
     format: DiagramFormat,
   ) => {
     setDrafts((all) => ({ ...all, [diagram.id]: { value, format } }))
+    // The first edit of a view: its text is the cached copy, read at the cached revision.
+    if (!basedOn.current.has(diagram.id)) basedOn.current.set(diagram.id, diagram.modelRevision)
     // Text that can't be read yet stays a draft; the last good diagram stays saved.
     if (!result.diagram || result.problems.some((p) => p.severity === 'error')) {
       unreadable.current.add(diagram.id)
@@ -186,6 +209,7 @@ export function useDiagramAutosave(architecture: ArchitectureDetail) {
   const discard = (diagramId: number) => {
     pending.current.delete(diagramId)
     unreadable.current.delete(diagramId)
+    basedOn.current.delete(diagramId)
     setDrafts(({ [diagramId]: _dropped, ...rest }) => rest)
     if (conflict.current !== null && conflict.current !== diagramId) return
     markConflict(null)

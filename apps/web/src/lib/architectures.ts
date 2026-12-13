@@ -127,6 +127,8 @@ interface DiagramPatch {
   content?: NonNullable<Diagram['content']>
   version?: number
   force?: boolean
+  /** For a view linked to the project's model: the model revision its content was read at. */
+  modelRevision?: number
 }
 
 /** Saves a diagram; the cached architecture takes the saved diagram (and its new version). */
