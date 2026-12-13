@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto'
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { type AddressInfo, isIP } from 'node:net'
 import type { Logger } from '@adonisjs/core/logger'
@@ -8,8 +8,11 @@ import type Project from '#app/projects/models/project'
 import {
   WEBHOOK_DELIVERY,
   WEBHOOK_SUBSCRIBABLE_EVENTS,
+  WebhookDeliveryStatus,
+  WebhookEvent,
   WebhookFailure,
 } from '#app/webhooks/constants/webhooks'
+import WebhookDelivery from '#app/webhooks/models/webhook-delivery'
 import type WebhookEndpoint from '#app/webhooks/models/webhook-endpoint'
 import {
   checkWebhookUrl,
@@ -17,22 +20,26 @@ import {
   webhooksRequireHttps,
 } from '#app/webhooks/services/webhook-address'
 import { createWebhook, type WebhookFields } from '#app/webhooks/services/webhook-endpoints'
+import { queueDelivery } from '#app/webhooks/services/webhook-events'
+import { buildWebhookBody } from '#app/webhooks/services/webhook-payload'
 import WebhookResolver from '#app/webhooks/services/webhook-resolver'
 import WebhookSender, {
   type WebhookCall,
   type WebhookCallResult,
 } from '#app/webhooks/services/webhook-sender'
+import env from '#start/env'
 
 /**
  * A resolver that never reaches a DNS server: each name answers the addresses it was given, an
  * unknown name answers none. `asked` lists the names asked, in order. Swap it in with
  * `app.container.swap(WebhookResolver, () => resolver)`.
  */
-export class FakeWebhookResolver implements Pick<WebhookResolver, 'resolve'> {
+export class FakeWebhookResolver extends WebhookResolver {
   readonly asked: string[] = []
   readonly #names = new Map<string, string[]>()
 
   constructor(names: Record<string, string[]> = {}) {
+    super()
     for (const [name, addresses] of Object.entries(names)) this.#names.set(name, addresses)
   }
 
@@ -40,7 +47,7 @@ export class FakeWebhookResolver implements Pick<WebhookResolver, 'resolve'> {
     this.#names.set(name, addresses)
   }
 
-  async resolve(host: string): Promise<ResolvedAddress[]> {
+  override async resolve(host: string): Promise<ResolvedAddress[]> {
     this.asked.push(host)
     return (this.#names.get(host) ?? []).map((address) => ({ address, family: isIP(address) }))
   }
@@ -181,25 +188,40 @@ export function localSender(
 }
 
 /**
- * Replaces a job's `dispatch` until `restore` is called; `sent` holds the data of each dispatch.
- * With `fail`, every dispatch throws (a queue that cannot be reached).
+ * Replaces `job.dispatch` so nothing reaches Redis: `sent` holds each job's data, `options` the
+ * options set on it with `.with(...)` (in the same order). With `fail`, dispatching throws.
  */
 export function stubDispatch(job: object, { fail = false } = {}) {
   const sent: unknown[] = []
+  const options: Record<string, unknown>[] = []
   const own = Object.getOwnPropertyDescriptor(job, 'dispatch')
   Object.defineProperty(job, 'dispatch', {
     configurable: true,
     writable: true,
-    value: async (data: unknown) => {
-      if (fail) throw new Error('The queue cannot be reached')
-      sent.push(data)
+    value: (data: unknown) => {
+      const set: Record<string, unknown> = {}
+      const dispatcher = {
+        with(key: string, value: unknown) {
+          set[key] = value
+          return dispatcher
+        },
+        // biome-ignore lint/suspicious/noThenProperty: mirrors the library's thenable dispatcher.
+        then(resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) {
+          if (fail)
+            return Promise.reject(new Error('The queue cannot be reached')).then(resolve, reject)
+          sent.push(data)
+          options.push(set)
+          return Promise.resolve({ id: String(sent.length) }).then(resolve, reject)
+        },
+      }
+      return dispatcher
     },
   })
   const restore = () => {
     if (own) Object.defineProperty(job, 'dispatch', own)
     else delete (job as Record<string, unknown>).dispatch
   }
-  return { sent, restore }
+  return { sent, options, restore }
 }
 
 /** One line `DeliverWebhookJob` logged. */
@@ -248,4 +270,37 @@ export async function createTestWebhook(
   })
   if (created === 'full') throw new Error('The project holds as many webhooks as it may')
   return created
+}
+
+/**
+ * A delivery of `event` (`decision.proposed` by default) to `endpoint`, stored and queued as the
+ * emitting service would, whatever else the endpoint has in flight: the job's specs run it
+ * themselves. A `ping` is attempted once; any other event gets every attempt.
+ */
+export async function queueTestDelivery(
+  endpoint: WebhookEndpoint,
+  event: WebhookEvent = WebhookEvent.DecisionProposed,
+): Promise<WebhookDelivery> {
+  const uuid = randomUUID()
+  const delivery = await WebhookDelivery.create({
+    webhookEndpointId: endpoint.id,
+    uuid,
+    event,
+    body: buildWebhookBody({
+      deliveryUuid: uuid,
+      event,
+      createdAt: new Date(),
+      projectId: endpoint.projectId,
+      decision:
+        event === WebhookEvent.Ping ? undefined : { id: 1, origin: 'agent', status: 'proposed' },
+      frontendUrl: env.get('FRONTEND_URL'),
+    }),
+    status: WebhookDeliveryStatus.Queued,
+    failure: null,
+    attempts: 0,
+    lastStatusCode: null,
+    durationMs: null,
+  })
+  await queueDelivery(delivery)
+  return delivery
 }

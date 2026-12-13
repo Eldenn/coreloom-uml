@@ -126,6 +126,30 @@ test.group('Webhooks - sender', () => {
     }
   })
 
+  test('the time spent resolving counts in the time limit of the call', async ({
+    assert,
+    cleanup,
+  }) => {
+    // Answers after 150 ms; the name resolves after 150 ms: 300 ms in all, for a limit of 250.
+    const server = await localWebhookServer((_req, res) => {
+      setTimeout(() => res.writeHead(200).end(), 150)
+    })
+    cleanup(server.close)
+    const slowResolver = {
+      resolve: () =>
+        new Promise<{ address: string; family: number }[]>((resolve) =>
+          setTimeout(() => resolve([{ address: '127.0.0.1', family: 4 }]), 150),
+        ),
+    }
+
+    const started = Date.now()
+    const result = await localSender(slowResolver, { timeoutMs: 250 }).send(call(server.port))
+
+    assert.isFalse(result.delivered)
+    if (!result.delivered) assert.equal(result.failure, WebhookFailure.Timeout)
+    assert.isBelow(Date.now() - started, 290)
+  })
+
   test('refuses http when https is required, before resolving anything', async ({ assert }) => {
     const resolver = new FakeWebhookResolver({ 'hooks.test': ['93.184.216.34'] })
     const result = await new WebhookSender({ resolver, requireHttps: true }).send(call(8080))

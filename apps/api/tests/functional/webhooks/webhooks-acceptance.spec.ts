@@ -22,10 +22,11 @@ import {
   WebhookEvent,
   WebhookFailure,
   WebhookHeader,
+  WebhookUrlRefusalReason,
 } from '#app/webhooks/constants/webhooks'
 import WebhookDelivery from '#app/webhooks/models/webhook-delivery'
 import WebhookEndpoint from '#app/webhooks/models/webhook-endpoint'
-import { emitWebhookEvent, sendPing } from '#app/webhooks/services/webhook-events'
+import { emitWebhookEvent } from '#app/webhooks/services/webhook-events'
 import WebhookResolver from '#app/webhooks/services/webhook-resolver'
 import WebhookSender from '#app/webhooks/services/webhook-sender'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
@@ -37,6 +38,7 @@ import {
   type LoggedLine,
   localSender,
   localWebhookServer,
+  queueTestDelivery,
   runDeliveryJob,
   stubDispatch,
 } from '#tests/helpers/webhooks'
@@ -303,7 +305,11 @@ test.group('Webhooks acceptance - AC2 private and reserved addresses', (group) =
         url: `http://${name}/hook`,
       })
       answer.assertStatus(422)
-      assert.equal(answer.body().error.reason, WebhookFailure.DeniedAddress, addresses.join(','))
+      assert.equal(
+        answer.body().error.reason,
+        WebhookUrlRefusalReason.AddressRefused,
+        addresses.join(','),
+      )
       assert.equal(answer.body().error.field, 'url')
       assert.notInclude(answer.body().error.message, name)
     }
@@ -319,7 +325,7 @@ test.group('Webhooks acceptance - AC2 private and reserved addresses', (group) =
     for (const url of DENIED_LITERALS) {
       const answer = await createViaRoute(client, user, project.id, { url })
       answer.assertStatus(422)
-      assert.equal(answer.body().error.reason, WebhookFailure.DeniedAddress, url)
+      assert.equal(answer.body().error.reason, WebhookUrlRefusalReason.AddressRefused, url)
     }
     assert.deepEqual(fakes.resolver.asked, [])
     assert.lengthOf(await WebhookEndpoint.query().where('projectId', project.id), 0)
@@ -365,7 +371,7 @@ test.group('Webhooks acceptance - AC2 private and reserved addresses', (group) =
         }),
     )
     // Control: the harness does reach the receiver when nothing is denied.
-    const control = await sendPing(endpoint)
+    const control = await queueTestDelivery(endpoint)
     assert.isNull((await runDeliveryJob(control.id)).error)
     assert.lengthOf(server.received, 1)
 
@@ -386,7 +392,7 @@ test.group('Webhooks acceptance - AC2 private and reserved addresses', (group) =
     ]
     for (const address of rebinds) {
       atDelivery.set('hooks.test', ['127.0.0.1', address])
-      const delivery = await sendPing(endpoint)
+      const delivery = await queueTestDelivery(endpoint)
       const run = await runDeliveryJob(delivery.id)
       assert.isNull(run.error, address)
       await delivery.refresh()
@@ -403,7 +409,7 @@ test.group('Webhooks acceptance - AC2 private and reserved addresses', (group) =
       () => new WebhookSender({ resolver: atDelivery, requireHttps: false }),
     )
     atDelivery.set('hooks.test', ['127.0.0.1'])
-    const loopback = await sendPing(endpoint)
+    const loopback = await queueTestDelivery(endpoint)
     await runDeliveryJob(loopback.id)
     await loopback.refresh()
     assert.include(loopback.toJSON(), { status: 'failed', failure: WebhookFailure.DeniedAddress })
@@ -416,7 +422,7 @@ test.group('Webhooks acceptance - AC3 redirects', (group) => {
   useFakes(group)
 
   for (const status of [301, 302, 303, 307, 308]) {
-    test(`a ${status} is not followed: one request per attempt, a counted failure`, async ({
+    test(`a ${status} is not followed nor tried again: one request, a counted failure`, async ({
       assert,
       cleanup,
     }) => {
@@ -431,21 +437,18 @@ test.group('Webhooks acceptance - AC3 redirects', (group) => {
       const { endpoint } = await createTestWebhook(project, {
         url: `http://hooks.test:${server.port}/hook`,
       })
-      const delivery = await sendPing(endpoint)
+      const delivery = await queueTestDelivery(endpoint)
 
+      // The first attempt ends the delivery: a redirect is not retried (security S-4).
       const first = await runDeliveryJob(delivery.id, 0)
-      assert.instanceOf(first.error, Error)
+      assert.isNull(first.error)
       assert.lengthOf(server.received, 1)
-      await delivery.refresh()
-      assert.include(delivery.toJSON(), { status: 'retrying', failure: 'redirect' })
-
-      await runDeliveryJob(delivery.id, LAST_ATTEMPT)
-      assert.lengthOf(server.received, 2)
       await delivery.refresh()
       assert.include(delivery.toJSON(), {
         status: 'failed',
         failure: 'redirect',
         lastStatusCode: status,
+        attempts: 1,
       })
       await endpoint.refresh()
       assert.equal(endpoint.consecutiveFailures, 1)
@@ -483,7 +486,7 @@ test.group('Webhooks acceptance - AC4 answer read on 4 KB, never stored', (group
       const { endpoint } = await createTestWebhook(project, {
         url: `http://hooks.test:${server.port}/hook`,
       })
-      const delivery = await sendPing(endpoint)
+      const delivery = await queueTestDelivery(endpoint)
       const logs = captureLogs()
       const run = await runDeliveryJob(delivery.id, LAST_ATTEMPT).finally(logs.restore)
 
@@ -521,7 +524,7 @@ test.group('Webhooks acceptance - AC5 10 s per call', (group) => {
     const { endpoint } = await createTestWebhook(project, {
       url: `http://hooks.test:${server.port}/hook`,
     })
-    const delivery = await sendPing(endpoint)
+    const delivery = await queueTestDelivery(endpoint)
 
     const first = await runDeliveryJob(delivery.id, 0)
     assert.instanceOf(first.error, Error)
@@ -546,7 +549,7 @@ test.group('Webhooks acceptance - AC6 disabling after 20 failed deliveries', (gr
 
   async function failDeliveries(endpoint: WebhookEndpoint, count: number) {
     for (let index = 0; index < count; index++) {
-      const delivery = await sendPing(endpoint)
+      const delivery = await queueTestDelivery(endpoint)
       await runDeliveryJob(delivery.id, LAST_ATTEMPT)
     }
   }
@@ -564,7 +567,7 @@ test.group('Webhooks acceptance - AC6 disabling after 20 failed deliveries', (gr
 
     await failDeliveries(endpoint, threshold - 1)
     sender.answers = [{ status: 200 }]
-    const success = await sendPing(endpoint)
+    const success = await queueTestDelivery(endpoint)
     await runDeliveryJob(success.id)
     await endpoint.refresh()
     assert.equal(endpoint.consecutiveFailures, 0)
@@ -710,7 +713,7 @@ test.group('Webhooks acceptance - AC7 the secret is never returned or logged', (
     try {
       for (const next of ['ok', 'error', 'redirect', 'silent'] as const) {
         mode = next
-        const delivery = await sendPing(endpoint)
+        const delivery = await queueTestDelivery(endpoint)
         bodies.push(delivery.body)
         for (const attemptsMade of [0, LAST_ATTEMPT]) {
           const run = await runDeliveryJob(delivery.id, attemptsMade)
@@ -721,10 +724,10 @@ test.group('Webhooks acceptance - AC7 the secret is never returned or logged', (
       }
       // Denied at delivery, and a queue that cannot be reached.
       resolver.set('hooks.test', ['10.0.0.9'])
-      const denied = await sendPing(endpoint)
+      const denied = await queueTestDelivery(endpoint)
       jobLogs.push(...(await runDeliveryJob(denied.id)).logs)
       const down = stubDispatch(DeliverWebhookJob, { fail: true })
-      await sendPing(endpoint).finally(down.restore)
+      await queueTestDelivery(endpoint).finally(down.restore)
     } finally {
       logs.restore()
     }
@@ -755,7 +758,7 @@ test.group('Webhooks acceptance - AC8 access', (group) => {
   /** Every webhook route, by method and path. */
   async function routesOf(project: Project) {
     const { endpoint } = await createTestWebhook(project)
-    const delivery = await sendPing(endpoint)
+    const delivery = await queueTestDelivery(endpoint)
     await delivery.merge({ status: 'failed', failure: 'http_status' }).save()
     const base = `/projects/${project.id}/webhooks`
     const one = `${base}/${endpoint.id}`
@@ -817,11 +820,15 @@ test.group('Webhooks acceptance - AC8 access', (group) => {
   test('pings and resends share one budget per account', async ({ client }) => {
     const { user, project } = await setup('acc-access-throttle@example.com')
     const { endpoint } = await createTestWebhook(project)
-    const delivery = await sendPing(endpoint)
+    const delivery = await queueTestDelivery(endpoint)
     await delivery.merge({ status: 'failed', failure: 'http_status' }).save()
     const base = `/projects/${project.id}/webhooks/${endpoint.id}`
     for (let index = 0; index < WEBHOOK_TESTS_PER_MINUTE; index++) {
       ;(await client.post(`${base}/ping`).headers(json).loginAs(user)).assertStatus(202)
+      // Settled, as the job would: a ping waits while one is in flight.
+      await WebhookDelivery.query()
+        .where('webhookEndpointId', endpoint.id)
+        .update({ status: 'failed', failure: 'http_status' })
     }
     ;(
       await client.post(`${base}/deliveries/${delivery.id}/resend`).headers(json).loginAs(user)
@@ -993,7 +1000,7 @@ test.group('Webhooks acceptance - AC11 retention', (group) => {
         ['a', a.endpoint],
         ['b', b.endpoint],
       ] as const) {
-        const delivery = await sendPing(endpoint)
+        const delivery = await queueTestDelivery(endpoint)
         await db
           .from('webhook_deliveries')
           .where('id', delivery.id)

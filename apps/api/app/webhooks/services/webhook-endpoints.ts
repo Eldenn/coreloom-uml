@@ -8,10 +8,14 @@ import { findOwnedProject } from '#app/projects/services/owned-project'
 import { HttpStatus } from '#app/shared/http/http-status'
 import type User from '#app/users/models/user'
 import {
+  WEBHOOK_ADDRESS_REFUSED_MESSAGE,
+  WEBHOOK_DELIVERY,
   WEBHOOK_LIMITS,
   WEBHOOK_NOT_FOUND,
   WEBHOOK_SECRETS_UNAVAILABLE,
+  WebhookFailure,
   type WebhookSubscribableEvent,
+  WebhookUrlRefusalReason,
 } from '#app/webhooks/constants/webhooks'
 import WebhookEndpoint from '#app/webhooks/models/webhook-endpoint'
 import { checkWebhookUrl, webhooksRequireHttps } from '#app/webhooks/services/webhook-address'
@@ -62,19 +66,38 @@ export function scopeRefusal(scope: WebhookScope) {
 
 /** The body of a 422 for a URL a webhook may not call. */
 export type WebhookUrlRefusalBody = {
-  error: { message: string; field: 'url'; reason: string }
+  error: { message: string; field: 'url'; reason: WebhookUrlRefusalReason }
 }
 
-/** Why this URL may not be registered (form, resolution, denied address), or null. */
+/**
+ * Why this URL may not be registered, or null. Its form is told precisely; anything about its
+ * host name (it does not resolve, not in time, or to a private or reserved address) is told with
+ * one reason and one message, so no one learns from it which internal names exist. The
+ * resolution is bounded by `WEBHOOK_DELIVERY.resolveTimeoutMs`.
+ */
 export async function registrationProblem(url: string): Promise<WebhookUrlRefusalBody | null> {
   const resolver = await app.container.make(WebhookResolver)
   const checked = await checkWebhookUrl(url, {
     requireHttps: webhooksRequireHttps(),
     resolve: (host) => resolver.resolve(host),
+    resolveTimeoutMs: WEBHOOK_DELIVERY.resolveTimeoutMs,
   })
-  return checked.ok
-    ? null
-    : { error: { message: checked.message, field: 'url', reason: checked.failure } }
+  if (checked.ok) return null
+  return checked.failure === WebhookFailure.InvalidUrl
+    ? {
+        error: {
+          message: checked.message,
+          field: 'url',
+          reason: WebhookUrlRefusalReason.InvalidUrl,
+        },
+      }
+    : {
+        error: {
+          message: WEBHOOK_ADDRESS_REFUSED_MESSAGE,
+          field: 'url',
+          reason: WebhookUrlRefusalReason.AddressRefused,
+        },
+      }
 }
 
 export type WebhookFields = { url: string; events: WebhookSubscribableEvent[] }

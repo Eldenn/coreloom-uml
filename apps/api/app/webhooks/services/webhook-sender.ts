@@ -52,19 +52,25 @@ const elapsed = (started: number) => Math.round(performance.now() - started)
  * one resolution of the host name, denied ranges) and the connection goes to the address checked
  * there, pinned through `lookup`: the Host header and TLS's server name keep the host name, so
  * the certificate is still verified against it. No redirect is followed (a 3xx is a failure),
- * the call is given up after `timeoutMs`, and at most `answerMaxBytes` of the answer are read,
- * then dropped. Resolved from the container: the job's specs swap it (`FakeWebhookSender`).
+ * the call, the resolution of its host name included, is given up after `timeoutMs`, and at most
+ * `answerMaxBytes` of the answer are read, then dropped. Outgoing calls with the webhooks'
+ * User-Agent make no OpenTelemetry span (`isUntracedOutgoingRequest`): the URL's path and query
+ * often hold a capability token. Resolved from the container: the job's specs swap it
+ * (`FakeWebhookSender`).
  */
 export default class WebhookSender {
   constructor(private readonly options: WebhookSenderOptions = {}) {}
 
   async send(call: WebhookCall): Promise<WebhookCallResult> {
+    // One deadline for the whole call, from here: the resolution of the host name counts in it.
     const started = performance.now()
+    const timeoutMs = this.options.timeoutMs ?? WEBHOOK_DELIVERY.timeoutMs
     const resolver = this.options.resolver ?? (await app.container.make(WebhookResolver))
     const checked = await checkWebhookUrl(call.url, {
       requireHttps: this.options.requireHttps ?? webhooksRequireHttps(),
       resolve: (host) => resolver.resolve(host),
       allowedAddresses: this.options.allowedAddresses,
+      resolveTimeoutMs: Math.min(WEBHOOK_DELIVERY.resolveTimeoutMs, timeoutMs),
     })
     if (!checked.ok) {
       return {
@@ -75,7 +81,17 @@ export default class WebhookSender {
         answerBytes: 0,
       }
     }
-    return this.#post(checked.url, checked.address, call, started)
+    const remainingMs = timeoutMs - (performance.now() - started)
+    if (remainingMs <= 0) {
+      return {
+        delivered: false,
+        failure: WebhookFailure.Timeout,
+        statusCode: null,
+        durationMs: elapsed(started),
+        answerBytes: 0,
+      }
+    }
+    return this.#post(checked.url, checked.address, call, started, remainingMs)
   }
 
   #post(
@@ -83,6 +99,7 @@ export default class WebhookSender {
     address: ResolvedAddress,
     call: WebhookCall,
     started: number,
+    timeoutMs: number,
   ): Promise<WebhookCallResult> {
     // The only address the connection may reach: the one just checked.
     const pinned: LookupFunction = (_host, options, callback) => {
@@ -100,7 +117,6 @@ export default class WebhookSender {
       headers: { ...call.headers, 'content-length': String(Buffer.byteLength(call.body)) },
     }
     const send = url.protocol === 'https:' ? httpsRequest : httpRequest
-    const timeoutMs = this.options.timeoutMs ?? WEBHOOK_DELIVERY.timeoutMs
 
     return new Promise((resolve) => {
       let settled = false

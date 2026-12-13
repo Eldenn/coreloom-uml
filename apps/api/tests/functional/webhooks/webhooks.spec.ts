@@ -1,16 +1,21 @@
+import { randomUUID } from 'node:crypto'
 import app from '@adonisjs/core/services/app'
 import db from '@adonisjs/lucid/services/db'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import { test } from '@japa/runner'
 import type { TestContext } from '@japa/runner/core'
+import { DateTime } from 'luxon'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
 import DeliverWebhookJob from '#app/jobs/deliver-webhook_job'
 import Project from '#app/projects/models/project'
 import User from '#app/users/models/user'
 import {
+  WEBHOOK_BUSY,
+  WEBHOOK_DELIVERY,
   WEBHOOK_LIMITS,
   WEBHOOK_TESTS_PER_MINUTE,
-  WebhookFailure,
+  WEBHOOK_WRITES_PER_MINUTE,
+  WebhookUrlRefusalReason,
 } from '#app/webhooks/constants/webhooks'
 import WebhookDelivery from '#app/webhooks/models/webhook-delivery'
 import WebhookEndpoint from '#app/webhooks/models/webhook-endpoint'
@@ -45,6 +50,9 @@ const endpointsOf = async (projectId: number) =>
   (await WebhookEndpoint.query().where('projectId', projectId)).length
 const deliveriesOf = async (endpointId: number) =>
   (await WebhookDelivery.query().where('webhookEndpointId', endpointId)).length
+/** Marks every delivery of the endpoint delivered, as the job would have. */
+const settleDeliveries = (endpointId: number) =>
+  WebhookDelivery.query().where('webhookEndpointId', endpointId).update({ status: 'delivered' })
 
 test.group('Webhooks - routes', (group) => {
   let dispatched: ReturnType<typeof stubDispatch>
@@ -197,22 +205,24 @@ test.group('Webhooks - routes', (group) => {
   }) => {
     const { user, project } = await setup('wh-url@example.com')
     const refused: [string, string][] = [
-      ['ftp://hooks.example.com/x', WebhookFailure.InvalidUrl],
-      ['/relative', WebhookFailure.InvalidUrl],
-      ['https://user:pw@hooks.example.com/x', WebhookFailure.InvalidUrl],
-      ['https://hooks.example.com/x#top', WebhookFailure.InvalidUrl],
-      ['https://private.example.com/x', WebhookFailure.DeniedAddress],
-      ['https://mapped.example.com/x', WebhookFailure.DeniedAddress],
-      ['http://127.0.0.1:3333/x', WebhookFailure.DeniedAddress],
-      ['https://[::1]/x', WebhookFailure.DeniedAddress],
-      ['https://169.254.169.254/latest/meta-data', WebhookFailure.DeniedAddress],
-      ['https://nowhere.example.com/x', WebhookFailure.Network],
+      ['ftp://hooks.example.com/x', WebhookUrlRefusalReason.InvalidUrl],
+      ['/relative', WebhookUrlRefusalReason.InvalidUrl],
+      ['https://user:pw@hooks.example.com/x', WebhookUrlRefusalReason.InvalidUrl],
+      ['https://hooks.example.com/x#top', WebhookUrlRefusalReason.InvalidUrl],
+      ['https://private.example.com/x', WebhookUrlRefusalReason.AddressRefused],
+      ['https://mapped.example.com/x', WebhookUrlRefusalReason.AddressRefused],
+      ['http://127.0.0.1:3333/x', WebhookUrlRefusalReason.AddressRefused],
+      ['https://[::1]/x', WebhookUrlRefusalReason.AddressRefused],
+      ['https://169.254.169.254/latest/meta-data', WebhookUrlRefusalReason.AddressRefused],
+      ['https://localhost/x', WebhookUrlRefusalReason.AddressRefused],
+      ['https://nowhere.example.com/x', WebhookUrlRefusalReason.AddressRefused],
     ]
     for (const [url, reason] of refused) {
       const answer = await create(client, user, project.id, { url })
       answer.assertStatus(422)
       assert.equal(answer.body().error.reason, reason, url)
       assert.equal(answer.body().error.field, 'url')
+      assert.notInclude(JSON.stringify(answer.body()), url, url)
     }
     const tooLong = await create(client, user, project.id, {
       url: `https://hooks.example.com/${'a'.repeat(WEBHOOK_LIMITS.urlMaxLength)}`,
@@ -223,7 +233,22 @@ test.group('Webhooks - routes', (group) => {
     const ping = await create(client, user, project.id, { events: ['ping'] })
     ping.assertStatus(422)
     assert.equal(await endpointsOf(project.id), 0)
+  })
 
+  test('a name that does not resolve and a private one get the same answer', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await setup('wh-oracle@example.com')
+    const unknown = await create(client, user, project.id, { url: 'https://nowhere.example.com/' })
+    const internal = await create(client, user, project.id, { url: 'https://private.example.com/' })
+    unknown.assertStatus(422)
+    internal.assertStatus(422)
+    assert.deepEqual(unknown.body(), internal.body())
+  })
+
+  test('a URL change is checked like a new one', async ({ client, assert }) => {
+    const { user, project } = await setup('wh-url-change@example.com')
     // A change of URL is checked the same way.
     const { endpoint } = await createTestWebhook(project)
     const patched = await client
@@ -282,6 +307,8 @@ test.group('Webhooks - routes', (group) => {
     })
     assert.notProperty(answer.body().delivery, 'body')
     assert.deepEqual(dispatched.sent, [{ deliveryId: delivery.id }])
+    // A ping is attempted once: the owner can send another.
+    assert.deepEqual(dispatched.options, [{ attempts: 1 }])
     const body = JSON.parse(delivery.body)
     assert.deepEqual(body, {
       id: delivery.uuid,
@@ -331,8 +358,76 @@ test.group('Webhooks - routes', (group) => {
     const path = `/projects/${project.id}/webhooks/${endpoint.id}/ping`
     for (let index = 0; index < WEBHOOK_TESTS_PER_MINUTE; index++) {
       ;(await client.post(path).headers(json).loginAs(user)).assertStatus(202)
+      await settleDeliveries(endpoint.id)
     }
     ;(await client.post(path).headers(json).loginAs(user)).assertStatus(429)
+  })
+
+  test('creations, changes and secret regenerations are throttled per account', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await setup('wh-write-throttle@example.com')
+    const { endpoint } = await createTestWebhook(project)
+    const path = `/projects/${project.id}/webhooks/${endpoint.id}`
+    const requests = [
+      () => create(client, user, project.id),
+      () => client.patch(path).headers(json).loginAs(user).json({ url: URL_OK }),
+      () => client.post(`${path}/secret`).headers(json).loginAs(user),
+    ]
+    for (let index = 0; index < WEBHOOK_WRITES_PER_MINUTE; index++) {
+      const answer = await requests[index % requests.length]()
+      assert.notEqual(answer.status(), 429, `request ${index + 1}`)
+    }
+    for (const request of requests) (await request()).assertStatus(429)
+  })
+
+  test('a ping or a resend waits while a delivery of the webhook is being attempted', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await setup('wh-busy@example.com')
+    const { endpoint } = await createTestWebhook(project)
+    const path = `/projects/${project.id}/webhooks/${endpoint.id}`
+    const first = await client.post(`${path}/ping`).headers(json).loginAs(user)
+    first.assertStatus(202)
+    const failed = await WebhookDelivery.create({
+      webhookEndpointId: endpoint.id,
+      uuid: randomUUID(),
+      event: 'decision.proposed',
+      body: '{}',
+      status: 'failed',
+      failure: 'http_status',
+      attempts: 6,
+      lastStatusCode: 500,
+      durationMs: 12,
+    })
+
+    // The ping is still queued: neither another ping nor a resend.
+    const second = await client.post(`${path}/ping`).headers(json).loginAs(user)
+    second.assertStatus(409)
+    assert.deepEqual(second.body(), WEBHOOK_BUSY)
+    const resent = await client
+      .post(`${path}/deliveries/${failed.id}/resend`)
+      .headers(json)
+      .loginAs(user)
+    resent.assertStatus(409)
+    assert.deepEqual(resent.body(), WEBHOOK_BUSY)
+    await WebhookDelivery.query()
+      .where('id', first.body().delivery.id)
+      .update({ status: 'retrying' })
+    ;(await client.post(`${path}/ping`).headers(json).loginAs(user)).assertStatus(409)
+    assert.lengthOf(dispatched.sent, 1)
+
+    // A delivery that has not moved for long (its job lost) no longer blocks.
+    await WebhookDelivery.query()
+      .where('id', first.body().delivery.id)
+      .update({
+        updatedAt: DateTime.now()
+          .minus({ minutes: WEBHOOK_DELIVERY.inFlightMaxMinutes + 1 })
+          .toSQL(),
+      })
+    ;(await client.post(`${path}/ping`).headers(json).loginAs(user)).assertStatus(202)
   })
 
   test('lists deliveries newest first, paginated, without their body', async ({
@@ -344,6 +439,7 @@ test.group('Webhooks - routes', (group) => {
     const path = `/projects/${project.id}/webhooks/${endpoint.id}`
     for (let index = 0; index < 3; index++) {
       ;(await client.post(`${path}/ping`).headers(json).loginAs(user)).assertStatus(202)
+      await settleDeliveries(endpoint.id)
     }
 
     const page = await client

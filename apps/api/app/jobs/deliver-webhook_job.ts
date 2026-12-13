@@ -5,17 +5,19 @@ import {
   COUNTED_WEBHOOK_FAILURES,
   RETRIED_WEBHOOK_FAILURES,
   WEBHOOK_DELIVERY,
-  WEBHOOK_USER_AGENT,
   WEBHOOKS_QUEUE,
   WebhookDeliveryStatus,
   WebhookFailure,
-  WebhookHeader,
 } from '#app/webhooks/constants/webhooks'
 import WebhookDelivery from '#app/webhooks/models/webhook-delivery'
-import { recordDelivered, recordFailedDelivery } from '#app/webhooks/services/webhook-failures'
+import {
+  recordDelivered,
+  recordFailedDelivery,
+  webhookAttemptsFor,
+} from '#app/webhooks/services/webhook-failures'
 import { openWebhookSecret, webhookSecretsAvailable } from '#app/webhooks/services/webhook-secrets'
 import WebhookSender from '#app/webhooks/services/webhook-sender'
-import { webhookSignature } from '#app/webhooks/services/webhook-signature'
+import { webhookRequestHeaders } from '#app/webhooks/services/webhook-signature'
 
 /**
  * Sends one delivery to its endpoint (`emitWebhookEvent`, the Test and Resend routes). Its data
@@ -68,20 +70,23 @@ export default class DeliverWebhookJob extends Job<DeliverWebhookJobData, void> 
     if (secret === null) return this.settleFailed(delivery, WebhookFailure.SecretUnreadable)
 
     const attempt = (this.job?.attemptsMade ?? 0) + 1
-    const maxAttempts = this.job?.opts?.attempts ?? WEBHOOK_DELIVERY.attempts
+    // The event decides, not only the queued job's options: a ping is never retried.
+    const maxAttempts = Math.min(
+      this.job?.opts?.attempts ?? WEBHOOK_DELIVERY.attempts,
+      webhookAttemptsFor(delivery.event),
+    )
     const timestamp = Math.floor(Date.now() / 1000)
     const sender = await app.container.make(WebhookSender)
     const result = await sender.send({
       url: endpoint.url,
       body: delivery.body,
-      headers: {
-        'content-type': 'application/json',
-        'user-agent': WEBHOOK_USER_AGENT,
-        [WebhookHeader.Event]: delivery.event,
-        [WebhookHeader.Delivery]: delivery.uuid,
-        [WebhookHeader.Timestamp]: String(timestamp),
-        [WebhookHeader.Signature]: webhookSignature(secret, timestamp, delivery.body),
-      },
+      headers: webhookRequestHeaders({
+        event: delivery.event,
+        deliveryUuid: delivery.uuid,
+        timestamp,
+        body: delivery.body,
+        secret,
+      }),
     })
 
     delivery.attempts += 1

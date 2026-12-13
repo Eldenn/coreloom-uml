@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import app from '@adonisjs/core/services/app'
 import db from '@adonisjs/lucid/services/db'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
@@ -26,7 +27,6 @@ import {
   localSender,
   localWebhookServer,
   runDeliveryJob,
-  runDeliveryToTheEnd,
   stubDispatch,
   verifyWebhookSignature,
 } from '#tests/helpers/webhooks'
@@ -42,7 +42,24 @@ async function setup(email: string) {
 
 /** A ping's delivery, queued to the stubbed `dispatch`: the spec runs the job itself. */
 async function pingOf(endpoint: WebhookEndpoint) {
-  return sendPing(endpoint)
+  const delivery = await sendPing(endpoint)
+  if (delivery === 'busy') throw new Error('A delivery of this endpoint is still being attempted')
+  return delivery
+}
+
+/** A `decision.proposed` delivery to `endpoint`, stored as the emitting service stores one. */
+function eventDelivery(endpoint: WebhookEndpoint) {
+  return WebhookDelivery.create({
+    webhookEndpointId: endpoint.id,
+    uuid: randomUUID(),
+    event: 'decision.proposed',
+    body: JSON.stringify({ event: 'decision.proposed', project: { id: endpoint.projectId } }),
+    status: 'queued',
+    failure: null,
+    attempts: 0,
+    lastStatusCode: null,
+    durationMs: null,
+  })
 }
 
 test.group('Webhooks - delivery job', (group) => {
@@ -128,7 +145,7 @@ test.group('Webhooks - delivery job', (group) => {
     assert.isFalse(verifyWebhookSignature(secret, timestamp, body, signature))
   })
 
-  test('a redirect is never followed: it fails each attempt, then the delivery', async ({
+  test('a redirect is never followed, nor tried again: the delivery fails at once', async ({
     assert,
     cleanup,
   }) => {
@@ -143,23 +160,45 @@ test.group('Webhooks - delivery job', (group) => {
     const { endpoint } = await createTestWebhook(project, {
       url: `http://hooks.test:${server.port}/receive`,
     })
-    const delivery = await pingOf(endpoint)
+    const delivery = await eventDelivery(endpoint)
 
     const first = await runDeliveryJob(delivery.id, 0)
-    assert.instanceOf(first.error, Error)
-    assert.notInclude(first.error?.message ?? '', 'hooks.test')
-    await delivery.refresh()
-    assert.include(delivery.toJSON(), { status: 'retrying', failure: 'redirect', attempts: 1 })
 
-    await runDeliveryToTheEnd(delivery.id)
+    assert.isNull(first.error)
     await delivery.refresh()
     assert.include(delivery.toJSON(), {
       status: 'failed',
       failure: 'redirect',
       lastStatusCode: 302,
-      attempts: 1 + WEBHOOK_DELIVERY.attempts,
+      attempts: 1,
     })
+    assert.lengthOf(server.received, 1)
     assert.lengthOf(target.received, 0)
+  })
+
+  test('a ping is attempted once, even when its endpoint fails', async ({ assert, cleanup }) => {
+    const server = await localWebhookServer((_req, res) => res.writeHead(503).end())
+    cleanup(server.close)
+    app.container.swap(WebhookSender, () => localSender())
+    const { project } = await setup('job-ping-once@example.com')
+    const { endpoint } = await createTestWebhook(project, {
+      url: `http://hooks.test:${server.port}/receive`,
+    })
+    const delivery = await pingOf(endpoint)
+    assert.deepEqual(dispatched.options, [{ attempts: 1 }])
+
+    // Even run as a job queued with every attempt, the ping is not retried.
+    const run = await runDeliveryJob(delivery.id, 0)
+
+    assert.isNull(run.error)
+    await delivery.refresh()
+    assert.include(delivery.toJSON(), { status: 'failed', failure: 'http_status', attempts: 1 })
+
+    // An event's delivery failing the same way is retried.
+    const event = await eventDelivery(endpoint)
+    assert.instanceOf((await runDeliveryJob(event.id, 0)).error, Error)
+    await event.refresh()
+    assert.equal(event.status, 'retrying')
   })
 
   test('reads 4 KB of a long answer at most and stores nothing of it', async ({
@@ -215,7 +254,7 @@ test.group('Webhooks - delivery job', (group) => {
     const { endpoint } = await createTestWebhook(project)
 
     for (let index = 1; index <= WEBHOOK_LIMITS.disableAfterFailures; index++) {
-      const delivery = await pingOf(endpoint)
+      const delivery = await eventDelivery(endpoint)
       // The last attempt: the delivery ends failed and counts.
       await runDeliveryJob(delivery.id, WEBHOOK_DELIVERY.attempts - 1)
       await endpoint.refresh()
@@ -251,7 +290,7 @@ test.group('Webhooks - delivery job', (group) => {
     const { project } = await setup('job-reset@example.com')
     const { endpoint } = await createTestWebhook(project)
 
-    const retried = await pingOf(endpoint)
+    const retried = await eventDelivery(endpoint)
     await runDeliveryJob(retried.id, 0)
     await endpoint.refresh()
     assert.equal(endpoint.consecutiveFailures, 0)
@@ -287,8 +326,8 @@ test.group('Webhooks - delivery job', (group) => {
   test('the prune deletes the deliveries past their retention only', async ({ assert }) => {
     const { project } = await setup('job-prune@example.com')
     const { endpoint } = await createTestWebhook(project)
-    const old = await pingOf(endpoint)
-    const recent = await pingOf(endpoint)
+    const old = await eventDelivery(endpoint)
+    const recent = await eventDelivery(endpoint)
     await db
       .from('webhook_deliveries')
       .where('id', old.id)

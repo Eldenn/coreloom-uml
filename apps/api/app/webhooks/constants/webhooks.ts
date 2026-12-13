@@ -73,10 +73,12 @@ export const WebhookFailure = {
 } as const
 export type WebhookFailure = (typeof WebhookFailure)[keyof typeof WebhookFailure]
 
-/** Failures worth another attempt: the endpoint may answer later. */
+/**
+ * Failures worth another attempt: the endpoint may answer later. A redirect is not one: it is as
+ * good as permanent, and trying it again only multiplies the calls.
+ */
 export const RETRIED_WEBHOOK_FAILURES: ReadonlySet<WebhookFailure> = new Set([
   WebhookFailure.HttpStatus,
-  WebhookFailure.Redirect,
   WebhookFailure.Timeout,
   WebhookFailure.Network,
 ])
@@ -102,15 +104,21 @@ export const WEBHOOK_LIMITS = {
 } as const
 
 /**
- * How a delivery is made: `attempts` attempts, the n-th failure retried after
- * `backoffMs * 2^(n-1)` (30 s, 1 min, 2 min, 4 min, 8 min: about a quarter of an hour in all),
- * each call given up after `timeoutMs`, the answer read on `answerMaxBytes` at most and thrown
- * away. Deliveries are kept `retentionDays` days.
+ * How a delivery is made: `attempts` attempts (a ping gets `pingAttempts`), the n-th failure
+ * retried after `backoffMs * 2^(n-1)` (30 s, 1 min, 2 min, 4 min, 8 min: about a quarter of an
+ * hour in all), each call, the resolution of its host name included, given up after `timeoutMs`;
+ * the resolution alone after `resolveTimeoutMs` (at registration too). The answer is read on
+ * `answerMaxBytes` at most and thrown away. Test and Resend wait while a delivery of the same
+ * endpoint is still `queued` or `retrying`, unless it has not moved for `inFlightMaxMinutes` (a
+ * job lost with Redis). Deliveries are kept `retentionDays` days.
  */
 export const WEBHOOK_DELIVERY = {
   attempts: 6,
+  pingAttempts: 1,
   backoffMs: 30_000,
   timeoutMs: 10_000,
+  resolveTimeoutMs: 3000,
+  inFlightMaxMinutes: 30,
   answerMaxBytes: 4096,
   retentionDays: 30,
 } as const
@@ -125,8 +133,41 @@ export const WEBHOOK_PRUNE_SCHEDULE = {
 export const WEBHOOK_TESTS_PER_MINUTE = 10
 
 /**
- * The secret's prefix: a scanner that knows it (as GitHub's or `SECRET_PATTERNS`-like ones do
- * for `whsec_`) catches one pasted where it should not be. 32 random bytes follow, in base64url.
+ * Creations, changes and secret regenerations (one budget for all three) one account may ask a
+ * minute: each of the first two resolves a host name the owner typed.
+ */
+export const WEBHOOK_WRITES_PER_MINUTE = 30
+
+/**
+ * Host names refused before anything is resolved. The resolver asks DNS servers only (it never
+ * reads `/etc/hosts`), so these names of this machine are refused by name: `localhost` and every
+ * name under it (RFC 6761), and the loopback aliases `/etc/hosts` usually holds.
+ */
+export const WEBHOOK_DENIED_HOST_NAMES = [
+  'localhost',
+  'localhost.localdomain',
+  'ip6-localhost',
+  'ip6-loopback',
+] as const
+
+/**
+ * Why a URL is refused at registration. A name that does not resolve and one that resolves to a
+ * private or reserved address answer the same reason and message, so the registration is no
+ * oracle of internal names; the delivery log keeps the precise `WebhookFailure`.
+ */
+export const WebhookUrlRefusalReason = {
+  InvalidUrl: 'invalid_url',
+  AddressRefused: 'address_refused',
+} as const
+export type WebhookUrlRefusalReason =
+  (typeof WebhookUrlRefusalReason)[keyof typeof WebhookUrlRefusalReason]
+export const WEBHOOK_ADDRESS_REFUSED_MESSAGE =
+  'The URL cannot be called: its host name must resolve, in time, to public addresses only.'
+
+/**
+ * The secret's prefix: `SECRET_PATTERNS` (`app/convention-evals/services/output-filter.ts`)
+ * looks for `whsec_` and its 43 base64url characters, and scanners that know the prefix catch one
+ * pasted where it should not be. 32 random bytes follow, in base64url.
  */
 export const WEBHOOK_SECRET_PREFIX = 'whsec_'
 export const WEBHOOK_SECRET_BYTES = 32
@@ -145,14 +186,39 @@ export const WEBHOOK_USER_AGENT = 'coreloom-uml-webhooks'
 
 /**
  * Addresses a webhook never calls, whatever its name resolves to: `RESEARCH_DENIED_RANGES`
- * (private and link-local networks, shared address space) plus this machine, `0.0.0.0/8`,
- * multicast and reserved IPv4, and their IPv6 counterparts (unspecified, loopback, unique local,
- * link-local, multicast). The same set as `WATCH_DENIED_RANGES`; an IPv4-mapped IPv6 address
- * (`::ffff:10.0.0.1`) is read as the IPv4 address it maps.
+ * (private and link-local networks, shared address space) plus this machine, `0.0.0.0/8`, IETF
+ * protocol assignments (`192.0.0.0/24`), benchmarking (`198.18.0.0/15`), multicast and reserved
+ * IPv4; in IPv6 the unspecified and loopback addresses, unique local, link-local, multicast,
+ * discard-only (`100::/64`), documentation (`2001:db8::/32`), and every range that embeds or
+ * routes to an IPv4 address: SIIT (`::ffff:0:0:0/96`), local NAT64 (`64:ff9b:1::/48`), 6to4
+ * (`2002::/16`) and Teredo (`2001::/32`). A superset of `WATCH_DENIED_RANGES`. An IPv4-mapped
+ * address (`::ffff:10.0.0.1`), the well-known NAT64 prefix (`64:ff9b::/96`) and the IPv4-compatible
+ * form are read as the IPv4 address they carry (so a mapped public address stays callable);
+ * `::ffff:0:0/96` is listed too for any spelling that reading misses.
  */
 export const WEBHOOK_DENIED_RANGES = {
-  ipv4: [...RESEARCH_DENIED_RANGES, '0.0.0.0/8', '127.0.0.0/8', '224.0.0.0/3'],
-  ipv6: ['::/128', '::1/128', 'fc00::/7', 'fe80::/10', 'ff00::/8'],
+  ipv4: [
+    ...RESEARCH_DENIED_RANGES,
+    '0.0.0.0/8',
+    '127.0.0.0/8',
+    '192.0.0.0/24',
+    '198.18.0.0/15',
+    '224.0.0.0/3',
+  ],
+  ipv6: [
+    '::/128',
+    '::1/128',
+    'fc00::/7',
+    'fe80::/10',
+    'ff00::/8',
+    '::ffff:0:0/96',
+    '::ffff:0:0:0/96',
+    '64:ff9b:1::/48',
+    '2002::/16',
+    '2001::/32',
+    '100::/64',
+    '2001:db8::/32',
+  ],
 } as const
 
 export const WEBHOOK_NOT_FOUND = { error: { message: 'Not found' } } as const
@@ -164,6 +230,9 @@ export const WEBHOOK_DISABLED = {
 } as const
 export const WEBHOOK_DELIVERY_IN_PROGRESS = {
   error: { message: 'This delivery is still being attempted.' },
+} as const
+export const WEBHOOK_BUSY = {
+  error: { message: 'A delivery of this webhook is still being attempted: wait for it to end.' },
 } as const
 export const WEBHOOK_SECRETS_UNAVAILABLE = {
   error: { message: 'Webhooks are not configured on this instance.' },

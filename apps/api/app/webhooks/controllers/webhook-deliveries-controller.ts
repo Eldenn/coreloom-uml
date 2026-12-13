@@ -1,6 +1,7 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { paginate } from '#app/shared/pagination/paginate'
 import {
+  WEBHOOK_BUSY,
   WEBHOOK_DELIVERY_IN_PROGRESS,
   WEBHOOK_DISABLED,
   WEBHOOK_NOT_FOUND,
@@ -58,7 +59,8 @@ export default class WebhookDeliveriesController {
     ) {
       return response.conflict(WEBHOOK_DELIVERY_IN_PROGRESS)
     }
-    const resent = await resendDelivery(delivery)
+    const resent = await resendDelivery(scope.endpoint, delivery)
+    if (resent === 'busy') return response.conflict(WEBHOOK_BUSY)
     return response.accepted({ delivery: serializeWebhookDelivery(resent) })
   }
 }

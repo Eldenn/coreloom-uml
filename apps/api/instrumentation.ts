@@ -27,6 +27,9 @@ import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto'
 import { resourceFromAttributes } from '@opentelemetry/resources'
 import { NodeSDK } from '@opentelemetry/sdk-node'
 import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic-conventions'
+// A pure function of the request's headers: it reads no setting, so this file still reads its
+// configuration from `process.env` only.
+import { isUntracedOutgoingRequest } from './app/shared/telemetry/untraced-requests.js'
 
 function startTelemetry(): NodeSDK | null {
   const endpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT
@@ -48,6 +51,10 @@ function startTelemetry(): NodeSDK | null {
       getNodeAutoInstrumentations({
         // Filesystem spans are pure noise for a web service.
         '@opentelemetry/instrumentation-fs': { enabled: false },
+        // No span for a webhook's call: its URL may hold a capability token.
+        '@opentelemetry/instrumentation-http': {
+          ignoreOutgoingRequestHook: isUntracedOutgoingRequest,
+        },
       }),
     ],
   })

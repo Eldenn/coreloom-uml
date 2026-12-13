@@ -1,5 +1,7 @@
 import { BlockList, isIP } from 'node:net'
 import {
+  WEBHOOK_DELIVERY,
+  WEBHOOK_DENIED_HOST_NAMES,
   WEBHOOK_DENIED_RANGES,
   WEBHOOK_LIMITS,
   WebhookFailure,
@@ -13,14 +15,21 @@ import env from '#start/env'
  * the address checked here, never to a second resolution (`webhook-sender.ts`).
  */
 
-const denied = new BlockList()
+/*
+ * Two lists, never one: `BlockList` matches an IPv4 address against an IPv6 rule that maps IPv4
+ * (`::ffff:0:0/96`), so one list would deny every IPv4 address. An IPv4 address is checked
+ * against the IPv4 rules only, an IPv6 one against the IPv6 rules once any IPv4 it carries has
+ * been read out (`embeddedIpv4`).
+ */
+const deniedIpv4 = new BlockList()
 for (const range of WEBHOOK_DENIED_RANGES.ipv4) {
   const [address, prefix] = range.split('/')
-  denied.addSubnet(address, Number(prefix), 'ipv4')
+  deniedIpv4.addSubnet(address, Number(prefix), 'ipv4')
 }
+const deniedIpv6 = new BlockList()
 for (const range of WEBHOOK_DENIED_RANGES.ipv6) {
   const [address, prefix] = range.split('/')
-  denied.addSubnet(address, Number(prefix), 'ipv6')
+  deniedIpv6.addSubnet(address, Number(prefix), 'ipv6')
 }
 
 /**
@@ -46,10 +55,10 @@ function embeddedIpv4(address: string): string | null {
 export function isDeniedWebhookAddress(address: string): boolean {
   try {
     const family = isIP(address)
-    if (family === 4) return denied.check(address, 'ipv4')
+    if (family === 4) return deniedIpv4.check(address, 'ipv4')
     if (family !== 6) return true
     const ipv4 = embeddedIpv4(address)
-    return ipv4 !== null ? denied.check(ipv4, 'ipv4') : denied.check(address, 'ipv6')
+    return ipv4 !== null ? deniedIpv4.check(ipv4, 'ipv4') : deniedIpv6.check(address, 'ipv6')
   } catch {
     // An address `BlockList` cannot read (a zone id, say) is never called.
     return true
@@ -112,15 +121,47 @@ export type WebhookUrlCheckOptions = {
    * one (`127.0.0.1`), to reach a server of their own.
    */
   allowedAddresses?: readonly string[]
+  /** How long the resolution may take; `WEBHOOK_DELIVERY.resolveTimeoutMs` when not given. */
+  resolveTimeoutMs?: number
+}
+
+/** Whether a host name is one of this machine's, refused by name (`WEBHOOK_DENIED_HOST_NAMES`). */
+export function isDeniedHostName(host: string): boolean {
+  const name = host.toLowerCase().replace(/\.+$/, '')
+  return (
+    (WEBHOOK_DENIED_HOST_NAMES as readonly string[]).includes(name) || name.endsWith('.localhost')
+  )
+}
+
+const TIMED_OUT = Symbol('timed out')
+
+/** `promise`, or `TIMED_OUT` once `ms` have passed; the timer never keeps the process alive. */
+async function within<T>(promise: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> {
+  let timer: NodeJS.Timeout | undefined
+  const deadline = new Promise<typeof TIMED_OUT>((resolve) => {
+    timer = setTimeout(() => resolve(TIMED_OUT), Math.max(ms, 0))
+    timer.unref()
+  })
+  try {
+    return await Promise.race([promise, deadline])
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 /**
- * Checks the URL's form, resolves its host name once (every address) and refuses it when any
- * address is denied. Answers the address the call must go to.
+ * Checks the URL's form, resolves its host name once (every address, within
+ * `resolveTimeoutMs`) and refuses it when any address is denied. Answers the address the call
+ * must go to.
  */
 export async function checkWebhookUrl(
   raw: string,
-  { requireHttps, resolve, allowedAddresses = [] }: WebhookUrlCheckOptions,
+  {
+    requireHttps,
+    resolve,
+    allowedAddresses = [],
+    resolveTimeoutMs = WEBHOOK_DELIVERY.resolveTimeoutMs,
+  }: WebhookUrlCheckOptions,
 ): Promise<WebhookUrlCheck> {
   const form = webhookUrlProblem(raw, { requireHttps })
   if (!form.ok) return form
@@ -137,10 +178,19 @@ export async function checkWebhookUrl(
     if (isDenied(form.host)) return deniedRefusal
     return { ...form, address: { address: form.host, family: literal } }
   }
+  if (isDeniedHostName(form.host)) return deniedRefusal
 
   let addresses: ResolvedAddress[]
   try {
-    addresses = await resolve(form.host)
+    const resolved = await within(resolve(form.host), resolveTimeoutMs)
+    if (resolved === TIMED_OUT) {
+      return {
+        ok: false,
+        failure: WebhookFailure.Timeout,
+        message: 'The host name did not resolve in time.',
+      }
+    }
+    addresses = resolved
   } catch {
     addresses = []
   }

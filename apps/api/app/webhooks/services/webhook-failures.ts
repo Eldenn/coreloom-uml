@@ -1,7 +1,15 @@
 import db from '@adonisjs/lucid/services/db'
 import { DateTime } from 'luxon'
-import { WEBHOOK_LIMITS } from '#app/webhooks/constants/webhooks'
+import { WEBHOOK_DELIVERY, WEBHOOK_LIMITS, WebhookEvent } from '#app/webhooks/constants/webhooks'
 import WebhookEndpoint from '#app/webhooks/models/webhook-endpoint'
+
+/**
+ * How many attempts a delivery of `event` gets: one for a ping (the owner can send another, and
+ * a ping retried for a quarter of an hour would only load the shared queue), else all of them.
+ */
+export function webhookAttemptsFor(event: WebhookEvent): number {
+  return event === WebhookEvent.Ping ? WEBHOOK_DELIVERY.pingAttempts : WEBHOOK_DELIVERY.attempts
+}
 
 /*
  * The failure counter of an endpoint: a delivery that ends failed (after its last attempt, for a

@@ -8,6 +8,7 @@ import {
   llmThrottle,
   terminalThrottle,
   webhookTestsThrottle,
+  webhookWritesThrottle,
 } from '#start/limiter'
 
 /*
@@ -350,15 +351,18 @@ router
     router
       .post('/projects/:id/webhooks', [webhooksController, 'store'])
       .as('projects.webhooks.store')
+      .use(webhookWritesThrottle)
     router
       .patch('/projects/:id/webhooks/:webhookId', [webhooksController, 'update'])
       .as('projects.webhooks.update')
+      .use(webhookWritesThrottle)
     router
       .delete('/projects/:id/webhooks/:webhookId', [webhooksController, 'destroy'])
       .as('projects.webhooks.destroy')
     router
       .post('/projects/:id/webhooks/:webhookId/secret', [webhooksController, 'regenerateSecret'])
       .as('projects.webhooks.secret')
+      .use(webhookWritesThrottle)
     router
       .post('/projects/:id/webhooks/:webhookId/ping', [webhooksController, 'ping'])
       .as('projects.webhooks.ping')

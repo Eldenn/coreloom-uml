@@ -1,7 +1,11 @@
 import { test } from '@japa/runner'
 import { RESEARCH_DENIED_RANGES } from '#app/research/constants/research'
 import { WATCH_DENIED_RANGES } from '#app/watch/constants/watch'
-import { WEBHOOK_LIMITS, WebhookFailure } from '#app/webhooks/constants/webhooks'
+import {
+  WEBHOOK_DENIED_RANGES,
+  WEBHOOK_LIMITS,
+  WebhookFailure,
+} from '#app/webhooks/constants/webhooks'
 import {
   checkWebhookUrl,
   isDeniedWebhookAddress,
@@ -66,6 +70,53 @@ test.group('Webhooks - denied addresses', () => {
     assert.isTrue(isDeniedWebhookAddress('example.com'))
     assert.isTrue(isDeniedWebhookAddress(''))
     assert.isTrue(isDeniedWebhookAddress('fe80::1%eth0'))
+  })
+
+  test('denies the IPv6 ranges that embed or route to IPv4, and the reserved ones', ({
+    assert,
+  }) => {
+    const denied: [string, string][] = [
+      ['::ffff:0:7f00:1', 'SIIT, loopback'],
+      ['::ffff:0:5db8:d822', 'SIIT, public'],
+      ['64:ff9b:1::7f00:1', 'local NAT64'],
+      ['64:ff9b:1:ffff::1', 'local NAT64, end'],
+      ['2002:7f00:1::', '6to4, loopback'],
+      ['2002:5db8:d822::1', '6to4, public'],
+      ['2001::1', 'Teredo'],
+      ['2001:0:ffff:ffff::1', 'Teredo, end'],
+      ['100::1', 'discard-only'],
+      ['100::ffff:ffff:ffff:ffff', 'discard-only, end'],
+      ['2001:db8::1', 'documentation'],
+      ['2001:db8:ffff::1', 'documentation, end'],
+    ]
+    for (const [address, label] of denied) {
+      assert.isTrue(isDeniedWebhookAddress(address), `${address} (${label})`)
+    }
+    // Their public neighbours.
+    for (const address of ['2001:1::1', '2001:db9::1', '2003::1', '100:0:0:1::1', '64:ff9b:2::1']) {
+      assert.isFalse(isDeniedWebhookAddress(address), address)
+    }
+  })
+
+  test('denies the reserved IPv4 ranges added to the watch list', ({ assert }) => {
+    for (const range of ['192.0.0.0/24', '198.18.0.0/15']) {
+      for (const address of ipv4Bounds(range)) {
+        assert.isTrue(isDeniedWebhookAddress(address), `${address} (${range})`)
+        assert.isTrue(isDeniedWebhookAddress(`::ffff:${address}`), `::ffff:${address}`)
+      }
+    }
+    for (const address of ['192.0.1.0', '191.255.255.255', '198.17.255.255', '198.20.0.0']) {
+      assert.isFalse(isDeniedWebhookAddress(address), address)
+    }
+  })
+
+  test('the list holds every range of the watch list (a superset)', ({ assert }) => {
+    for (const range of WATCH_DENIED_RANGES.ipv4) {
+      assert.include(WEBHOOK_DENIED_RANGES.ipv4 as readonly string[], range)
+    }
+    for (const range of WATCH_DENIED_RANGES.ipv6) {
+      assert.include(WEBHOOK_DENIED_RANGES.ipv6 as readonly string[], range)
+    }
   })
 })
 
@@ -171,5 +222,41 @@ test.group('Webhooks - URL check', () => {
     assert.isFalse((await checkWebhookUrl('http://local.test/x', options)).ok)
     const allowed = { ...options, allowedAddresses: ['127.0.0.1'] }
     assert.isTrue((await checkWebhookUrl('http://local.test/x', allowed)).ok)
+  })
+
+  test('refuses the names of this machine without resolving them', async ({ assert }) => {
+    let resolved = 0
+    const resolve = async () => {
+      resolved++
+      return [{ address: '93.184.216.34', family: 4 }]
+    }
+    for (const url of [
+      'https://localhost/x',
+      'https://LOCALHOST./x',
+      'https://api.localhost/x',
+      'https://localhost.localdomain/x',
+      'https://ip6-localhost/x',
+      'https://ip6-loopback/x',
+    ]) {
+      const checked = await checkWebhookUrl(url, { requireHttps: true, resolve })
+      assert.isFalse(checked.ok, url)
+      if (!checked.ok) assert.equal(checked.failure, WebhookFailure.DeniedAddress)
+    }
+    assert.equal(resolved, 0)
+    assert.isTrue(
+      (await checkWebhookUrl('https://notlocalhost.example/x', { requireHttps: true, resolve })).ok,
+    )
+  })
+
+  test('gives up a resolution that takes longer than its limit', async ({ assert }) => {
+    const started = Date.now()
+    const checked = await checkWebhookUrl('https://slow.example/x', {
+      requireHttps: true,
+      resolve: () => new Promise(() => {}),
+      resolveTimeoutMs: 100,
+    })
+    assert.isFalse(checked.ok)
+    if (!checked.ok) assert.equal(checked.failure, WebhookFailure.Timeout)
+    assert.isBelow(Date.now() - started, 1000)
   })
 })

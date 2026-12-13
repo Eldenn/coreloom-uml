@@ -4,7 +4,10 @@ import { API_TOKEN_REQUESTS_PER_MINUTE } from '#app/api-tokens/constants/api-tok
 import { TERMINAL_COMMANDS_PER_MINUTE } from '#app/assistant/constants/repository'
 import { CLI_LOGIN_REQUESTS_PER_MINUTE } from '#app/cli-logins/constants/cli-login'
 import { LLM_REQUESTS_PER_MINUTE } from '#app/llm/constants/llm'
-import { WEBHOOK_TESTS_PER_MINUTE } from '#app/webhooks/constants/webhooks'
+import {
+  WEBHOOK_TESTS_PER_MINUTE,
+  WEBHOOK_WRITES_PER_MINUTE,
+} from '#app/webhooks/constants/webhooks'
 
 /**
  * Per-IP throttle on the auth endpoints (register/login/logout/me), guarding
@@ -75,4 +78,15 @@ export const webhookTestsThrottle = limiter.define('webhook_tests', ({ auth }) =
     .allowRequests(WEBHOOK_TESTS_PER_MINUTE)
     .every('1 minute')
     .usingKey(`webhook_tests_${auth.getUserOrFail().id}`)
+})
+
+/**
+ * Per-user throttle on the webhook writes (creation, change, secret regeneration, one budget for
+ * the three): a creation or a change resolves a host name the owner typed.
+ */
+export const webhookWritesThrottle = limiter.define('webhook_writes', ({ auth }) => {
+  return limiter
+    .allowRequests(WEBHOOK_WRITES_PER_MINUTE)
+    .every('1 minute')
+    .usingKey(`webhook_writes_${auth.getUserOrFail().id}`)
 })
