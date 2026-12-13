@@ -37,10 +37,12 @@ import Project from '#app/projects/models/project'
  * one item at a time (`applyAdoptionItem`): create an element a box proposes, link a box to the
  * model's element of its key, or rename an id in ONE view. No item is stored: the analysis is
  * computed again from the model and the views after each one, so an accepted item simply no
- * longer shows as open. Finally `linkArchitecture` links one architecture once it draws no id as
- * two things: its views are written back as a first save would (`extractFromView` with no base,
- * so a box the model already holds keeps the model's attributes), then indexed. A collision is
- * always the owner's to settle: nothing here picks a reading for them.
+ * longer shows as open. Finally `linkArchitecture` links one architecture once no collision of the
+ * plan (over every unlinked architecture of the project and the model) has a reading in its views:
+ * its views are written back as a first save would (`extractFromView` with no base, so a box the
+ * model already holds keeps the model's attributes), then indexed. A collision is always the
+ * owner's to settle, even between two unlinked architectures: nothing here picks a reading for
+ * them, and "the first linked wins" would be one.
  */
 
 /** The kinds of views the model links (decision 5). */
@@ -82,13 +84,16 @@ function architectureInput({
 }
 
 /** The project's unlinked architectures with their C4 and sequence views, by id. */
-async function unlinkedArchitectures(projectId: number): Promise<ArchitectureViews[]> {
-  const architectures = await Architecture.query()
+async function unlinkedArchitectures(
+  projectId: number,
+  trx?: TransactionClientContract,
+): Promise<ArchitectureViews[]> {
+  const architectures = await Architecture.query({ client: trx })
     .where('projectId', projectId)
     .whereNull('modelLinkedAt')
     .orderBy('id', 'asc')
   if (!architectures.length) return []
-  const diagrams = await Diagram.query()
+  const diagrams = await Diagram.query({ client: trx })
     .whereIn(
       'architectureId',
       architectures.map((architecture) => architecture.id),
@@ -101,23 +106,33 @@ async function unlinkedArchitectures(projectId: number): Promise<ArchitectureVie
   }))
 }
 
-/** The ids one architecture draws as different things, within itself or against the model. */
-const collisionsOf = (model: ArchitectureModel, input: AdoptionArchitectureInput) =>
-  adoptionPlan({ model, architectures: [input] }).collisions
+/**
+ * The collisions of the plan that block `architectureId`: those with a reading drawn in one of its
+ * views. The plan spans every unlinked architecture of the project and the model, so one id drawn
+ * two ways by two unlinked architectures blocks both: linking either first would make its reading
+ * the model's without the owner choosing it.
+ */
+const collisionsOf = (plan: AdoptionPlan, architectureId: number): AdoptionCollision[] =>
+  plan.collisions.filter((collision) =>
+    collision.variants.some((variant) =>
+      variant.views.some((view) => view.architectureId === String(architectureId)),
+    ),
+  )
 
 /** What adopting the project's unlinked architectures would do. Writes nothing. */
 export async function adoptionAnalysis(project: Project): Promise<AdoptionAnalysis> {
   const { model } = await loadProjectModel(project.id)
   const unlinked = await unlinkedArchitectures(project.id)
   const inputs = unlinked.map(architectureInput)
+  const plan = adoptionPlan({ model, architectures: inputs })
   return {
-    plan: adoptionPlan({ model, architectures: inputs }),
+    plan,
     architectures: unlinked.map(({ architecture }, index) => {
       const input = inputs[index] as AdoptionArchitectureInput
       return {
         architecture,
         viewCount: input.views.length,
-        collisions: collisionsOf(model, input).map((collision) => collision.key),
+        collisions: collisionsOf(plan, architecture.id).map((collision) => collision.key),
       }
     }),
   }
@@ -246,7 +261,12 @@ async function proposedElement(
   )
 }
 
-/** `create`: the element through `model-writes.ts`, under its parent when that is in the model. */
+/**
+ * `create`: the element through `model-writes.ts`, under its parent when that is in the model.
+ * The proposal is read before `createElement`'s transaction, not inside it: two items sent at the
+ * same moment can both read the key as free, and the second then answers 422 (`duplicate_key`,
+ * from the unique key) rather than writing twice.
+ */
 async function createItem(
   project: Project,
   key: string,
@@ -291,9 +311,24 @@ function relabelBox(view: UmlSpec, key: string, label: string): UmlSpec {
 }
 
 /**
+ * The decision parts of an unlinked view follow a rewrite of it. Such a view is read as stored
+ * (no reader hydrates it), so its parts are named without the model on both sides.
+ */
+function relabelUnlinkedParts(
+  diagramId: number,
+  before: UmlSpec,
+  after: UmlSpec,
+  trx: TransactionClientContract,
+): Promise<void> {
+  const models = { before: EMPTY_MODEL, after: EMPTY_MODEL }
+  return relabelViewParts(new Map([[diagramId, partLines(before, after, models)]]), trx)
+}
+
+/**
  * `link`: without a view, nothing to write (the analysis already links a box drawn the model's
  * way); with one, the box of that view takes the model element's label (the owner says they are
- * the same thing), `version + 1`. A box of another kind can't link: it is renamed instead.
+ * the same thing), `version + 1`, and the view's decision parts named after the old label follow.
+ * A box of another kind can't link: it is renamed instead.
  */
 async function linkItem(
   project: Project,
@@ -331,6 +366,7 @@ async function linkItem(
     if (drawn.label === element.label) return { ok: true, element, view: null }
     const stored = await storeRewrite(view, relabelBox(view.content, key, element.label), trx)
     if (!stored.ok) return stored
+    await relabelUnlinkedParts(view.diagram.id, view.content, stored.content, trx)
     return { ok: true, element, view: { id: view.diagram.id, version: view.diagram.version } }
   })
 }
@@ -365,17 +401,14 @@ async function renameItem(
             `${to} is not a valid model key (${MODEL_KEY_PATTERN}, not a reserved word).`,
           )
     }
+    // `renameKeyInView` gives the same object back when the view doesn't draw `key` (a contract
+    // fixed by `uml-model-rename.test.ts`, "leaves a view that does not use the key unchanged").
     if (after === view.content) return notDrawn(key, view.diagram.title)
     const before = view.content
     const stored = await storeRewrite(view, after, trx)
     if (!stored.ok) return stored
     await renameElementIds([view.diagram.id], key, to, trx)
-    // An unlinked view is read as stored: its parts are named without the model.
-    const models = { before: EMPTY_MODEL, after: EMPTY_MODEL }
-    await relabelViewParts(
-      new Map([[view.diagram.id, partLines(before, stored.content, models)]]),
-      trx,
-    )
+    await relabelUnlinkedParts(view.diagram.id, before, stored.content, trx)
     return { ok: true, element: null, view: { id: view.diagram.id, version: view.diagram.version } }
   })
 }
@@ -397,8 +430,19 @@ export function applyAdoptionItem(
 
 // ── Link ────────────────────────────────────────────────────────────────────────────────────────
 
+/** A view of the linked architecture that no longer reads: linked anyway, but not indexed. */
+export type UnreadableViewProblem = {
+  code: 'unreadable_view'
+  severity: 'warning'
+  message: string
+  diagramId: number
+}
+
+/** A warning of the link: the write back's, or a view it could not read. */
+export type ArchitectureLinkProblem = ModelProblem | UnreadableViewProblem
+
 export type ArchitectureLinkResult =
-  | { ok: true; problems: ModelProblem[] }
+  | { ok: true; problems: ArchitectureLinkProblem[] }
   | { ok: false; reason: 'not_found' }
   | { ok: false; reason: 'not_in_project' }
   | { ok: false; reason: 'collisions'; collisions: AdoptionCollision[] }
@@ -414,14 +458,39 @@ class LinkRefused extends Error {
   }
 }
 
+type LinkedView = { id: number; content: UmlSpec }
+
 /**
- * Links an owned architecture of a project to its model, refused (`collisions`) while it draws
- * an id as different things or as other than the model's element of that key. One transaction,
- * locked in the usual order (the project, the architecture, its views): each readable C4 and
- * sequence view is written back as a first save (no base: new boxes become elements, a box the
- * model holds keeps the model's attributes), `model_linked_at` is set and the views are indexed.
- * An architecture already linked answers its success with nothing written. Answers the write
- * back's warnings (ids that are not keys among them).
+ * Once linked, a view is read hydrated (`hydrateView`): a participant shows its element's label, a
+ * box the model's attributes. The decision parts named after what the view showed before follow
+ * what it shows now, though its content did not change.
+ */
+function relabelHydratedParts(
+  views: readonly LinkedView[],
+  model: ArchitectureModel,
+  trx: TransactionClientContract,
+): Promise<void> {
+  const models = { before: EMPTY_MODEL, after: model }
+  const relabels = new Map(
+    views.map((view) => [view.id, partLines(view.content, view.content, models)]),
+  )
+  return relabelViewParts(relabels, trx)
+}
+
+/**
+ * Links an owned architecture of a project to its model. One transaction, locked in the usual
+ * order (the project, the architecture, its views):
+ *
+ * - refused (`collisions`) while the plan over every unlinked architecture of the project and the
+ *   model, read again here, has a collision with a reading in one of its views (`collisionsOf`);
+ * - each readable C4 and sequence view is written back as a first save (no base: new boxes become
+ *   elements, a box the model holds keeps the model's attributes: the model is the authority for
+ *   the plan's `differences`); a view that no longer reads is linked unindexed and reported
+ *   (`unreadable_view`);
+ * - `model_linked_at` is set, the views are indexed, and the decision parts follow the views as
+ *   they now read hydrated (`relabelHydratedParts`).
+ *
+ * An architecture already linked answers its success with nothing written. Answers the warnings.
  */
 export async function linkArchitecture(owned: Architecture): Promise<ArchitectureLinkResult> {
   const projectId = owned.projectId
@@ -445,15 +514,29 @@ export async function linkArchitecture(owned: Architecture): Promise<Architectur
         .orderBy('id', 'asc')
         .forUpdate()
       const input = architectureInput({ architecture, diagrams })
+      // The other unlinked architectures, read under the project's lock that their saves take too.
+      const others = (await unlinkedArchitectures(project.id, trx))
+        .filter((other) => other.architecture.id !== architecture.id)
+        .map(architectureInput)
       const { model } = await loadProjectModel(project.id, trx)
-      const collisions = collisionsOf(model, input)
+      const plan = adoptionPlan({ model, architectures: [input, ...others] })
+      const collisions = collisionsOf(plan, architecture.id)
       if (collisions.length) return { ok: false, reason: 'collisions', collisions }
 
-      const problems: ModelProblem[] = []
-      const indexed: { id: number; content: UmlSpec }[] = []
+      const problems: ArchitectureLinkProblem[] = []
+      const linked: LinkedView[] = []
+      let modelAfter = model
       for (const view of input.views) {
         const content = view.content
-        if (!content) continue
+        if (!content) {
+          problems.push({
+            code: 'unreadable_view',
+            severity: 'warning',
+            message: `The view "${view.title}" no longer reads: it is linked but draws nothing of the model until it is saved again.`,
+            diagramId: Number(view.diagramId),
+          })
+          continue
+        }
         const written = await writeViewChanges(
           project,
           async (current) => extractFromView(content, null, current),
@@ -461,11 +544,13 @@ export async function linkArchitecture(owned: Architecture): Promise<Architectur
         )
         if (!written.ok) throw new LinkRefused(written)
         problems.push(...written.value.problems)
-        indexed.push({ id: Number(view.diagramId), content })
+        modelAfter = written.value.model
+        linked.push({ id: Number(view.diagramId), content })
       }
       architecture.modelLinkedAt = DateTime.now()
       await architecture.save()
-      await indexViews(project.id, indexed, trx)
+      await indexViews(project.id, linked, trx)
+      await relabelHydratedParts(linked, modelAfter, trx)
       return { ok: true, problems }
     })
   } catch (error) {

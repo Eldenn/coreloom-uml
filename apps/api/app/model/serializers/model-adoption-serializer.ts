@@ -30,6 +30,10 @@ export function serializeAdoption({ plan, architectures }: AdoptionAnalysis): Ad
     elements: plan.elements.map(viewed),
     relations: plan.relations.map(viewed),
     collisions: plan.collisions.map(serializeAdoptionCollision),
+    differences: plan.differences.map((difference) => ({
+      ...difference,
+      values: difference.values.map(viewed),
+    })),
     invalidIds: plan.invalidIds.map(viewed),
     participants: plan.participants.map(viewed),
     unreadableViews: plan.unreadableViews.map(viewRef),

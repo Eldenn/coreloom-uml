@@ -156,11 +156,12 @@ test.group('Model adoption', (group) => {
       body.elements.map((e: { key: string; inModel: boolean }) => [e.key, e.inModel]),
       [['web', false]],
     )
-    // Each architecture alone draws `api` one way: neither is blocked until the other links.
+    // Two unlinked architectures drawing `api` two ways: both are blocked until the owner chooses.
     assert.deepEqual(body.architectures, [
-      { id: a.id, title: 'Shop', viewCount: 1, collisions: [] },
-      { id: b.id, title: 'Shop', viewCount: 1, collisions: [] },
+      { id: a.id, title: 'Shop', viewCount: 1, collisions: ['api'] },
+      { id: b.id, title: 'Shop', viewCount: 1, collisions: ['api'] },
     ])
+    assert.deepEqual(body.differences, [])
     assert.deepEqual(await rowsOf(project.id), before)
   })
 
@@ -178,41 +179,27 @@ test.group('Model adoption', (group) => {
       codeKey: 'apps/payments/',
       status: 'confirmed',
     })
+    const before = await rowsOf(project.id)
 
-    const linkedA = await link(a.id)
-    linkedA.assertStatus(200)
-    assert.deepEqual(linkedA.body(), { architectureId: a.id, modelLinked: true, problems: [] })
-    assert.deepEqual(
-      (await elementsOf(project.id)).map((e) => [e.key, e.label]),
-      [
-        ['api', 'API'],
-        ['web', 'Web'],
-      ],
-    )
-    assert.lengthOf(await db.from('model_relations').where('project_id', project.id), 1)
-    assert.isNotNull((await Architecture.findOrFail(a.id)).modelLinkedAt)
-
-    // Now B's `api` collides with the model's element: its link is refused.
-    const after = (await analysis()).body()
-    assert.deepEqual(after.architectures, [
-      { id: b.id, title: 'Shop', viewCount: 1, collisions: ['api'] },
-    ])
-    const refused = await link(b.id)
-    refused.assertStatus(409)
-    assert.equal(refused.body().error.code, 'collisions')
-    assert.deepEqual(
-      refused
-        .body()
-        .error.collisions[0].variants.map((v: { label: string; inModel: boolean }) => [
-          v.label,
-          v.inModel,
-        ]),
-      [
-        ['API', true],
-        ['Payments API', false],
-      ],
-    )
-    assert.isNull((await Architecture.findOrFail(b.id)).modelLinkedAt)
+    // A links while B draws `api` another way: refused, nothing written.
+    for (const architectureId of [a.id, b.id]) {
+      const refused = await link(architectureId)
+      refused.assertStatus(409)
+      assert.equal(refused.body().error.code, 'collisions')
+      assert.deepEqual(
+        refused
+          .body()
+          .error.collisions[0].variants.map((v: { label: string; inModel: boolean }) => [
+            v.label,
+            v.inModel,
+          ]),
+        [
+          ['API', false],
+          ['Payments API', false],
+        ],
+      )
+    }
+    assert.deepEqual(await rowsOf(project.id), before)
 
     const renamed = await item({
       action: 'rename',
@@ -222,7 +209,10 @@ test.group('Model adoption', (group) => {
     })
     renamed.assertStatus(200)
     assert.deepEqual(renamed.body().view, { id: viewB.id, version: viewB.version + 1 })
-    assert.deepEqual(renamed.body().adoption.architectures[0].collisions, [])
+    assert.deepEqual(
+      renamed.body().adoption.architectures.map((x: { collisions: string[] }) => x.collisions),
+      [[], []],
+    )
     const stored = await storedView(viewB.id)
     assert.deepEqual(
       (stored.content as { elements: { id: string }[] }).elements.map((e) => e.id),
@@ -233,6 +223,11 @@ test.group('Model adoption', (group) => {
       ['payments'],
     )
 
+    const linkedA = await link(a.id)
+    linkedA.assertStatus(200)
+    assert.deepEqual(linkedA.body(), { architectureId: a.id, modelLinked: true, problems: [] })
+    assert.lengthOf(await db.from('model_relations').where('project_id', project.id), 1)
+    assert.isNotNull((await Architecture.findOrFail(a.id)).modelLinkedAt)
     const linkedB = await link(b.id)
     linkedB.assertStatus(200)
     assert.deepEqual(
@@ -247,6 +242,27 @@ test.group('Model adoption', (group) => {
     const empty = (await analysis()).body()
     assert.deepEqual(empty.architectures, [])
     assert.deepEqual(empty.collisions, [])
+  })
+
+  test('an architecture linked first still blocks another that draws its id another way', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await owner(client, 'adopt-model-collision@example.com')
+    const { analysis, link } = routes(client, user, project)
+    const linkedArchitecture = await architecture(client, user, project.id)
+    await addView(client, user, linkedArchitecture.id, c4([{ id: 'api', label: 'API' }]))
+    const older = await unlinked(client, user, project)
+    await addView(client, user, older.id, c4([{ id: 'api', label: 'Payments API' }]))
+
+    assert.deepEqual((await analysis()).body().architectures[0].collisions, ['api'])
+    const refused = await link(older.id)
+    refused.assertStatus(409)
+    assert.deepEqual(
+      refused.body().error.collisions[0].variants.map((v: { inModel: boolean }) => v.inModel),
+      [true, false],
+    )
+    assert.isNull((await Architecture.findOrFail(older.id)).modelLinkedAt)
   })
 
   test('creates an element from the view the owner picks, then links the other reading', async ({
@@ -507,6 +523,108 @@ test.group('Model adoption', (group) => {
       (untouched.content as { elements: { id: string }[] }).elements.map((e) => e.id),
       ['api'],
     )
+  })
+
+  test('a link in a view relabels the decision parts named after the old label', async ({
+    client,
+    assert,
+  }) => {
+    const { project, viewA, viewB, item } = await framing(client, 'adopt-link-parts@example.com')
+    const decision = await createDecision(project, {
+      title: 'One API',
+      options: [{ name: 'Merge' }],
+      parts: [
+        { diagramId: viewA.id, type: 'element', label: 'API' },
+        { diagramId: viewA.id, type: 'relation', label: 'Web → API: Calls' },
+      ],
+    })
+    if (decision === 'full' || 'refused' in decision) throw new Error('decision not created')
+    ;(await item({ action: 'create', key: 'api', diagramId: viewB.id })).assertStatus(200)
+
+    const aligned = await item({ action: 'link', key: 'api', diagramId: viewA.id })
+
+    aligned.assertStatus(200)
+    assert.sameMembers(
+      (await DecisionPart.query().where('diagramId', viewA.id)).map((part) => part.label),
+      ['Payments API', 'Web → Payments API: Calls'],
+    )
+  })
+
+  test('linking relabels the parts of a participant that now shows its element label', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await owner(client, 'adopt-hydrated-parts@example.com')
+    const { analysis, link } = routes(client, user, project)
+    const linkedArchitecture = await architecture(client, user, project.id)
+    await addView(client, user, linkedArchitecture.id, c4([{ id: 'api', label: 'API' }]))
+    const older = await unlinked(client, user, project)
+    const sequence = (
+      await addView(client, user, older.id, {
+        ...SEQUENCE,
+        participants: [
+          { id: 'client', label: 'Client' },
+          { id: 'api', label: 'Backend' },
+        ],
+      } as never)
+    ).diagram
+    const decision = await createDecision(project, {
+      title: 'Cache reads',
+      options: [{ name: 'Cache' }],
+      parts: [{ diagramId: sequence.id, type: 'step', label: 'Client -> Backend: GET' }],
+    })
+    if (decision === 'full' || 'refused' in decision) throw new Error('decision not created')
+
+    const difference = (await analysis()).body().differences
+    assert.deepEqual(
+      difference.map((d: { key: string; field: string; values: { value: string }[] }) => [
+        d.key,
+        d.field,
+        d.values.map((v) => v.value),
+      ]),
+      [['api', 'participantLabel', ['API', 'Backend']]],
+    )
+
+    ;(await link(older.id)).assertStatus(200)
+
+    assert.deepEqual(
+      (await DecisionPart.query().where('diagramId', sequence.id)).map((part) => part.label),
+      ['Client -> API: GET'],
+    )
+    // The view's content itself is unchanged: only its hydrated reading shows the model's label.
+    assert.equal((await storedView(sequence.id)).version, sequence.version)
+  })
+
+  test('links an architecture with an unreadable view, reported and left unindexed', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await owner(client, 'adopt-unreadable@example.com')
+    const { analysis, link } = routes(client, user, project)
+    const arch = await unlinked(client, user, project)
+    const good = (await addView(client, user, arch.id, c4([{ id: 'api', label: 'API' }]))).diagram
+    const broken = (await addView(client, user, arch.id, c4([{ id: 'db', label: 'DB' }]))).diagram
+    await db
+      .from('diagrams')
+      .where('id', broken.id)
+      .update({ content: JSON.stringify({ kind: 'c4', elements: 'not a list' }) })
+
+    assert.deepEqual(
+      (await analysis()).body().unreadableViews.map((v: { diagramId: number }) => v.diagramId),
+      [broken.id],
+    )
+    const linked = await link(arch.id)
+
+    linked.assertStatus(200)
+    assert.deepEqual(
+      linked
+        .body()
+        .problems.map((p: { code: string; diagramId?: number }) => [p.code, p.diagramId]),
+      [['unreadable_view', broken.id]],
+    )
+    assert.isNotNull((await Architecture.findOrFail(arch.id)).modelLinkedAt)
+    assert.deepEqual(await indexedKeys(good.id), ['api'])
+    assert.deepEqual(await indexedKeys(broken.id), [])
   })
 
   test('answers 404 with the flag off and to another account', async ({ client, assert }) => {
