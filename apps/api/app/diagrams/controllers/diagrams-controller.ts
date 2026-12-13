@@ -32,6 +32,7 @@ import {
   syncView,
   type ViewSyncResult,
 } from '#app/model/services/linked-views'
+import { indexViews } from '#app/model/services/view-index'
 
 /** The diagrams (views) of an architecture the signed-in user owns. */
 export default class DiagramsController {
@@ -71,6 +72,7 @@ export default class DiagramsController {
         format: checked?.format ?? DiagramFormat.Mermaid,
         version: 1,
       })
+      await indexViews(project?.id ?? null, [diagram], trx)
       await touchArchitecture(architecture)
 
       const output: DiagramCreatedOutput = {
@@ -134,6 +136,7 @@ export default class DiagramsController {
       if (title !== undefined) diagram.title = title
       if (format !== undefined) diagram.format = format
       await diagram.save()
+      if (content !== undefined) await indexViews(project?.id ?? null, [diagram], trx)
       await touchArchitecture(architecture)
 
       const output: DiagramSavedOutput = {

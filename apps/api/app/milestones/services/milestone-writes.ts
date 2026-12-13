@@ -6,6 +6,8 @@ import { checkDiagramValue } from '#app/diagrams/services/diagram-content'
 import { touchArchitecture } from '#app/diagrams/services/owned-diagram'
 import { MILESTONES_PER_ARCHITECTURE_MAX } from '#app/milestones/constants/milestone'
 import Milestone from '#app/milestones/models/milestone'
+import { lockViewSave } from '#app/model/services/linked-views'
+import { indexViews } from '#app/model/services/view-index'
 
 export const MILESTONE_NOT_FOUND = { error: { message: 'Milestone not found' } } as const
 export const MILESTONES_FULL = {
@@ -74,7 +76,9 @@ export async function restoreMilestone(
   }
 
   return db.transaction(async (trx) => {
-    const architecture = await lockArchitecture(owned.id, trx)
+    // The project first for a linked architecture (the order of every write under the model), so
+    // the views are indexed against a model no one changes meanwhile; nothing is written to it.
+    const { architecture, project } = await lockViewSave(owned, undefined, trx)
     const current = await architecture.related('diagrams').query().forUpdate()
     const byId = new Map(current.map((diagram) => [diagram.id, diagram]))
 
@@ -93,6 +97,7 @@ export async function restoreMilestone(
 
     await touchArchitecture(architecture)
     await architecture.load('diagrams', (diagrams) => diagrams.orderBy('position', 'asc'))
+    await indexViews(project?.id ?? null, architecture.diagrams, trx)
     return architecture
   })
 }
