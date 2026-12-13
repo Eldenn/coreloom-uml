@@ -253,6 +253,46 @@ async function elementIdsOf(decisionId: number, trx: TransactionClientContract) 
   return rows.map((row) => row.element_id)
 }
 
+/** A stored part to store as the element it names (`elementsNamedByParts`). */
+export type PartConversion = { partId: number; decisionId: number; elementId: number }
+
+/**
+ * Stores parts of decisions as the elements they name, and deletes those parts, in the caller's
+ * transaction (an architecture being linked, `node ace model:convert-parts`). A decision already
+ * naming `DECISION_LIMITS.elements` elements keeps the parts it cannot take as parts. Answers how
+ * many parts were converted.
+ */
+export async function convertParts(
+  conversions: readonly PartConversion[],
+  trx: TransactionClientContract,
+): Promise<number> {
+  const byDecision = new Map<number, PartConversion[]>()
+  for (const conversion of conversions)
+    byDecision.set(conversion.decisionId, [
+      ...(byDecision.get(conversion.decisionId) ?? []),
+      conversion,
+    ])
+  const converted: number[] = []
+  for (const [decisionId, list] of byDecision) {
+    const elements = new Set(await elementIdsOf(decisionId, trx))
+    const added: number[] = []
+    for (const { partId, elementId } of list) {
+      if (!elements.has(elementId)) {
+        if (elements.size >= DECISION_LIMITS.elements) continue
+        elements.add(elementId)
+        added.push(elementId)
+      }
+      converted.push(partId)
+    }
+    if (added.length)
+      await trx
+        .table('decision_elements')
+        .multiInsert(added.map((elementId) => ({ decision_id: decisionId, element_id: elementId })))
+  }
+  if (converted.length) await DecisionPart.query({ client: trx }).whereIn('id', converted).delete()
+  return converted.length
+}
+
 /**
  * Adds a decision to an owned project: `full` at the project's limit, a refusal when it does not
  * hold together (422), else the decision with its links.
