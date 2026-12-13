@@ -18,6 +18,7 @@ import {
 import { DateTime } from 'luxon'
 import Architecture from '#app/architectures/models/architecture'
 import { relabelViewParts } from '#app/decisions/services/decision-writes'
+import { convertArchitectureParts } from '#app/decisions/services/part-conversion'
 import Diagram from '#app/diagrams/models/diagram'
 import { checkDiagramValue } from '#app/diagrams/services/diagram-content'
 import { touchArchitecture } from '#app/diagrams/services/owned-diagram'
@@ -551,6 +552,8 @@ export async function linkArchitecture(owned: Architecture): Promise<Architectur
       await architecture.save()
       await indexViews(project.id, linked, trx)
       await relabelHydratedParts(linked, modelAfter, trx)
+      // A part that now names exactly one linked element becomes that element (PR 6).
+      await convertArchitectureParts(architecture, trx)
       return { ok: true, problems }
     })
   } catch (error) {

@@ -118,6 +118,31 @@ test.group('Decisions - parts converted when an architecture is linked', (group)
     assert.equal(again, 0)
   })
 
+  test('linking the architecture through its route converts its parts', async ({
+    client,
+    assert,
+  }) => {
+    const { user, drawn, view, otherView, ids, decision } = await setup(
+      client,
+      'convert-link@example.com',
+    )
+
+    const linked = await client
+      .post(`/architectures/${drawn.id}/model-link`)
+      .headers(json)
+      .loginAs(user)
+
+    linked.assertStatus(200)
+    assert.deepEqual(await stored(decision.id), {
+      elementIds: [ids.api],
+      parts: [
+        { diagramId: view.id, type: 'relation', label: 'API → Database: Reads' },
+        { diagramId: view.id, type: 'element', label: 'Worker' },
+        { diagramId: otherView.id, type: 'element', label: 'API' },
+      ],
+    })
+  })
+
   test('model:convert-parts converts the parts of the linked architectures only', async ({
     client,
     assert,
