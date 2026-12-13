@@ -1,0 +1,86 @@
+import type { HttpMethod } from '@coreloom-uml/codemap'
+
+/**
+ * What the readers find in one file, before files are linked to each other: references to other
+ * files are still import specifiers (`ImportRef`), resolved by `link.ts` once every file is read.
+ * Every fact carries where it is written (`start`/`end`: offsets in the file's text) so its node
+ * gets a line and a content hash.
+ */
+
+export type Span = { line: number; start: number; end: number }
+
+/** A symbol another file exports: `imported` is `default` or the exported name. */
+export type ImportRef = { specifier: string; imported: string }
+
+/** A class or symbol of the same file, by name. */
+export type LocalRef = { local: string }
+
+export type SymbolRef = ImportRef | LocalRef
+
+export type RouteFact = Span & {
+  method: HttpMethod
+  path: string
+  /** The controller and its method; absent for an inline closure. */
+  handler?: { controller: SymbolRef; method: string }
+  /** Names of the router's named middleware the route goes through (`middleware.auth()`). */
+  middleware: string[]
+}
+
+export type NamedMiddlewareFact = { name: string; target: ImportRef }
+
+export type ColumnFact = Span & { name: string; type?: string; nullable?: boolean }
+
+export type TableOperation =
+  | (Span & { kind: 'create'; table: string; columns: ColumnFact[] })
+  | (Span & {
+      kind: 'alter'
+      table: string
+      columns: ColumnFact[]
+      dropped: string[]
+      renamed: [string, string][]
+      nullable: [string, boolean][]
+    })
+  | { kind: 'drop'; table: string }
+  | { kind: 'rename'; from: string; to: string }
+
+export type RelationKind = 'hasOne' | 'hasMany' | 'belongsTo' | 'manyToMany' | 'hasManyThrough'
+
+export type ModelFact = {
+  className: string
+  /** `static table = '...'`, else undefined (Lucid's default name is computed when linking). */
+  table: string | undefined
+  relations: { kind: RelationKind; target: SymbolRef }[]
+}
+
+export type Usage =
+  | { kind: 'dispatch'; target: SymbolRef }
+  | { kind: 'validate'; target: SymbolRef }
+  | { kind: 'call'; external: string }
+
+export type UsageFact = Usage & {
+  /** The declaration of the file it is in (`Class.method`), undefined at the top level. */
+  from: string | undefined
+}
+
+/** Everything one file holds for the readers. */
+export type FileFacts = {
+  routes: RouteFact[]
+  namedMiddleware: NamedMiddlewareFact[]
+  /** Set for a migration: what its `up()` does, in order. */
+  migration: TableOperation[] | undefined
+  models: ModelFact[]
+  /** Names of the file's top-level validators (`vine.create`, `vine.compile`). */
+  validators: string[]
+  usages: UsageFact[]
+}
+
+export function emptyFacts(): FileFacts {
+  return {
+    routes: [],
+    namedMiddleware: [],
+    migration: undefined,
+    models: [],
+    validators: [],
+    usages: [],
+  }
+}

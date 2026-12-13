@@ -1,0 +1,29 @@
+{
+  "name": "@coreloom-uml/code-extract",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./bundle": "./dist/code-extract.mjs"
+  },
+  "scripts": {
+    "build": "tsup",
+    "lint": "biome check .",
+    "check-types": "tsc --noEmit",
+    "test": "tsup && vitest run"
+  },
+  "dependencies": {
+    "@babel/parser": "7.29.8",
+    "@coreloom-uml/codemap": "workspace:*"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.4.16",
+    "@coreloom-uml/config": "workspace:*",
+    "@types/node": "25.9.3",
+    "tsup": "9.0.0",
+    "typescript": "6.0.3",
+    "vitest": "4.1.9"
+  }
+}
