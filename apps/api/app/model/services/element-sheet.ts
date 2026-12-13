@@ -73,9 +73,6 @@ export async function elementSheet(
   const byId = new Map(elements.map((candidate) => [candidate.id, candidate]))
   const parent = element.parentId === null ? undefined : byId.get(element.parentId)
   return {
-    modelRevision: elements.length
-      ? Math.max(...elements.map((candidate) => candidate.revision))
-      : null,
     element: serializeModelElement(element),
     parent: parent ? serializeModelElementRef(parent) : null,
     children: elements

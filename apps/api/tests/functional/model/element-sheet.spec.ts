@@ -86,7 +86,6 @@ test.group('Model element sheet', (group) => {
     response.assertStatus(200)
     const body = response.body()
     assert.equal(body.element.key, 'api')
-    assert.isNumber(body.modelRevision)
     assert.deepEqual(body.parent, { id: ids.shop, key: 'shop', label: 'Shop', kind: 'system' })
     assert.deepEqual(body.children, [])
     assert.deepEqual(
@@ -115,6 +114,7 @@ test.group('Model element sheet', (group) => {
     ])
     assert.equal(body.appearanceCount, 2)
     assert.notProperty(body, 'decisions')
+    assert.notProperty(body, 'modelRevision')
 
     const shop = (await sheet(ids.shop)).body()
     assert.deepEqual(

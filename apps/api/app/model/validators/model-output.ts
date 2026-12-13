@@ -99,7 +99,6 @@ export type ModelViewRefOutput = {
  * `appearanceCount`.
  */
 export type ModelElementSheetOutput = {
-  modelRevision: number | null
   element: ModelElementOutput
   parent: ModelElementRefOutput | null
   children: ModelElementRefOutput[]
@@ -114,9 +113,10 @@ export type ModelImpactViewOutput = ModelViewRefOutput & { version: number }
 
 /**
  * Shape returned by `GET /projects/:id/model/elements/:elementId/impact`. `deletion`: the views
- * the element is removed from (`removable: false` when a step of that sequence still names it:
- * the deletion would answer 409 naming it), its relations, the children that lose their parent
- * and its code links, all deleted with it. `keyChange`: the views a new key is written into.
+ * the element is removed from (`removable: false` when the deletion would be refused there: 409
+ * when a step of that sequence still names it, 422 when the rewritten view would fail the schema),
+ * its relations, the children that lose their parent and its code links, all deleted with it.
+ * `keyChange`: the views a new key is written into.
  */
 export type ModelElementImpactOutput = {
   element: ModelElementRefOutput
