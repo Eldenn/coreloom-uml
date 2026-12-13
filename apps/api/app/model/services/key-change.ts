@@ -1,6 +1,8 @@
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import {
+  type ArchitectureModel,
+  hydrateView,
   isModelKey,
   MODEL_KEY_PATTERN,
   type ModelProblem,
@@ -18,8 +20,8 @@ import Diagram from '#app/diagrams/models/diagram'
 import { checkDiagramValue } from '#app/diagrams/services/diagram-content'
 import { touchArchitecture } from '#app/diagrams/services/owned-diagram'
 import type ModelElement from '#app/model/models/model-element'
-import { projectElements } from '#app/model/services/model-rows'
-import { renameElementKey } from '#app/model/services/model-writes'
+import { projectElements, projectRelations } from '#app/model/services/model-rows'
+import { modelFromRows, renameElementKey } from '#app/model/services/model-writes'
 import Project from '#app/projects/models/project'
 
 /*
@@ -72,12 +74,19 @@ const keyProblem = (code: 'invalid_key' | 'duplicate_key', key: string): ModelPr
 
 /**
  * The new line of each part of a view whose line the rewrite changed, by `partKey`. Parts are
- * paired in drawing order; when the rewrite merges two names (the lists differ in length), no
- * part is renamed and the design review reports the ones left behind.
+ * named as every reader names them, from the view hydrated (`before` with the model before,
+ * `after` with the model after): a linked participant shows its element's label, so only parts of
+ * boxes the model does not name can change. They are paired in drawing order; when the rewrite
+ * merges two names (the lists differ in length), no part is renamed and the design review reports
+ * the ones left behind.
  */
-function partLines(before: UmlSpec, after: UmlSpec): Map<string, string> {
-  const old = umlParts(before)
-  const next = umlParts(after)
+function partLines(
+  before: UmlSpec,
+  after: UmlSpec,
+  models: { before: ArchitectureModel; after: ArchitectureModel },
+): Map<string, string> {
+  const old = umlParts(hydrateView(before, models.before))
+  const next = umlParts(hydrateView(after, models.after))
   const lines = new Map<string, string>()
   if (old.length !== next.length) return lines
   old.forEach((part, index) => {
@@ -86,6 +95,23 @@ function partLines(before: UmlSpec, after: UmlSpec): Map<string, string> {
       lines.set(partKey(part.type, part.label), renamed.label)
   })
   return lines
+}
+
+/** `model` with the element `oldKey` named `newKey`, in its parents and relation ends too. */
+function renamedModel(model: ArchitectureModel, oldKey: string, newKey: string): ArchitectureModel {
+  const name = (key: string) => (key === oldKey ? newKey : key)
+  return {
+    elements: model.elements.map((element) => ({
+      ...element,
+      key: name(element.key),
+      ...(element.parentKey !== undefined ? { parentKey: name(element.parentKey) } : {}),
+    })),
+    relations: model.relations.map((relation) => ({
+      ...relation,
+      fromKey: name(relation.fromKey),
+      toKey: name(relation.toKey),
+    })),
+  }
 }
 
 type Rewrite = { diagram: Diagram; before: UmlSpec; after: UmlSpec }
@@ -134,7 +160,11 @@ async function rewrites(
   return { architectures, rewrites: out }
 }
 
-/** The code links and review findings of the rewritten views follow the element's new id. */
+/**
+ * The code links and review findings of the rewritten views follow the element's new id. Known
+ * gap: `replaceDiagramLinks` (code maps) does not lock the view, so links it writes at the same
+ * moment as a key change can stay under the old id; the owner re-links them.
+ */
 async function renameElementIds(
   diagramIds: number[],
   oldKey: string,
@@ -183,13 +213,15 @@ export async function changeElementKey(
       const found = await rewrites(project.id, oldKey, key, trx)
       if ('ok' in found) return found
 
+      const modelBefore = modelFromRows(elements, await projectRelations(project.id, trx))
+      const models = { before: modelBefore, after: renamedModel(modelBefore, oldKey, key) }
       const relabels = new Map<number, Map<string, string>>()
       for (const { diagram, before, after } of found.rewrites) {
         diagram.useTransaction(trx)
         diagram.content = after
         diagram.version += 1
         await diagram.save()
-        relabels.set(diagram.id, partLines(before, after))
+        relabels.set(diagram.id, partLines(before, after, models))
       }
       const diagramIds = found.rewrites.map(({ diagram }) => diagram.id)
       if (diagramIds.length) {

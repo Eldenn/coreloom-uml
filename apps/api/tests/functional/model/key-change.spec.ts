@@ -8,6 +8,7 @@ import CodeReview from '#app/code-reviews/models/code-review'
 import CodeReviewFinding from '#app/code-reviews/models/code-review-finding'
 import DecisionPart from '#app/decisions/models/decision-part'
 import { createDecision } from '#app/decisions/services/decision-writes'
+import { DesignFindingKind, projectDesignFindings } from '#app/decisions/services/design-review'
 import ModelElement from '#app/model/models/model-element'
 import type Project from '#app/projects/models/project'
 import type User from '#app/users/models/user'
@@ -98,8 +99,8 @@ async function setup(client: Client, email: string) {
     options: [{ name: 'Gateway' }],
     parts: [
       { diagramId: viewA.id, type: 'element', label: 'API' },
-      { diagramId: viewB.id, type: 'element', label: 'api' },
-      { diagramId: viewB.id, type: 'step', label: 'Client -> api: GET' },
+      { diagramId: viewB.id, type: 'element', label: 'API' },
+      { diagramId: viewB.id, type: 'step', label: 'Client -> API: GET' },
     ],
   })
   if (decision === 'full' || 'refused' in decision) throw new Error('decision not created')
@@ -174,13 +175,18 @@ test.group('Model key change', (group) => {
     )
     const [found] = await CodeReviewFinding.query().where('diagramId', viewA.id)
     assert.equal(found.elementId, 'gateway')
-    // Parts named after the id follow it; the C4 box keeps its label.
+    // Parts are named as readers see the views: the participant shows its element's label, which
+    // the key change keeps, so no part changes and none goes stale.
     assert.sameDeepMembers(await partsOf(decision.id), [
       [viewA.id, 'element', 'API'],
-      [viewB.id, 'element', 'gateway'],
-      [viewB.id, 'step', 'Client -> gateway: GET'],
+      [viewB.id, 'element', 'API'],
+      [viewB.id, 'step', 'Client -> API: GET'],
     ])
     assert.equal((await elementOf(project.id, 'gateway')).label, 'API')
+    const stale = (await projectDesignFindings(project.id)).filter(
+      (finding) => finding.kind === DesignFindingKind.StalePart,
+    )
+    assert.deepEqual(stale, [])
   })
 
   test('a view already using the new key refuses the whole change', async ({ client, assert }) => {
