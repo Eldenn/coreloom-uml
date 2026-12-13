@@ -218,7 +218,7 @@ describe('importGraphify, excluded paths', () => {
   ]
 
   it('leaves out tests, generated and vendored code, their edges and what only they import', () => {
-    const { map, skipped } = imported(graph(nodes, links))
+    const { map, skipped, excluded } = imported(graph(nodes, links))
     expect(map.nodes.map((node) => node.key)).toEqual([
       'module:luxon',
       'module:zod',
@@ -230,7 +230,9 @@ describe('importGraphify, excluded paths', () => {
       { from: 'src/a.ts', to: 'module:zod', kind: 'imports', confidence: 'extracted' },
       { from: 'src/a.ts', to: 'src/a.ts#run', kind: 'contains', confidence: 'extracted' },
     ])
-    expect(skipped).toEqual({ nodes: 5, edges: 7 })
+    // The test, its function, the generated and the vendored file; then vitest, only the test used.
+    expect(excluded).toBe(4)
+    expect(skipped).toEqual({ nodes: 1, edges: 7 })
   })
 
   it('keeps what include names and leaves out the extra patterns', () => {
@@ -249,6 +251,39 @@ describe('importGraphify, excluded paths', () => {
 
     const noUi = imported(graph(nodes, links), { exclude: [...DEFAULT_EXCLUDE, 'src/ui/'] }).map
     expect(noUi.nodes.map((node) => node.key)).not.toContain('src/ui/button.tsx')
+  })
+
+  it('keeps code whose folders are named like build output inside a package, and refuses bad patterns', () => {
+    const paths = [
+      'packages/build/src/index.ts',
+      'apps/api/app/coverage/models/policy.ts',
+      'apps/api/app/specs/models/spec.ts',
+      'apps/api/app/fixtures/x.ts',
+      'src/vendor/payments.ts',
+      'src/generated/ok.ts',
+      'apps/api/build/bin/server.js',
+    ]
+    const real = graph(
+      paths.map((path, index) => ({
+        id: `n${index}`,
+        label: path.slice(path.lastIndexOf('/') + 1),
+        source_file: path,
+        source_location: 'L1',
+      })),
+      [],
+    )
+    const { map, excluded } = imported(real)
+    expect(map.nodes.map((node) => node.key)).toEqual(paths.slice(0, -1).sort())
+    expect(excluded).toBe(1)
+
+    for (const pattern of ['', '/', 'a/**/b/', '**/a/b/', '//x']) {
+      const result = importGraphify(real, { exclude: [pattern] })
+      expect(result.ok, pattern).toBe(false)
+    }
+    expect(importGraphify(real, { include: ['src/**'] })).toMatchObject({
+      ok: false,
+      problems: ['Path pattern "src/**": ** is only read at the start, as **/'],
+    })
   })
 
   it('changes nothing in the fixtures, which hold no test', () => {

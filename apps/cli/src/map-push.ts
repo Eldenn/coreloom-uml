@@ -149,11 +149,12 @@ export async function pushCodeMap(options: MapPushOptions): Promise<StoredCodeMa
     )
   }
 
-  const { map, skipped } = imported
+  const { map, skipped, excluded } = imported
   const entries = map.nodes.filter((node) => node.entry).length
   io.log(
     `Code map: ${plural(map.header.nodeCount, 'node')}, ${plural(map.header.edgeCount, 'link')}, ` +
-      `${plural(entries, 'entry point')} (${plural(skipped.nodes, 'node')} and ` +
+      `${plural(entries, 'entry point')} (${plural(excluded, 'node')} of tests, generated or ` +
+      `vendored code, and ${plural(skipped.nodes, 'other node')} and ` +
       `${plural(skipped.edges, 'link')} of the graph left out).`,
   )
   const labelParts = [

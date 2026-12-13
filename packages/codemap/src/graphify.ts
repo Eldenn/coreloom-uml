@@ -14,7 +14,7 @@ import {
   isRepoPath,
 } from './code-map.ts'
 import { detectEntryPoints } from './entry-points.ts'
-import { isExcludedPath, type PathFilter } from './excluded-paths.ts'
+import { isExcludedPath, type PathFilter, pathPatternProblem } from './excluded-paths.ts'
 import { aliasResolver, type ImportAliases } from './import-aliases.ts'
 
 /**
@@ -29,8 +29,9 @@ export const GRAPHIFY_SCHEMA_VERSION = 1
 export const GRAPHIFY_TESTED_VERSION = '0.9.108'
 
 /**
- * Folders left out of a map: build output and dependencies. The CLI writes them to
- * `.graphifyignore` too, so that graphify does not read them at all.
+ * Folders graphify is told not to read at all: the CLI and the GitHub import write them to
+ * `.graphifyignore` (gitignore rules: at any depth). The importer itself leaves out what
+ * `DEFAULT_EXCLUDE` says instead, which keeps a `build/` or `vendor/` inside a package's source.
  */
 export const DEFAULT_IGNORED_FOLDERS = [
   '.adonisjs',
@@ -113,7 +114,7 @@ export type GraphifyImportOptions = PathFilter & {
   branch?: string
   commit?: string
   generatedAt?: string
-  /** Folder names left out wherever they appear. Default: `DEFAULT_IGNORED_FOLDERS`. */
+  /** Folder names left out wherever they appear, besides `exclude`. Default: none. */
   ignoredFolders?: readonly string[]
   /**
    * The repository's import aliases and declared packages (`importAliasesFrom`). graphify
@@ -132,7 +133,13 @@ export type GraphifyImportResult =
   | {
       ok: true
       map: CodeMap
-      /** What was dropped: graphify nodes and edges with no place in the map. */
+      /**
+       * Graphify nodes of the paths left out (tests, generated and vendored code, ignored
+       * folders: `exclude`, `include`, `ignoredFolders`), counted apart so that a user can tell
+       * why they are missing.
+       */
+      excluded: number
+      /** What else was dropped: graphify nodes and edges with no place in the map. */
       skipped: { nodes: number; edges: number }
     }
   | { ok: false; problems: string[] }
@@ -203,7 +210,7 @@ function classify(
   if (!node.source_file) return null
   const path = repoPathOf(node.source_file, options.root)
   if (!path || DATA_FILE.test(path)) return null
-  const ignored = options.ignoredFolders ?? DEFAULT_IGNORED_FOLDERS
+  const ignored = options.ignoredFolders ?? []
   if (path.split('/').some((segment) => ignored.includes(segment))) return EXCLUDED
   if (isExcludedPath(path, options)) return EXCLUDED
 
@@ -320,6 +327,10 @@ export function importGraphify(
     return { ok: false, problems: ['Not a graphify graph.json: expected graph, nodes and links'] }
   }
   const graph = envelope.data
+  const patternProblems = [...(options.exclude ?? []), ...(options.include ?? [])]
+    .map(pathPatternProblem)
+    .filter((problem): problem is string => problem !== undefined)
+  if (patternProblems.length > 0) return { ok: false, problems: patternProblems }
   const schemaVersion = graph.graph.schema_version
   if (schemaVersion !== GRAPHIFY_SCHEMA_VERSION) {
     return {
@@ -454,6 +465,10 @@ export function importGraphify(
   return {
     ok: true,
     map: detectEntryPoints({ header, nodes: result, edges: codeEdges }),
-    skipped: { nodes: nodes.length - result.length + invalidNodes, edges: skippedEdges },
+    excluded: excluded.size,
+    skipped: {
+      nodes: nodes.length - result.length - excluded.size + invalidNodes,
+      edges: skippedEdges,
+    },
   }
 }

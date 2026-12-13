@@ -50,6 +50,9 @@ export {
   isExcludedPath,
   matchesPathPattern,
   type PathFilter,
+  pathPatternProblem,
+  SOURCE_FOLDERS,
+  WORKSPACE_FOLDERS,
 } from './excluded-paths.ts'
 export {
   type CodeFlow,
