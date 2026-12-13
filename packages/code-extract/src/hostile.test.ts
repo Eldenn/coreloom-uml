@@ -76,6 +76,43 @@ afterAll(async () => {
   await rm(base, { recursive: true, force: true })
 })
 
+describe('file names a map cannot hold (S1)', () => {
+  it('skips and counts them, so the map is still accepted, in bounded time', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'code-extract-names-'))
+    try {
+      await writeFile(join(folder, 'package.json'), '{"name":"names"}')
+      await mkdir(join(folder, 'app'))
+      await writeFile(
+        join(folder, 'app', 'ok.ts'),
+        "import router from '@adonisjs/core/services/router'\nrouter.get('/ok', () => 'x')\n",
+      )
+      for (const name of [
+        'line\nbreak.ts',
+        'bidi\u202ets.ts',
+        'back\\slash.ts',
+        'zero\u200bwidth.ts',
+      ]) {
+        await writeFile(join(folder, 'app', name), 'export const x = 1\n')
+      }
+      // A package folder longer than a key's scope: its manifest is not read.
+      const deep = join(folder, 'p'.repeat(200), 'q'.repeat(200), 'r'.repeat(200))
+      await mkdir(deep, { recursive: true })
+      await writeFile(join(deep, 'package.json'), '{"name":"deep"}')
+
+      const started = performance.now()
+      const result = await extractCodeMap(folder)
+      expect(performance.now() - started).toBeLessThan(5_000)
+      if (!result.ok) throw new Error(result.problems.join('\n'))
+      expect(result.stats.skipped.unreadable).toBe(5)
+      const routes = result.map.nodes.filter((node) => node.kind === 'route')
+      expect(routes.map((node) => node.path)).toEqual(['app/ok.ts'])
+      expect(result.map.nodes.filter((node) => node.kind === 'app')).toHaveLength(1)
+    } finally {
+      await rm(folder, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('a hostile repository', () => {
   it('is read within the limits, links never followed, nothing outside the root read', async () => {
     const started = performance.now()

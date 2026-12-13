@@ -1,7 +1,13 @@
 import { constants } from 'node:fs'
 import { open, opendir, realpath } from 'node:fs/promises'
 import { join, sep } from 'node:path'
-import { DEFAULT_EXCLUDE, isExcludedPath, type PathFilter } from '@coreloom-uml/codemap'
+import {
+  CODE_MAP_LIMITS,
+  DEFAULT_EXCLUDE,
+  isExcludedPath,
+  isRepoPath,
+  type PathFilter,
+} from '@coreloom-uml/codemap'
 import { EXTRACT_LIMITS, type ExtractLimits } from './limits.ts'
 import { sourceLanguage } from './parse.ts'
 
@@ -62,6 +68,16 @@ function walkedFolder(path: string, filter: PathFilter): boolean {
   return !isExcludedPath(probe, { exclude, include: filter.include ?? [] })
 }
 
+/**
+ * Whether a map can hold `path` (`isRepoPath`, at most `CODE_MAP_LIMITS.path`): a name with a
+ * control or format character, a backslash, or too long would make `parseCodeMap` refuse the
+ * whole map. A manifest also needs its folder to fit a key's scope (`CODE_MAP_LIMITS.scope`).
+ */
+function fitsMap(path: string, folder: string, name: string): boolean {
+  if (path.length > CODE_MAP_LIMITS.path || !isRepoPath(path)) return false
+  return name !== 'package.json' || folder.length <= CODE_MAP_LIMITS.scope
+}
+
 export async function readRepository(
   root: string,
   options: { filter?: PathFilter; limits?: ExtractLimits; deadline?: number } = {},
@@ -100,6 +116,13 @@ export async function readRepository(
       const path = relative === '' ? entry.name : `${relative}/${entry.name}`
       if (entry.kind === 'link') {
         skipped.links += 1
+        continue
+      }
+      if (
+        (entry.kind === 'folder' || entry.kind === 'file') &&
+        !fitsMap(path, relative, entry.name)
+      ) {
+        skipped.unreadable += 1
         continue
       }
       if (entry.kind === 'folder') {
