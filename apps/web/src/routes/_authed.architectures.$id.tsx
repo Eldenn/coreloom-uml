@@ -52,6 +52,8 @@ import { useCoreloomI18n } from '@/lib/i18n'
 import { useT } from '@/lib/locale'
 import { type Project, projectQueryOptions } from '@/lib/projects'
 import { useDiagramAutosave } from '@/lib/use-diagram-autosave'
+import { EditorModelProvider } from '@/model/editor-model'
+import { useModelContextActions } from '@/model/editor-model-context'
 
 export const Route = createFileRoute('/_authed/architectures/$id')({
   params: {
@@ -118,7 +120,12 @@ function ArchitecturePage() {
         </AlertDescription>
       </Alert>
     )
-  return <Workspace architecture={architecture} />
+  // The project's model around the editor: its menus' "Open the sheet", and the sheet it opens.
+  return (
+    <EditorModelProvider architecture={architecture}>
+      <Workspace architecture={architecture} />
+    </EditorModelProvider>
+  )
 }
 
 /** The window minus AppShell's header and gutters: the editor reaches the bottom. */
@@ -224,7 +231,7 @@ function Workspace({ architecture }: { architecture: ArchitectureDetail }) {
     },
     conversationId,
   )
-  const contextActions = useWorkspaceContextActions(architecture.id)
+  const contextActions = useModelContextActions(useWorkspaceContextActions(architecture.id))
   const reviewed = useOpenViewFindings(architecture.projectId, active?.id)
 
   return (
