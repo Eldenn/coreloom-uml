@@ -327,7 +327,7 @@ test.group('Model elements', (group) => {
     // Keys are case-sensitive, as Mermaid ids are.
     await addElement(client, user, project, { key: 'Api', kind: 'system' })
 
-    for (const key of ['web app', '1api', 'a.b', 'k'.repeat(MODEL_LIMITS.keyLength + 1)]) {
+    for (const key of ['web app', '1api', 'a.b', 'title', 'k'.repeat(MODEL_LIMITS.keyLength + 1)]) {
       const refused = await client
         .post(base)
         .headers(json)
