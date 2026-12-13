@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import app from '@adonisjs/core/services/app'
 import drive from '@adonisjs/drive/services/main'
-import type { CodeMapV1 } from '@coreloom-uml/codemap'
+import {
+  type CodeMapV1,
+  type CodeMap as CodeMapValue,
+  routeKey,
+  tableKey,
+} from '@coreloom-uml/codemap'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import type { UmlSpec } from '@coreloom-uml/uml'
 import { test } from '@japa/runner'
@@ -193,6 +198,61 @@ test.group('Code maps', (group) => {
     shown.assertBodyContains({ project: { codeMapCount: 1 } })
     const listed = await client.get('/projects').headers(json).loginAs(user)
     listed.assertBodyContains({ data: [{ id: project.id, codeMapCount: 1 }] })
+  })
+
+  test('stores a map of version 2 sent as JSON and reads it back whole', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await setup()
+    const controller = 'apps/api/app/projects/controllers/projects-controller.ts'
+    const store = `${controller}#ProjectsController.store`
+    const route = routeKey('POST', '/projects', 'apps/api')
+    const table = tableKey('projects', 'apps/api')
+    const nodes: CodeMapValue['nodes'] = [
+      { key: controller, name: 'projects-controller.ts', kind: 'file', path: controller },
+      {
+        key: store,
+        name: 'ProjectsController.store',
+        kind: 'method',
+        path: controller,
+        contentHash: 'b'.repeat(64),
+      },
+      {
+        key: route,
+        name: 'POST /projects',
+        kind: 'route',
+        path: 'apps/api/start/routes.ts',
+        route: { method: 'POST', path: '/projects' },
+      },
+      { key: table, name: 'projects', kind: 'table' },
+    ]
+    const edges: CodeMapValue['edges'] = [
+      { from: controller, to: store, kind: 'contains', confidence: 'extracted' },
+      { from: store, to: route, kind: 'serves', confidence: 'extracted' },
+      { from: store, to: table, kind: 'writes', confidence: 'inferred' },
+    ]
+    const sent: CodeMapValue = {
+      header: {
+        version: 2,
+        extractor: { name: 'coreloom-extract', version: '0.0.0' },
+        nodeCount: nodes.length,
+        edgeCount: edges.length,
+      },
+      nodes,
+      edges,
+    }
+
+    const codeMap = await uploaded(client, user, project.id, Buffer.from(JSON.stringify(sent)))
+
+    assert.equal(codeMap.nodeCount, 4)
+    assert.equal(codeMap.extractor, 'coreloom-extract')
+    const stored = await readCodeMapFile(await storageKey(codeMap.id))
+    assert.deepEqual(stored.nodes, nodes)
+    assert.deepEqual(stored.edges, edges)
+    assert.equal(stored.header.version, 2)
+    const detail = await client.get(`/code-maps/${codeMap.id}`).headers(json).loginAs(user)
+    detail.assertStatus(200)
   })
 
   test('reads a map stored as version 1 back as version 2, without rewriting it', async ({
