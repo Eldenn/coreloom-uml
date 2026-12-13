@@ -12,6 +12,7 @@ import Architecture from '#app/architectures/models/architecture'
 import { CODE_MAP_LIMITS } from '#app/code-maps/constants/code-map'
 import CodeMap from '#app/code-maps/models/code-map'
 import DiagramCodeLink from '#app/code-maps/models/diagram-code-link'
+import { readCodeMapFile } from '#app/code-maps/services/code-map-storage'
 import type {
   CodeMapDetailOutput,
   CodeMapLinksOutput,
@@ -192,6 +193,20 @@ test.group('Code maps', (group) => {
     shown.assertBodyContains({ project: { codeMapCount: 1 } })
     const listed = await client.get('/projects').headers(json).loginAs(user)
     listed.assertBodyContains({ data: [{ id: project.id, codeMapCount: 1 }] })
+  })
+
+  test('reads a map stored as version 1 back as version 2, without rewriting it', async ({
+    assert,
+  }) => {
+    const v1 = smallMap('src/stored.ts')
+    const stored = gzipSync(JSON.stringify(v1))
+    const key = 'code-maps/0/stored-before-version-2.json.gz'
+    await drive.use().put(key, stored)
+
+    const map = await readCodeMapFile(key)
+
+    assert.deepEqual(map, { ...v1, header: { ...v1.header, version: 2 } })
+    assert.deepEqual(await drive.use().getBytes(key), new Uint8Array(stored))
   })
 
   test('reads a gzipped map the CLI sends with a write token, and refuses a read token', async ({
