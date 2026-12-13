@@ -259,6 +259,21 @@ function isUniqueViolation(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === PgErrorCode.UniqueViolation
 }
 
+export type DuplicateProblem = { code: ModelProblemCode; message: string }
+
+/**
+ * What a write answers when the database refuses it: the `duplicate` problem for a unique
+ * violation (a key or a relation written by something that skipped this service), `null` for any
+ * other error, which the caller throws again.
+ */
+export function uniqueViolationResult(
+  error: unknown,
+  duplicate: DuplicateProblem,
+): ModelWriteResult<never> | null {
+  if (!isUniqueViolation(error)) return null
+  return invalid([{ ...duplicate, severity: 'error' }])
+}
+
 /**
  * Runs `work` in a transaction (a savepoint inside `client`) that first locks the project row.
  * A unique violation that still gets through (a key or a relation written by something that
@@ -266,7 +281,7 @@ function isUniqueViolation(error: unknown): boolean {
  */
 async function lockedWrite<T>(
   projectId: number,
-  duplicate: { code: ModelProblemCode; message: string },
+  duplicate: DuplicateProblem,
   work: (trx: TransactionClientContract) => Promise<ModelWriteResult<T>>,
   client?: TransactionClientContract,
 ): Promise<ModelWriteResult<T>> {
@@ -280,16 +295,17 @@ async function lockedWrite<T>(
       return work(trx)
     })
   } catch (error) {
-    if (!isUniqueViolation(error)) throw error
-    return invalid([{ ...duplicate, severity: 'error' }])
+    const result = uniqueViolationResult(error, duplicate)
+    if (!result) throw error
+    return result
   }
 }
 
-const DUPLICATE_KEY = {
+export const DUPLICATE_KEY = {
   code: 'duplicate_key',
   message: 'Another element of the model has this key.',
 } as const
-const DUPLICATE_RELATION = {
+export const DUPLICATE_RELATION = {
   code: 'duplicate_relation',
   message: 'The model already holds a relation with these ends and label.',
 } as const
