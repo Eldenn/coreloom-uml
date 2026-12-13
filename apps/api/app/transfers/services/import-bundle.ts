@@ -13,12 +13,15 @@ import type Decision from '#app/decisions/models/decision'
 import { createDecision, updateDecision } from '#app/decisions/services/decision-writes'
 import { checkDiagramValue } from '#app/diagrams/services/diagram-content'
 import Milestone from '#app/milestones/models/milestone'
+import { modelEnabled } from '#app/model/services/model-flag'
+import { indexViews } from '#app/model/services/view-index'
 import type Project from '#app/projects/models/project'
 import { createProject } from '#app/projects/services/project-writes'
 import { designRecordsEnabled } from '#app/requirements/services/design-records-flag'
 import { createRequirement } from '#app/requirements/services/requirement-writes'
 import CatalogSkill from '#app/skills/models/catalog-skill'
 import { INSTALLABLE_SQL } from '#app/skills/services/skills-query'
+import { importModel, modelRows } from '#app/transfers/services/model-bundle'
 import type {
   AgentConfigBundle,
   ArchitectureBundle,
@@ -46,13 +49,15 @@ export type ImportResult = {
     designRecords: number
     /** Roles, while `agent-roles` is off for the caller. */
     roles: number
+    /** Elements and relations of architecture models, while `architecture-model` is off. */
+    model: number
   }
 }
 
 type Run = {
   user: User
   trx: TransactionClientContract
-  flags: { records: boolean; roles: boolean }
+  flags: { records: boolean; roles: boolean; model: boolean }
   /** The new id of each view, by its reference in the file. */
   diagrams: Map<number, number>
   result: ImportResult
@@ -68,8 +73,17 @@ function checkedContent(content: unknown, title: string) {
   return checked.diagram
 }
 
-/** A new private architecture, with no link and no code, holding the file's views and milestones. */
-async function importArchitecture(run: Run, projectId: number | null, bundle: ArchitectureBundle) {
+/**
+ * A new private architecture, with no code, holding the file's views and milestones. `linked`
+ * (one that came linked, into a project whose model was imported): its views are linked to the
+ * model and indexed, nothing written to the model.
+ */
+async function importArchitecture(
+  run: Run,
+  projectId: number | null,
+  bundle: ArchitectureBundle,
+  linked = false,
+) {
   if (bundle.diagrams.length === 0) refuse(`The architecture "${bundle.title}" has no view.`)
   const architecture = await Architecture.create(
     {
@@ -78,6 +92,7 @@ async function importArchitecture(run: Run, projectId: number | null, bundle: Ar
       title: bundle.title,
       description: bundle.description,
       visibility: ArchitectureVisibility.Private,
+      modelLinkedAt: linked ? DateTime.now() : null,
     },
     { client: run.trx },
   )
@@ -100,6 +115,7 @@ async function importArchitecture(run: Run, projectId: number | null, bundle: Ar
     own.set(diagram.ref, created[index].id)
     run.diagrams.set(diagram.ref, created[index].id)
   }
+  if (linked) await indexViews(projectId, created, run.trx)
 
   for (const milestone of bundle.milestones) {
     const createdAt = DateTime.fromISO(milestone.createdAt)
@@ -248,8 +264,16 @@ async function importDesignRecords(run: Run, project: Project, bundle: ProjectBu
 
 async function importProject(run: Run, bundle: ProjectBundle) {
   const project = await createProject(run.user, bundle, run.trx)
+  // The model first, so the views that came linked are linked to it.
+  if (run.flags.model && bundle.model) {
+    const refused = await importModel(project, bundle.model, run.trx)
+    if (refused) refuse(`${bundle.name}: ${refused}`)
+  } else {
+    run.result.skipped.model += modelRows(bundle.model)
+  }
   for (const architecture of bundle.architectures) {
-    await importArchitecture(run, project.id, architecture)
+    const linked = run.flags.model && architecture.modelLinked === true
+    await importArchitecture(run, project.id, architecture, linked)
   }
   if (bundle.agentConfig) await importAgentConfig(run, project.id, bundle.agentConfig)
   if (run.flags.records) await importDesignRecords(run, project, bundle)
@@ -266,6 +290,7 @@ export async function importBundle(user: User, bundle: Bundle): Promise<ImportRe
   const flags = {
     records: await designRecordsEnabled(user),
     roles: await agentRolesEnabled(user),
+    model: await modelEnabled(user),
   }
   return db.transaction(async (trx) => {
     const run: Run = {
@@ -277,7 +302,7 @@ export async function importBundle(user: User, bundle: Bundle): Promise<ImportRe
         projects: 0,
         architectures: 0,
         agentConfigs: 0,
-        skipped: { skills: [], designRecords: 0, roles: 0 },
+        skipped: { skills: [], designRecords: 0, roles: 0, model: 0 },
       },
     }
     for (const project of bundle.projects) await importProject(run, project)

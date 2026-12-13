@@ -55,6 +55,7 @@ import {
   TRANSFER_UPLOAD_EXTENSIONS,
   TRANSFER_VERSION,
 } from '#app/transfers/constants/transfer'
+import { modelBundle } from '#app/transfers/validators/transfers-model-input'
 
 const idInput = () => vine.number().withoutDecimals().min(1)
 const idsInput = () => vine.array(idInput()).maxLength(TRANSFER_LIMITS.items).distinct()
@@ -106,6 +107,8 @@ const architectureBundle = () =>
   vine.object({
     title: architectureTitleInput(),
     description: architectureDescriptionInput(),
+    /** Its views were linked to its project's architecture model; absent otherwise. */
+    modelLinked: vine.boolean().optional(),
     /** In display order. */
     diagrams: diagramsBundle(),
     /** Oldest first. */
@@ -209,6 +212,8 @@ const projectBundle = () =>
         }),
       )
       .maxLength(DECISION_LIMITS.perProject),
+    /** Its architecture model, while `architecture-model` is on for the exporter; absent otherwise. */
+    model: modelBundle().optional(),
   })
 
 /**

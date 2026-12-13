@@ -101,7 +101,7 @@ export const updateElementKeyInput = vine.create(
  * A relation's label: `null` (what the body parser makes of `''`) and `''` both mean no label,
  * stored as `''`.
  */
-const relationLabel = () =>
+export const relationLabel = () =>
   vine.string().trim().maxLength(MODEL_LIMITS.relationLabelLength).nullable()
 
 export const relationFields = {
