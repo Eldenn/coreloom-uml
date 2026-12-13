@@ -5,7 +5,6 @@
 import type { C4Diagram, SequenceDiagram, UmlSpec } from './uml.ts'
 import {
   type ArchitectureModel,
-  checkModel,
   describeRelation,
   isModelKey,
   MODEL_ELEMENT_KINDS,
@@ -16,6 +15,7 @@ import {
   type ModelRelationRef,
   relationId,
 } from './uml-model.ts'
+import { checkModel } from './uml-model-check.ts'
 import {
   type C4Node,
   c4Nodes,

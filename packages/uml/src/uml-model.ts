@@ -1,8 +1,8 @@
 // The shared architecture model of a project: the elements (people, systems, containers,
 // components) and relations its C4 views and sequence diagrams show, keyed by a readable `key`
 // that is also the element's id in those views. This file holds the types, their zod schemas,
-// the kinds registry and the coherence rules (`checkModel`), so the web app and the API say the
-// same thing about a model.
+// the bounds, the key shape and the kinds registry, so the web app and the API say the same thing
+// about a model; the coherence rules are in `uml-model-check.ts`.
 import { z } from 'zod'
 
 /** Every bound of the model, named once. The view schema has no length bounds of its own. */
@@ -27,6 +27,33 @@ const MODEL_LIMITS = {
  * C4 element id and as a sequence participant id (no dot, no space, no leading digit).
  */
 const MODEL_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+/**
+ * Words that match `MODEL_KEY_PATTERN` but that the PlantUML reader takes for a directive at the
+ * start of a sequence line (`title -> api : x` is read as a title), so a participant of that id
+ * would lose its messages. Compared without case, as PlantUML does. The Mermaid readers keep
+ * every keyword they know as an id.
+ */
+const MODEL_RESERVED_KEYS = [
+  'caption',
+  'endlegend',
+  'footer',
+  'header',
+  'hide',
+  'legend',
+  'newpage',
+  'scale',
+  'show',
+  'skinparam',
+  'title',
+] as const
+
+const RESERVED = new Set<string>(MODEL_RESERVED_KEYS)
+
+/** Whether a key is one of `MODEL_RESERVED_KEYS`, whatever its case. */
+function isReservedKey(key: string): boolean {
+  return RESERVED.has(key.toLowerCase())
+}
 
 /** The kinds an element can be. Adding one: add it here and give it a rule in the registry. */
 const MODEL_ELEMENT_KIND_LIST = ['person', 'system', 'container', 'component'] as const
@@ -103,7 +130,7 @@ interface ArchitectureModel {
 }
 
 const MODEL_PROBLEM_CODES = [
-  /** A key that doesn't match `MODEL_KEY_PATTERN` or is too long. */
+  /** A key that doesn't match `MODEL_KEY_PATTERN`, is too long or is reserved. */
   'invalid_key',
   /** Two elements with the same key. */
   'duplicate_key',
@@ -121,10 +148,12 @@ const MODEL_PROBLEM_CODES = [
   'relation_end_missing',
   /** Two relations with the same ends and label. */
   'duplicate_relation',
-  /** A view draws an element of the model as another kind. */
+  /** A view draws an element of the model as another kind: the box stays out of the model. */
   'kind_mismatch',
   /** A view newly shows an element of the model with other attributes: the model's are kept. */
   'differs_from_model',
+  /** An element changed in the model after the editor loaded the view: the view's edit is dropped. */
+  'stale_element',
 ] as const
 
 type ModelProblemCode = (typeof MODEL_PROBLEM_CODES)[number]
@@ -142,7 +171,11 @@ interface ModelProblem {
 
 // ── Schemas ─────────────────────────────────────────────────────────────────────────────────────
 
-const modelKeySchema = z.string().max(MODEL_LIMITS.keyLength).regex(MODEL_KEY_PATTERN)
+const modelKeySchema = z
+  .string()
+  .max(MODEL_LIMITS.keyLength)
+  .regex(MODEL_KEY_PATTERN)
+  .refine((key) => !isReservedKey(key), 'Reserved word.')
 const bounded = (max: number) => z.string().max(max)
 
 const modelLinkSchema = z.object({
@@ -180,9 +213,23 @@ const architectureModelSchema = z.object({
 
 // ── Helpers ─────────────────────────────────────────────────────────────────────────────────────
 
-/** Whether a view id can be a model key. */
+/** Whether a view id can be a model key: the pattern, the length, and not a reserved word. */
 function isModelKey(id: string): boolean {
-  return id.length <= MODEL_LIMITS.keyLength && MODEL_KEY_PATTERN.test(id)
+  return id.length <= MODEL_LIMITS.keyLength && MODEL_KEY_PATTERN.test(id) && !isReservedKey(id)
+}
+
+/** Plain code-unit order, the same in every locale. */
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+/** Relations in `(fromKey, toKey, label)` order, so no output follows the order rows came in. */
+function compareRelations(a: ModelRelationRef, b: ModelRelationRef): number {
+  return (
+    compareText(a.fromKey, b.fromKey) ||
+    compareText(a.toKey, b.toKey) ||
+    compareText(a.label, b.label)
+  )
 }
 
 /** Whether a C4 kind (or any string) is a kind of the model. */
@@ -202,160 +249,15 @@ function relationRef(r: ModelRelationRef): ModelRelationRef {
 const describeRelation = (r: ModelRelationRef) =>
   `${r.fromKey} -> ${r.toKey}${r.label ? ` "${r.label}"` : ''}`
 
-// ── Coherence ───────────────────────────────────────────────────────────────────────────────────
-
-function schemaProblems(
-  issues: readonly z.core.$ZodIssue[],
-  target: Pick<ModelProblem, 'key' | 'relation'>,
-  what: string,
-): ModelProblem[] {
-  const out: ModelProblem[] = []
-  for (const issue of issues) {
-    const path = issue.path.join('.')
-    const code = path === 'key' ? 'invalid_key' : 'invalid_value'
-    if (code === 'invalid_key' && out.some((p) => p.code === code)) continue
-    const message =
-      code === 'invalid_key'
-        ? `${what}: the key must match ${MODEL_KEY_PATTERN} and have at most ${MODEL_LIMITS.keyLength} characters.`
-        : `${what}: ${path ? `${path}: ` : ''}${issue.message}`
-    out.push({ code, severity: 'error', message, ...target })
-  }
-  return out
-}
-
-function elementProblems(
-  element: ModelElement,
-  byKey: ReadonlyMap<string, ModelElement>,
-  kinds: ModelKindRegistry,
-): ModelProblem[] {
-  const what = `Element ${element.key}`
-  const at = { key: element.key }
-  const parsed = modelElementSchema.safeParse(element)
-  const out = parsed.success ? [] : schemaProblems(parsed.error.issues, at, what)
-  const rule = kinds[element.kind]
-  if (!rule) return out
-  if (element.parentKey === undefined) {
-    if (rule.parentRequired)
-      out.push({
-        code: 'parent_required',
-        severity: 'error',
-        message: `${what}: a ${element.kind} needs a parent (${rule.parentKinds.join(' or ')}).`,
-        ...at,
-      })
-    return out
-  }
-  const parent = byKey.get(element.parentKey)
-  if (!parent)
-    out.push({
-      code: 'parent_missing',
-      severity: 'error',
-      message: `${what}: its parent ${element.parentKey} is not in the model.`,
-      ...at,
-    })
-  else if (!rule.parentKinds.includes(parent.kind))
-    out.push({
-      code: 'parent_kind',
-      severity: 'error',
-      message: rule.parentKinds.length
-        ? `${what}: the parent of a ${element.kind} must be a ${rule.parentKinds.join(' or ')}, not a ${parent.kind}.`
-        : `${what}: a ${element.kind} has no parent.`,
-      ...at,
-    })
-  if (isOwnAncestor(element, byKey))
-    out.push({
-      code: 'parent_cycle',
-      severity: 'error',
-      message: `${what}: it is its own ancestor.`,
-      ...at,
-    })
-  return out
-}
-
-function isOwnAncestor(element: ModelElement, byKey: ReadonlyMap<string, ModelElement>): boolean {
-  const seen = new Set<string>()
-  let current = element.parentKey
-  while (current !== undefined && !seen.has(current)) {
-    if (current === element.key) return true
-    seen.add(current)
-    current = byKey.get(current)?.parentKey
-  }
-  return false
-}
-
-function relationProblems(model: ArchitectureModel, keys: ReadonlySet<string>): ModelProblem[] {
-  const out: ModelProblem[] = []
-  const seen = new Set<string>()
-  for (const relation of model.relations) {
-    const ref = relationRef(relation)
-    const what = `Relation ${describeRelation(ref)}`
-    const at = { relation: ref }
-    const parsed = modelRelationSchema.safeParse(relation)
-    if (!parsed.success) out.push(...schemaProblems(parsed.error.issues, at, what))
-    for (const end of new Set([relation.fromKey, relation.toKey]))
-      if (!keys.has(end))
-        out.push({
-          code: 'relation_end_missing',
-          severity: 'error',
-          message: `${what}: ${end} is not in the model.`,
-          ...at,
-        })
-    const id = relationId(ref)
-    if (seen.has(id))
-      out.push({
-        code: 'duplicate_relation',
-        severity: 'error',
-        message: `${what}: the model already holds a relation with these ends and label.`,
-        ...at,
-      })
-    seen.add(id)
-  }
-  return out
-}
-
-/**
- * Every rule the model breaks, one problem each, in a stable order: the model's size, then each
- * element in order, then each relation in order. `kinds` is the registry to check parents against.
- */
-function checkModel(
-  model: ArchitectureModel,
-  kinds: ModelKindRegistry = MODEL_ELEMENT_KINDS,
-): ModelProblem[] {
-  const out: ModelProblem[] = []
-  if (model.elements.length > MODEL_LIMITS.elements)
-    out.push({
-      code: 'invalid_value',
-      severity: 'error',
-      message: `The model holds more than ${MODEL_LIMITS.elements} elements.`,
-    })
-  if (model.relations.length > MODEL_LIMITS.relations)
-    out.push({
-      code: 'invalid_value',
-      severity: 'error',
-      message: `The model holds more than ${MODEL_LIMITS.relations} relations.`,
-    })
-  const byKey = new Map<string, ModelElement>()
-  for (const element of model.elements) {
-    if (byKey.has(element.key))
-      out.push({
-        code: 'duplicate_key',
-        severity: 'error',
-        message: `Element ${element.key}: another element of the model has this key.`,
-        key: element.key,
-      })
-    else byKey.set(element.key, element)
-  }
-  for (const element of model.elements) out.push(...elementProblems(element, byKey, kinds))
-  out.push(...relationProblems(model, new Set(byKey.keys())))
-  return out
-}
-
 export {
   type ArchitectureModel,
   architectureModelSchema,
-  checkModel,
+  compareRelations,
+  compareText,
   describeRelation,
   isModelElementKind,
   isModelKey,
+  isReservedKey,
   MODEL_ELEMENT_KIND_LIST,
   MODEL_ELEMENT_KINDS,
   MODEL_ELEMENT_SHAPES,
@@ -364,6 +266,7 @@ export {
   MODEL_LIMITS,
   MODEL_PROBLEM_CODES,
   MODEL_RELATION_INTERACTIONS,
+  MODEL_RESERVED_KEYS,
   type ModelElement,
   type ModelElementKind,
   type ModelElementShape,

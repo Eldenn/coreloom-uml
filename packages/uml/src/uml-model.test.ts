@@ -1,216 +1,107 @@
 import { describe, expect, it } from 'vitest'
 import {
-  type ArchitectureModel,
-  architectureModelSchema,
   type C4Diagram,
-  checkModel,
-  MODEL_ELEMENT_KINDS,
+  isModelKey,
   MODEL_KEY_PATTERN,
-  MODEL_LIMITS,
-  type ModelElement,
-  type ModelKindRegistry,
+  MODEL_RESERVED_KEYS,
+  modelElementSchema,
   parseMermaid,
   parsePlantUml,
   type SequenceDiagram,
   toMermaid,
   toPlantUml,
+  type UmlParseResult,
+  type UmlSpec,
 } from './index.ts'
 
-const element = (
-  key: string,
-  kind: ModelElement['kind'],
-  extra: Partial<ModelElement> = {},
-): ModelElement => ({ key, kind, label: key, status: 'current', tags: [], links: [], ...extra })
-
-const SHOP: ArchitectureModel = {
+const c4View = (key: string): C4Diagram => ({
+  kind: 'c4',
+  level: 'component',
   elements: [
-    element('customer', 'person'),
-    element('shop', 'system'),
-    element('api', 'container', { parentKey: 'shop', technology: 'AdonisJS' }),
-    element('orders', 'component', { parentKey: 'api' }),
+    { id: key, kind: 'container', label: 'The box', boundary: 'shop' },
+    { id: 'other', kind: 'component', label: 'Other', boundary: 'inner' },
+  ],
+  boundaries: [
+    { id: 'shop', label: 'Shop', kind: 'system' },
+    { id: 'inner', label: 'Inner', kind: 'container', parent: 'shop' },
   ],
   relations: [
-    { fromKey: 'customer', toKey: 'api', label: 'Uses' },
-    { fromKey: 'api', toKey: 'orders', label: '' },
+    { from: key, to: 'other', label: 'Calls' },
+    { from: 'other', to: key, label: 'Answers' },
   ],
+})
+
+const boundaryView = (key: string): C4Diagram => ({
+  kind: 'c4',
+  level: 'container',
+  elements: [{ id: 'other', kind: 'container', label: 'Other', boundary: key }],
+  boundaries: [{ id: key, label: 'The system', kind: 'system' }],
+  relations: [],
+})
+
+const sequenceView = (key: string): SequenceDiagram => ({
+  kind: 'sequence',
+  participants: [{ id: key, label: 'The box' }, { id: 'other' }],
+  steps: [
+    { type: 'message', from: key, to: 'other', text: 'ping', arrow: 'sync' },
+    { type: 'message', from: 'other', to: key, text: 'pong', arrow: 'reply' },
+    { type: 'activation', participant: key, active: true },
+    { type: 'note', position: 'over', participants: [key, 'other'], text: 'Both' },
+    { type: 'activation', participant: key, active: false },
+  ],
+})
+
+/** JSON with object keys sorted, so two equal values give the same text. */
+const canonical = (value: unknown) =>
+  JSON.stringify(value, (_, v) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : v,
+  )
+
+/** Whether the view reads back the same, ids and every reference, from each text format. */
+function roundTrips(view: UmlSpec): boolean {
+  const same = (r: UmlParseResult) => {
+    if (r.problems.length || !r.diagram) return false
+    const { title, ...read } = r.diagram as UmlSpec & { title?: string }
+    return canonical(read) === canonical(view)
+  }
+  return same(parseMermaid(toMermaid(view))) && same(parsePlantUml(toPlantUml(view)))
 }
 
-const codes = (model: ArchitectureModel, kinds?: ModelKindRegistry) =>
-  checkModel(model, kinds).map((p) => [p.code, p.key ?? p.relation])
+const views = (key: string) => [c4View(key), boundaryView(key), sequenceView(key)]
 
-describe('checkModel', () => {
-  it('finds nothing wrong in a coherent model, which also matches the schema', () => {
-    expect(checkModel(SHOP)).toEqual([])
-    expect(architectureModelSchema.safeParse(SHOP).success).toBe(true)
-  })
-
-  it('requires the parent of a container to be a system', () => {
-    const model = {
-      ...SHOP,
-      elements: [element('team', 'person'), element('web', 'container', { parentKey: 'team' })],
-      relations: [],
-    }
-    expect(codes(model)).toEqual([['parent_kind', 'web']])
-    expect(checkModel(model)[0]?.message).toBe(
-      'Element web: the parent of a container must be a system, not a person.',
-    )
-  })
-
-  it('requires the parent of a component to be a container', () => {
-    const ok = { elements: SHOP.elements, relations: [] }
-    expect(codes(ok)).toEqual([])
-    const wrong = {
-      elements: [element('shop', 'system'), element('orders', 'component', { parentKey: 'shop' })],
-      relations: [],
-    }
-    expect(codes(wrong)).toEqual([['parent_kind', 'orders']])
-  })
-
-  it('gives a person or a system no parent', () => {
-    const model = {
-      elements: [element('shop', 'system'), element('user', 'person', { parentKey: 'shop' })],
-      relations: [],
-    }
-    expect(checkModel(model)).toMatchObject([
-      { code: 'parent_kind', key: 'user', message: 'Element user: a person has no parent.' },
-    ])
-  })
-
-  it('reports a parent that is not in the model', () => {
-    const model = { elements: [element('api', 'container', { parentKey: 'ghost' })], relations: [] }
-    expect(codes(model)).toEqual([['parent_missing', 'api']])
-  })
-
-  it('reports a cycle of parents', () => {
-    // A registry where containers nest, so only the cycle is wrong.
-    const nesting: ModelKindRegistry = {
-      ...MODEL_ELEMENT_KINDS,
-      container: { parentKinds: ['system', 'container'], parentRequired: false },
-    }
-    const cycle = {
-      elements: [
-        element('a', 'container', { parentKey: 'b' }),
-        element('b', 'container', { parentKey: 'a' }),
-        element('c', 'container', { parentKey: 'a' }),
-      ],
-      relations: [],
-    }
-    expect(codes(cycle, nesting)).toEqual([
-      ['parent_cycle', 'a'],
-      ['parent_cycle', 'b'],
-    ])
-    const chain = {
-      elements: [element('a', 'container'), element('b', 'container', { parentKey: 'a' })],
-      relations: [],
-    }
-    expect(codes(chain, nesting)).toEqual([])
-    const self = { elements: [element('a', 'container', { parentKey: 'a' })], relations: [] }
-    expect(codes(self)).toEqual([
-      ['parent_kind', 'a'],
-      ['parent_cycle', 'a'],
-    ])
-  })
-
-  it('requires a parent where the registry says so, and only there', () => {
-    const strict: ModelKindRegistry = {
-      ...MODEL_ELEMENT_KINDS,
-      container: { parentKinds: ['system'], parentRequired: true },
-    }
-    const model = { elements: [element('api', 'container')], relations: [] }
-    expect(codes(model)).toEqual([])
-    expect(codes(model, strict)).toEqual([['parent_required', 'api']])
-  })
-
-  it('requires unique keys', () => {
-    const model = {
-      elements: [element('api', 'container'), element('api', 'system')],
-      relations: [],
-    }
-    expect(codes(model)).toEqual([['duplicate_key', 'api']])
-  })
-
-  it('requires keys in the shape of a Mermaid identifier', () => {
-    for (const key of ['api', 'web_app', '_internal', 'Api2'])
-      expect(codes({ elements: [element(key, 'system')], relations: [] })).toEqual([])
-    for (const key of [
-      '2fa',
-      'web-app',
-      'web app',
-      'a.b',
-      '',
-      'x'.repeat(MODEL_LIMITS.keyLength + 1),
-      '-'.repeat(MODEL_LIMITS.keyLength + 1),
-    ])
-      expect(codes({ elements: [element(key, 'system', { label: 'X' })], relations: [] })).toEqual([
-        ['invalid_key', key],
-      ])
-  })
-
-  it('keeps every valid key through a Mermaid and a PlantUML round trip', () => {
+describe('model keys', () => {
+  it('keeps every valid key, and every reference to it, through Mermaid and PlantUML', () => {
     const keys = ['api', 'web_app', '_internal', 'Api2', 'A', 'order_service_v2']
-    for (const key of keys) expect(MODEL_KEY_PATTERN.test(key)).toBe(true)
-    const c4: C4Diagram = {
-      kind: 'c4',
-      level: 'container',
-      elements: keys.map((id) => ({ id, kind: 'container', label: `The ${id}` })),
-      boundaries: [{ id: 'shop_system', label: 'Shop', kind: 'system' }],
-      relations: [{ from: keys[0] ?? '', to: keys[1] ?? '', label: 'Calls' }],
+    // Ids that start with a word PlantUML reserves, and Mermaid and C4 keywords.
+    const nearReserved = ['header_service', 'showroom', 'scaler', 'legendary', 'title_x', 'Hide_x']
+    const keywords = ['end', 'loop', 'alt', 'note', 'participant', 'actor', 'box', 'Rel', 'System']
+    for (const key of [...keys, ...nearReserved, ...keywords]) {
+      expect(isModelKey(key), key).toBe(true)
+      for (const view of views(key)) expect(roundTrips(view), `${key} in ${view.kind}`).toBe(true)
     }
-    const sequence: SequenceDiagram = {
-      kind: 'sequence',
-      participants: keys.map((id) => ({ id, label: `The ${id}` })),
-      steps: [{ type: 'message', from: 'api', to: 'web_app', text: 'ping', arrow: 'sync' }],
-    }
-    for (const view of [c4, sequence]) {
-      const ids = (d: unknown) => {
-        if (!d || typeof d !== 'object') return []
-        const spec = d as C4Diagram | SequenceDiagram
-        return spec.kind === 'c4'
-          ? spec.elements.map((e) => e.id)
-          : spec.participants.map((p) => p.id)
+  })
+
+  it('reserves exactly the words a PlantUML sequence diagram loses, whatever their case', () => {
+    for (const word of MODEL_RESERVED_KEYS)
+      for (const key of [word, word.toUpperCase(), word[0]?.toUpperCase() + word.slice(1)]) {
+        expect(MODEL_KEY_PATTERN.test(key)).toBe(true)
+        expect(isModelKey(key), key).toBe(false)
+        expect(roundTrips(sequenceView(key)), key).toBe(false)
       }
-      const viaMermaid = parseMermaid(toMermaid(view))
-      expect(viaMermaid.problems).toEqual([])
-      expect(ids(viaMermaid.diagram)).toEqual(keys)
-      const viaPlantUml = parsePlantUml(toPlantUml(view))
-      expect(viaPlantUml.problems).toEqual([])
-      expect(ids(viaPlantUml.diagram)).toEqual(keys)
-    }
   })
 
-  it('requires both ends of a relation to be in the model', () => {
-    const model = { ...SHOP, relations: [{ fromKey: 'customer', toKey: 'billing', label: 'Pays' }] }
-    expect(codes(model)).toEqual([
-      ['relation_end_missing', { fromKey: 'customer', toKey: 'billing', label: 'Pays' }],
-    ])
-  })
-
-  it('refuses two relations with the same ends and label', () => {
-    const uses = { fromKey: 'customer', toKey: 'api', label: 'Uses' }
-    const model = {
-      ...SHOP,
-      relations: [uses, { ...uses, label: 'Pays' }, { ...uses, technology: 'HTTPS' }],
+  it('refuses a reserved word in the schema', () => {
+    const element = {
+      key: 'Title',
+      kind: 'system',
+      label: 'T',
+      status: 'current',
+      tags: [],
+      links: [],
     }
-    expect(codes(model)).toEqual([['duplicate_relation', uses]])
-  })
-
-  it('checks every bound of the schema', () => {
-    const model: ArchitectureModel = {
-      elements: [
-        element('shop', 'system', {
-          label: 'x'.repeat(MODEL_LIMITS.labelLength + 1),
-          tags: Array.from({ length: MODEL_LIMITS.tags + 1 }, (_, i) => `t${i}`),
-          links: [{ url: 'ftp://example.com/repo' }, { url: 'https://example.com/docs' }],
-        }),
-      ],
-      relations: [],
-    }
-    expect(checkModel(model).map((p) => [p.code, p.message.split(':')[1]?.trim()])).toEqual([
-      ['invalid_value', 'label'],
-      ['invalid_value', 'tags'],
-      ['invalid_value', 'links.0.url'],
-    ])
-    const empty = { elements: [element('shop', 'system', { label: '' })], relations: [] }
-    expect(codes(empty)).toEqual([['invalid_value', 'shop']])
+    expect(modelElementSchema.safeParse(element).success).toBe(false)
+    expect(modelElementSchema.safeParse({ ...element, key: 'titles' }).success).toBe(true)
   })
 })

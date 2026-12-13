@@ -3,6 +3,7 @@
 // their containers do.
 import {
   type ArchitectureModel,
+  compareRelations,
   type ModelElement,
   type ModelRelationRef,
   relationId,
@@ -53,8 +54,8 @@ function impliedPairs(from: ModelElement[], to: ModelElement[]): [string, string
  * systems imply a relation between the systems; two components of different containers, between
  * the containers (and the systems when they differ); a person or a system using an inner box uses
  * its ancestors. Each keeps the stored relation's label, lists the stored relations it comes from,
- * appears once per `(fromKey, toKey, label)`, and is never one that is already stored. Order: by
- * the first stored relation that implies it, nearest ancestors first.
+ * appears once per `(fromKey, toKey, label)`, and is never one that is already stored. Sorted by
+ * `(fromKey, toKey, label)`, sources too, so the output never follows the order of the rows.
  */
 function impliedRelations(model: ArchitectureModel): ImpliedRelation[] {
   const byKey = new Map<string, ModelElement>()
@@ -75,7 +76,9 @@ function impliedRelations(model: ArchitectureModel): ImpliedRelation[] {
         known.sources.push(source)
     }
   }
-  return [...implied.values()]
+  const out = [...implied.values()]
+  for (const r of out) r.sources.sort(compareRelations)
+  return out.sort(compareRelations)
 }
 
 export { type ImpliedRelation, impliedRelations }

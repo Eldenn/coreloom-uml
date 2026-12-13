@@ -65,10 +65,31 @@ describe('impliedRelations', () => {
     const b = { fromKey: 'orders', toKey: 'charges', label: 'Charges' }
     const c = { fromKey: 'db', toKey: 'gateway', label: 'Audits' }
     expect(impliedRelations(model([a, b, c]))).toEqual([
-      { fromKey: 'shop', toKey: 'payments', label: 'Charges', sources: [a, b] },
       { fromKey: 'shop', toKey: 'payments', label: 'Audits', sources: [c] },
+      { fromKey: 'shop', toKey: 'payments', label: 'Charges', sources: [a, b] },
     ])
     const stored = { fromKey: 'shop', toKey: 'payments', label: 'Charges' }
     expect(impliedRelations(model([a, b, stored]))).toEqual([])
+  })
+
+  it('gives the same output whatever the order of the rows', () => {
+    const relations = [
+      { fromKey: 'orders', toKey: 'charges', label: 'Pays' },
+      { fromKey: 'customer', toKey: 'orders', label: 'Uses' },
+      { fromKey: 'db', toKey: 'gateway', label: 'Pays' },
+    ]
+    const forward = impliedRelations(model(relations))
+    const backward = impliedRelations({
+      elements: [...ELEMENTS].reverse(),
+      relations: [...relations].reverse(),
+    })
+    expect(backward).toEqual(forward)
+    expect(forward.map((r) => `${r.fromKey}->${r.toKey}`)).toEqual([
+      'api->gateway',
+      'customer->api',
+      'customer->shop',
+      'shop->payments',
+    ])
+    expect(forward.at(-1)?.sources.map((s) => s.fromKey)).toEqual(['db', 'orders'])
   })
 })

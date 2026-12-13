@@ -133,7 +133,6 @@ export { isMermaidSpec, type MermaidSpec, parseMermaid, toMermaid } from './uml-
 export {
   type ArchitectureModel,
   architectureModelSchema,
-  checkModel,
   isModelKey,
   MODEL_ELEMENT_KIND_LIST,
   MODEL_ELEMENT_KINDS,
@@ -143,6 +142,7 @@ export {
   MODEL_LIMITS,
   MODEL_PROBLEM_CODES,
   MODEL_RELATION_INTERACTIONS,
+  MODEL_RESERVED_KEYS,
   type ModelElement,
   type ModelElementKind,
   type ModelElementShape,
@@ -159,6 +159,7 @@ export {
   modelLinkSchema,
   modelRelationSchema,
 } from './uml-model.ts'
+export { checkModel } from './uml-model-check.ts'
 export {
   extractFromView,
   type ModelElementChanges,
