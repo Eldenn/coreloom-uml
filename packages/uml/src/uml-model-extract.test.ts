@@ -181,6 +181,84 @@ describe('extractFromView', () => {
     })
   })
 
+  it('does not revert a model change made after the editor loaded the view (staleKeys)', () => {
+    const withLabel = (model: ArchitectureModel, label: string): ArchitectureModel => ({
+      ...model,
+      elements: model.elements.map((e) => (e.key === 'api' ? { ...e, label } : e)),
+    })
+    // 1. The view is stored with L0.
+    const stored = relabel(CONTAINERS, 'api', 'L0')
+    // 2. The tab opens while the model says L1: it shows L1 (its base).
+    const base = hydrateView(stored, withLabel(MODEL, 'L1'))
+    // 3. Another view renames the element to L2; the tab saves L1 untouched.
+    const model = withLabel(MODEL, 'L2')
+    const saved = base
+    // With the editor's base, nothing changed in this view.
+    expect(writes(extractFromView(saved, base, model))).toEqual(NOTHING)
+    // With the stored content as base, the known one-step limit would write L1 back...
+    expect(writes(extractFromView(saved, stored, model)).updateElements).toEqual([
+      { key: 'api', changes: { label: 'L1' } },
+    ])
+    // ...which `staleKeys` closes, with a warning.
+    const x = extractFromView(saved, stored, model, { staleKeys: new Set(['api']) })
+    expect(writes(x)).toEqual(NOTHING)
+    expect(x.problems).toMatchObject([{ code: 'stale_element', severity: 'warning', key: 'api' }])
+    // A stale element's parent is not written either; other elements still are.
+    const moved: C4Diagram = {
+      ...(saved as C4Diagram),
+      elements: (saved as C4Diagram).elements.map((e) => {
+        if (e.id === 'api') {
+          const { boundary, ...rest } = e
+          return rest
+        }
+        return e.id === 'db' ? { ...e, label: 'Orders DB' } : e
+      }),
+    }
+    const y = extractFromView(moved, base, model, { staleKeys: new Set(['api']) })
+    expect(writes(y)).toEqual({
+      ...NOTHING,
+      updateElements: [{ key: 'db', changes: { label: 'Orders DB' } }],
+    })
+    expect(y.problems.map((p) => [p.code, p.key])).toEqual([['stale_element', 'api']])
+  })
+
+  it('drops a stale sequence participant label', () => {
+    const edited = {
+      ...SEQUENCE,
+      participants: SEQUENCE.participants.map((p) =>
+        p.id === 'api' ? { ...p, label: 'Backend' } : p,
+      ),
+    }
+    const x = extractFromView(edited, SEQUENCE, MODEL, { staleKeys: new Set(['api']) })
+    expect(writes(x)).toEqual(NOTHING)
+    expect(x.problems).toMatchObject([{ code: 'stale_element', key: 'api' }])
+  })
+
+  it('keeps the parent of a box moved into a plain sub-boundary of its parent', () => {
+    const inBackend: C4Diagram = {
+      ...CONTAINERS,
+      elements: CONTAINERS.elements.map((e) =>
+        e.id === 'api' ? { ...e, boundary: 'backend' } : e,
+      ),
+      boundaries: [
+        { id: 'shop', label: 'Online shop', kind: 'system' },
+        { id: 'backend', label: 'Backend', kind: 'boundary', parent: 'shop' },
+      ],
+    }
+    expect(extractFromView(inBackend, CONTAINERS, MODEL)).toEqual({ ...NOTHING, problems: [] })
+    // A new box drawn there gets the system as parent.
+    const added: C4Diagram = {
+      ...inBackend,
+      elements: [
+        ...inBackend.elements,
+        { id: 'worker', kind: 'container', label: 'Worker', boundary: 'backend' },
+      ],
+    }
+    expect(extractFromView(added, inBackend, MODEL).createElements).toMatchObject([
+      { key: 'worker', parentKey: 'shop' },
+    ])
+  })
+
   it('lets the model win for an existing element new to this view, with a warning', () => {
     const view: C4Diagram = {
       kind: 'c4',
@@ -214,8 +292,9 @@ describe('extractFromView', () => {
     expect(x.problems).toEqual([
       {
         code: 'kind_mismatch',
-        severity: 'error',
-        message: 'mailer is a system in the model but the view draws it as a container.',
+        severity: 'warning',
+        message:
+          'mailer is a system in the model but the view draws it as a container: it stays out of the model.',
         key: 'mailer',
       },
     ])
@@ -227,6 +306,7 @@ describe('extractFromView', () => {
       level: 'context',
       elements: [
         { id: 'web-app', kind: 'system', label: 'Web app' },
+        { id: 'title', kind: 'system', label: 'Title' },
         { id: 'customer', kind: 'person', label: 'Customer' },
       ],
       relations: [{ from: 'customer', to: 'web-app', label: 'Uses' }],
@@ -234,7 +314,10 @@ describe('extractFromView', () => {
     const x = extractFromView(view, null, EMPTY)
     expect(x.createElements.map((e) => e.key)).toEqual(['customer'])
     expect(x.createRelations).toEqual([])
-    expect(x.problems).toMatchObject([{ code: 'invalid_key', severity: 'warning', key: 'web-app' }])
+    expect(x.problems).toMatchObject([
+      { code: 'invalid_key', severity: 'warning', key: 'web-app' },
+      { code: 'invalid_key', severity: 'warning', key: 'title' },
+    ])
   })
 
   it('deletes nothing when a box is removed from the view', () => {
@@ -278,6 +361,41 @@ describe('extractFromView', () => {
     const x = extractFromView(relabel(CONTAINERS, 'db', long), CONTAINERS, broken)
     expect(x.updateElements).toEqual([{ key: 'db', changes: { label: long } }])
     expect(x.problems).toMatchObject([{ code: 'invalid_value', severity: 'error', key: 'db' }])
+  })
+
+  it('blocks a new box whose label is over the bound', () => {
+    const long = 'x'.repeat(MODEL_LIMITS.labelLength + 1)
+    const view = relabel(CONTAINERS, 'db', long)
+    expect(extractFromView(view, null, EMPTY).problems).toMatchObject([
+      { code: 'invalid_value', severity: 'error', key: 'db' },
+    ])
+  })
+
+  it('reports a problem about the whole model only when the save creates something', () => {
+    const crowded: ArchitectureModel = {
+      elements: [
+        ...MODEL.elements,
+        ...Array.from({ length: MODEL_LIMITS.elements }, (_, i) =>
+          element(`filler_${i}`, 'person'),
+        ),
+      ],
+      relations: MODEL.relations,
+    }
+    const hydrated = hydrateView(SEQUENCE, crowded)
+    expect(extractFromView(hydrated, hydrated, crowded).problems).toEqual([])
+    const edited = relabel(CONTAINERS, 'db', 'Orders DB')
+    expect(extractFromView(edited, CONTAINERS, crowded).problems).toEqual([])
+    const added: C4Diagram = {
+      ...CONTAINERS,
+      elements: [...CONTAINERS.elements, { id: 'worker', kind: 'container', label: 'Worker' }],
+    }
+    expect(extractFromView(added, CONTAINERS, crowded).problems).toEqual([
+      {
+        code: 'invalid_value',
+        severity: 'error',
+        message: `The model holds more than ${MODEL_LIMITS.elements} elements.`,
+      },
+    ])
   })
 
   it('writes nothing for views that are not C4 or sequence', () => {

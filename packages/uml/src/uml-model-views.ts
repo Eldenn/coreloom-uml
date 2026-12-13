@@ -17,6 +17,11 @@ type SharedAttribute = (typeof SHARED_ATTRIBUTES)[number]
 /** Boundary kinds that are elements of the model (an enterprise or a plain boundary is not). */
 const MODEL_BOUNDARY_KINDS = ['system', 'container'] as const
 
+const isModelBoundaryKind = (kind: string | undefined): kind is ModelElementKind =>
+  kind !== undefined &&
+  (MODEL_BOUNDARY_KINDS as readonly string[]).includes(kind) &&
+  isModelElementKind(kind)
+
 /**
  * A box of a C4 view that can be a model element: an element, or a system or container boundary
  * (which only carries a label). The first box of an id wins: an element before a boundary.
@@ -45,19 +50,42 @@ function c4Nodes(view: C4Diagram): Map<string, C4Node> {
     })
   }
   for (const b of view.boundaries ?? []) {
-    const kind = b.kind
-    if (nodes.has(b.id) || kind === undefined) continue
-    if (!(MODEL_BOUNDARY_KINDS as readonly string[]).includes(kind) || !isModelElementKind(kind))
-      continue
+    if (nodes.has(b.id) || !isModelBoundaryKind(b.kind)) continue
     nodes.set(b.id, {
       id: b.id,
-      kind,
+      kind: b.kind,
       source: 'boundary',
       attributes: { label: b.label },
       ...(b.parent !== undefined ? { drawnIn: b.parent } : {}),
     })
   }
   return nodes
+}
+
+/** Each boundary's parent boundary, by id (the first boundary of an id wins). */
+function boundaryParents(view: C4Diagram): Map<string, string | undefined> {
+  const parents = new Map<string, string | undefined>()
+  for (const b of view.boundaries ?? []) if (!parents.has(b.id)) parents.set(b.id, b.parent)
+  return parents
+}
+
+/**
+ * The first boundary, from `start` up the boundaries' `parent` chain, that `isModel` accepts: the
+ * model element a box drawn in `start` sits in, through any plain sub-boundaries drawn around it.
+ */
+function enclosingModelBoundary(
+  start: string | undefined,
+  parents: ReadonlyMap<string, string | undefined>,
+  isModel: (id: string) => boolean,
+): string | undefined {
+  const seen = new Set<string>()
+  let current = start
+  while (current !== undefined && !seen.has(current)) {
+    if (isModel(current)) return current
+    seen.add(current)
+    current = parents.get(current)
+  }
+  return undefined
 }
 
 /**
@@ -90,13 +118,8 @@ function modelIndex(model: ArchitectureModel): Map<string, ModelElement> {
   return byKey
 }
 
-function hydrateElement(
-  e: C4Element,
-  element: ModelElement,
-  linkedBoundaries: ReadonlySet<string>,
-): C4Element {
-  const { description, technology, external, shape, ...rest } = e
-  const parent = element.parentKey
+function hydrateElement(e: C4Element, element: ModelElement, boundary: string | undefined) {
+  const { description, technology, external, shape, boundary: drawn, ...rest } = e
   return {
     ...rest,
     label: element.label,
@@ -104,51 +127,81 @@ function hydrateElement(
     ...(element.technology ? { technology: element.technology } : {}),
     ...(element.external ? { external: true } : {}),
     ...(element.shape ? { shape: element.shape } : {}),
-    ...(parent !== undefined && linkedBoundaries.has(parent) ? { boundary: parent } : {}),
-  }
+    ...(boundary !== undefined ? { boundary } : {}),
+  } satisfies C4Element
 }
 
-function hydrateC4(view: C4Diagram, model: ArchitectureModel): C4Diagram {
+/**
+ * Where a box whose model parent is `parentKey` is drawn: in the parent's boundary when the view
+ * draws the parent as a linked boundary, unless the box already sits inside it (through plain
+ * sub-boundaries); as drawn otherwise. `self` is the box's own boundary id, never made its own
+ * ancestor.
+ */
+function placement(
+  drawnIn: string | undefined,
+  parentKey: string | undefined,
+  linked: ReadonlySet<string>,
+  parents: ReadonlyMap<string, string | undefined>,
+  self?: string,
+): string | undefined {
+  if (parentKey === undefined || !linked.has(parentKey)) return drawnIn
+  if (enclosingModelBoundary(drawnIn, parents, (id) => linked.has(id)) === parentKey) return drawnIn
+  if (self !== undefined && enclosingModelBoundary(parentKey, parents, (id) => id === self))
+    return drawnIn
+  return parentKey
+}
+
+function hydrateC4(source: C4Diagram, model: ArchitectureModel): C4Diagram {
+  // A deep copy: nothing of the output is shared with the input.
+  const view = structuredClone(source)
   const byKey = modelIndex(model)
-  const boundaries = (view.boundaries ?? []).map((b) => {
-    const element = b.kind ? linkedElement(byKey, b.id, b.kind) : undefined
-    const linked =
-      element !== undefined && (MODEL_BOUNDARY_KINDS as readonly string[]).includes(element.kind)
-    return { boundary: linked ? { ...b, label: element.label } : { ...b }, linked }
-  })
-  const linkedBoundaries = new Set(boundaries.filter((b) => b.linked).map((b) => b.boundary.id))
-  const linkedIds = new Set<string>()
+  const parents = boundaryParents(view)
+  const boundaryElement = new Map<string, ModelElement>()
+  for (const b of view.boundaries ?? []) {
+    const element = isModelBoundaryKind(b.kind) ? linkedElement(byKey, b.id, b.kind) : undefined
+    if (element && !boundaryElement.has(b.id)) boundaryElement.set(b.id, element)
+  }
+  const linkedBoundaries = new Set(boundaryElement.keys())
+  const linkedIds = new Set(linkedBoundaries)
   const elements = view.elements.map((e) => {
     const element = linkedElement(byKey, e.id, e.kind)
-    if (!element) return { ...e }
+    if (!element) return e
     linkedIds.add(e.id)
-    return hydrateElement(e, element, linkedBoundaries)
+    const boundary = placement(e.boundary, element.parentKey, linkedBoundaries, parents)
+    return hydrateElement(e, element, boundary)
   })
-  for (const id of linkedBoundaries) linkedIds.add(id)
+  const boundaries = view.boundaries?.map((b) => {
+    const element = boundaryElement.get(b.id)
+    if (!element) return b
+    const { parent: drawn, ...rest } = b
+    const parent = placement(drawn, element.parentKey, linkedBoundaries, parents, b.id)
+    return { ...rest, label: element.label, ...(parent !== undefined ? { parent } : {}) }
+  })
   const relations = new Map(model.relations.map((r) => [relationId(r), r]))
   return {
     ...view,
     elements,
-    ...(view.boundaries ? { boundaries: boundaries.map((b) => b.boundary) } : {}),
+    ...(boundaries ? { boundaries } : {}),
     relations: view.relations.map((r) => {
-      if (!linkedIds.has(r.from) || !linkedIds.has(r.to)) return { ...r }
+      if (!linkedIds.has(r.from) || !linkedIds.has(r.to)) return r
       const stored = relations.get(
         relationId({ fromKey: r.from, toKey: r.to, label: r.label ?? '' }),
       )
-      if (!stored) return { ...r }
+      if (!stored) return r
       const { technology, ...rest } = r
       return { ...rest, ...(stored.technology ? { technology: stored.technology } : {}) }
     }),
   }
 }
 
-function hydrateSequence(view: SequenceDiagram, model: ArchitectureModel): SequenceDiagram {
+function hydrateSequence(source: SequenceDiagram, model: ArchitectureModel): SequenceDiagram {
+  const view = structuredClone(source)
   const byKey = modelIndex(model)
   return {
     ...view,
     participants: view.participants.map((p) => {
       const element = byKey.get(p.id)
-      return element ? { ...p, label: element.label } : { ...p }
+      return element ? { ...p, label: element.label } : p
     }),
   }
 }
@@ -156,10 +209,13 @@ function hydrateSequence(view: SequenceDiagram, model: ArchitectureModel): Seque
 /**
  * The view as the model says it should read: each linked element gets the model's label,
  * description, technology, external flag and shape (an attribute the model lacks is removed), and
- * is drawn in its parent's boundary when the view draws that parent as a boundary; a linked
- * relation gets the model's technology; a linked sequence participant gets the model's label.
- * Nothing is added or removed, and a box drawn as another kind than the model's stays as drawn.
- * Views of other kinds come back unchanged. The input is never mutated.
+ * is drawn in its parent's boundary when the view draws that parent as a boundary and the box is
+ * not already inside it (plain sub-boundaries drawn inside the parent's are kept); a linked system
+ * or container boundary gets the model's label and, the same way, its parent; a linked relation
+ * gets the model's technology; a linked sequence participant gets the model's label. Nothing is
+ * added or removed, and a box drawn as another kind than the model's stays as drawn. A C4 or
+ * sequence view comes back as a deep copy, sharing nothing with the input, which is never mutated;
+ * views of other kinds come back as they are. Hydrating twice gives the same view.
  */
 function hydrateView(view: UmlSpec, model: ArchitectureModel): UmlSpec {
   if (view.kind === 'c4') return hydrateC4(view, model)
@@ -168,8 +224,10 @@ function hydrateView(view: UmlSpec, model: ArchitectureModel): UmlSpec {
 }
 
 export {
+  boundaryParents,
   type C4Node,
   c4Nodes,
+  enclosingModelBoundary,
   hydrateView,
   linkedElement,
   MODEL_BOUNDARY_KINDS,

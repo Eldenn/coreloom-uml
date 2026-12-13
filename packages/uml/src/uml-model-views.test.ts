@@ -122,4 +122,89 @@ describe('hydrateView', () => {
     const view: UmlSpec = { kind: 'class', classes: [{ id: 'api', label: 'API' }], relations: [] }
     expect(hydrateView(view, MODEL)).toEqual(view)
   })
+
+  it('keeps a box in a plain sub-boundary drawn inside its parent boundary', () => {
+    const view: C4Diagram = {
+      kind: 'c4',
+      level: 'container',
+      elements: [
+        { id: 'api', kind: 'container', label: 'API', boundary: 'backend' },
+        { id: 'db', kind: 'container', label: 'DB', boundary: 'elsewhere' },
+      ],
+      boundaries: [
+        { id: 'shop', label: 'Shop', kind: 'system' },
+        { id: 'backend', label: 'Backend', kind: 'boundary', parent: 'shop' },
+        { id: 'elsewhere', label: 'Elsewhere', kind: 'boundary' },
+      ],
+      relations: [],
+    }
+    const hydrated = hydrateView(view, MODEL) as C4Diagram
+    expect(hydrated.elements.map((e) => [e.id, e.boundary])).toEqual([
+      ['api', 'backend'],
+      ['db', 'shop'],
+    ])
+  })
+
+  it('gives a linked container boundary the parent the model says', () => {
+    const model: ArchitectureModel = {
+      elements: [
+        element('a', 'system'),
+        element('b', 'system'),
+        element('api', 'container', { parentKey: 'a', label: 'API' }),
+      ],
+      relations: [],
+    }
+    const view: C4Diagram = {
+      kind: 'c4',
+      level: 'component',
+      elements: [],
+      boundaries: [
+        { id: 'a', label: 'A', kind: 'system' },
+        { id: 'b', label: 'B', kind: 'system' },
+        { id: 'api', label: 'Api', kind: 'container', parent: 'b' },
+      ],
+      relations: [],
+    }
+    expect((hydrateView(view, model) as C4Diagram).boundaries?.[2]).toEqual({
+      id: 'api',
+      label: 'API',
+      kind: 'container',
+      parent: 'a',
+    })
+    // Never makes a boundary its own ancestor when the view nests them the other way round.
+    const upsideDown: C4Diagram = {
+      ...view,
+      boundaries: [
+        { id: 'api', label: 'Api', kind: 'container' },
+        { id: 'a', label: 'A', kind: 'system', parent: 'api' },
+      ],
+    }
+    expect((hydrateView(upsideDown, model) as C4Diagram).boundaries?.[0]?.parent).toBeUndefined()
+  })
+
+  it('gives the same view when hydrated twice', () => {
+    const once = hydrateView(STALE, MODEL)
+    expect(hydrateView(once, MODEL)).toEqual(once)
+  })
+
+  it('never mutates the input and shares nothing with it', () => {
+    const deepFreeze = <T>(value: T): T => {
+      if (value && typeof value === 'object') {
+        for (const v of Object.values(value)) deepFreeze(v)
+        Object.freeze(value)
+      }
+      return value
+    }
+    const frozen = deepFreeze(structuredClone(STALE))
+    const sequence = deepFreeze({
+      kind: 'sequence',
+      participants: [{ id: 'api' }],
+      steps: [{ type: 'note', position: 'over', participants: ['api'], text: 'n' }],
+    } satisfies SequenceDiagram)
+    const c4 = hydrateView(frozen, MODEL) as C4Diagram
+    const seq = hydrateView(sequence, MODEL) as SequenceDiagram
+    expect(c4.layout).not.toBe(frozen.layout)
+    expect(c4.elements.at(-1)).not.toBe(frozen.elements.at(-1))
+    expect(seq.steps[0]).not.toBe(sequence.steps[0])
+  })
 })

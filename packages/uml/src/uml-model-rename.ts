@@ -101,8 +101,9 @@ function renameKeyInView(view: UmlSpec, oldKey: string, newKey: string): UmlSpec
   if (oldKey === newKey || !ids.has(oldKey)) return view
   if (!isModelKey(newKey)) throw new ModelRenameError('invalid_key', newKey)
   if (ids.has(newKey)) throw new ModelRenameError('key_in_use', newKey)
-  if (view.kind === 'c4') return renameC4(view, oldKey, newKey)
-  if (view.kind === 'sequence') return renameSequence(view, oldKey, newKey)
+  // A deep copy first: the renamed view shares nothing with the input.
+  if (view.kind === 'c4') return renameC4(structuredClone(view), oldKey, newKey)
+  if (view.kind === 'sequence') return renameSequence(structuredClone(view), oldKey, newKey)
   return view
 }
 

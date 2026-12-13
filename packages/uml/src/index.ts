@@ -164,6 +164,7 @@ export {
   extractFromView,
   type ModelElementChanges,
   type ModelExtraction,
+  type ModelExtractionOptions,
   type ModelRelationChanges,
 } from './uml-model-extract.ts'
 export { type ImpliedRelation, impliedRelations } from './uml-model-implied.ts'
