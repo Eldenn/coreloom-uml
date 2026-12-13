@@ -165,6 +165,7 @@ export {
   type ModelExtraction,
   type ModelRelationChanges,
 } from './uml-model-extract.ts'
+export { type ImpliedRelation, impliedRelations } from './uml-model-implied.ts'
 export {
   MODEL_RENAME_ERROR_CODES,
   ModelRenameError,
