@@ -212,6 +212,7 @@ test.group('MCP server - architecture model', (group) => {
           diagramId,
           title: 'View',
           kind: 'c4',
+          level: 'container',
         },
       ],
       viewCount: 1,
