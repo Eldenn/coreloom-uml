@@ -1,0 +1,513 @@
+import db from '@adonisjs/lucid/services/db'
+import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
+import {
+  type ArchitectureModel,
+  checkModel,
+  MODEL_LIMITS,
+  type ModelElementKind,
+  type ModelElementShape,
+  type ModelElement as ModelElementSpec,
+  type ModelElementStatus,
+  type ModelLink,
+  type ModelProblem,
+  type ModelProblemCode,
+  type ModelRelationInteraction,
+  type ModelRelation as ModelRelationSpec,
+} from '@coreloom-uml/uml'
+import { DEFAULT_MODEL_ELEMENT_STATUS } from '#app/model/constants/model'
+import ModelElement from '#app/model/models/model-element'
+import ModelRelation from '#app/model/models/model-relation'
+import { projectElements, projectRelations } from '#app/model/services/model-rows'
+import Project from '#app/projects/models/project'
+import { PgErrorCode } from '#app/shared/database/pg-error'
+
+/*
+ * The only writers of `model_elements` and `model_relations`. The routes call them, and so will
+ * the linked views, the assistant and accepted proposals, inside their own transaction (`client`).
+ * Each write locks the project row, so two writes never race past the check, builds the model as
+ * it would be after the write and refuses it when `checkModel` (`@coreloom-uml/uml`) finds an
+ * error. The caller has already checked that the project is the user's.
+ */
+
+export const MODEL_ELEMENT_NOT_FOUND = { error: { message: 'Model element not found' } } as const
+export const MODEL_RELATION_NOT_FOUND = { error: { message: 'Model relation not found' } } as const
+export const MODEL_ELEMENTS_FULL = {
+  error: { message: `A project's model holds at most ${MODEL_LIMITS.elements} elements.` },
+} as const
+export const MODEL_RELATIONS_FULL = {
+  error: { message: `A project's model holds at most ${MODEL_LIMITS.relations} relations.` },
+} as const
+
+/** The body of a 422 for a write that would break the model: one entry per problem found. */
+export function invalidModel(problems: ModelProblem[]) {
+  return { error: { message: 'This model is not valid.', problems } }
+}
+
+export type ModelWriteResult<T> =
+  | { ok: true; value: T }
+  /** The project, the element or the relation is gone. */
+  | { ok: false; reason: 'not_found' }
+  /** The project's model holds as many elements (or relations) as it may. */
+  | { ok: false; reason: 'full' }
+  | { ok: false; reason: 'invalid'; problems: ModelProblem[] }
+
+export type ElementFields = {
+  key: string
+  kind: ModelElementKind
+  parentId?: number | null
+  label: string
+  description?: string | null
+  technology?: string | null
+  external?: boolean
+  shape?: ModelElementShape | null
+  status?: ModelElementStatus
+  owner?: string | null
+  tags?: string[]
+  links?: ModelLink[]
+}
+
+/** What a `PATCH` changes: omitted fields are left as is, `null` clears an optional one. */
+export type ElementChanges = Partial<Omit<ElementFields, 'key'>>
+
+export type RelationFields = {
+  fromId: number
+  toId: number
+  /** `null` or `''`: no label. */
+  label?: string | null
+  technology?: string | null
+  interaction?: ModelRelationInteraction | null
+}
+
+/** Its ends stay: a relation is identified by them. */
+export type RelationChanges = Partial<Omit<RelationFields, 'fromId' | 'toId'>>
+
+/** The columns of an element the model reads. */
+type ElementValues = {
+  key: string
+  kind: ModelElementKind
+  parentId: number | null
+  label: string
+  description: string | null
+  technology: string | null
+  external: boolean
+  shape: ModelElementShape | null
+  status: ModelElementStatus
+  owner: string | null
+  tags: string[]
+  links: ModelLink[]
+}
+
+/** The columns of a relation the model reads. */
+type RelationValues = {
+  fromId: number
+  toId: number
+  label: string
+  technology: string | null
+  interaction: ModelRelationInteraction | null
+}
+
+const NOT_FOUND = { ok: false, reason: 'not_found' } as const
+const FULL = { ok: false, reason: 'full' } as const
+
+const invalid = (problems: ModelProblem[]) => ({ ok: false, reason: 'invalid', problems }) as const
+
+/** An empty text is no text. */
+const textOrNull = (value: string | null | undefined) => value || null
+
+function elementValues(element: ModelElement): ElementValues {
+  return {
+    key: element.key,
+    kind: element.kind,
+    parentId: element.parentId,
+    label: element.label,
+    description: element.description,
+    technology: element.technology,
+    external: element.external,
+    shape: element.shape,
+    status: element.status,
+    owner: element.owner,
+    tags: element.tags,
+    links: element.links,
+  }
+}
+
+/** `values` with `changes` applied: only the fields present in `changes`. */
+function changedElement(values: ElementValues, changes: ElementChanges): ElementValues {
+  const next = { ...values }
+  if (changes.kind !== undefined) next.kind = changes.kind
+  if (changes.parentId !== undefined) next.parentId = changes.parentId
+  if (changes.label !== undefined) next.label = changes.label
+  if (changes.description !== undefined) next.description = textOrNull(changes.description)
+  if (changes.technology !== undefined) next.technology = textOrNull(changes.technology)
+  if (changes.external !== undefined) next.external = changes.external
+  if (changes.shape !== undefined) next.shape = changes.shape
+  if (changes.status !== undefined) next.status = changes.status
+  if (changes.owner !== undefined) next.owner = textOrNull(changes.owner)
+  if (changes.tags !== undefined) next.tags = changes.tags
+  if (changes.links !== undefined) next.links = changes.links
+  return next
+}
+
+function newElement(fields: ElementFields): ElementValues {
+  const { key, kind, label } = fields
+  const empty: ElementValues = {
+    key,
+    kind,
+    parentId: null,
+    label,
+    description: null,
+    technology: null,
+    external: false,
+    shape: null,
+    status: DEFAULT_MODEL_ELEMENT_STATUS,
+    owner: null,
+    tags: [],
+    links: [],
+  }
+  return changedElement(empty, fields)
+}
+
+/** The element as the model of `packages/uml` reads it: its parent by key, no null. */
+function elementSpec(
+  values: ElementValues,
+  keyById: ReadonlyMap<number, string>,
+): ModelElementSpec {
+  const spec: ModelElementSpec = {
+    key: values.key,
+    kind: values.kind,
+    label: values.label,
+    external: values.external,
+    status: values.status,
+    tags: values.tags,
+    links: values.links,
+  }
+  const parentKey = values.parentId === null ? undefined : keyById.get(values.parentId)
+  if (parentKey !== undefined) spec.parentKey = parentKey
+  if (values.description !== null) spec.description = values.description
+  if (values.technology !== null) spec.technology = values.technology
+  if (values.shape !== null) spec.shape = values.shape
+  if (values.owner !== null) spec.owner = values.owner
+  return spec
+}
+
+function relationValues(relation: ModelRelation): RelationValues {
+  return {
+    fromId: relation.fromId,
+    toId: relation.toId,
+    label: relation.label,
+    technology: relation.technology,
+    interaction: relation.interaction,
+  }
+}
+
+function relationSpec(
+  values: RelationValues,
+  keyById: ReadonlyMap<number, string>,
+): ModelRelationSpec {
+  const spec: ModelRelationSpec = {
+    fromKey: keyById.get(values.fromId) ?? '',
+    toKey: keyById.get(values.toId) ?? '',
+    label: values.label,
+  }
+  if (values.technology !== null) spec.technology = values.technology
+  if (values.interaction !== null) spec.interaction = values.interaction
+  return spec
+}
+
+const keysById = (elements: readonly ModelElement[]) =>
+  new Map(elements.map((element) => [element.id, element.key]))
+
+/**
+ * The problems of the parent of an element: an id that names no element of this project. Said
+ * here because the model names a parent by key, which an id from elsewhere does not have.
+ */
+function parentProblems(values: ElementValues, keyById: ReadonlyMap<number, string>) {
+  if (values.parentId === null || keyById.has(values.parentId)) return []
+  const problem: ModelProblem = {
+    code: 'parent_missing',
+    severity: 'error',
+    message: `Element ${values.key}: its parent ${values.parentId} is not an element of this project's model.`,
+    key: values.key,
+  }
+  return [problem]
+}
+
+/** The problems of the ends of a relation: an id that names no element of this project. */
+function endProblems(values: RelationValues, keyById: ReadonlyMap<number, string>) {
+  const out: ModelProblem[] = []
+  for (const end of new Set([values.fromId, values.toId]))
+    if (!keyById.has(end))
+      out.push({
+        code: 'relation_end_missing',
+        severity: 'error',
+        message: `Relation: element ${end} is not an element of this project's model.`,
+      })
+  return out
+}
+
+/** The problems that block a write of `model`: none when every problem is a warning. */
+function blockingProblems(model: ArchitectureModel): ModelProblem[] {
+  const problems = checkModel(model)
+  return problems.some((problem) => problem.severity === 'error') ? problems : []
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return error instanceof Error && 'code' in error && error.code === PgErrorCode.UniqueViolation
+}
+
+/**
+ * Runs `work` in a transaction (a savepoint inside `client`) that first locks the project row.
+ * A unique violation that still gets through (a key or a relation written by something that
+ * skipped this service) reads as the matching problem, not as a 500.
+ */
+async function lockedWrite<T>(
+  projectId: number,
+  duplicate: { code: ModelProblemCode; message: string },
+  work: (trx: TransactionClientContract) => Promise<ModelWriteResult<T>>,
+  client?: TransactionClientContract,
+): Promise<ModelWriteResult<T>> {
+  try {
+    return await (client ?? db).transaction(async (trx) => {
+      const project = await Project.query({ client: trx })
+        .where('id', projectId)
+        .forUpdate()
+        .first()
+      if (!project) return NOT_FOUND
+      return work(trx)
+    })
+  } catch (error) {
+    if (!isUniqueViolation(error)) throw error
+    return invalid([{ ...duplicate, severity: 'error' }])
+  }
+}
+
+const DUPLICATE_KEY = {
+  code: 'duplicate_key',
+  message: 'Another element of the model has this key.',
+} as const
+const DUPLICATE_RELATION = {
+  code: 'duplicate_relation',
+  message: 'The model already holds a relation with these ends and label.',
+} as const
+
+/*
+ * An element write checks the elements only: with its key unchanged, a write of an element
+ * changes no relation's problems, and a deletion takes the element's relations with it.
+ */
+
+/** Adds an element to the model of an owned project. */
+export function createElement(
+  project: Project,
+  fields: ElementFields,
+  client?: TransactionClientContract,
+): Promise<ModelWriteResult<ModelElement>> {
+  return lockedWrite(
+    project.id,
+    DUPLICATE_KEY,
+    async (trx) => {
+      const elements = await projectElements(project.id, trx)
+      if (elements.length >= MODEL_LIMITS.elements) return FULL
+      const values = newElement(fields)
+      const keyById = keysById(elements)
+      const parent = parentProblems(values, keyById)
+      if (parent.length) return invalid(parent)
+      const model = {
+        elements: [
+          ...elements.map((element) => elementSpec(elementValues(element), keyById)),
+          elementSpec(values, keyById),
+        ],
+        relations: [],
+      }
+      const problems = blockingProblems(model)
+      if (problems.length) return invalid(problems)
+
+      const created = await ModelElement.create(
+        { ...values, projectId: project.id, userId: project.userId },
+        { client: trx },
+      )
+      return { ok: true, value: created }
+    },
+    client,
+  )
+}
+
+/** Changes an element of an owned project's model; its key never changes here. */
+export function updateElement(
+  project: Project,
+  elementId: number,
+  changes: ElementChanges,
+  client?: TransactionClientContract,
+): Promise<ModelWriteResult<ModelElement>> {
+  return lockedWrite(
+    project.id,
+    DUPLICATE_KEY,
+    async (trx) => {
+      const elements = await projectElements(project.id, trx)
+      const element = elements.find((candidate) => candidate.id === elementId)
+      if (!element) return NOT_FOUND
+      const values = changedElement(elementValues(element), changes)
+      const keyById = keysById(elements)
+      const parent = parentProblems(values, keyById)
+      if (parent.length) return invalid(parent)
+      const model = {
+        elements: elements.map((candidate) =>
+          elementSpec(candidate === element ? values : elementValues(candidate), keyById),
+        ),
+        relations: [],
+      }
+      const problems = blockingProblems(model)
+      if (problems.length) return invalid(problems)
+
+      element.useTransaction(trx)
+      element.merge(values)
+      await element.save()
+      return { ok: true, value: element }
+    },
+    client,
+  )
+}
+
+/**
+ * Deletes an element of an owned project's model, with its relations and its code links (the
+ * foreign keys cascade); its children are left without a parent, which the check confirms the
+ * registry allows.
+ */
+export function deleteElement(
+  project: Project,
+  elementId: number,
+  client?: TransactionClientContract,
+): Promise<ModelWriteResult<null>> {
+  return lockedWrite(
+    project.id,
+    DUPLICATE_KEY,
+    async (trx) => {
+      const elements = await projectElements(project.id, trx)
+      const element = elements.find((candidate) => candidate.id === elementId)
+      if (!element) return NOT_FOUND
+      const keyById = keysById(elements)
+      keyById.delete(element.id)
+      const model = {
+        elements: elements
+          .filter((candidate) => candidate !== element)
+          .map((candidate) => elementSpec(elementValues(candidate), keyById)),
+        relations: [],
+      }
+      const problems = blockingProblems(model)
+      if (problems.length) return invalid(problems)
+
+      element.useTransaction(trx)
+      await element.delete()
+      return { ok: true, value: null }
+    },
+    client,
+  )
+}
+
+/** The whole model of the project after a relation write: `relations` as they would be. */
+function modelWith(
+  elements: readonly ModelElement[],
+  relations: readonly RelationValues[],
+): ArchitectureModel {
+  const keyById = keysById(elements)
+  return {
+    elements: elements.map((element) => elementSpec(elementValues(element), keyById)),
+    relations: relations.map((relation) => relationSpec(relation, keyById)),
+  }
+}
+
+/** Adds a relation between two elements of an owned project's model. */
+export function createRelation(
+  project: Project,
+  fields: RelationFields,
+  client?: TransactionClientContract,
+): Promise<ModelWriteResult<ModelRelation>> {
+  return lockedWrite(
+    project.id,
+    DUPLICATE_RELATION,
+    async (trx) => {
+      const relations = await projectRelations(project.id, trx)
+      if (relations.length >= MODEL_LIMITS.relations) return FULL
+      const elements = await projectElements(project.id, trx)
+      const values: RelationValues = {
+        fromId: fields.fromId,
+        toId: fields.toId,
+        label: fields.label ?? '',
+        technology: textOrNull(fields.technology),
+        interaction: fields.interaction ?? null,
+      }
+      const ends = endProblems(values, keysById(elements))
+      if (ends.length) return invalid(ends)
+      const problems = blockingProblems(
+        modelWith(elements, [...relations.map(relationValues), values]),
+      )
+      if (problems.length) return invalid(problems)
+
+      const created = await ModelRelation.create(
+        { ...values, projectId: project.id, userId: project.userId },
+        { client: trx },
+      )
+      return { ok: true, value: created }
+    },
+    client,
+  )
+}
+
+/** Changes the label, technology or interaction of a relation of an owned project's model. */
+export function updateRelation(
+  project: Project,
+  relationId: number,
+  changes: RelationChanges,
+  client?: TransactionClientContract,
+): Promise<ModelWriteResult<ModelRelation>> {
+  return lockedWrite(
+    project.id,
+    DUPLICATE_RELATION,
+    async (trx) => {
+      const relations = await projectRelations(project.id, trx)
+      const relation = relations.find((candidate) => candidate.id === relationId)
+      if (!relation) return NOT_FOUND
+      const values = relationValues(relation)
+      if (changes.label !== undefined) values.label = changes.label ?? ''
+      if (changes.technology !== undefined) values.technology = textOrNull(changes.technology)
+      if (changes.interaction !== undefined) values.interaction = changes.interaction
+      const elements = await projectElements(project.id, trx)
+      const problems = blockingProblems(
+        modelWith(
+          elements,
+          relations.map((candidate) =>
+            candidate === relation ? values : relationValues(candidate),
+          ),
+        ),
+      )
+      if (problems.length) return invalid(problems)
+
+      relation.useTransaction(trx)
+      relation.merge(values)
+      await relation.save()
+      return { ok: true, value: relation }
+    },
+    client,
+  )
+}
+
+/** Deletes a relation of an owned project's model; removing one breaks no rule, so no check. */
+export function deleteRelation(
+  project: Project,
+  relationId: number,
+  client?: TransactionClientContract,
+): Promise<ModelWriteResult<null>> {
+  return lockedWrite(
+    project.id,
+    DUPLICATE_RELATION,
+    async (trx) => {
+      const relation = await ModelRelation.query({ client: trx })
+        .where('projectId', project.id)
+        .where('id', relationId)
+        .first()
+      if (!relation) return NOT_FOUND
+      await relation.delete()
+      return { ok: true, value: null }
+    },
+    client,
+  )
+}
