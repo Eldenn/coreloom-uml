@@ -1,4 +1,5 @@
 import type {
+  C4Level,
   ModelElementKind,
   ModelElementShape,
   ModelElementStatus,
@@ -95,6 +96,12 @@ export type ModelViewRefOutput = {
   kind: DiagramKind
 }
 
+/** A view an element's sheet lists: with a C4 view's level, null for another kind of view. */
+export type ModelAppearanceOutput = ModelViewRefOutput & {
+  /** What a drill-down opens: the view of the level below that draws the element. */
+  level: C4Level | null
+}
+
 /**
  * Shape returned by `GET /projects/:id/model/elements/:elementId`: the element's sheet. Its
  * relations, parent and children are whole (bounded by `MODEL_LIMITS`); `appearances` are the
@@ -107,7 +114,7 @@ export type ModelElementSheetOutput = {
   children: ModelElementRefOutput[]
   outgoing: ModelSheetRelationOutput[]
   incoming: ModelSheetRelationOutput[]
-  appearances: ModelViewRefOutput[]
+  appearances: ModelAppearanceOutput[]
   appearanceCount: number
   /**
    * With `design-records` on: the decisions that name the element (never a coding agent's still

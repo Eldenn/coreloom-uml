@@ -103,6 +103,7 @@ test.group('Model element sheet', (group) => {
         diagramId: shopView.id,
         title: 'View',
         kind: 'c4',
+        level: 'container',
       },
       {
         architectureId: b.id,
@@ -110,6 +111,7 @@ test.group('Model element sheet', (group) => {
         diagramId: checkout.id,
         title: 'View',
         kind: 'sequence',
+        level: null,
       },
     ])
     assert.equal(body.appearanceCount, 2)

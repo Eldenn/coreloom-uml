@@ -1,4 +1,5 @@
 import db from '@adonisjs/lucid/services/db'
+import type { C4Level } from '@coreloom-uml/uml'
 import Decision from '#app/decisions/models/decision'
 import { reviewed } from '#app/decisions/services/agent-proposals'
 import { MODEL_SHEET_LIMITS } from '#app/model/constants/model'
@@ -12,6 +13,7 @@ import { readProjectModel } from '#app/model/services/model-rows'
 import { projectModelSignals, signalSubject } from '#app/model/services/model-signals'
 import { MODEL_VIEW_ELEMENTS } from '#app/model/services/view-index'
 import type {
+  ModelAppearanceOutput,
   ModelElementSheetOutput,
   ModelViewRefOutput,
 } from '#app/model/validators/model-output'
@@ -34,7 +36,16 @@ type AppearanceRow = {
   diagram_id: number
   title: string
   kind: ModelViewRefOutput['kind']
+  level: string | null
 }
+
+const C4_LEVELS: readonly string[] = ['context', 'container', 'component'] satisfies C4Level[]
+
+/** A C4 view's level as stored in its content; null for another kind or a value not a level. */
+const levelOf = (row: AppearanceRow): ModelAppearanceOutput['level'] =>
+  row.kind === 'c4' && row.level !== null && C4_LEVELS.includes(row.level)
+    ? (row.level as NonNullable<ModelAppearanceOutput['level']>)
+    : null
 
 /** The views of the project's architectures the index says draw `elementId`, and how many. */
 async function appearances(projectId: number, elementId: number) {
@@ -52,6 +63,7 @@ async function appearances(projectId: number, elementId: number) {
       'diagrams.id as diagram_id',
       'diagrams.title as title',
       'diagrams.kind as kind',
+      db.raw(`diagrams.content->>'level' as level`),
     )
     .orderBy('architectures.id', 'asc')
     .orderBy('diagrams.position', 'asc')
@@ -65,6 +77,7 @@ async function appearances(projectId: number, elementId: number) {
       diagramId: row.diagram_id,
       title: row.title,
       kind: row.kind,
+      level: levelOf(row),
     })),
     appearanceCount: Number(counted?.total ?? rows.length),
   }
