@@ -21,7 +21,12 @@ import { designRecordsEnabled } from '#app/requirements/services/design-records-
 import { createRequirement } from '#app/requirements/services/requirement-writes'
 import CatalogSkill from '#app/skills/models/catalog-skill'
 import { INSTALLABLE_SQL } from '#app/skills/services/skills-query'
-import { importModel, modelRows } from '#app/transfers/services/model-bundle'
+import {
+  importModel,
+  type ModelBundle,
+  modelOf,
+  modelRows,
+} from '#app/transfers/services/model-bundle'
 import type {
   AgentConfigBundle,
   ArchitectureBundle,
@@ -71,6 +76,19 @@ function checkedContent(content: unknown, title: string) {
     refuse(`The view "${title}" is not valid: ${checked.problems[0]?.text ?? 'unreadable'}`)
   }
   return checked.diagram
+}
+
+/**
+ * The model a milestone of the file kept, as the milestone stores it: refused when it does not
+ * hold together, left out (and counted) while `architecture-model` is off for the caller.
+ */
+function keptModel(run: Run, bundle: ModelBundle | undefined, name: string) {
+  if (!bundle) return null
+  const model = modelOf(bundle)
+  if (typeof model === 'string') refuse(`The milestone "${name}": ${model}`)
+  if (run.flags.model) return model
+  run.result.skipped.model += modelRows(bundle)
+  return null
 }
 
 /**
@@ -137,6 +155,7 @@ async function importArchitecture(
           }
         }),
         diagramCount: milestone.diagrams.length,
+        model: keptModel(run, milestone.model, milestone.name),
         ...(createdAt.isValid ? { createdAt } : {}),
       },
       { client: run.trx },
@@ -263,6 +282,11 @@ async function importDesignRecords(run: Run, project: Project, bundle: ProjectBu
 }
 
 async function importProject(run: Run, bundle: ProjectBundle) {
+  // A model that does not hold together refuses the file, whether it is imported or left out.
+  if (bundle.model) {
+    const model = modelOf(bundle.model)
+    if (typeof model === 'string') refuse(`${bundle.name}: ${model}`)
+  }
   const project = await createProject(run.user, bundle, run.trx)
   // The model first, so the views that came linked are linked to it.
   if (run.flags.model && bundle.model) {

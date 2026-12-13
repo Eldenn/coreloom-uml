@@ -119,6 +119,8 @@ const architectureBundle = () =>
           /** ISO 8601. */
           createdAt: vine.string().maxLength(40),
           diagrams: diagramsBundle(),
+          /** The project's model it kept, in the form of a project's `model`; absent otherwise. */
+          model: modelBundle().optional(),
         }),
       )
       .maxLength(MILESTONES_PER_ARCHITECTURE_MAX),

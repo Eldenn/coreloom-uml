@@ -44,9 +44,52 @@ export async function exportModel(projectId: number): Promise<ModelBundle | unde
   }
 }
 
+/**
+ * A model kept by key (a milestone's) in the form of a project's `model`: each element numbered
+ * from 1 in its order as its `ref`.
+ */
+export function bundleOfModel(model: ArchitectureModel): ModelBundle {
+  const refOf = new Map(model.elements.map((element, index) => [element.key, index + 1]))
+  return {
+    elements: model.elements.map((element, index) => ({
+      ref: index + 1,
+      key: element.key,
+      kind: element.kind,
+      parentRef: element.parentKey === undefined ? null : (refOf.get(element.parentKey) ?? null),
+      label: element.label,
+      description: element.description ?? null,
+      technology: element.technology ?? null,
+      external: element.external ?? false,
+      shape: element.shape ?? null,
+      status: element.status,
+      owner: element.owner ?? null,
+      tags: element.tags,
+      links: element.links,
+    })),
+    relations: model.relations.flatMap((relation) => {
+      const fromRef = refOf.get(relation.fromKey)
+      const toRef = refOf.get(relation.toKey)
+      if (fromRef === undefined || toRef === undefined) return []
+      return [
+        {
+          fromRef,
+          toRef,
+          label: relation.label,
+          technology: relation.technology ?? null,
+          interaction: relation.interaction ?? null,
+        },
+      ]
+    }),
+  }
+}
+
 /** The file's model with its parents and relation ends by key, or why it does not hold. */
-function modelOf(bundle: ModelBundle): ArchitectureModel | string {
-  const keyOf = new Map(bundle.elements.map((element) => [element.ref, element.key]))
+export function modelOf(bundle: ModelBundle): ArchitectureModel | string {
+  const keyOf = new Map<number, string>()
+  for (const element of bundle.elements) {
+    if (keyOf.has(element.ref)) return `two elements of its architecture model are ${element.ref}.`
+    keyOf.set(element.ref, element.key)
+  }
   const elements: ModelElementSpec[] = []
   for (const { ref: _ref, parentRef, ...element } of bundle.elements) {
     const parentKey = parentRef === null ? undefined : keyOf.get(parentRef)

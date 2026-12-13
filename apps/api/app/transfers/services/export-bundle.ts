@@ -11,7 +11,7 @@ import Project from '#app/projects/models/project'
 import Requirement from '#app/requirements/models/requirement'
 import { designRecordsEnabled } from '#app/requirements/services/design-records-flag'
 import { TRANSFER_FORMAT, TRANSFER_VERSION } from '#app/transfers/constants/transfer'
-import { exportModel } from '#app/transfers/services/model-bundle'
+import { bundleOfModel, exportModel } from '#app/transfers/services/model-bundle'
 import type {
   AgentConfigBundle,
   ArchitectureBundle,
@@ -26,7 +26,11 @@ export type ExportSelection = {
   agentConfigIds?: number[]
 }
 
-async function architectureBundle(architecture: Architecture): Promise<ArchitectureBundle> {
+/** `withModel`: `architecture-model` is on for the caller, so a milestone's kept model comes. */
+async function architectureBundle(
+  architecture: Architecture,
+  withModel: boolean,
+): Promise<ArchitectureBundle> {
   const diagrams = await architecture.related('diagrams').query().orderBy('position', 'asc')
   const milestones = await Milestone.query()
     .where('architectureId', architecture.id)
@@ -55,6 +59,7 @@ async function architectureBundle(architecture: Architecture): Promise<Architect
         format,
         content,
       })),
+      ...(withModel && milestone.model ? { model: bundleOfModel(milestone.model) } : {}),
     })),
   }
 }
@@ -95,7 +100,9 @@ async function projectBundle(
   return {
     name: project.name,
     description: project.description,
-    architectures: await Promise.all(architectures.map(architectureBundle)),
+    architectures: await Promise.all(
+      architectures.map((architecture) => architectureBundle(architecture, flags.model)),
+    ),
     agentConfig: config ? await agentConfigBundle(config, flags.roles) : null,
     requirements: requirements.map(({ id, category, priority, statement, measure }) => ({
       ref: id,
@@ -176,7 +183,9 @@ export async function exportBundle(user: User, selection: ExportSelection): Prom
     version: TRANSFER_VERSION,
     exportedAt: new Date().toISOString(),
     projects: await Promise.all(projects.map((project) => projectBundle(project, flags))),
-    architectures: await Promise.all(architectures.map(architectureBundle)),
+    architectures: await Promise.all(
+      architectures.map((architecture) => architectureBundle(architecture, flags.model)),
+    ),
     agentConfigs: await Promise.all(
       configs.map((config) => agentConfigBundle(config, flags.roles)),
     ),

@@ -1,10 +1,12 @@
 import db from '@adonisjs/lucid/services/db'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
+import { type ArchitectureModel, modelDelta } from '@coreloom-uml/uml'
 import { test } from '@japa/runner'
 import type { TestContext } from '@japa/runner/core'
 import Architecture from '#app/architectures/models/architecture'
 import Diagram from '#app/diagrams/models/diagram'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
+import Milestone from '#app/milestones/models/milestone'
 import ModelElement from '#app/model/models/model-element'
 import ModelRelation from '#app/model/models/model-relation'
 import { createElement, createRelation, updateElement } from '#app/model/services/model-writes'
@@ -213,12 +215,81 @@ test.group('Export and import - architecture model', (group) => {
     duplicated.projects[0].model.elements[1].key = duplicated.projects[0].model.elements[0].key
     const dangling = structuredClone(bundle)
     dangling.projects[0].model.relations[0].toRef = 999_999
+    // Two elements under one ref: their parent and relations could follow either.
+    const twice = structuredClone(bundle)
+    twice.projects[0].model.elements[1].ref = twice.projects[0].model.elements[0].ref
 
-    for (const file of [duplicated, dangling]) {
+    for (const file of [duplicated, dangling, twice]) {
       const refused = await upload(client, other, file)
       refused.assertStatus(422)
       assert.include(refused.body().error.message, 'Shop: ')
     }
+    const refusedTwice = await upload(client, other, twice)
+    assert.include(refusedTwice.body().error.message, 'two elements of its architecture model are')
+    // Refused even when the model would be left out.
+    await updateFlag(FeatureFlagKey.ArchitectureModel, OFF, other)
+    ;(await upload(client, other, twice)).assertStatus(422)
     assert.lengthOf(await Project.query().where('userId', other.id), 0)
+  })
+
+  test('a milestone keeps its model through an export and an import', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await seed(client, 'transfers-model-milestone@example.com')
+    const linked = await Architecture.query()
+      .where('projectId', project.id)
+      .whereNotNull('modelLinkedAt')
+      .firstOrFail()
+    const kept = await client
+      .post(`/architectures/${linked.id}/milestones`)
+      .headers(json)
+      .loginAs(user)
+      .json({ name: 'v1' })
+    kept.assertStatus(201)
+    const original = await Milestone.findOrFail(kept.body().milestone.id)
+
+    const bundle = (await client.post('/exports').headers(json).loginAs(user).json({})).body()
+    const [milestone] = bundle.projects[0].architectures[0].milestones
+    assert.lengthOf(milestone.model.elements, 3)
+    assert.lengthOf(milestone.model.relations, 2)
+
+    const other = await User.create({
+      email: 'transfers-model-milestone-other@example.com',
+      password: 'a-very-strong-passphrase',
+    })
+    ;(await upload(client, other, bundle)).assertStatus(201)
+    const copy = await Architecture.query()
+      .where('userId', other.id)
+      .whereNotNull('modelLinkedAt')
+      .firstOrFail()
+    const imported = await Milestone.query().where('architectureId', copy.id).firstOrFail()
+    // The same model (an empty text and `external: false` read as their absence).
+    const delta = modelDelta(
+      original.model as ArchitectureModel,
+      imported.model as ArchitectureModel,
+    )
+    assert.isTrue(Object.values(delta).every((items) => items.length === 0))
+    assert.lengthOf(imported.model?.elements ?? [], 3)
+
+    // Its comparison still reads: nothing changed since in the imported project.
+    const shown = await client
+      .get(`/architectures/${copy.id}/milestones/${imported.id}`)
+      .headers(json)
+      .loginAs(other)
+    assert.deepEqual(shown.body().milestone.modelDelta.changedElements, [])
+    assert.deepEqual(shown.body().milestone.modelDelta.removedElements, [])
+
+    // Left out, and counted, while the flag is off for the importer.
+    const third = await User.create({
+      email: 'transfers-model-milestone-third@example.com',
+      password: 'a-very-strong-passphrase',
+    })
+    await updateFlag(FeatureFlagKey.ArchitectureModel, OFF, third)
+    const skipped = await upload(client, third, bundle)
+    assert.equal(skipped.body().imported.skipped.model, 10)
+    const architecture = await Architecture.query().where('userId', third.id).firstOrFail()
+    const none = await Milestone.query().where('architectureId', architecture.id).firstOrFail()
+    assert.isNull(none.model)
   })
 })
