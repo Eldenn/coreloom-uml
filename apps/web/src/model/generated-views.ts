@@ -110,6 +110,8 @@ export interface AppearanceRead {
   title: string
   kind: string
   level: 'context' | 'container' | 'component' | null
+  /** Whether the view draws the element as one of its boundaries: its inside. */
+  asBoundary: boolean
 }
 
 export type DrillDown =
@@ -118,19 +120,27 @@ export type DrillDown =
   | { to: 'nothing' }
 
 /**
- * What a drill-down on an element opens: the project's C4 view of the level below that draws it
- * (one of the architecture open first, else the first listed); else, for a system, its generated
+ * What a drill-down on an element opens: the project's C4 view of the level below that draws its
+ * inside (the element as a boundary, never a box seen from outside, never the view open), one of
+ * the architecture open first, else the first listed; else, for a system, its generated
  * containers; else nothing (a container with no component view, a person, a component).
  */
 export function drillDown(
   element: { key: string; kind: ModelElementKind },
   appearances: readonly AppearanceRead[],
-  architectureId: number,
+  open: { architectureId: number; diagramId: number },
 ): DrillDown {
   const level = lowerLevelOf(element)
   if (level === null) return { to: 'nothing' }
-  const below = appearances.filter((view) => view.kind === 'c4' && view.level === level)
-  const view = below.find((candidate) => candidate.architectureId === architectureId) ?? below.at(0)
+  const below = appearances.filter(
+    (view) =>
+      view.kind === 'c4' &&
+      view.level === level &&
+      view.asBoundary &&
+      view.diagramId !== open.diagramId,
+  )
+  const view =
+    below.find((candidate) => candidate.architectureId === open.architectureId) ?? below.at(0)
   if (view) return { to: 'view', view }
   return element.kind === 'system'
     ? { to: 'generated', kind: 'container', systemKey: element.key }

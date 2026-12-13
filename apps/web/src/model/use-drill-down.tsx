@@ -33,7 +33,10 @@ export function useDrillDown(
     if (projectId === null || !element) return
     try {
       const sheet = await queryClient.query(elementSheetQueryOptions(projectId, element.id))
-      const target = drillDown(element, sheet.appearances, architecture.id)
+      const target = drillDown(element, sheet.appearances, {
+        architectureId: architecture.id,
+        diagramId: Number(viewId),
+      })
       if (target.to === 'nothing') {
         toast.message(t.generated.noLowerView(element.label))
         return

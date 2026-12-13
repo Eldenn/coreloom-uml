@@ -87,43 +87,66 @@ const view = (
   architectureId: number,
   diagramId: number,
   level: AppearanceRead['level'],
-  kind = 'c4',
+  extra: Partial<AppearanceRead> = {},
 ): AppearanceRead => ({
   architectureId,
   architectureTitle: `Arch ${String(architectureId)}`,
   diagramId,
   title: `View ${String(diagramId)}`,
-  kind,
+  kind: 'c4',
   level,
+  asBoundary: true,
+  ...extra,
 })
+
+const at = (architectureId: number, diagramId = 999) => ({ architectureId, diagramId })
 
 describe('drillDown', () => {
   const shop = { key: 'shop', kind: 'system' as const }
   const api = { key: 'api', kind: 'container' as const }
+  const pay = { key: 'pay', kind: 'system' as const }
 
   it('opens the view of the level below, preferring the architecture open', () => {
     const appearances = [view(1, 10, 'context'), view(2, 20, 'container'), view(3, 30, 'container')]
-    expect(drillDown(shop, appearances, 3)).toEqual({ to: 'view', view: appearances[2] })
-    expect(drillDown(shop, appearances, 1)).toEqual({ to: 'view', view: appearances[1] })
+    expect(drillDown(shop, appearances, at(3))).toEqual({ to: 'view', view: appearances[2] })
+    expect(drillDown(shop, appearances, at(1))).toEqual({ to: 'view', view: appearances[1] })
+  })
+
+  it('never opens a view drawing the element as an outside box, nor the view open', () => {
+    // "Containers of Shop" (20) draws Pay as an external system: not Pay's inside.
+    const outside = view(1, 20, 'container', { asBoundary: false })
+    expect(drillDown(pay, [view(1, 10, 'context'), outside], at(1, 20))).toEqual({
+      to: 'generated',
+      kind: 'container',
+      systemKey: 'pay',
+    })
+    // Pay's own containers view, open already: not opened again.
+    const inside = view(1, 21, 'container')
+    expect(drillDown(pay, [inside], at(1, 21))).toEqual({
+      to: 'generated',
+      kind: 'container',
+      systemKey: 'pay',
+    })
+    expect(drillDown(pay, [outside, inside], at(1, 20))).toEqual({ to: 'view', view: inside })
   })
 
   it('falls back to the generated containers of a system, and to nothing for a container', () => {
-    const appearances = [view(1, 10, 'context'), view(1, 11, null, 'sequence')]
-    expect(drillDown(shop, appearances, 1)).toEqual({
+    const appearances = [view(1, 10, 'context'), view(1, 11, null, { kind: 'sequence' })]
+    expect(drillDown(shop, appearances, at(1))).toEqual({
       to: 'generated',
       kind: 'container',
       systemKey: 'shop',
     })
-    expect(drillDown(api, [view(1, 12, 'container')], 1)).toEqual({ to: 'nothing' })
-    expect(drillDown(api, [view(1, 13, 'component')], 1)).toEqual({
+    expect(drillDown(api, [view(1, 12, 'container')], at(1))).toEqual({ to: 'nothing' })
+    expect(drillDown(api, [view(1, 13, 'component')], at(1))).toEqual({
       to: 'view',
       view: view(1, 13, 'component'),
     })
   })
 
   it('has nothing below a person or a component', () => {
-    expect(drillDown({ key: 'customer', kind: 'person' }, [], 1)).toEqual({ to: 'nothing' })
-    expect(drillDown({ key: 'orders', kind: 'component' }, [], 1)).toEqual({ to: 'nothing' })
+    expect(drillDown({ key: 'customer', kind: 'person' }, [], at(1))).toEqual({ to: 'nothing' })
+    expect(drillDown({ key: 'orders', kind: 'component' }, [], at(1))).toEqual({ to: 'nothing' })
   })
 })
 
