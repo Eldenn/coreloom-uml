@@ -281,72 +281,91 @@ describe('importGraphify, import aliases', () => {
 
   // The shapes graphify writes for an alias it did not resolve: an outside "package" named after
   // the specifier's root (`#app/users/x` → `ref_app`, `#config` → `ref_config`), flagged external.
+  const file = (id: string, path: string) => ({
+    id,
+    label: path.slice(path.lastIndexOf('/') + 1),
+    source_file: path,
+    source_location: 'L1',
+  })
+  const outside = (id: string) => ({
+    id,
+    label: id,
+    external: true,
+    type: 'external',
+    source_file: '',
+  })
+  const imports = (source: string, target: string) => ({
+    source,
+    target,
+    relation: 'imports_from',
+    confidence: 'EXTRACTED',
+  })
   const unresolved = graph(
     [
-      {
-        id: 'c',
-        label: 'users-controller.ts',
-        source_file: 'apps/api/app/users/users-controller.ts',
-        source_location: 'L1',
-      },
-      {
-        id: 's',
-        label: 'users-service.ts',
-        source_file: 'apps/api/app/users/users-service.ts',
-        source_location: 'L1',
-      },
-      {
-        id: 'k',
-        label: 'index.ts',
-        source_file: 'apps/api/config/index.ts',
-        source_location: 'L1',
-      },
-      { id: 'w', label: 'page.ts', source_file: 'apps/web/src/page.ts', source_location: 'L1' },
-      { id: 'ref_app', label: 'ref_app', external: true, type: 'external', source_file: '' },
-      { id: 'ref_config', label: 'ref_config', external: true, type: 'external', source_file: '' },
+      file('c', 'apps/api/app/users/users-controller.ts'),
+      file('s', 'apps/api/app/users/users-service.ts'),
+      file('k', 'apps/api/config/index.ts'),
+      file('l', 'apps/api/lib/slug.ts'),
+      file('w', 'apps/web/src/page.ts'),
+      file('h', 'apps/web/src/http.ts'),
+      outside('ref_app'),
+      outside('ref_config'),
+      outside('ref_lib'),
+      outside('ref_http'),
     ],
     [
-      { source: 'c', target: 'ref_app', relation: 'imports_from', confidence: 'EXTRACTED' },
-      { source: 'c', target: 'ref_config', relation: 'imports_from', confidence: 'EXTRACTED' },
+      // `#app/users/...`: two files may be meant.
+      imports('c', 'ref_app'),
+      // `#config`: also the npm package `config`.
+      imports('c', 'ref_config'),
+      // `#lib/slug`: one file.
+      imports('c', 'ref_lib'),
       // From apps/web, where `#app/*` means nothing: a package called `app`.
-      { source: 'w', target: 'ref_app', relation: 'imports_from', confidence: 'EXTRACTED' },
+      imports('w', 'ref_app'),
+      // `import http from 'http'`, although `@/http` names `apps/web/src/http.ts`.
+      imports('w', 'ref_http'),
     ],
   )
-  const aliases = [
-    { scope: 'apps/api', pattern: '#app/*', target: 'apps/api/app/*.js' },
-    { scope: 'apps/api', pattern: '#config', target: 'apps/api/config/index.js' },
-  ]
+  const aliases = {
+    aliases: [
+      { scope: 'apps/api', pattern: '#app/*', target: 'apps/api/app/*.js' },
+      { scope: 'apps/api', pattern: '#config', target: 'apps/api/config/index.js' },
+      { scope: 'apps/api', pattern: '#lib/*', target: 'apps/api/lib/*.js' },
+      { scope: 'apps/web', pattern: '@/*', target: 'apps/web/src/*' },
+    ],
+  }
 
   it('without aliases, keeps them as outside packages, as before', () => {
     const { map } = imported(unresolved)
     expect(map.nodes.filter((node) => node.kind === 'module').map((node) => node.key)).toEqual([
       'module:app',
       'module:config',
+      'module:http',
+      'module:lib',
     ])
   })
 
-  it('with aliases, links the import that names one file and drops the one that names several', () => {
+  it('links the import that names one file, drops the one that names several, keeps packages', () => {
     const { map, skipped } = imported(unresolved, { aliases })
+    const edge = (from: string, to: string) => ({
+      from,
+      to,
+      kind: 'imports',
+      confidence: 'extracted',
+    })
     expect(map.edges).toEqual([
-      {
-        from: 'apps/api/app/users/users-controller.ts',
-        to: 'apps/api/config/index.ts',
-        kind: 'imports',
-        confidence: 'extracted',
-      },
-      { from: 'apps/web/src/page.ts', to: 'module:app', kind: 'imports', confidence: 'extracted' },
+      edge('apps/api/app/users/users-controller.ts', 'apps/api/lib/slug.ts'),
+      edge('apps/api/app/users/users-controller.ts', 'module:config'),
+      edge('apps/web/src/page.ts', 'module:app'),
+      edge('apps/web/src/page.ts', 'module:http'),
     ])
-    // `config` was only the alias: no outside package any more. `app` is still one for apps/web.
+    // `lib` was only the alias: no outside package any more. The others are still packages.
     expect(map.nodes.filter((node) => node.kind === 'module').map((node) => node.key)).toEqual([
       'module:app',
+      'module:config',
+      'module:http',
     ])
     expect(skipped.edges).toBe(1)
-
-    const apiOnly = imported(
-      { ...unresolved, links: unresolved.links.slice(0, 2) },
-      { aliases },
-    ).map
-    expect(apiOnly.nodes.some((node) => node.kind === 'module')).toBe(false)
   })
 })
 

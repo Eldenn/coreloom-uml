@@ -116,11 +116,14 @@ export type GraphifyImportOptions = PathFilter & {
   /** Folder names left out wherever they appear. Default: `DEFAULT_IGNORED_FOLDERS`. */
   ignoredFolders?: readonly string[]
   /**
-   * The repository's import aliases (`importAliasesFrom`). graphify resolves the aliases it finds
-   * in tsconfig and package.json files by itself; one it missed reaches the graph as an outside
-   * package named after the alias's first segment (`#app/users/x` as `ref_app`), the rest of the
-   * specifier lost. With the aliases, such an import links to its file when only one file of the
-   * repository can be meant, and is dropped when several can: never an outside package.
+   * The repository's import aliases and declared packages (`importAliasesFrom`). graphify
+   * resolves the aliases it finds in tsconfig and package.json files by itself; one it missed
+   * reaches the graph as an outside package named after the alias's first segment
+   * (`#app/users/x` as `ref_app`), the rest of the specifier lost. With the aliases, such an
+   * import links to its file when only one file of the repository can be meant, and is dropped
+   * when several can. When the label may be a real package's (a Node built-in, a declared
+   * dependency, or an alias whose prefix graphify erased down to one segment, `@/http` read like
+   * `http`), the outside package stays as graphify wrote it.
    */
   aliases?: ImportAliases
 }
@@ -247,7 +250,7 @@ function resolveAliases(
   aliases: ImportAliases | undefined,
 ): { edges: GraphifyEdge[]; aliased: Set<string> } {
   const aliased = new Set<string>()
-  if (!aliases || aliases.length === 0) return { edges, aliased }
+  if (!aliases || aliases.aliases.length === 0) return { edges, aliased }
   const fileIds = new Map<string, string>()
   for (const [id, item] of classified) {
     if (item.kind === 'file' && item.path !== undefined) fileIds.set(item.path, id)

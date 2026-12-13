@@ -13,13 +13,81 @@ import { compare, isRepoPath, within } from './code-map.ts'
  * A pattern holds at most one `*`, and its target one too when it does.
  */
 export type ImportAlias = { scope: string; pattern: string; target: string }
-export type ImportAliases = readonly ImportAlias[]
+
+/**
+ * What `importGraphify` needs to tell an alias from a package: the aliases, and the names of the
+ * packages the repository's manifests declare (an import of one is never an alias).
+ */
+export type ImportAliases = {
+  aliases: readonly ImportAlias[]
+  dependencies?: readonly string[]
+}
+
+/**
+ * Node's built-in modules (`node:` prefix optional): an import of one is never an alias, even
+ * when a file of the repository has its name (`src/http.ts`). A static list keeps this pure.
+ */
+export const NODE_BUILTIN_MODULES = [
+  'assert',
+  'async_hooks',
+  'buffer',
+  'child_process',
+  'cluster',
+  'console',
+  'constants',
+  'crypto',
+  'dgram',
+  'diagnostics_channel',
+  'dns',
+  'domain',
+  'events',
+  'fs',
+  'http',
+  'http2',
+  'https',
+  'inspector',
+  'module',
+  'net',
+  'os',
+  'path',
+  'perf_hooks',
+  'process',
+  'punycode',
+  'querystring',
+  'readline',
+  'repl',
+  'sea',
+  'sqlite',
+  'stream',
+  'string_decoder',
+  'sys',
+  'test',
+  'timers',
+  'tls',
+  'trace_events',
+  'tty',
+  'url',
+  'util',
+  'v8',
+  'vm',
+  'wasi',
+  'worker_threads',
+  'zlib',
+] as const
+
+/** The fields of a package.json that declare packages. */
+const DEPENDENCY_FIELDS = [
+  'dependencies',
+  'devDependencies',
+  'peerDependencies',
+  'optionalDependencies',
+] as const
 
 /** The parsed files `importAliasesFrom` reads, each with the folder it is in (`''` at the root). */
 export type ImportAliasSources = {
   /** `tsconfig.json` or `jsconfig.json` files: `compilerOptions.baseUrl` and `paths`. */
   tsconfigs?: readonly { folder: string; config: unknown }[]
-  /** `package.json` files: `imports` (Node's subpath imports, `#name`). */
+  /** `package.json` files: `imports` (Node's subpath imports, `#name`) and the declared packages. */
   packages?: readonly { folder: string; manifest: unknown }[]
 }
 
@@ -28,8 +96,12 @@ export type ImportAliasSources = {
  * nothing, follows no `extends` (the caller merges those) and keeps only targets inside the
  * repository; a package.json `imports` value naming a package is a dependency, not an alias.
  */
-export function importAliasesFrom(sources: ImportAliasSources): ImportAlias[] {
+export function importAliasesFrom(sources: ImportAliasSources): {
+  aliases: ImportAlias[]
+  dependencies: string[]
+} {
   const aliases: ImportAlias[] = []
+  const dependencies = new Set<string>()
   for (const { folder, config } of sources.tsconfigs ?? []) {
     const options = field(config, 'compilerOptions')
     const paths = field(options, 'paths')
@@ -44,6 +116,10 @@ export function importAliasesFrom(sources: ImportAliasSources): ImportAlias[] {
     }
   }
   for (const { folder, manifest } of sources.packages ?? []) {
+    for (const key of DEPENDENCY_FIELDS) {
+      const declared = field(manifest, key)
+      if (isRecord(declared)) for (const name of Object.keys(declared)) dependencies.add(name)
+    }
     const imports = field(manifest, 'imports')
     if (!isRecord(imports)) continue
     for (const [pattern, value] of Object.entries(imports)) {
@@ -52,10 +128,11 @@ export function importAliasesFrom(sources: ImportAliasSources): ImportAlias[] {
         addAlias(aliases, folder, pattern, joinPath(folder, target))
     }
   }
-  return aliases.sort(
+  aliases.sort(
     (a, b) =>
       compare(a.scope, b.scope) || compare(a.pattern, b.pattern) || compare(a.target, b.target),
   )
+  return { aliases, dependencies: [...dependencies].sort(compare) }
 }
 
 function addAlias(list: ImportAlias[], scope: string, pattern: string, target: string | null) {
@@ -153,20 +230,49 @@ function specifiersFor(alias: ImportAlias, file: string): string[] {
 }
 
 /**
+ * Whether graphify's label for `specifier` could just as well be a bare package's. graphify keeps
+ * letters, digits and `_` only, so an alias prefix made of other characters vanishes (`@/http`,
+ * `~/http` and `#http` all read `ref_http`, like the package `http`): such a specifier is
+ * ambiguous when what is left is one segment. `#app/users/x` is not (`app/users/x` is no package
+ * name one would import bare, and declared packages are refused apart).
+ */
+function couldBeBareName(specifier: string): boolean {
+  const rest = specifier.replace(/^[^\p{L}\p{N}_]+/u, '')
+  return !rest.includes('/')
+}
+
+/** The labels graphify gives the imports of packages and built-ins: never read as aliases. */
+function packageLabels(dependencies: readonly string[]): Set<string> {
+  const labels = new Set<string>()
+  for (const name of [...NODE_BUILTIN_MODULES, ...NODE_BUILTIN_MODULES.map((n) => `node:${n}`)]) {
+    for (const label of unresolvedImportLabels(name)) labels.add(label)
+  }
+  for (const name of dependencies) {
+    for (const label of unresolvedImportLabels(name)) labels.add(label)
+  }
+  return labels
+}
+
+/**
  * For `importGraphify`: given the repository's files, answers which files an import graphify left
  * unresolved (`label`, from a file at `importer`) may stand for through the aliases that hold
  * there. One file: the import is that file. Several: it is one of them, and nobody can tell which.
+ * None when the label may be a package's: a built-in, a declared dependency, or a specifier whose
+ * alias prefix graphify erased (`couldBeBareName`).
  */
 export function aliasResolver(
-  aliases: ImportAliases,
+  { aliases, dependencies = [] }: ImportAliases,
   files: readonly string[],
 ): (importer: string, label: string) => string[] {
+  const packages = packageLabels(dependencies)
   const byAlias = new Map<ImportAlias, Map<string, Set<string>>>()
   for (const alias of aliases) {
     const byLabel = new Map<string, Set<string>>()
     for (const file of files) {
       for (const specifier of specifiersFor(alias, file)) {
+        if (couldBeBareName(specifier)) continue
         for (const label of unresolvedImportLabels(specifier)) {
+          if (packages.has(label)) continue
           const set = byLabel.get(label) ?? new Set<string>()
           set.add(file)
           byLabel.set(label, set)

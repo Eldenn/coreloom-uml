@@ -78,6 +78,7 @@ export {
   type ImportAliases,
   type ImportAliasSources,
   importAliasesFrom,
+  NODE_BUILTIN_MODULES,
 } from './import-aliases.ts'
 export {
   type DiagramCodeLink,

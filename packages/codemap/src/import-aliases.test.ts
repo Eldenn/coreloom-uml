@@ -35,17 +35,23 @@ describe('importAliasesFrom', () => {
               '#dep': 'some-package',
               'not-an-import': './x.js',
             },
+            dependencies: { '@adonisjs/core': '7.0.0', luxon: '3.7.2' },
+            devDependencies: { typescript: '6.0.3', luxon: '3.7.2' },
           },
         },
+        { folder: 'apps/web', manifest: { peerDependencies: { react: '19.2.0' } } },
       ],
     })
-    expect(aliases).toEqual([
-      { scope: 'apps/api', pattern: '#app/*', target: 'apps/api/app/*.js' },
-      { scope: 'apps/api', pattern: '#config', target: 'apps/api/config/index.d.ts' },
-      { scope: 'apps/web', pattern: '@/*', target: 'apps/web/src/*' },
-      { scope: 'packages/ui', pattern: 'lib', target: 'packages/ui/src/lib/index.ts' },
-      { scope: 'packages/ui', pattern: '~/*', target: 'packages/ui/src/*' },
-    ])
+    expect(aliases).toEqual({
+      aliases: [
+        { scope: 'apps/api', pattern: '#app/*', target: 'apps/api/app/*.js' },
+        { scope: 'apps/api', pattern: '#config', target: 'apps/api/config/index.d.ts' },
+        { scope: 'apps/web', pattern: '@/*', target: 'apps/web/src/*' },
+        { scope: 'packages/ui', pattern: 'lib', target: 'packages/ui/src/lib/index.ts' },
+        { scope: 'packages/ui', pattern: '~/*', target: 'packages/ui/src/*' },
+      ],
+      dependencies: ['@adonisjs/core', 'luxon', 'react', 'typescript'],
+    })
   })
 })
 
@@ -80,14 +86,20 @@ describe('aliasResolver', () => {
     'apps/api/config/index.ts',
     'apps/web/src/lib/format.ts',
     'apps/web/src/components/button/index.tsx',
+    'apps/web/src/http.ts',
+    'apps/web/src/crypto/hash.ts',
+    'apps/web/src/luxon/dates.ts',
   ]
   const resolve = aliasResolver(
-    [
-      { scope: 'apps/api', pattern: '#app/*', target: 'apps/api/app/*.js' },
-      { scope: 'apps/api', pattern: '#config', target: 'apps/api/config/index.d.ts' },
-      { scope: 'apps/web', pattern: '@/*', target: 'apps/web/src/*' },
-      { scope: '', pattern: '@/*', target: 'src/*' },
-    ],
+    {
+      aliases: [
+        { scope: 'apps/api', pattern: '#app/*', target: 'apps/api/app/*.js' },
+        { scope: 'apps/api', pattern: '#config', target: 'apps/api/config/index.d.ts' },
+        { scope: 'apps/web', pattern: '@/*', target: 'apps/web/src/*' },
+        { scope: '', pattern: '@/*', target: 'src/*' },
+      ],
+      dependencies: ['luxon'],
+    },
     files,
   )
 
@@ -97,7 +109,6 @@ describe('aliasResolver', () => {
       'apps/api/app/users/users-controller.ts',
       'apps/api/app/users/users-service.ts',
     ])
-    expect(resolve(importer, 'ref_config')).toEqual(['apps/api/config/index.ts'])
     expect(resolve(importer, 'ref_app_users_users_service')).toEqual([
       'apps/api/app/users/users-service.ts',
     ])
@@ -108,5 +119,20 @@ describe('aliasResolver', () => {
       'apps/web/src/components/button/index.tsx',
     ])
     expect(resolve('apps/web/src/page.ts', 'ref_zod')).toEqual([])
+  })
+
+  it('never reads as an alias what may be a package', () => {
+    const page = 'apps/web/src/page.ts'
+    // `import http from 'http'` and `@/http` both read `ref_http`: the built-in wins.
+    expect(resolve(page, 'ref_http')).toEqual([])
+    // `#config` reads `ref_config`, like the npm package `config`: one segment once `#` is gone.
+    expect(resolve('apps/api/app/users/users-controller.ts', 'ref_config')).toEqual([])
+    // `@/crypto/hash` has a root label `ref_crypto`, the built-in's; its full label is safe.
+    expect(resolve(page, 'ref_crypto')).toEqual([])
+    expect(resolve(page, 'ref_crypto_hash')).toEqual(['apps/web/src/crypto/hash.ts'])
+    expect(resolve(page, 'ref_node_crypto')).toEqual([])
+    // A declared dependency: `luxon` is a package, not `@/luxon/dates`.
+    expect(resolve(page, 'ref_luxon')).toEqual([])
+    expect(resolve(page, 'ref_luxon_dates')).toEqual(['apps/web/src/luxon/dates.ts'])
   })
 })
