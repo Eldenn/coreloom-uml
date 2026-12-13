@@ -656,21 +656,29 @@ function isSqlName(value: string): boolean {
 }
 
 function isRoutePath(path: string): boolean {
-  return path.startsWith('/') && !/\s/.test(path) && ![...path].some(isControlCharacter)
+  return path.startsWith('/') && !/\s/.test(path) && !hasControlCharacter(path)
 }
 
+/**
+ * Characters no name, path or short text of a map may hold: controls (C0, DEL, C1: `\p{Cc}`),
+ * format characters (bidi overrides and isolates, zero-width spaces and joiners, the BOM:
+ * `\p{Cf}`) and the line and paragraph separators (`\p{Zl}`, `\p{Zp}`). They would let a name
+ * read as something else in the interface or in a model's prompt.
+ */
+const CONTROL_CHARACTER = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u
+
+/** Whether `char` (one code point) is a character `CONTROL_CHARACTER` refuses. */
 export function isControlCharacter(char: string): boolean {
-  const code = char.charCodeAt(0)
-  return code < 0x20 || code === 0x7f
+  return CONTROL_CHARACTER.test(char)
 }
 
 function hasControlCharacter(value: string): boolean {
-  return [...value].some(isControlCharacter)
+  return CONTROL_CHARACTER.test(value)
 }
 
 export function isRepoPath(path: string): boolean {
   if (path.startsWith('/') || path.endsWith('/') || path.includes('\\')) return false
-  if (/^[A-Za-z]:/.test(path) || [...path].some(isControlCharacter)) return false
+  if (/^[A-Za-z]:/.test(path) || hasControlCharacter(path)) return false
   return path.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..')
 }
 

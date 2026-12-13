@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { codeMapSchema } from './code-map.ts'
 import { DEFAULT_EXCLUDE } from './excluded-paths.ts'
-import { defaultGraphifyIgnore, importGraphify } from './graphify.ts'
+import { cleanName, defaultGraphifyIgnore, importGraphify } from './graphify.ts'
 import { readGraph } from './test-fixtures.ts'
 
 const ROUTES = 'apps/api/start/routes.ts'
@@ -422,5 +422,23 @@ describe('defaultGraphifyIgnore', () => {
     expect(lines).not.toContain('dist/')
     expect(lines).not.toContain('build/')
     expect(defaultGraphifyIgnore().split('\n')).not.toContain('/apps/api/dist/')
+  })
+})
+
+describe('cleanName', () => {
+  it('turns every control, format and separator character into a space', () => {
+    expect(cleanName('Users\u202eController')).toBe('Users Controller')
+    expect(cleanName('a\u200b\u200bb\u2028c\u0085d\ufeff')).toBe('a b c d')
+    expect(cleanName('Café 中文')).toBe('Café 中文')
+  })
+
+  it('leaves out a graphify file whose path holds a bidi override, and keeps the others', () => {
+    const map = imported(
+      graph([
+        { id: 'a', label: 'a.ts', source_file: 'src/a.ts', file_type: 'code' },
+        { id: 'b', label: 'b.ts', source_file: 'src/\u202eb.ts', file_type: 'code' },
+      ]),
+    )
+    expect(map.map.nodes.map((node) => node.key)).toEqual(['src/a.ts'])
   })
 })

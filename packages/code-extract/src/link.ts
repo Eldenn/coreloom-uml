@@ -6,6 +6,7 @@ import {
   columnKey,
   domainKey,
   externalKey,
+  isControlCharacter,
   routeKey,
   tableKey,
 } from '@coreloom-uml/codemap'
@@ -101,11 +102,9 @@ function withHash(node: CodeNode, hash: string | undefined): CodeNode {
   return hash === undefined ? node : { ...node, contentHash: hash }
 }
 
+/** Whether `text` holds a character a map refuses (`isControlCharacter` of codemap). */
 function hasControlCharacter(text: string): boolean {
-  for (let index = 0; index < text.length; index += 1) {
-    const code = text.charCodeAt(index)
-    if (code < 0x20 || code === 0x7f) return true
-  }
+  for (const char of text) if (isControlCharacter(char)) return true
   return false
 }
 

@@ -12,6 +12,7 @@ import {
   edgeEndsProblem,
   externalKey,
   folderKey,
+  isControlCharacter,
   isRepoPath,
   parseCodeMap,
   routeKey,
@@ -614,5 +615,50 @@ describe('edgeEndsProblem', () => {
       'A dispatches edge cannot end at a guard',
     )
     expect(edgeEndsProblem('contains', 'table', 'file')).toBe('A table cannot contain a file')
+  })
+})
+
+describe('isControlCharacter', () => {
+  // C0, DEL, C1, bidi overrides and isolates, zero-width characters, the BOM, U+2028 and U+2029.
+  const refused = [
+    '\u0000',
+    '\n',
+    '\u001b',
+    '\u007f',
+    '\u0085',
+    '\u009b',
+    '\u202a',
+    '\u202e',
+    '\u2066',
+    '\u2069',
+    '\u200b',
+    '\u200d',
+    '\u200f',
+    '\ufeff',
+    '\u2028',
+    '\u2029',
+  ]
+
+  it('refuses controls, format characters and line or paragraph separators', () => {
+    for (const char of refused) {
+      expect(isControlCharacter(char), `U+${char.codePointAt(0)?.toString(16)}`).toBe(true)
+    }
+    for (const char of ['a', ' ', 'é', '中', '😀', '-', '\u00a0']) {
+      expect(isControlCharacter(char), char).toBe(false)
+    }
+  })
+
+  it('keeps them out of paths, route paths and names of version 2', () => {
+    expect(isRepoPath('src/ok.ts')).toBe(true)
+    expect(isRepoPath('src/a\u202eb.ts')).toBe(false)
+    expect(isRepoPath('src/\u200bhidden.ts')).toBe(false)
+    const map = (name: string, path: string) => ({
+      header: { version: 2, extractor: { name: 'x', version: '1' }, nodeCount: 1, edgeCount: 0 },
+      nodes: [{ key: routeKey('GET', path), name, kind: 'route', route: { method: 'GET', path } }],
+      edges: [],
+    })
+    expect(parseCodeMap(map('GET /a', '/a')).ok).toBe(true)
+    expect(parseCodeMap(map('GET /a\u2028', '/a')).ok).toBe(false)
+    expect(parseCodeMap(map('GET /a\u202e', '/a\u202e')).ok).toBe(false)
   })
 })
