@@ -18,6 +18,7 @@ import {
   createMilestoneInput,
   listMilestonesInput,
 } from '#app/milestones/validators/milestones-input'
+import { loadViewLink } from '#app/model/services/linked-views'
 import { paginate } from '#app/shared/pagination/paginate'
 
 /** The milestones of an architecture the signed-in user owns: named states of all its views. */
@@ -47,14 +48,19 @@ export default class MilestonesController {
     return response.created({ milestone: serializeMilestone(milestone) })
   }
 
-  /** `GET /architectures/:id/milestones/:milestoneId`: with the views it keeps. */
+  /**
+   * `GET /architectures/:id/milestones/:milestoneId`: with the views it keeps and, when it kept
+   * the project's model, what changed in that model since (while the views are still linked).
+   */
   async show({ params, auth, response }: HttpContext) {
-    const architecture = await findOwnedArchitecture(params.id, auth.getUserOrFail())
+    const user = auth.getUserOrFail()
+    const architecture = await findOwnedArchitecture(params.id, user)
     if (!architecture) return response.notFound(ARCHITECTURE_NOT_FOUND)
     const milestone = await findArchitectureMilestone(architecture, params.milestoneId)
     if (!milestone) return response.notFound(MILESTONE_NOT_FOUND)
 
-    return response.ok({ milestone: serializeMilestoneDetail(milestone) })
+    const link = milestone.model ? await loadViewLink(architecture, { owner: user }) : null
+    return response.ok({ milestone: serializeMilestoneDetail(milestone, link?.model ?? null) })
   }
 
   /** `DELETE /architectures/:id/milestones/:milestoneId` */

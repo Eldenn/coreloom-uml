@@ -6,7 +6,7 @@ import { checkDiagramValue } from '#app/diagrams/services/diagram-content'
 import { touchArchitecture } from '#app/diagrams/services/owned-diagram'
 import { MILESTONES_PER_ARCHITECTURE_MAX } from '#app/milestones/constants/milestone'
 import Milestone from '#app/milestones/models/milestone'
-import { lockViewSave } from '#app/model/services/linked-views'
+import { loadViewLink, lockViewSave } from '#app/model/services/linked-views'
 import { indexViews } from '#app/model/services/view-index'
 
 export const MILESTONE_NOT_FOUND = { error: { message: 'Milestone not found' } } as const
@@ -29,7 +29,10 @@ function lockArchitecture(id: number, trx: TransactionClientContract) {
   return Architecture.query({ client: trx }).where('id', id).forUpdate().firstOrFail()
 }
 
-/** Keeps the architecture's views as they are now under `name`; `full` at the limit. */
+/**
+ * Keeps the architecture's views as they are now under `name`, with its project's model when the
+ * views are linked to it; `full` at the limit.
+ */
 export function createMilestone(owned: Architecture, name: string): Promise<Milestone | 'full'> {
   return db.transaction(async (trx) => {
     const architecture = await lockArchitecture(owned.id, trx)
@@ -39,6 +42,7 @@ export function createMilestone(owned: Architecture, name: string): Promise<Mile
     if (Number(kept[0]?.$extras.total) >= MILESTONES_PER_ARCHITECTURE_MAX) return 'full'
 
     const diagrams = await architecture.related('diagrams').query().orderBy('position', 'asc')
+    const link = await loadViewLink(architecture, { client: trx })
     return Milestone.create(
       {
         architectureId: architecture.id,
@@ -53,6 +57,7 @@ export function createMilestone(owned: Architecture, name: string): Promise<Mile
           position: diagram.position,
         })),
         diagramCount: diagrams.length,
+        model: link?.model ?? null,
       },
       { client: trx },
     )
