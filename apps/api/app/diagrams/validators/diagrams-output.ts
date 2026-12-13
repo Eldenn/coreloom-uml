@@ -12,6 +12,11 @@ export type DiagramOutput = {
   content: DiagramContent | null
   position: number
   version: number
+  /**
+   * The revision of the project's architecture model the content was read at, sent back with a
+   * content save; null when the view is not linked to the model.
+   */
+  modelRevision: number | null
   updatedAt: string
 }
 
@@ -23,6 +28,8 @@ export type DiagramSourceOutput = {
   /** The diagram written in `format`; an empty string while the diagram is empty. */
   source: string
   version: number
+  /** As in `DiagramOutput`. */
+  modelRevision: number | null
 }
 
 /** What `POST /uml/validate` found: the diagram it read, or null, and why. */

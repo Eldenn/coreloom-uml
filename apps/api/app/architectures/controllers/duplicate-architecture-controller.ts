@@ -5,6 +5,7 @@ import {
   ARCHITECTURE_NOT_FOUND,
   findOwnedArchitecture,
 } from '#app/architectures/services/owned-architecture'
+import { loadViewLink } from '#app/model/services/linked-views'
 
 /**
  * RM-19: the copy holds the same diagrams, lands in the same project and
@@ -17,6 +18,7 @@ export default class DuplicateArchitectureController {
     if (!source) return response.notFound(ARCHITECTURE_NOT_FOUND)
 
     const copy = await duplicateArchitecture(source, user)
-    return response.created({ architecture: serializeArchitectureDetail(copy) })
+    const link = await loadViewLink(copy, { owner: user })
+    return response.created({ architecture: serializeArchitectureDetail(copy, link) })
   }
 }

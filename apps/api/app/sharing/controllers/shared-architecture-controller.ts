@@ -2,6 +2,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 import limiter from '@adonisjs/limiter/services/main'
 import { ArchitectureVisibility } from '#app/architectures/constants/visibility'
 import Architecture from '#app/architectures/models/architecture'
+import { loadViewLink } from '#app/model/services/linked-views'
 import { assertOwner } from '#app/shared/authorization/assert-owner'
 import {
   ACCESS_GRANT_COOKIE,
@@ -71,7 +72,7 @@ export default class SharedArchitectureController {
     }
 
     return response.ok({
-      architecture: serializeSharedArchitecture(architecture),
+      architecture: serializeSharedArchitecture(architecture, await loadViewLink(architecture)),
       isOwner,
       // RM-29: lets the page offer "Open in the editor".
       architectureId: isOwner ? architecture.id : null,
@@ -116,6 +117,8 @@ export default class SharedArchitectureController {
       sameSite: env.get('SESSION_COOKIE_SAME_SITE', 'lax'),
     })
 
-    return response.ok({ architecture: serializeSharedArchitecture(architecture) })
+    return response.ok({
+      architecture: serializeSharedArchitecture(architecture, await loadViewLink(architecture)),
+    })
   }
 }

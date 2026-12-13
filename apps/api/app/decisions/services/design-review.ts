@@ -4,6 +4,7 @@ import Decision from '#app/decisions/models/decision'
 import { reviewed } from '#app/decisions/services/agent-proposals'
 import { withLinks } from '#app/decisions/services/decision-writes'
 import Diagram from '#app/diagrams/models/diagram'
+import { hydrateStoredViews } from '#app/model/services/linked-views'
 import { RequirementPriority } from '#app/requirements/constants/requirement'
 import Requirement from '#app/requirements/models/requirement'
 
@@ -90,7 +91,7 @@ export async function projectDesignFindings(projectId: number): Promise<DesignFi
   ])
   const viewIds = [...new Set(decisions.flatMap((d) => d.parts.map((part) => part.diagramId)))]
   const views = viewIds.length
-    ? await Diagram.query().whereIn('id', viewIds).select('id', 'content')
+    ? await Diagram.query().whereIn('id', viewIds).select('id', 'architectureId', 'content')
     : []
   return reviewDesign(
     requirements,
@@ -102,6 +103,7 @@ export async function projectDesignFindings(projectId: number): Promise<DesignFi
       diagramIds: decision.diagrams.map((diagram) => diagram.id),
       parts: decision.parts,
     })),
-    new Map(views.map((view) => [view.id, view.content])),
+    // Parts are named as the owner sees them: a linked view as the model names its elements.
+    await hydrateStoredViews(views),
   )
 }

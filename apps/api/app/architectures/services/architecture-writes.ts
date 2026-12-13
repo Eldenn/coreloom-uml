@@ -1,5 +1,6 @@
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
+import { DateTime } from 'luxon'
 import {
   ARCHITECTURE_COPY_SUFFIX,
   ARCHITECTURE_TITLE_MAX_LENGTH,
@@ -7,6 +8,8 @@ import {
 import { ArchitectureVisibility } from '#app/architectures/constants/visibility'
 import Architecture from '#app/architectures/models/architecture'
 import { DEFAULT_DIAGRAM, type DiagramKind } from '#app/diagrams/constants/diagram'
+import { unlinkViews } from '#app/model/services/linked-views'
+import { modelEnabled } from '#app/model/services/model-flag'
 import { findOwnedProject } from '#app/projects/services/owned-project'
 import type User from '#app/users/models/user'
 
@@ -33,6 +36,8 @@ export async function createArchitecture(
 ): Promise<Architecture | null> {
   const project = projectId ? await findOwnedProject(projectId, user) : null
   if (projectId && !project) return null
+  // Its views join the project's model from the start (an empty view links nothing yet).
+  const modelLinkedAt = project && (await modelEnabled(user)) ? DateTime.now() : null
 
   return (client ?? db).transaction(async (trx) => {
     const created = await Architecture.create(
@@ -42,6 +47,7 @@ export async function createArchitecture(
         title,
         description: description ?? null,
         visibility: ArchitectureVisibility.Private,
+        modelLinkedAt,
       },
       { client: trx },
     )
@@ -65,6 +71,8 @@ export type UpdateArchitectureFields = {
 /**
  * Changes an owned architecture; omitted fields are left as is, `projectId` moves it (null takes
  * it out of its project). False when the target project is not the caller's: nothing is saved.
+ * A move unlinks its views from the model (`unlinkViews`: they keep what they showed); moving one
+ * into a project leaves it unlinked until it is adopted.
  */
 export async function updateArchitecture(
   architecture: Architecture,
@@ -72,20 +80,23 @@ export async function updateArchitecture(
   { projectId, title, description }: UpdateArchitectureFields,
   client?: TransactionClientContract,
 ): Promise<boolean> {
-  if (projectId !== undefined && projectId !== architecture.projectId) {
-    if (projectId !== null && !(await findOwnedProject(projectId, user))) return false
-    architecture.projectId = projectId
-  }
-  if (title !== undefined) architecture.title = title
-  if (description !== undefined) architecture.description = description
-  if (client) architecture.useTransaction(client)
-  await architecture.save()
+  const moving = projectId !== undefined && projectId !== architecture.projectId
+  if (moving && projectId !== null && !(await findOwnedProject(projectId, user))) return false
+
+  await (client ?? db).transaction(async (trx) => {
+    if (moving && architecture.modelLinkedAt !== null) await unlinkViews(architecture, trx)
+    if (moving) architecture.projectId = projectId
+    if (title !== undefined) architecture.title = title
+    if (description !== undefined) architecture.description = description
+    architecture.useTransaction(trx)
+    await architecture.save()
+  })
   return true
 }
 
 /**
  * RM-19: a copy of an owned architecture (diagrams preloaded) holding the same diagrams, in the
- * same project, private, with no link and no code.
+ * same project, private, with no link and no code. A copy of a linked architecture is linked.
  */
 export function duplicateArchitecture(
   source: Architecture,
@@ -102,6 +113,7 @@ export function duplicateArchitecture(
         title,
         description: source.description,
         visibility: ArchitectureVisibility.Private,
+        modelLinkedAt: source.modelLinkedAt === null ? null : DateTime.now(),
       },
       { client: trx },
     )
