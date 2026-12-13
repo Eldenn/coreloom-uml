@@ -1,5 +1,6 @@
 import 'reflect-metadata'
-import { Ignitor, prettyPrintError } from '@adonisjs/core'
+import { Ignitor } from '@adonisjs/core'
+import { failProcess } from '#app/shared/process/fail-process'
 // OpenTelemetry. In production `bin/server.js` is started with
 // `node --import ./instrumentation.js`, so the SDK is already running by the
 // time this file executes and this import just picks up the live instance for
@@ -30,4 +31,4 @@ new Ignitor(APP_ROOT, { importer: IMPORTER })
   })
   .httpServer()
   .start()
-  .catch(prettyPrintError)
+  .catch(failProcess)
