@@ -1188,6 +1188,18 @@ const routes = {
     tokens: [{"old":"/projects/:id/model/elements","type":0,"val":"projects","end":""},{"old":"/projects/:id/model/elements","type":1,"val":"id","end":""},{"old":"/projects/:id/model/elements","type":0,"val":"model","end":""},{"old":"/projects/:id/model/elements","type":0,"val":"elements","end":""}],
     types: placeholder as Registry['model.elements.store']['types'],
   },
+  'model.elements.show': {
+    methods: ["GET","HEAD"],
+    pattern: '/projects/:id/model/elements/:elementId',
+    tokens: [{"old":"/projects/:id/model/elements/:elementId","type":0,"val":"projects","end":""},{"old":"/projects/:id/model/elements/:elementId","type":1,"val":"id","end":""},{"old":"/projects/:id/model/elements/:elementId","type":0,"val":"model","end":""},{"old":"/projects/:id/model/elements/:elementId","type":0,"val":"elements","end":""},{"old":"/projects/:id/model/elements/:elementId","type":1,"val":"elementId","end":""}],
+    types: placeholder as Registry['model.elements.show']['types'],
+  },
+  'model.elements.impact': {
+    methods: ["GET","HEAD"],
+    pattern: '/projects/:id/model/elements/:elementId/impact',
+    tokens: [{"old":"/projects/:id/model/elements/:elementId/impact","type":0,"val":"projects","end":""},{"old":"/projects/:id/model/elements/:elementId/impact","type":1,"val":"id","end":""},{"old":"/projects/:id/model/elements/:elementId/impact","type":0,"val":"model","end":""},{"old":"/projects/:id/model/elements/:elementId/impact","type":0,"val":"elements","end":""},{"old":"/projects/:id/model/elements/:elementId/impact","type":1,"val":"elementId","end":""},{"old":"/projects/:id/model/elements/:elementId/impact","type":0,"val":"impact","end":""}],
+    types: placeholder as Registry['model.elements.impact']['types'],
+  },
   'model.elements.update': {
     methods: ["PATCH"],
     pattern: '/projects/:id/model/elements/:elementId',
@@ -1211,6 +1223,12 @@ const routes = {
     pattern: '/projects/:id/model/relations',
     tokens: [{"old":"/projects/:id/model/relations","type":0,"val":"projects","end":""},{"old":"/projects/:id/model/relations","type":1,"val":"id","end":""},{"old":"/projects/:id/model/relations","type":0,"val":"model","end":""},{"old":"/projects/:id/model/relations","type":0,"val":"relations","end":""}],
     types: placeholder as Registry['model.relations.store']['types'],
+  },
+  'model.relations.impact': {
+    methods: ["GET","HEAD"],
+    pattern: '/projects/:id/model/relations/:relationId/impact',
+    tokens: [{"old":"/projects/:id/model/relations/:relationId/impact","type":0,"val":"projects","end":""},{"old":"/projects/:id/model/relations/:relationId/impact","type":1,"val":"id","end":""},{"old":"/projects/:id/model/relations/:relationId/impact","type":0,"val":"model","end":""},{"old":"/projects/:id/model/relations/:relationId/impact","type":0,"val":"relations","end":""},{"old":"/projects/:id/model/relations/:relationId/impact","type":1,"val":"relationId","end":""},{"old":"/projects/:id/model/relations/:relationId/impact","type":0,"val":"impact","end":""}],
+    types: placeholder as Registry['model.relations.impact']['types'],
   },
   'model.relations.update': {
     methods: ["PATCH"],
