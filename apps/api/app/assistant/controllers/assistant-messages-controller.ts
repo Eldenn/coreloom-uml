@@ -74,6 +74,7 @@ import {
   ProviderKind,
   SUBSCRIPTION_NOT_FOUND,
 } from '#app/llm-connections/constants/llm-connections'
+import { hydrateStoredViews } from '#app/model/services/linked-views'
 import { findOwnedProject, PROJECT_NOT_FOUND } from '#app/projects/services/owned-project'
 import { designRecordsEnabled } from '#app/requirements/services/design-records-flag'
 import { HttpStatus } from '#app/shared/http/http-status'
@@ -214,7 +215,10 @@ export default class AssistantMessagesController {
       logger.warn({ ...log, durationMs, reason: error.reason }, 'assistant message failed')
       return response.badGateway(llmFailure(error.reason))
     }
-    const changes = reply.changes.map((change) => storedChange(change, architecture.diagrams))
+    const served = await hydrateStoredViews(architecture.diagrams)
+    const changes = reply.changes.map((change) =>
+      storedChange(change, architecture.diagrams, served),
+    )
     logger.info(
       {
         ...log,

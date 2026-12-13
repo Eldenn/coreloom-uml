@@ -17,9 +17,15 @@ const problem = (text: string): UmlProblem => ({ line: 0, severity: 'error', cod
 /**
  * A proposed change as stored: an update or a delete keeps the view as it is now (`before`, the
  * base fields the accept checks for staleness), an update keeps the old positions of the elements
- * that stay. A diagram a save would refuse, or a create without a title, is stored as `failed`.
+ * that stay. `served` holds the views as the assistant read them (a linked view hydrated): the
+ * change was computed from those, so its `before` is theirs. A diagram a save would refuse, or a
+ * create without a title, is stored as `failed`.
  */
-export function storedChange(change: ProposedChange, diagrams: readonly Diagram[]): StoredChange {
+export function storedChange(
+  change: ProposedChange,
+  diagrams: readonly Diagram[],
+  served?: ReadonlyMap<number, UmlSpec | null>,
+): StoredChange {
   const target =
     'diagramId' in change ? diagrams.find((diagram) => diagram.id === change.diagramId) : undefined
   const proposed = 'title' in change ? change.title : undefined
@@ -30,7 +36,7 @@ export function storedChange(change: ProposedChange, diagrams: readonly Diagram[
     kind: target?.kind ?? ('kind' in change ? knownKind(change.kind) : null),
     title,
     format: target?.format ?? null,
-    before: target?.content ?? null,
+    before: target ? (served?.get(target.id) ?? target.content) : null,
     after: null as UmlSpec | null,
     baseVersion: target?.version ?? null,
     baseTitle: target?.title ?? null,

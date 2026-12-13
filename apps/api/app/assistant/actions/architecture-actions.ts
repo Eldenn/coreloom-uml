@@ -30,6 +30,7 @@ import {
   READ_VIEWS_MAX_CHARS,
 } from '#app/assistant/constants/assistant'
 import Diagram from '#app/diagrams/models/diagram'
+import { hydrateStoredViews } from '#app/model/services/linked-views'
 import { findOwnedProject } from '#app/projects/services/owned-project'
 import {
   NOT_PROTECTED_MESSAGE,
@@ -88,11 +89,14 @@ export const ARCHITECTURE_ACTIONS: readonly AssistantAction[] = [
       const wanted = architecture.diagrams.filter(
         (diagram) => !diagramIds || diagramIds.includes(diagram.id),
       )
+      // A linked view is read as the model says, like every other reader of a view.
+      const served = await hydrateStoredViews(wanted)
       const views: { id: number; kind: string; title: string; content: unknown }[] = []
       const leftOut: { id: number; title: string }[] = []
       let room = READ_VIEWS_MAX_CHARS
       for (const diagram of wanted) {
-        const content = diagram.content ? withoutLayout(diagram.content) : null
+        const stored = served.get(diagram.id) ?? null
+        const content = stored ? withoutLayout(stored) : null
         const cost = JSON.stringify(content).length
         if (cost > room) {
           leftOut.push({ id: diagram.id, title: diagram.title })

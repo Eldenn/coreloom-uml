@@ -1,4 +1,6 @@
 import type { AgentContextModel, AgentContextProject } from '@coreloom-uml/catalog'
+import type { ModelContext } from '@coreloom-uml/llm'
+import type { ArchitectureModel } from '@coreloom-uml/uml'
 import type ModelElement from '#app/model/models/model-element'
 import { modelEnabled } from '#app/model/services/model-flag'
 import { projectElements, projectRelations } from '#app/model/services/model-rows'
@@ -6,8 +8,8 @@ import User from '#app/users/models/user'
 
 /*
  * What agents read of a project's architecture model outside the MCP tools: the generated
- * AGENTS.md (`agentContextModel`, through `projectContext`). Read with `architecture-model` on
- * for the project's owner only.
+ * AGENTS.md (`agentContextModel`, through `projectContext`) and the diagram assistant's prompt
+ * (`assistantModel`). Read with `architecture-model` on for the project's owner only.
  */
 
 /** Plain code-unit order, the same in every locale: the same model renders the same bytes. */
@@ -66,4 +68,15 @@ export async function agentContextModel(
   const model = contextModel(elements, relations)
   const empty = Object.values(model).every((items) => items.length === 0)
   return empty ? {} : { model }
+}
+
+/**
+ * What the diagram assistant reads of the model before it draws (`modelBlock`): every element's
+ * key, kind and label, sorted by key; null for a model without elements.
+ */
+export function assistantModel(model: ArchitectureModel): ModelContext | null {
+  if (model.elements.length === 0) return null
+  return {
+    elements: [...model.elements].sort(byKey).map(({ key, kind, label }) => ({ key, kind, label })),
+  }
 }
