@@ -146,6 +146,12 @@ export const GITHUB_IMPORT_LIMITS = {
   staleMinutes: 40,
   /** graphify's graph, and the extractor's map, gzipped. */
   graphBytes: 50 * 1024 * 1024,
+  /**
+   * graphify's `graph.json` as written (not gzipped) that `EXTRACT` gives the extractor, which
+   * parses it whole within `extractHeapMb`: past it, the map is graphify's alone. The same as
+   * `EXTRACT_LIMITS.graphBytes` in `packages/code-extract`, which checks it too.
+   */
+  extractGraphBytes: 64 * 1024 * 1024,
 } as const
 
 /** What the owner did with a diagram the model proposed for the map. */

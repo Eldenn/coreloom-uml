@@ -8,6 +8,7 @@ import {
   readFile,
   rm,
   symlink,
+  truncate,
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -24,6 +25,7 @@ import {
   cloneKillSeconds,
   cloneSecretFile,
   EXTRACT,
+  EXTRACTOR_NODE,
   extractFile,
   extractKillSeconds,
   GIT_BLAME,
@@ -482,7 +484,12 @@ test.group('repository sandbox command lines: EXTRACT', (group) => {
       () => false,
     )
   const run = (env: Record<string, string>) =>
-    sh(EXTRACT, { EXTRACTOR_BUNDLE: bundle, ...extractKillSeconds(60_000), ...env })
+    // The template's Node (`EXTRACTOR_NODE`) is not on this machine: this one stands in for it.
+    sh(EXTRACT.replaceAll(EXTRACTOR_NODE, process.execPath), {
+      EXTRACTOR_BUNDLE: bundle,
+      ...extractKillSeconds(60_000),
+      ...env,
+    })
 
   async function cloneWithGraph(name: string) {
     root = join(base, name)
@@ -574,6 +581,29 @@ test.group('repository sandbox command lines: EXTRACT', (group) => {
       assert.equal((await run({ EXTRACT_TIMEOUT })).exitCode, MAP_EXIT.extractFailed)
     }
     assert.isFalse(await exists(extractFile(root)))
+  })
+
+  test('runs the template Node by its absolute path, and never a graph past its size', async ({
+    assert,
+  }) => {
+    assert.equal(EXTRACTOR_NODE, '/opt/node-v26.3.0/bin/node')
+    assert.include(EXTRACT, `env -i PATH="$PATH" ${EXTRACTOR_NODE} --max-old-space-size=`)
+    assert.notInclude(EXTRACT, ' node --max-old-space-size=')
+
+    await cloneWithGraph('huge-graph')
+    // A sparse file one byte past the limit: the line refuses it before the extractor runs.
+    await truncate(
+      join(root, 'graphify-out', 'graph.json'),
+      GITHUB_IMPORT_LIMITS.extractGraphBytes + 1,
+    )
+    const spy = join(base, 'never.mjs')
+    const ran = join(base, 'never-ran')
+    await writeFile(
+      spy,
+      `import { writeFileSync } from 'node:fs'\nwriteFileSync(${JSON.stringify(ran)}, '')\n`,
+    )
+    assert.equal((await run({ EXTRACTOR_BUNDLE: spy })).exitCode, MAP_EXIT.extractFailed)
+    assert.isFalse(await exists(ran))
   })
 
   test('gives the extractor no environment but PATH', async ({ assert }) => {

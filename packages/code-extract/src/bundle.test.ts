@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -65,5 +65,27 @@ describe('the sandbox bundle', () => {
       )
     expect(await run([ADONIS_FIXTURE])).toBe(64)
     expect(await run([ADONIS_FIXTURE, join(ADONIS_FIXTURE, 'missing.json'), '/dev/null'])).toBe(2)
+  })
+
+  it('never writes through a map file already there (a link to elsewhere included)', async () => {
+    const work = await mkdtemp(join(tmpdir(), 'code-extract-wx-'))
+    try {
+      const target = join(work, 'elsewhere.txt')
+      await writeFile(target, 'kept')
+      const out = join(work, 'map.json.gz')
+      await symlink(target, out)
+      const code = await promisify(execFile)(
+        process.execPath,
+        [BUNDLE, ADONIS_FIXTURE, GRAPH, out],
+        { env: {} },
+      ).then(
+        () => 0,
+        (error: { code?: number }) => error.code,
+      )
+      expect(code).toBe(2)
+      expect(await readFile(target, 'utf8')).toBe('kept')
+    } finally {
+      await rm(work, { recursive: true, force: true })
+    }
   })
 })

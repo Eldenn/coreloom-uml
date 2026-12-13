@@ -39,6 +39,12 @@ export const EXTRACT_LIMITS = {
    * never the sha256 of the code.
    */
   hashMinBytes: 128,
+  /**
+   * Bytes of graphify's `graph.json` the sandbox entry point parses (whole, within the heap the
+   * API gives it); a larger one is refused before it is read. The same as `extractGraphBytes`
+   * of the API's `GITHUB_IMPORT_LIMITS`, which the `EXTRACT` line checks first.
+   */
+  graphBytes: 64 * 1024 * 1024,
 } as const
 
 export type ExtractLimits = { [K in keyof typeof EXTRACT_LIMITS]: number }

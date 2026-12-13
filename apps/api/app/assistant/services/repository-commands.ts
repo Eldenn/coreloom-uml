@@ -1,11 +1,13 @@
 import {
   REPOSITORY_SANDBOX,
+  REPOSITORY_TEMPLATE,
   REPOSITORY_TOOL_LIMITS,
   TERMINAL_LIMITS,
 } from '#app/assistant/constants/repository'
 import type { OpenRepositorySandbox } from '#app/assistant/services/repository-sandbox'
 import { GITHUB_IMPORT_LIMITS } from '#app/code-maps/constants/code-map'
 import { GITHUB_SOURCE_LIMITS } from '#app/github/constants/github'
+import { nodeHome } from '#app/shared/sandbox/node-install'
 
 /**
  * The only command lines the API runs in a repository sandbox. All are fixed and read only but
@@ -201,9 +203,12 @@ export const MAP_EXIT = {
   extraction: 2,
   tooLarge: 4,
   tooManyFiles: 5,
-  /** `EXTRACT` killed after `$EXTRACT_TIMEOUT` seconds (or for want of memory). */
+  /** `EXTRACT` killed by `timeout` after `$EXTRACT_TIMEOUT` seconds (124, 137 for its KILL). */
   extractTimeout: 6,
-  /** `EXTRACT` could not write a map: no graph, the extractor failed, or its map is too large. */
+  /**
+   * `EXTRACT` could not write a map: no graph or one too large, the extractor failed (a V8 heap
+   * abort answers 134), or its map is too large.
+   */
   extractFailed: 7,
 } as const
 
@@ -233,18 +238,25 @@ export function extractKillSeconds(timeoutMs: number): { EXTRACT_TIMEOUT: string
 
 const extractFailed = String(MAP_EXIT.extractFailed)
 
+/** The template's own Node, by its path: never one found earlier in `PATH`. */
+export const EXTRACTOR_NODE = `${nodeHome(REPOSITORY_TEMPLATE.node)}/bin/node`
+
 /**
  * Runs our extractor (`$EXTRACTOR_BUNDLE`, the bundle of `packages/code-extract` the template
- * holds) on the clone `MAP` mapped and on graphify's `graph.json` there, and leaves the merged
- * map of format version 2, gzipped, in `extractFile($REPO_ROOT)`. The extractor parses the
- * repository's files and never runs them; it starts from `/`, with no environment but `PATH`,
- * no standard input and a bounded heap (`extractHeapMb`), prints nothing that is kept, and is
- * killed after `$EXTRACT_TIMEOUT` seconds (`extractKillSeconds`). Exits `extractTimeout` when
- * killed (or out of memory), `extractFailed` when there is no graph, the extractor failed, or its
- * map is a link or larger than `graphBytes`. Run it without a token, after `MAP`, in a sandbox
- * cut off the network: it reads code that may be hostile.
+ * holds, with the template's Node by its absolute path) on the clone `MAP` mapped and on
+ * graphify's `graph.json` there (at most `extractGraphBytes`), and leaves the merged map of
+ * format version 2, gzipped, in `extractFile($REPO_ROOT)`. The extractor parses the repository's
+ * files and never runs them; it starts from `/`, with no environment but `PATH`, no standard
+ * input and a bounded heap (`extractHeapMb`), prints nothing that is kept, creates its map (never
+ * writes through one already there) and is killed after `$EXTRACT_TIMEOUT` seconds
+ * (`extractKillSeconds`). Exits `extractTimeout` when `timeout` killed it (124, or 137 for the
+ * KILL that follows, or for want of memory in the sandbox), `extractFailed` when there is no
+ * graph or it is too large, the extractor failed (V8 aborting on its heap limit answers 134), or
+ * its map is a link or larger than `graphBytes`. Run it only in a fresh import sandbox, without
+ * a token, after `MAP`, cut off the network: it reads code that may be hostile, and a sandbox
+ * that ran anything else could have left a file in its way.
  */
-export const EXTRACT = `bash -c 'cd / || exit ${extractFailed}; case "$EXTRACT_TIMEOUT" in "" | *[!0-9]*) exit ${extractFailed} ;; esac; G="$REPO_ROOT/graphify-out/graph.json"; O="${extractFile('$REPO_ROOT')}"; test -f "$G" && test ! -L "$G" || exit ${extractFailed}; rm -f -- "$O"; timeout -k 2 "$EXTRACT_TIMEOUT" env -i PATH="$PATH" node --max-old-space-size=${String(GITHUB_IMPORT_LIMITS.extractHeapMb)} -- "$EXTRACTOR_BUNDLE" "$REPO_ROOT" "$G" "$O" < /dev/null > /dev/null 2>&1; S=$?; case "$S" in 0) ;; 124 | 137) exit ${String(MAP_EXIT.extractTimeout)} ;; *) exit ${extractFailed} ;; esac; test -f "$O" && test ! -L "$O" || exit ${extractFailed}; test "$(stat -c %s "$O")" -le ${String(GITHUB_IMPORT_LIMITS.graphBytes)} || exit ${extractFailed}'`
+export const EXTRACT = `bash -c 'cd / || exit ${extractFailed}; case "$EXTRACT_TIMEOUT" in "" | *[!0-9]*) exit ${extractFailed} ;; esac; G="$REPO_ROOT/graphify-out/graph.json"; O="${extractFile('$REPO_ROOT')}"; test -f "$G" && test ! -L "$G" || exit ${extractFailed}; test "$(stat -c %s "$G")" -le ${String(GITHUB_IMPORT_LIMITS.extractGraphBytes)} || exit ${extractFailed}; rm -f -- "$O"; timeout -k 2 "$EXTRACT_TIMEOUT" env -i PATH="$PATH" ${EXTRACTOR_NODE} --max-old-space-size=${String(GITHUB_IMPORT_LIMITS.extractHeapMb)} -- "$EXTRACTOR_BUNDLE" "$REPO_ROOT" "$G" "$O" < /dev/null > /dev/null 2>&1; S=$?; case "$S" in 0) ;; 124 | 137) exit ${String(MAP_EXIT.extractTimeout)} ;; *) exit ${extractFailed} ;; esac; test -f "$O" && test ! -L "$O" || exit ${extractFailed}; test "$(stat -c %s "$O")" -le ${String(GITHUB_IMPORT_LIMITS.graphBytes)} || exit ${extractFailed}'`
 
 /** The entries under `$LIST_PATH` (the root when empty), folders ending in `/`, sorted. */
 export const LIST = `bash -c '${inside('LIST_PATH')} && cd -- "$P" && find . -mindepth 1 -maxdepth ${String(REPOSITORY_TOOL_LIMITS.listDepth)} -name .git -prune -o \\( -type d -printf "%P/\\n" -o -type f -printf "%P\\n" \\) | sort | head -n ${String(REPOSITORY_TOOL_LIMITS.listEntries)} | ${cap}'`
