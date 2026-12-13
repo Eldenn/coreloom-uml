@@ -59,6 +59,9 @@ In words: 0 → 1 → 2 (2 needs 0 and 1); 3 needs 0 and 1; 4 needs 3; 5 needs U
 nothing; 7 needs 3 and 6; 8 needs 5 and 7; 9 needs 7; UI needs nothing. PR 0, PR 6 and the UI PR
 can start on the same day.
 
+Tickets: PR 0 #218, PR 1 #219, PR 2 #220, PR 3 #221, PR 4 #222, PR 5 #223, PR 6 #224, PR 7 #225,
+PR 8 #226, PR 9 #227, coreloom-ui PR #228.
+
 ## Flags
 
 Each PR is behind a flag (`packages/feature-flags`, off by default, a key never reused). Three new
@@ -67,7 +70,7 @@ keys, so that the owner turns the graph and the verdicts on separately:
 | Key | Covers | While off |
 |---|---|---|
 | `code-graph` (new, `FeatureFlagKey.CodeGraph`) | PR 1's extraction in the GitHub-import sandbox, PR 3's graph and its routes, PR 4's texts, PR 5's new Code tab and its code panel | imports run as today (graphify only), the graph routes answer 404, the old Code tab is shown |
-| `spec-import` (new, `FeatureFlagKey.SpecImport`) | PR 6: the `functional` category in requirement inputs and the import from a document | inputs refuse `functional` (422), the import route answers 404 |
+| `requirement-extraction` (new, `FeatureFlagKey.RequirementExtraction`) | PR 6: the extraction of requirements from a document, and the `functional` choice in the web's requirement form | the extraction route answers 404; the form does not offer `functional` (the API accepts it whatever the flag: it is a value, like the categories the transfers carry) |
 | `requirement-verdicts` (new, `FeatureFlagKey.RequirementVerdicts`) | PR 7's links and verdicts, PR 8's layer (with `code-graph`), PR 9's route and MCP tools | 404, tools not listed |
 
 Every new route also sits behind the flag of its parent feature (`code-maps`, `design-records`),
@@ -90,7 +93,7 @@ account with `code-graph` off, until the owner turns the flag on for everyone.
   proposed to the owner, never added silently. Prisma's schema is read by a small hand-written
   reader (a line grammar), not a dependency.
 - **The graph is derived, stored once per map**: PR 3 computes it with a pure function
-  (`buildCodeGraph` in `packages/codemap`, same input same output) when a map becomes ready, and
+  (`buildArchitectureGraph` in `packages/codemap`, same input same output) when a map becomes ready, and
   stores it as a second gzipped file beside the map in Drive (`code-graphs/<projectId>/<uuid>.json.gz`),
   deleted with the map. A map may hold `CODE_MAP_LIMITS.nodes` (100,000) nodes; the browser never
   receives the whole map: the API answers one level at a time (`CODE_GRAPH_LIMITS`, below).
@@ -104,33 +107,49 @@ account with `code-graph` off, until the owner turns the flag on for everyone.
 ## PR 0 — code maps: format v2 with routes, tables, validators and modules
 
 **Content.**
-- `CODE_MAP_VERSION` 2 in `packages/codemap`. New node kinds: `route`, `table`, `column`,
-  `validator`, the business module (kind name: see PR 0 decision below), and, beyond the
-  framing's list (see disagreement D1), `job`, `model`, `app` and `external` (an outbound
-  service). New edge kinds: `serves` (route → handler), `reads`, `writes` (code → table),
-  `validates` (validator → route or handler), plus `dispatches` (code → job), `calls_out`
-  (code → external) and `relates` (model → model). Optional node fields: `contentHash`, `verb`
-  and `routePath` (a route), `columns` stay nodes of their own.
-- Keys: `route:<VERB> <path>`, `table:<name>`, `table:<name>.<column>`, `job:<path>#<Name>`,
-  `app:<folder>`, `external:<host or package>`, `‹module kind›:<folder>`; files and symbols keep
-  their v1 keys, and `module:<name>` stays the outside package (it is stored in
-  `diagram_code_links`).
+- `CODE_MAP_VERSION` 2 in `packages/codemap` (`READABLE_CODE_MAP_VERSIONS` = 1 and 2). New node
+  kinds: `route` (with `route: { method, path }`), `table`, `column` (with an optional
+  `column: { type, nullable }`), `validator`, `domain` (the business module), and, beyond the
+  framing's list (see D1), `app`, `external` (an outside service the code calls) and `guard` (see
+  O13). New edge kinds: `serves` (code → route), `reads` and `writes` (code → table or column),
+  `validates` (validator → route, function or method), `guards` (guard → route, function or
+  method) and `dispatches` (code → the job it queues); `parseCodeMap` checks their ends. A call to
+  an outside service uses the existing `calls` edge.
+- No `job` or `model` kind: a job stays the class, function or method with `entry: 'job'` (as in
+  v1, so its key does not change), and a model stays a class that `references` its table and the
+  models it relates to. A `validator` or a `guard` is its symbol's own node, keyed the same, so
+  `diagram_code_links` stored on that symbol still hold.
+- Keys (built by `routeKey`, `tableKey`, `columnKey`, `domainKey`, `appKey`, `externalKey`):
+  `route:<scope> <METHOD> <path>`, `table:<scope> <name>`, `table:<scope> <name>.<column>`
+  (the scope is the folder of the package that declares them, left out at the root, so two apps
+  of a monorepo may both serve `GET /health`), `domain:<folder>`, `app:<folder>` (`app:.` at the
+  root), `external:<name>`; files and symbols keep their v1 keys, and `module:<name>` stays the
+  outside package (it is stored in `diagram_code_links`).
+- An optional `contentHash` on every node (lower-case sha256, 64 hex characters): the hash of the
+  node's own text, computed where the extractor runs (PR 1); `importGraphify` never sets it.
 - `parseCodeMap` reads version 1 and version 2 and always answers a version 2 map: version 1 is
-  upgraded in memory (no new kind, same keys), never refused and never rewritten in Drive.
-  Every existing reader (`detectEntryPoints`, `matchDiagram`, `findUncoveredFlows`, `summary`,
-  `outline`, `slice`, `drawingSource`) keeps answering the same on a v1 map and ignores the new
-  kinds on a v2 one.
-- Default exclusions (`DEFAULT_EXCLUDES`: tests, generated code, vendored folders) applied by
-  `importGraphify`, and import alias resolution (`resolveAliases`, a pure function given the
-  texts of `tsconfig.json` files and `package.json#imports`, read as data), wired into
-  `map push` in the CLI (where the files are on disk).
+  upgraded in memory (`upgradeCodeMap`: no new kind, same keys), never refused and never
+  rewritten in Drive; `readCodeMapFile` upgrades stored maps the same way. Every existing reader
+  (`detectEntryPoints`, `matchDiagram`, `findUncoveredFlows`, `summary`, `outline`, `slice`,
+  `drawingSource`) keeps answering the same on a v1 map and ignores the new kinds on a v2 one; a
+  call out to an `external` is not followed by flows, outlines and slices.
+- Default exclusions (`DEFAULT_EXCLUDED_PATHS`: tests, generated code, vendored folders, overridden
+  with `exclude` and `include`) applied by `importGraphify`, with the edges of what they leave out
+  and the outside packages only that code imports.
+- Import aliases: graphify 0.9.108 already resolves the aliases it can (no `module:app` node in the
+  coreloom-uml fixture); where it cannot, it keeps only the package root, so from `graph.json`
+  alone the file can be found only when one file can be meant. `importAliasesFrom` (pure, given
+  `tsconfig.json` `paths` and `package.json#imports` already read) builds the alias map, and
+  `importGraphify`'s `aliases` option links such an import when one file can be meant, drops it
+  otherwise, and never keeps an alias as an outside package. Reading those files (and following
+  `extends`) is PR 1's job, in the CLI and the sandbox, where the files are.
 - The API accepts a v2 upload (`POST /projects/:id/code-maps`); the published CLI (0.1.0, 0.2.0)
-  keeps sending v1 and keeps working.
+  keeps sending v1 and keeps working. A CLI built after PR 0 sends v2 maps (with the default
+  exclusions): it must be published only once the API that reads v2 is deployed, or an older
+  instance refuses its maps (422).
 
-**Decision inside PR 0.** The business module cannot be called `module` (v1 already uses it for
-an outside package, keys `module:name`). This plan recommends `domain` (keys `domain:<folder>`,
-the word AGENTS.md uses for `app/<domain>/`); the CTO and the owner decide at the start of PR 0.
-Every text below writes it `‹module kind›` until then.
+**Decision inside PR 0 (taken).** The business module is `domain` (keys `domain:<folder>`, the word
+AGENTS.md uses for `app/<domain>/`); `module` keeps its v1 meaning.
 
 **Acceptance criteria.**
 - [ ] `parseCodeMap` accepts a v1 fixture and a v2 fixture; the v1 one comes back as v2 with the
@@ -141,38 +160,20 @@ Every text below writes it `‹module kind›` until then.
   fixture before and after the change (snapshot tests on the existing `fixtures/`).
 - [ ] `importGraphify` on the coreloom-uml fixture leaves out `*.spec.ts`, `tests/`, `.adonisjs/`
   and `node_modules/` by default (unit test counts).
-- [ ] `resolveAliases` turns `#app/foo/bar` and `@/lib/x` into repository paths given the
-  fixture's `package.json#imports` and `tsconfig.json` `paths` (unit test).
-- [ ] The functional suite of `app/code-maps/` passes unchanged, and one new spec uploads a v2 map
-  and reads it back (`node ace test functional`).
-- [ ] `pnpm --filter @coreloom-uml/cli test` passes; a CLI test pushes a map whose test files are
-  left out.
+- [ ] `importAliasesFrom` builds the alias map from `package.json#imports` and `tsconfig.json`
+  `paths`, and `importGraphify` with it links an unresolved import when one file can be meant and
+  never keeps an alias as an outside package (unit tests).
+- [ ] The functional suite of `app/code-maps/` passes unchanged (a v1 upload still works), and a
+  stored v1 map reads back as v2 without being rewritten (`node ace test functional`).
+- [ ] `pnpm --filter @coreloom-uml/cli test` passes.
 
 **Depends on**: nothing. **Flag**: none (see Flags).
 
-**AGENTS.md** (Code maps: `packages/codemap`), old → new:
-
-> nodes with a stable `key` (the path for a file, `path#Name` for a symbol, `path#Class.method`
-> for a method, `module:name` for an outside package; a folder is linked as `path/`), edges
-> (`contains`, `imports`, `calls`, `extends`, `implements`, `references`) and a header
-> (extractor, commit, counts). A map holds names, paths and links only, never source code.
-
-→
-
-> nodes with a stable `key` (the path for a file, `path#Name` for a symbol, `path#Class.method`
-> for a method, `module:name` for an outside package; since version 2 (`CODE_MAP_VERSION`) also
-> `route:<VERB> <path>`, `table:<name>` and `table:<name>.<column>`, `job:<path>#<Name>`,
-> `app:<folder>`, `external:<name>` and `‹module kind›:<folder>` for a business module; a folder
-> is linked as `path/`), edges (`contains`, `imports`, `calls`, `extends`, `implements`,
-> `references`, and since version 2 `serves`, `reads`, `writes`, `validates`, `dispatches`,
-> `calls_out`, `relates`) and a header (extractor, commit, counts). `parseCodeMap` reads both
-> versions and answers a version 2 map: a version 1 map (the stored ones, and those the
-> published CLI sends) is upgraded in memory, never refused and never rewritten in Drive; a
-> reader written for version 1 ignores the kinds it does not know. A map holds names, paths,
-> links and at most one `contentHash` per node (the sha256 of that node's text, computed where
-> the extractor runs), never source code. Tests, generated code and vendored folders are left
-> out by default (`DEFAULT_EXCLUDES`), and import aliases are resolved from `tsconfig.json` and
-> `package.json#imports` read as data (`resolveAliases`), never by running anything.
+**AGENTS.md** (Code maps: `packages/codemap`): the text from "`@coreloom-uml/codemap` holds the
+`CodeMap` format" to "keys nothing on graphify's ids." is replaced; the whole new text, ready to
+paste, is in the pull request (#230). It names the v2 kinds, edges and keys, the v1 upgrade in
+memory (`upgradeCodeMap`, `readCodeMapFile`), `toCodeMapV1` in `map push`, `contentHash` on
+`HASHED_KINDS`, the default exclusions and the alias option.
 
 ## PR 1 — code maps: AdonisJS extractor in map push and in the GitHub import
 
@@ -291,8 +292,8 @@ and
 with their paths (global prefix from `main.ts` when it is a literal), TypeORM entities
 (`@Entity`, `@Column`, relations) and Prisma's `schema.prisma` (models, fields, relations: this
 also serves Express later), class-validator DTOs (`@IsString`, `@IsEnum` and the enum's values)
-as validators, guards (`@UseGuards`) as `validates` edges from a guard node of kind `validator`
-(see open point O13 on whether a guard deserves a kind). Detection of the framework from
+as validators, guards (`@UseGuards`) as `guard` nodes with `guards` edges (PR 0 added the kind,
+see O13). Detection of the framework from
 `package.json` dependencies; a repository holding both AdonisJS and NestJS apps runs each reader
 on its own app.
 
@@ -356,7 +357,7 @@ rule already says the component comes from the registry.
 ## PR 3 — code graph: system, applications, modules, processes, without a model
 
 **Content.**
-- `buildCodeGraph(map)` in `packages/codemap`, pure: the system level (apps, their stores and
+- `buildArchitectureGraph(map)` in `packages/codemap`, pure: the system level (apps, their stores and
   outside services; stores and services read from `external` nodes and from known outside
   packages, `KNOWN_PACKAGES`: `pg` → Postgres, `ioredis` → Redis, `@aws-sdk/client-s3` → object
   storage…), the application level (business modules, who depends on whom, each with its routes,
@@ -394,7 +395,7 @@ rule already says the component comes from the registry.
 
 **AGENTS.md**, new paragraph after "Code maps from GitHub":
 
-> - **Code graph: `buildCodeGraph` (`packages/codemap/src/code-graph-levels.ts`).** The graph the
+> - **Code graph: `buildArchitectureGraph` (`packages/codemap/src/code-graph-levels.ts`).** The graph the
 >   Code tab explores is computed from a map without a model: the system (apps, stores, outside
 >   services, from `external` nodes and `KNOWN_PACKAGES`), each application (business modules and
 >   their dependencies, routes, jobs, tables) and each module (entities, processes unrolled from a
@@ -423,7 +424,7 @@ rule already says the component comes from the registry.
   a text the owner edited is never overwritten by the model; only modules whose fingerprint
   changed are offered for a new pass.
 - The fingerprint is the hash of the module's structure (its nodes' keys and `contentHash`es and
-  its edges), computed by `buildCodeGraph`.
+  its edges), computed by `buildArchitectureGraph`.
 
 **Acceptance criteria.**
 - [ ] A pass writes a name and a sentence for each module of the fixture graph with a fake model
@@ -561,61 +562,82 @@ seconds at best, up to `cloneTimeoutMs`. That is the price of "gone when the res
 If it proves too slow, the next step (a sandbox per owner and map kept awake a few minutes, like a
 conversation's) widens the exception and goes back to the owner.
 
-## PR 6 — design: functional requirements and import from a document
+## PR 6 — design: functional requirements and their extraction from a document
 
-**Content.**
-- `RequirementCategory.Functional` (`functional`), accepted by the inputs while `spec-import` is
-  on (422 otherwise). The deterministic review (`reviewDesign`) leaves `functional` out of
-  `unserved_requirement` ("a must requirement no accepted decision serves"): a functional
-  requirement is served by code, not by an architecture decision (PR 7 adds the code check).
-- Import from a document: the browser reads a Markdown file as text or a PDF with `unpdf` (already
-  in `apps/web` for the assistant's files), sends it in parts within `SPEC_IMPORT_LIMITS` (part
-  length, parts per request, so each fits in what the proxy allows), the owner's model extracts
-  candidate requirements (statement, category, priority, measure, the passage they come from),
-  answered to the browser and never stored until the owner accepts them one by one through
-  `createRequirement` (same checks as a typed one). The document itself is never stored.
-- `REQUIREMENT_LIMITS.perProject` stays 100 (open point O7); the import says how many candidates
-  were left out past it.
-- Export and import of the account (`app/transfers/`): `functional` flows through the existing
-  field builders; an older file still reads, so `TRANSFER_VERSION` does not change. A `functional`
-  requirement in a file imported by an account with `spec-import` off is still created (the flag
-  hides the import screen, not stored data), and the rule says so.
-- The generated AGENTS.md (`agentContextDesign`) carries functional requirements like the others:
-  this changes generations' inputs, so the catalog renders them under their category (bump
-  `CATALOG_VERSION` if the rendering changes).
+**Content (as built, see its pull request).**
+- `RequirementCategory.Functional` (`functional`), with a migration that widens the column's check
+  constraint (its down refuses while a functional requirement exists). The API accepts it whatever
+  the flag (a value, like those the transfers carry); the web offers it in the requirement form only
+  while `requirement-extraction` is on, or when the edited requirement already is functional.
+- The deterministic review (`reviewDesign`) never reports a `functional` requirement as unserved by
+  a decision, and the model design review (`designReviewSource`) leaves functional requirements
+  out: they are served by code, which PR 7 checks.
+- A requirement's statement and measure lose their control and format characters (zero-width, bidi
+  overrides, BOM) in `statementInput` / `measureInput`, whatever writes them (form, transfers,
+  accepted proposal).
+- Extraction, behind the new flag `requirement-extraction` (with `design-records`):
+  `POST /projects/:id/requirements/extractions`, session only, `llmThrottle`. The browser reads the
+  file (Markdown as text, a PDF with `unpdf`, through `readDocumentText`, shared with the
+  assistant's attachments), cuts it into parts within `REQUIREMENT_EXTRACTION_LIMITS` (15,000
+  characters a part, 20 parts) and sends one part per request, so each request stays under the
+  proxy's 100 seconds (an 85-second model timeout). One structured-output call with no tool, on the
+  caller's provider (`resolveCredential`; every provider kind works, none needs a tool call). The
+  document and its name are data in tagged blocks whose closing tags are broken; proposals are
+  cleaned (`cleanRequirementProposals`): a category or priority not given, a passage not found in
+  the part, shorter than `passageMinLength` or sharing no significant word with its statement, a
+  duplicate within the part or of a stored statement, anything past `proposalsPerPart`. Nothing is
+  stored or logged but counts; the answer holds the proposals, `dropped` and `remaining`.
+- The web lists proposals as they come, each with its passage (plain text), and flags a statement
+  holding a URL, an email address, a command or a path before it is accepted (security review: an
+  accepted requirement is read by coding agents through the generated AGENTS.md and
+  `list_requirements`). Accept goes through the existing create route; Dismiss stays in the
+  browser. Nothing of the document is kept once the dialog closes.
+- `REQUIREMENT_LIMITS.perProject` stays 100 (open point O7); the extraction answers `remaining`
+  and the web disables Accept at 0.
+- Transfers: `functional` flows through the shared field builders; an older file still reads, so
+  `TRANSFER_VERSION` does not change (a newer file holding `functional` is refused by an older
+  instance). The generated AGENTS.md does not carry the category, so its bytes and
+  `CATALOG_VERSION` do not change.
 
 **Acceptance criteria.**
-- [ ] `POST /projects/:id/requirements` with `functional` is created with the flag on, 422 off
-  (functional specs).
-- [ ] `GET /projects/:id/design-review` does not report a `must` `functional` requirement as
-  unserved (unit test of `reviewDesign`).
-- [ ] An import of a Markdown fixture with a fake model answers candidates with their passages and
-  stores nothing (functional spec, row counts before and after).
-- [ ] Accepting a candidate creates the requirement through `createRequirement` (functional spec).
-- [ ] An import past the limit answers the number left out (functional spec).
-- [ ] The transfers round trip keeps a `functional` requirement (`tests/functional/transfers/`).
-- [ ] Nothing of the document or the candidates is logged (log capture).
+- [ ] A `functional` requirement is created, updated, exported and imported (functional specs,
+  `tests/functional/requirements/`, `tests/functional/transfers/`).
+- [ ] The migration widens the constraint and its down refuses while a functional requirement
+  exists (functional spec).
+- [ ] `reviewDesign` does not report a `must` `functional` requirement as unserved, and
+  `designReviewSource` leaves it out (unit and functional specs).
+- [ ] The extraction route answers 404 with either flag off or for another account's project, 401
+  to an API token, cleans a fake model's answer, and reduces a provider failure to
+  `{ reason }` with 502 (functional spec `requirement-extractions.spec.ts`); nothing is stored.
+- [ ] The cleaning drops invented, too short or unrelated passages, unknown categories and
+  invisible characters (vitest, `packages/llm`).
+- [ ] The web's cutter, merge across parts and risky-statement detection are tested (vitest,
+  `apps/web/src/lib/requirement-extraction.test.ts`); the dialog is tried by hand on a Markdown and a
+  PDF file (noted in the pull request: apps/web has no screen tests).
 
-**Depends on**: nothing. **Flag**: `spec-import` (and `design-records`).
+**Depends on**: nothing. **Flag**: `requirement-extraction` (and `design-records`).
 
-**AGENTS.md** (Requirements and decisions), old → new:
+**AGENTS.md** (Requirements and decisions; `packages/llm`): the whole new text of both rules is in
+the pull request (#229), ready to paste. In short, old → new:
 
 > requirements (one checkable sentence, a category, `must` or `should`, an optional measure)
 
 →
 
-> requirements (one checkable sentence, a category among the qualities and, behind `spec-import`,
-> `functional`, `must` or `should`, an optional measure; a functional requirement is served by
-> code, so `reviewDesign` never reports it as unserved by a decision)
+> requirements (one checkable sentence, a category (`functional` for a behaviour the code must
+> have, the others for a quality or a constraint of the architecture), `must` or `should`, an
+> optional measure)
 
-and a new sentence after "These routes call no model.":
-
-> One does, behind `spec-import`: `POST /projects/:id/requirements/import` reads a part of a
-> document the browser sends (Markdown as text, a PDF read in the browser with `unpdf`), within
-> `SPEC_IMPORT_LIMITS`, with the caller's provider, and answers candidate requirements with the
-> passage each comes from; it stores nothing, neither the document nor the candidates, and logs
-> counts only. A candidate becomes a requirement only when the owner accepts it, through
-> `createRequirement`.
+"These routes call no model." becomes "These routes call no model, but the two below." followed by
+the extraction route's paragraph (flags, session only, one structured call with no tool, the
+browser reading the file and sending parts within `REQUIREMENT_EXTRACTION_LIMITS`, the tagged data
+blocks, what `cleanRequirementProposals` drops, nothing stored or logged, acceptance through the
+create route, and the sentence on a proposal being a stranger's text that the screen shows with its
+passage and flags before it is accepted); "(a `must` requirement no accepted decision serves," gains
+"never a `functional` one, which code serves,"; "the project's requirements and its decisions still
+standing" becomes "the project's requirements but the functional ones and its decisions still
+standing"; and the `packages/llm` rule's "the connection test and the rule proposals" becomes "the
+connection test, the rule proposals and the requirements proposed from a document".
 
 ## PR 7 — requirement verdicts: links to the graph and verdicts read in the source
 
@@ -808,8 +830,7 @@ the bundle's hash. `map push` still runs the extractor from the CLI's own bundle
 - The npm publication is still needed for users of `map push` to get the extractor, but it no
   longer blocks anything on the server; it happens when the owner merges the next CLI release.
 
-This is the owner's decision since the framing names the published CLI; this plan and the CTO
-recommend B. Asked before PR 1 starts.
+This is the owner's decision since the framing names the published CLI; this plan recommends B. Asked before PR 1 starts.
 
 ## PR 9 without breaking users
 
@@ -880,13 +901,16 @@ touched):
 
 ## Open points and disagreements
 
-Stated plainly; "agree" means this plan takes the CTO's view, "disagree" that it does not.
+Stated plainly; "disagree" marks where this plan departs from the framing.
 
 - **D1. PR 0's list is too short (disagree with the framing's PR table).** The framing's PR 0 names
   route, table, column, validator and module nodes; its § 1 also wants jobs, entities, outbound
   calls, status values and apps on the graph. Without them in PR 0, PR 3 cannot draw the system
-  level and a version 3 follows soon. This plan puts `job`, `model`, `app`, `external` and their
-  edges in PR 0.
+  level and a version 3 follows soon. PR 0 therefore adds `app`, `external` and `guard` kinds and
+  the `guards` and `dispatches` edges. A job and a model get no kind of their own: a job is already
+  a class or function with `entry: 'job'` in version 1 (so its key does not move), and a model is a
+  class that `references` its table; status values are left to the extractors (PR 1), which may
+  attach them to a column later without a new kind.
 - **D2. ELK (agree to use it, with conditions).** It is the framing's choice and the only common
   library that lays out nested groups well. Conditions: a Web Worker and a separate chunk loaded
   only by the Code tab; a size budget in coreloom-ui; the EPL-2.0 notice where the bundle is
@@ -897,15 +921,15 @@ Stated plainly; "agree" means this plan takes the CTO's view, "disagree" that it
   same graph gives the same layout, and a fitness test (no unchanged node moves past a tolerance).
   If the licence or the size is refused: a layered layout written in coreloom-ui (as `AgentGraph`
   does) for one level at a time, at the cost of nested groups.
-- **D3. Lezer rather than Shiki (agree with the CTO, disagree with the framing's "(Shiki)").**
+- **D3. Lezer rather than Shiki (disagree with the framing's "(Shiki)").**
   AGENTS.md removes any front-end tool that duplicates coreloom-ui's stack; CodeMirror's languages
   and `@lezer/highlight` are in it, and `CodeViewer.renderLine` was made for this. Cost: fewer
   languages than Shiki (no Prisma, YAML, Go, Java, PHP grammars installed: plain text for them),
   and colours from the editor's theme rather than VS Code themes.
-- **D4. PR 1: bundle from the repository rather than the published CLI (agree with the CTO; owner
-  decides).** See § "PR 1 and npm publication".
-- **D5. The business module's kind name (open, PR 0).** Recommendation `domain`; the texts carry
-  `‹module kind›` until the CTO gives the choice.
+- **D4. PR 1: bundle from the repository rather than the published CLI (disagree with the
+  framing; the owner decides).** See § "PR 1 and npm publication".
+- **D5. The business module's kind name (settled in PR 0).** `domain`; `module` keeps its v1 meaning
+  (an outside package), since its keys are stored in `diagram_code_links`.
 - **D6. The reverse direction does not come out of PR 7's pass (disagree with the framing).** The
   framing says "the same pass" finds rules the code applies without a requirement. PR 7 calls the
   model per requirement, on the code linked to that requirement: it never reads code no requirement
@@ -948,8 +972,8 @@ Stated plainly; "agree" means this plan takes the CTO's view, "disagree" that it
 - **O13. Guards (NestJS).** Modelled as validators with a `validates` edge in PR 2, or a kind of
   their own (`guard`) in PR 0. A security requirement ("only the owner sees a private
   architecture") lives in a guard or an ownership check: a kind of its own would make PR 7's links
-  and PR 8's badges clearer. Leaning to a `guard` kind in PR 0; also used for AdonisJS middleware
-  and `assertOwner`-like checks the extractor can name.
+  and PR 8's badges clearer. Settled in PR 0: a `guard` kind with a `guards` edge, also used for
+  AdonisJS middleware and `assertOwner`-like checks the extractor can name.
 - **O14. Express.** Named "then" in decision 4, with no PR. Prisma (PR 2) already serves it; an
   Express reader is a twelfth PR after the owner has used PR 1 and 2.
 - **O15. Export of the new data.** Code maps are not in the account's export today; requirement
@@ -962,12 +986,27 @@ Stated plainly; "agree" means this plan takes the CTO's view, "disagree" that it
   developer's own code.
 - **O17. Latency of the code panel.** A cold sandbox and a clone per opening (§ Decision 5). To be
   measured in PR 5 on the real install before anyone widens the exception.
+- **O18. A content hash of a tiny span can be guessed.** The sha256 of a short constant (a
+  low-entropy value) can be found back by brute force from the map. PR 1 decides how the extractor
+  computes `contentHash`: only over spans above a size, or keyed per repository (an HMAC, which
+  keeps two maps of the same repository comparable). Raised by the PR 0 review.
+- **O19. The CLI's next release carries PR 0.** The CLI bundles `packages/codemap`: its next
+  release leaves tests, generated and vendored code out of pushed maps. It keeps sending version 1
+  maps while they hold no version 2 fact (`toCodeMapV1`), so it stays readable by an older
+  instance. PR 0 adds no changeset for the CLI, so no release is prepared by it; the owner decides
+  when a CLI release (and its changelog line) goes out.
+- **O20. Left by PR 0 to PR 1.** Wiring `importAliasesFrom` (with every manifest's dependencies,
+  following `tsconfig` `extends`) and `exclude` / `include` into `map push` and the GitHub import;
+  aligning the `.graphifyignore` they write (`build/`, `vendor/`, `dist/`, `coverage/`, which
+  graphify applies at any depth) with `DEFAULT_EXCLUDED_PATHS`, which changes what the CLI writes in
+  users' repositories; and the residual case of an undeclared outside package whose root label
+  matches exactly one file under an alias folder (linked today; every manifest's dependencies close
+  most of it).
 
 ## Owner agreements, in one place
 
 | What | Asked when | Blocks |
 |---|---|---|
-| The business module's kind name (with the CTO) | start of PR 0 | PR 0 |
 | PR 1: bundle from the repository (B) or published CLI (N) | before PR 1 starts | PR 1's sandbox half |
 | The extractor's parser dependency (`@babel/parser` 7.29.8 or the `typescript` API) | end of PR 1's spike | PR 1 |
 | If N: publication of `@coreloom-uml/cli` 0.3.0 (extractor + `map extract`) | PR 1, before the template step | PR 1's sandbox half, PR 3 on GitHub imports |
