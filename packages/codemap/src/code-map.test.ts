@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   appKey,
+  CODE_MAP_LIMITS,
   type CodeEdge,
   type CodeMap,
   type CodeNode,
@@ -368,6 +369,167 @@ describe('parseCodeMap', () => {
         'nodes.1.key: Duplicate key a.ts',
         'edges.0.to: Unknown node gone',
         'header: The header counts do not match the nodes and edges',
+      ],
+    })
+  })
+})
+
+/** A map of version 2 holding just these nodes and edges. */
+function small(nodes: CodeNode[], edges: CodeEdge[] = []) {
+  return {
+    header: {
+      version: 2,
+      extractor: { name: 'test', version: '1' },
+      nodeCount: nodes.length,
+      edgeCount: edges.length,
+    },
+    nodes,
+    edges,
+  }
+}
+
+const link = (from: string, to: string, kind: CodeEdge['kind']): CodeEdge => ({
+  from,
+  to,
+  kind,
+  confidence: 'extracted',
+})
+
+describe('parseCodeMap, bounds and ends of version 2', () => {
+  it('accepts a guard or a validator on a whole class', () => {
+    const controller = { key: 'src/c.ts#C', name: 'C', kind: 'class', path: 'src/c.ts' } as const
+    const guard = { key: 'src/g.ts#Auth', name: 'Auth', kind: 'guard', path: 'src/g.ts' } as const
+    const dto = { key: 'src/d.ts#Dto', name: 'Dto', kind: 'validator', path: 'src/d.ts' } as const
+    const map = small(
+      [controller, guard, dto],
+      [link(guard.key, controller.key, 'guards'), link(dto.key, controller.key, 'validates')],
+    )
+    expect(parseCodeMap(map)).toMatchObject({ ok: true })
+  })
+
+  it('takes route and column keys up to their bounds, within the limit of a key', () => {
+    const scope = `a/${'s'.repeat(CODE_MAP_LIMITS.scope - 2)}`
+    const path = `/${'p'.repeat(CODE_MAP_LIMITS.routePath - 1)}`
+    const table = 't'.repeat(CODE_MAP_LIMITS.name)
+    const column = 'c'.repeat(CODE_MAP_LIMITS.name)
+    const nodes: CodeNode[] = [
+      {
+        key: routeKey('OPTIONS', path, scope),
+        name: 'longest route',
+        kind: 'route',
+        route: { method: 'OPTIONS', path },
+      },
+      { key: tableKey(table, scope), name: table, kind: 'table' },
+      { key: columnKey(table, column, scope), name: column, kind: 'column' },
+    ]
+    for (const node of nodes) expect(node.key.length).toBeLessThanOrEqual(CODE_MAP_LIMITS.key)
+    expect(parseCodeMap(small(nodes))).toMatchObject({ ok: true })
+
+    const wider = `${scope}x`
+    expect(
+      parseCodeMap(
+        small([
+          {
+            key: routeKey('GET', '/x', wider),
+            name: 'GET /x',
+            kind: 'route',
+            route: { method: 'GET', path: '/x' },
+          },
+        ]),
+      ),
+    ).toEqual({ ok: false, problems: ["nodes.0: A route's key is routeKey(GET, /x, scope)"] })
+    const symbol = `${'f'.repeat(CODE_MAP_LIMITS.path)}#${'n'.repeat(CODE_MAP_LIMITS.key - 1025)}`
+    expect(parseCodeMap(small([{ key: symbol, name: 'n', kind: 'variable' }]))).toMatchObject({
+      ok: true,
+    })
+    expect(parseCodeMap(small([{ key: `${symbol}n`, name: 'n', kind: 'variable' }]))).toMatchObject(
+      {
+        ok: false,
+      },
+    )
+  })
+
+  it('refuses control characters in the texts of version 2', () => {
+    const table = { key: 'table:t', name: 't', kind: 'table' } as const
+    expect(
+      parseCodeMap(
+        small([
+          table,
+          {
+            key: 'table:t.c',
+            name: 'c',
+            kind: 'column',
+            column: { type: 'x\nfunction(){ return secret }' },
+          },
+          { key: 'external:mail\u0007', name: 'mail\u0007', kind: 'external' },
+          { key: 'app:x', name: 'api\n', kind: 'app', path: 'x' },
+        ]),
+      ),
+    ).toEqual({
+      ok: false,
+      problems: [
+        'nodes.1.column.type: Expected no control character',
+        'nodes.2: The name of an external holds a control character',
+        'nodes.3: The name of an app holds a control character',
+      ],
+    })
+  })
+
+  it('keeps contains, columns and content hashes to what they mean', () => {
+    const route = {
+      key: 'route:GET /r',
+      name: 'GET /r',
+      kind: 'route',
+      route: { method: 'GET', path: '/r' },
+      contentHash: HASH,
+    } as const
+    const file = { key: 'src/a.ts', name: 'a.ts', kind: 'file', path: 'src/a.ts' } as const
+    const table = { key: 'table:t', name: 't', kind: 'table', contentHash: HASH } as const
+    const column = { key: 'table:t.c', name: 'c', kind: 'column' } as const
+    const app = { key: 'app:apps/api', name: 'api', kind: 'app', path: 'apps/api' } as const
+    const domain = {
+      key: 'domain:apps/api/app/x',
+      name: 'x',
+      kind: 'domain',
+      path: 'apps/api/app/x',
+    } as const
+    const external = { key: 'external:s3', name: 's3', kind: 'external' } as const
+    expect(
+      parseCodeMap(
+        small(
+          [
+            route,
+            file,
+            table,
+            column,
+            app,
+            domain,
+            { ...external, contentHash: HASH },
+            { key: 'table:u.id', name: 'id', kind: 'column' },
+            { key: 'module:zod', name: 'zod', kind: 'module', contentHash: HASH },
+          ],
+          [
+            link(table.key, column.key, 'contains'),
+            link(app.key, domain.key, 'contains'),
+            link(domain.key, file.key, 'contains'),
+            link(app.key, file.key, 'contains'),
+            link(route.key, column.key, 'contains'),
+            link(domain.key, app.key, 'contains'),
+            link(table.key, file.key, 'contains'),
+            link(file.key, external.key, 'contains'),
+          ],
+        ),
+      ),
+    ).toEqual({
+      ok: false,
+      problems: [
+        'nodes.6: An external has no text of its own to hash',
+        'nodes.7: A column needs its table, table:u',
+        'nodes.8: A module has no text of its own to hash',
+        'edges.4: A column cannot be contained by a route',
+        'edges.5: A domain cannot contain an app',
+        'edges.6: A table cannot contain a file',
+        'edges.7: An external cannot be contained by a file',
       ],
     })
   })

@@ -82,8 +82,8 @@ const V1_EDGE_KINDS = [
  *   table, and a model and the models it relates to.
  * - `serves`: code (usually a controller method) handles a route.
  * - `reads` / `writes`: code reads from / writes to a table or a column.
- * - `validates`: a validator checks the input of a route, a function or a method.
- * - `guards`: a guard protects a route, a function or a method.
+ * - `validates`: a validator checks the input of a route, a class, a function or a method.
+ * - `guards`: a guard protects a route, a class (a whole controller), a function or a method.
  * - `dispatches`: code queues a job (a class, function or method with `entry: 'job'`).
  */
 export const EDGE_KINDS = [
@@ -127,6 +127,14 @@ export const CODE_MAP_LIMITS = {
   annotations: 20,
   /** The path of a route, `/projects/:id`. */
   routePath: 500,
+  /**
+   * The scope in a route's or a table's key (the folder of the package that declares it), kept
+   * short enough that every key fits `key`: a route key is at most 6 + 512 + 9 + 500 = 1027
+   * characters, a column key 6 + 512 + 1 + 200 + 1 + 200 = 920.
+   */
+  scope: 512,
+  /** Any key: `path#Name` is the longest (1024 + 1 + 200). `code_key` in the API holds 1300. */
+  key: 1024 + 200 + 32,
 } as const
 
 /** A path relative to the repository root, with `/` separators and no `.` or `..` segment. */
@@ -137,6 +145,14 @@ const repoPath = z
   .refine(isRepoPath, { message: 'Expected a relative path inside the repository' })
 
 const name = z.string().min(1).max(CODE_MAP_LIMITS.name)
+
+/**
+ * A short text of version 2 (a column's type): no line break nor other control character, so
+ * that no code can ride in it.
+ */
+const plainText = name.refine((value) => !hasControlCharacter(value), {
+  message: 'Expected no control character',
+})
 
 /** A route's path as declared: it starts with `/` and holds no space or control character. */
 const routePath = z
@@ -153,10 +169,7 @@ const nodeFields = {
    * `routeKey`, `tableKey`, `columnKey`, `domainKey`, `appKey` and `externalKey` for the kinds of
    * version 2 (a validator and a guard keep their symbol's `path#Name`).
    */
-  key: z
-    .string()
-    .min(1)
-    .max(CODE_MAP_LIMITS.path + CODE_MAP_LIMITS.name + 32),
+  key: z.string().min(1).max(CODE_MAP_LIMITS.key),
   name,
   /** Absent for what is outside the repository (a module, an external) and for a root `app`. */
   path: repoPath.optional(),
@@ -172,9 +185,12 @@ export const codeNodeSchema = z.object({
   ...nodeFields,
   kind: z.enum(NODE_KINDS),
   /**
-   * The sha256 of the node's own text (a file's bytes, a symbol's span), lower-case hex, computed
-   * where the extractor runs: it tells what changed between two maps without storing any source.
-   * graphify gives none, so `importGraphify` never sets it.
+   * The sha256 of the node's own text (a file's bytes, a symbol's span, a route's declaration, a
+   * table's or a column's definition), lower-case hex, computed by the extractor where it runs
+   * (see PR 1 of the code-understanding plan, which also decides how a short span is kept from
+   * being guessed back from its hash): it tells what changed between two maps without storing any
+   * source. Only on the kinds that have a text of their own (`HASHED_KINDS`): never on a module,
+   * an external, a domain or an app. graphify gives none, so `importGraphify` never sets it.
    */
   contentHash: z
     .string()
@@ -186,7 +202,7 @@ export const codeNodeSchema = z.object({
    * What is known of a `column`: its type as declared (`string`, `varchar(255)`), and whether it
    * may be null. Both absent when the extractor cannot tell.
    */
-  column: z.object({ type: name.optional(), nullable: z.boolean().optional() }).optional(),
+  column: z.object({ type: plainText.optional(), nullable: z.boolean().optional() }).optional(),
 })
 export type CodeNode = z.infer<typeof codeNodeSchema>
 
@@ -268,8 +284,26 @@ const CODE_KINDS = [
   'guard',
 ] as const satisfies readonly CodeNodeKind[]
 
-/** What a route, a validator or a guard may be attached to. */
-const HANDLER_KINDS = ['route', 'function', 'method'] as const satisfies readonly CodeNodeKind[]
+/** What a route, a validator or a guard may be attached to (a class: a guarded controller). */
+const HANDLER_KINDS = [
+  'route',
+  'class',
+  'function',
+  'method',
+] as const satisfies readonly CodeNodeKind[]
+
+/** The kinds a `contentHash` may sit on: the ones with a text of their own. */
+export const HASHED_KINDS = [
+  ...CODE_KINDS,
+  'route',
+  'table',
+  'column',
+] as const satisfies readonly CodeNodeKind[]
+
+/** The kinds of version 2: their names hold no control character. */
+const V2_NODE_KINDS = NODE_KINDS.filter(
+  (kind) => !(V1_NODE_KINDS as readonly string[]).includes(kind),
+)
 
 /** The ends each kind of edge of version 2 accepts; the edges of version 1 accept any node. */
 const EDGE_ENDS: Partial<
@@ -284,19 +318,58 @@ const EDGE_ENDS: Partial<
   dispatches: { from: CODE_KINDS, to: ['class', 'function', 'method'] },
 }
 
+/**
+ * What `contains` may join when one end is a container or a part of version 2: a table holds its
+ * columns, an app its domains and files, a domain its files; an external is in nothing and holds
+ * nothing. Two nodes of version 1 are free, as in version 1.
+ */
+const CONTAINS: Partial<Record<CodeNodeKind, readonly CodeNodeKind[]>> = {
+  table: ['column'],
+  app: ['domain', 'file'],
+  domain: ['file'],
+  external: [],
+}
+const CONTAINED_BY: Partial<Record<CodeNodeKind, readonly CodeNodeKind[]>> = {
+  column: ['table'],
+  domain: ['app'],
+  app: [],
+  external: [],
+}
+
+function containsProblem(from: CodeNodeKind, to: CodeNodeKind): string | undefined {
+  const holds = CONTAINS[from]
+  if (holds && !holds.includes(to))
+    return `${capitalized(article(from))} cannot contain ${article(to)}`
+  const heldBy = CONTAINED_BY[to]
+  if (heldBy && !heldBy.includes(from)) {
+    return `${capitalized(article(to))} cannot be contained by ${article(from)}`
+  }
+  return undefined
+}
+
+function capitalized(text: string): string {
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`
+}
+
 /** What the kinds of version 2 add: keys built from their fields, fields on their kind only. */
 function checkKinds(map: { nodes: CodeNode[]; edges: CodeEdge[] }, context: z.RefinementCtx) {
   const kindOf = new Map<string, CodeNodeKind>()
+  for (const node of map.nodes) kindOf.set(node.key, node.kind)
   for (const [index, node] of map.nodes.entries()) {
-    kindOf.set(node.key, node.kind)
-    const problem = nodeProblem(node)
+    const problem = nodeProblem(node, kindOf)
     if (problem) context.addIssue({ code: 'custom', path: ['nodes', index], message: problem })
   }
   for (const [index, edge] of map.edges.entries()) {
+    const fromKind = kindOf.get(edge.from)
+    const toKind = kindOf.get(edge.to)
+    if (edge.kind === 'contains' && fromKind && toKind) {
+      const problem = containsProblem(fromKind, toKind)
+      if (problem) context.addIssue({ code: 'custom', path: ['edges', index], message: problem })
+    }
     const ends = EDGE_ENDS[edge.kind]
     for (const end of ['from', 'to'] as const) {
       const allowed = ends?.[end]
-      const kind = kindOf.get(edge[end])
+      const kind = end === 'from' ? fromKind : toKind
       if (allowed && kind && !allowed.includes(kind)) {
         context.addIssue({
           code: 'custom',
@@ -313,9 +386,18 @@ function article(kind: CodeNodeKind): string {
   return `${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind}`
 }
 
-function nodeProblem(node: CodeNode): string | undefined {
+function nodeProblem(
+  node: CodeNode,
+  kindOf: ReadonlyMap<string, CodeNodeKind>,
+): string | undefined {
   if (node.route && node.kind !== 'route') return 'Only a route has a route field'
   if (node.column && node.kind !== 'column') return 'Only a column has a column field'
+  if (node.contentHash !== undefined && !(HASHED_KINDS as readonly string[]).includes(node.kind)) {
+    return `${capitalized(article(node.kind))} has no text of its own to hash`
+  }
+  if ((V2_NODE_KINDS as readonly string[]).includes(node.kind) && hasControlCharacter(node.name)) {
+    return `The name of ${article(node.kind)} holds a control character`
+  }
   switch (node.kind) {
     case 'route': {
       if (!node.route) return 'A route needs its method and path'
@@ -335,6 +417,8 @@ function nodeProblem(node: CodeNode): string | undefined {
       if (!isSqlName(node.name) || table === null) {
         return 'A column is named without spaces or dots, and keyed columnKey(table, name, scope)'
       }
+      const tableNodeKey = node.key.slice(0, node.key.length - node.name.length - 1)
+      if (kindOf.get(tableNodeKey) !== 'table') return `A column needs its table, ${tableNodeKey}`
       return undefined
     }
     case 'validator':
@@ -529,7 +613,7 @@ function scopeOf(key: string, prefix: string, rest: string): string | null {
   if (key === `${prefix}:${rest}`) return ''
   if (!key.startsWith(`${prefix}:`) || !key.endsWith(` ${rest}`)) return null
   const scope = key.slice(prefix.length + 1, key.length - rest.length - 1)
-  return isRepoPath(scope) ? scope : null
+  return isRepoPath(scope) && scope.length <= CODE_MAP_LIMITS.scope ? scope : null
 }
 
 /** The table a column's key names, or `null` when the key is not `columnKey(table, column)`. */
@@ -551,6 +635,10 @@ function isRoutePath(path: string): boolean {
 export function isControlCharacter(char: string): boolean {
   const code = char.charCodeAt(0)
   return code < 0x20 || code === 0x7f
+}
+
+function hasControlCharacter(value: string): boolean {
+  return [...value].some(isControlCharacter)
 }
 
 export function isRepoPath(path: string): boolean {

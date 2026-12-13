@@ -24,6 +24,7 @@ export {
   type EntryKind,
   externalKey,
   folderKey,
+  HASHED_KINDS,
   HTTP_METHODS,
   type HttpMethod,
   isFolderKey,

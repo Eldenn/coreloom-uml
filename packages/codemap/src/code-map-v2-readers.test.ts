@@ -88,6 +88,26 @@ function withFrameworkFacts(map: CodeMap): CodeMap {
   return result.map
 }
 
+describe('a map of version 1', () => {
+  it('read a map of version 1 the same once parseCodeMap upgraded it', () => {
+    // A map as stored before version 2, read directly (as the readers did) and through parse.
+    const current = fixtureMap('adonis')
+    const v1 = JSON.parse(JSON.stringify({ ...current, header: { ...current.header, version: 1 } }))
+    const parsed = parseCodeMap(v1)
+    if (!parsed.ok) throw new Error(parsed.problems.join('\n'))
+    const direct = v1 as CodeMap
+    const diagram: UmlSpec = {
+      kind: 'class',
+      classes: [{ id: 'ProjectsController' }, { id: 'Project' }],
+      relations: [{ from: 'ProjectsController', to: 'Project', kind: 'association' }],
+    }
+    expect(parsed.map.header.version).toBe(2)
+    expect(detectEntryPoints(parsed.map).nodes).toEqual(detectEntryPoints(direct).nodes)
+    expect(matchDiagram(diagram, parsed.map)).toEqual(matchDiagram(diagram, direct))
+    expect(findUncoveredFlows(parsed.map, [])).toEqual(findUncoveredFlows(direct, []))
+  })
+})
+
 describe('the readers of a map', () => {
   const plain = fixtureMap('adonis')
   const enriched = withFrameworkFacts(plain)
