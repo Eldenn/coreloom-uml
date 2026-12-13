@@ -387,6 +387,22 @@ test.group('GitHub code maps: job', (group) => {
     }
   })
 
+  test('a sandbox that cannot be cut off the network never runs graphify, and is tried again', async ({
+    assert,
+  }) => {
+    const { user, project } = await setup()
+    const pending = await pendingMap(user, project)
+    sandboxes.isolateFails = true
+
+    assert.instanceOf(await runJob(pending.id), Error)
+    assert.deepEqual(
+      sandboxes.runs.map((run) => run.command),
+      [CLONE],
+    )
+    assert.equal((await CodeMap.findOrFail(pending.id)).status, CodeMapStatus.Running)
+    assert.deepEqual(sandboxes.killed, ['sbx-map'])
+  })
+
   test('a sandbox that stops answering during the extractor is tried again', async ({ assert }) => {
     const { user, project } = await setup()
     await updateFlag(FeatureFlagKey.CodeGraph, ON, user)
