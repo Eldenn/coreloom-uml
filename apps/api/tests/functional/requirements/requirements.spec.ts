@@ -162,6 +162,37 @@ test.group('Requirements', (group) => {
     assert.isNull(await Requirement.find(created.body().requirement.id))
   })
 
+  test('removes control and bidi characters from what it stores', async ({ client }) => {
+    const { user, project } = await setup('req-invisible@example.com')
+    const base = `/projects/${project.id}/requirements`
+
+    const created = await client.post(base).headers(json).loginAs(user).json({
+      category: 'functional',
+      priority: 'must',
+      statement: '\u200B Only the\u202E owner\u2066 sees\u0007 it.\uFEFF',
+      measure: 'never\u200F',
+    })
+    created.assertStatus(201)
+    created.assertBodyContains({
+      requirement: { statement: 'Only the owner sees it.', measure: 'never' },
+    })
+
+    const changed = await client
+      .patch(`/requirements/${created.body().requirement.id}`)
+      .headers(json)
+      .loginAs(user)
+      .json({ statement: 'Owner\u202Eonly.' })
+    changed.assertBodyContains({ requirement: { statement: 'Owneronly.' } })
+
+    // Nothing but invisible characters is an empty statement.
+    const empty = await client
+      .post(base)
+      .headers(json)
+      .loginAs(user)
+      .json({ ...body, statement: '\u200B\u202E\u2066' })
+    empty.assertStatus(422)
+  })
+
   test('takes the functional category, on creation and on change', async ({ client, assert }) => {
     const { user, project } = await setup('req-functional@example.com')
     const base = `/projects/${project.id}/requirements`

@@ -1,5 +1,6 @@
-import { REQUIREMENT_EXTRACTION_LIMITS } from '@coreloom-uml/llm'
+import { REQUIREMENT_EXTRACTION_LIMITS, withoutInvisibleCharacters } from '@coreloom-uml/llm'
 import vine from '@vinejs/vine'
+import type { FieldContext } from '@vinejs/vine/types'
 import { llmCallFields } from '#app/llm/validators/llm-input'
 import {
   REQUIREMENT_CATEGORIES,
@@ -7,10 +8,30 @@ import {
   REQUIREMENT_PRIORITIES,
 } from '#app/requirements/constants/requirement'
 
+/**
+ * Removes control and format characters (zero-width, bidi overrides…) before the other rules
+ * run: a requirement may come from a stranger's document, and is read back by agents.
+ */
+const withoutInvisibles = vine.createRule(
+  (value: unknown, _options: undefined, field: FieldContext) => {
+    if (typeof value === 'string') field.mutate(withoutInvisibleCharacters(value), field)
+  },
+)
+
 export const statementInput = () =>
-  vine.string().trim().minLength(1).maxLength(REQUIREMENT_LIMITS.statementLength)
+  vine
+    .string()
+    .use(withoutInvisibles())
+    .trim()
+    .minLength(1)
+    .maxLength(REQUIREMENT_LIMITS.statementLength)
 export const measureInput = () =>
-  vine.string().trim().maxLength(REQUIREMENT_LIMITS.measureLength).nullable()
+  vine
+    .string()
+    .use(withoutInvisibles())
+    .trim()
+    .maxLength(REQUIREMENT_LIMITS.measureLength)
+    .nullable()
 export const categoryInput = () => vine.enum(REQUIREMENT_CATEGORIES)
 export const priorityInput = () => vine.enum(REQUIREMENT_PRIORITIES)
 
