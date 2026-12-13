@@ -51,6 +51,12 @@ test.group('Architecture model - milestones', (group) => {
 
     ;(await client.post(`${base}/${id}/restore`).headers(json).loginAs(user)).assertStatus(200)
     assert.equal((await elementOf(project.id, 'api')).label, 'Backend')
+
+    // Kept, but not answered while the flag is off.
+    await updateFlag(FeatureFlagKey.ArchitectureModel, OFF, user)
+    const hidden = await client.get(`${base}/${id}`).headers(json).loginAs(user)
+    assert.include(hidden.body().milestone, { model: null, modelDelta: null })
+    assert.isNotNull((await Milestone.findOrFail(id)).model)
   })
 
   test('keeps no model while the flag is off, nor outside a project', async ({
