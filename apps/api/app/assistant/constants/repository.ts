@@ -3,9 +3,10 @@ import { GRAPHIFY_TESTED_VERSION } from '@coreloom-uml/codemap'
 /**
  * The E2B template every repository sandbox starts from: the install's own `base` template (what
  * these sandboxes started from before: Debian, git, Python) plus graphify, pinned to the version
- * `@coreloom-uml/codemap` reads. `node ace assistant:setup` builds it when the install does not
- * hold it yet. Its name carries what it holds: a new graphify version builds a new template by
- * itself; after any other change here, raise `revision`.
+ * `@coreloom-uml/codemap` reads, Node (`node`) and our extractor's bundle (`extractorPath`).
+ * `node ace assistant:setup` builds it when the install does not hold it yet. Its name carries
+ * what it holds (`repositoryTemplateName`): a new graphify version or a new bundle builds a new
+ * template by itself; after any other change here, raise `revision`.
  */
 export const REPOSITORY_TEMPLATE = {
   from: 'base',
@@ -35,13 +36,28 @@ export const REPOSITORY_TEMPLATE = {
   },
   /**
    * Where the template holds the extractor's bundle (`CODE_EXTRACT_BUNDLE`, copied in when the
-   * template is built): what `EXTRACT` runs, as `$EXTRACTOR_BUNDLE`.
+   * template is built, readable by the sandbox's `user`, who runs the commands): what `EXTRACT`
+   * runs, as `$EXTRACTOR_BUNDLE`.
    */
   extractorPath: '/opt/coreloom-uml/code-extract.mjs',
-  revision: 1,
+  /** The bundle's mode in the template: read by everyone, written by root only. */
+  extractorMode: 0o644,
+  revision: 2,
 } as const
 
-export const REPOSITORY_TEMPLATE_NAME = `coreloom-uml-repository-${GRAPHIFY_TESTED_VERSION.replaceAll('.', '-')}-r${String(REPOSITORY_TEMPLATE.revision)}`
+/** Hex characters of the bundle's sha256 in the template's name. */
+export const TEMPLATE_BUNDLE_HASH_LENGTH = 12
+
+/**
+ * The template's name for the bundle of sha256 `bundleSha256`: graphify's version, the start of
+ * the bundle's hash and `revision`. E2B keeps a template under its name (`Template.exists`), so
+ * whatever the template holds must be in it. Older templates are left on the install.
+ */
+export function repositoryTemplateName(bundleSha256: string): string {
+  const graphify = GRAPHIFY_TESTED_VERSION.replaceAll('.', '-')
+  const bundle = bundleSha256.slice(0, TEMPLATE_BUNDLE_HASH_LENGTH)
+  return `coreloom-uml-repository-${graphify}-x${bundle}-r${String(REPOSITORY_TEMPLATE.revision)}`
+}
 
 /**
  * The repository sandbox (`services/repository-sandbox.ts`): of an assistant conversation, and
