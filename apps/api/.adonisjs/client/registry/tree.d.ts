@@ -375,6 +375,19 @@ export interface ApiDefinition {
       reject: typeof routes['assistant.actions.reject']
     }
   }
+  model: {
+    show: typeof routes['model.show']
+    elements: {
+      store: typeof routes['model.elements.store']
+      update: typeof routes['model.elements.update']
+      destroy: typeof routes['model.elements.destroy']
+    }
+    relations: {
+      store: typeof routes['model.relations.store']
+      update: typeof routes['model.relations.update']
+      destroy: typeof routes['model.relations.destroy']
+    }
+  }
   uml: {
     validate: typeof routes['uml.validate']
   }
