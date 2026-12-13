@@ -1,5 +1,6 @@
-import { HTTP_METHODS, type HttpMethod } from '@coreloom-uml/codemap'
+import { CODE_MAP_LIMITS, HTTP_METHODS, type HttpMethod } from '@coreloom-uml/codemap'
 import type { NamedMiddlewareFact, RouteFact, SymbolRef } from '../facts.ts'
+import { EXTRACT_LIMITS, type ExtractLimits } from '../limits.ts'
 import { type FileSymbols, lazyImportSpecifier } from '../symbols.ts'
 import {
   child,
@@ -44,14 +45,46 @@ type Pending = {
   pattern: string
   prefixes: string[]
   handler: RouteFact['handler']
-  middleware: string[]
+  /** Each name once, at most `middlewarePerRoute` (`addMiddleware`). */
+  middleware: Set<string>
   /** A resource's action (`index`, `store`...), for `only`, `except` and `use(actions, ...)`. */
   action?: string
   deleted: boolean
+  /** Its pattern grew past `CODE_MAP_LIMITS.routePath` (`.params()`): dropped and counted. */
+  tooLong?: boolean
   node: SyntaxNode
 }
 
-type Context = { router: string; symbols: FileSymbols }
+/**
+ * Shared by every block of one file: the routes it may still declare (`routesPerFile`) and how
+ * many it declared past that, which are dropped and counted.
+ */
+type RouteBudget = { left: number; dropped: number }
+
+type Context = {
+  router: string
+  symbols: FileSymbols
+  limits: ExtractLimits
+  budget: RouteBudget
+}
+
+/** `routes` when the file may still declare them all, else none (counted in `dropped`). */
+function withinBudget(routes: Pending[], budget: RouteBudget): Pending[] | undefined {
+  if (routes.length > budget.left) {
+    budget.dropped += routes.length
+    return undefined
+  }
+  budget.left -= routes.length
+  return routes
+}
+
+/** Adds middleware names to a route: each once, at most `max` in all. */
+function addMiddleware(route: Pending, names: readonly string[], max: number) {
+  for (const name of names) {
+    if (route.middleware.size >= max) return
+    route.middleware.add(name)
+  }
+}
 
 /** `dropSlash` of the router: one leading slash, no trailing one, `/` alone kept. */
 function dropSlash(input: string): string {
@@ -120,18 +153,19 @@ function handlerOf(node: SyntaxNode | undefined, symbols: FileSymbols): RouteFac
   return controller ? { controller, method: 'handle' } : undefined
 }
 
-/** `middleware.auth()`, `middleware.auth({...})`, or a list of them: the names. */
-function middlewareNames(node: SyntaxNode | undefined): string[] {
+/** `middleware.auth()`, `middleware.auth({...})`, or a list of them: the names, at most `max`. */
+function middlewareNames(node: SyntaxNode | undefined, max: number): string[] {
   const value = unwrap(node)
   const items = is(value, 'ArrayExpression') ? children(value, 'elements') : value ? [value] : []
-  const names: string[] = []
+  const names = new Set<string>()
   for (const item of items) {
+    if (names.size >= max) break
     const call = unwrap(item)
     if (!is(call, 'CallExpression')) continue
     const path = memberPath(child(call, 'callee'))
-    if (path?.length === 2 && path[0] === 'middleware' && path[1] !== undefined) names.push(path[1])
+    if (path?.length === 2 && path[0] === 'middleware' && path[1] !== undefined) names.add(path[1])
   }
-  return names
+  return [...names]
 }
 
 /** `a.b(...).c(...).d(...)`: the base (`a.b(...)`'s callee object `a`) and each call in order. */
@@ -203,7 +237,7 @@ function resourceRoutes(
     pattern: `${shallow && member ? main : base}${suffix}`,
     prefixes: [],
     handler: controller ? { controller, method: action } : undefined,
-    middleware: [],
+    middleware: new Set<string>(),
     action,
     deleted: false,
     node: call,
@@ -220,7 +254,7 @@ function actionsOf(node: SyntaxNode | undefined): string[] {
 }
 
 /** Applies one chained call (`.prefix`, `.use`, `.only`...) to the routes it is called on. */
-function applyCall(routes: Pending[], name: string, args: SyntaxNode[]) {
+function applyCall(routes: Pending[], name: string, args: SyntaxNode[], limits: ExtractLimits) {
   const live = routes.filter((route) => !route.deleted)
   switch (name) {
     case 'prefix': {
@@ -232,17 +266,18 @@ function applyCall(routes: Pending[], name: string, args: SyntaxNode[]) {
     case 'middleware': {
       // A resource takes `(actions, middleware)`; a route or a group takes `(middleware)`.
       const isResource = routes.some((route) => route.action !== undefined) && args.length >= 2
+      const max = limits.middlewarePerRoute
       if (isResource) {
         const actions = stringValue(args[0]) === '*' ? null : actionsOf(args[0])
-        const names = middlewareNames(args[1])
+        const names = middlewareNames(args[1], max)
         for (const route of live) {
           if (actions === null || actions.some((action) => route.action === action)) {
-            route.middleware.push(...names)
+            addMiddleware(route, names, max)
           }
         }
       } else {
-        const names = middlewareNames(args[0])
-        for (const route of routes) route.middleware.push(...names)
+        const names = middlewareNames(args[0], max)
+        for (const route of routes) addMiddleware(route, names, max)
       }
       return
     }
@@ -266,11 +301,18 @@ function applyCall(routes: Pending[], name: string, args: SyntaxNode[]) {
         const resource = propertyName(child(property, 'key'))
         const param = stringValue(child(property, 'value'))
         if (resource === undefined || param === undefined) continue
+        const pattern = new RegExp(`(^|/)${escapeRegExp(resource)}/:[^/]+`)
         for (const route of routes) {
+          if (route.tooLong) continue
+          // A function: `$&`, `$'` or `$1` in the parameter's name stay text.
           route.pattern = route.pattern.replace(
-            new RegExp(`(^|/)${escapeRegExp(resource)}/:[^/]+`),
-            `$1${resource}/:${param}`,
+            pattern,
+            (_match, lead: string) => `${lead}${resource}/:${param}`,
           )
+          if (route.pattern.length > CODE_MAP_LIMITS.routePath) {
+            route.tooLong = true
+            route.deleted = true
+          }
         }
       }
       return
@@ -302,7 +344,7 @@ function routesOfExpression(expression: SyntaxNode, context: Context, depth: num
           pattern,
           prefixes: [],
           handler: handlerOf(first.args[1], context.symbols),
-          middleware: [],
+          middleware: new Set(),
           deleted: false,
           node: first.node,
         },
@@ -318,7 +360,7 @@ function routesOfExpression(expression: SyntaxNode, context: Context, depth: num
           pattern,
           prefixes: [],
           handler: handlerOf(first.args[2], context.symbols),
-          middleware: [],
+          middleware: new Set(),
           deleted: false,
           node: first.node,
         },
@@ -327,10 +369,12 @@ function routesOfExpression(expression: SyntaxNode, context: Context, depth: num
   } else if (first.name === 'resource' || first.name === 'shallowResource') {
     routes = resourceRoutes(first.node, first.args, context, first.name === 'shallowResource')
   } else if (first.name === 'group' && depth < MAX_GROUP_DEPTH) {
+    // Its routes were counted against the budget one by one.
     routes = routesOfCallback(first.args[0], context, depth + 1)
   }
+  if (routes && first.name !== 'group') routes = withinBudget(routes, context.budget)
   if (!routes) return []
-  for (const call of rest) applyCall(routes, call.name, call.args)
+  for (const call of rest) applyCall(routes, call.name, call.args, context.limits)
   return routes
 }
 
@@ -385,14 +429,33 @@ export function routerName(symbols: FileSymbols): string | undefined {
   return undefined
 }
 
-export function readRoutes(program: SyntaxNode, symbols: FileSymbols): RouteFact[] {
+/**
+ * The routes of a file, and how many it declared that were left out: past
+ * `limits.routesPerFile`, or with a path longer than `CODE_MAP_LIMITS.routePath`.
+ */
+export function readRoutes(
+  program: SyntaxNode,
+  symbols: FileSymbols,
+  limits: ExtractLimits = EXTRACT_LIMITS,
+): { routes: RouteFact[]; dropped: number } {
   const router = routerName(symbols)
-  if (router === undefined) return []
-  const pending = routesOfStatements(children(program, 'body'), { router, symbols }, 0)
+  if (router === undefined) return { routes: [], dropped: 0 }
+  const budget: RouteBudget = { left: limits.routesPerFile, dropped: 0 }
+  const pending = routesOfStatements(
+    children(program, 'body'),
+    { router, symbols, limits, budget },
+    0,
+  )
   const facts: RouteFact[] = []
+  let dropped = budget.dropped
   for (const route of pending) {
+    if (route.tooLong) dropped += 1
     if (route.deleted) continue
     const path = computePattern(route.pattern, route.prefixes)
+    if (path.length > CODE_MAP_LIMITS.routePath) {
+      dropped += 1
+      continue
+    }
     for (const method of route.methods) {
       facts.push({
         method,
@@ -401,11 +464,11 @@ export function readRoutes(program: SyntaxNode, symbols: FileSymbols): RouteFact
         start: route.node.start,
         end: route.node.end,
         ...(route.handler ? { handler: route.handler } : {}),
-        middleware: [...new Set(route.middleware)],
+        middleware: [...route.middleware],
       })
     }
   }
-  return facts
+  return { routes: facts, dropped }
 }
 
 /**

@@ -1,7 +1,7 @@
 import { type ImportAlias, importAliasesFrom } from '@coreloom-uml/codemap'
 import { compare } from './compare.ts'
 import { field, isRecord, parseJsonc } from './jsonc.ts'
-import { EXTRACT_LIMITS } from './limits.ts'
+import { EXTRACT_LIMITS, type ExtractLimits } from './limits.ts'
 import type { RepositoryFile } from './repository.ts'
 
 /**
@@ -70,19 +70,33 @@ function within(path: string, folder: string): boolean {
 type TsconfigPaths = { paths: Record<string, unknown>; base: string }
 
 /**
+ * One repository's `extends` resolution: every config resolved once (`cache`), the configs being
+ * resolved (`visiting`, which breaks a cycle) and the hops left (`EXTRACT_LIMITS.extendsHops`
+ * for the whole layout). Without the cache, `n` parents per config read `n^depth` configs.
+ */
+type ExtendsState = {
+  configs: ReadonlyMap<string, unknown>
+  cache: Map<string, TsconfigPaths | null>
+  visiting: Set<string>
+  hopsLeft: number
+  limits: ExtractLimits
+}
+
+/**
  * The `paths` a tsconfig ends up with once its `extends` chain is merged (the nearest config
  * defining them wins), with the folder they are read from (`baseUrl`'s, else the folder of the
  * config that wrote them). `extends` is followed only to a relative path naming a file that was
- * read (inside the root), at most `extendsDepth` hops: a package name or an absolute path is
- * never followed.
+ * read (inside the root), at most `extendsDepth` hops deep, `extendsParents` parents per
+ * `extends` and `extendsHops` hops in all: a package name or an absolute path is never followed.
  */
-function effectivePaths(
-  path: string,
-  configs: ReadonlyMap<string, unknown>,
-  depth = 0,
-): TsconfigPaths | null {
-  const config = configs.get(path)
-  if (config === undefined || depth > EXTRACT_LIMITS.extendsDepth) return null
+function effectivePaths(path: string, state: ExtendsState, depth = 0): TsconfigPaths | null {
+  const cached = state.cache.get(path)
+  if (cached !== undefined) return cached
+  const config = state.configs.get(path)
+  if (config === undefined || depth > state.limits.extendsDepth || state.visiting.has(path)) {
+    return null
+  }
+  state.visiting.add(path)
   const folder = dirname(path)
   const options = field(config, 'compilerOptions')
   const ownPaths = field(options, 'paths')
@@ -90,29 +104,40 @@ function effectivePaths(
   const ownBase = typeof ownBaseUrl === 'string' ? joinPath(folder, ownBaseUrl) : null
   let inherited: TsconfigPaths | null = null
   const extended = field(config, 'extends')
-  const parents =
+  const parents = (
     typeof extended === 'string' ? [extended] : Array.isArray(extended) ? extended : []
+  ).slice(0, state.limits.extendsParents)
   // With several, the later ones win (TypeScript 5's rule).
   for (const parent of parents) {
     if (typeof parent !== 'string' || !(parent.startsWith('./') || parent.startsWith('../'))) {
       continue
     }
+    if (state.hopsLeft <= 0) break
+    state.hopsLeft -= 1
     const target = joinPath(folder, parent)
     if (target === null) continue
-    const file = configs.has(target)
+    const file = state.configs.has(target)
       ? target
-      : configs.has(`${target}.json`)
+      : state.configs.has(`${target}.json`)
         ? `${target}.json`
         : null
-    const found = file === null ? null : effectivePaths(file, configs, depth + 1)
+    const found = file === null ? null : effectivePaths(file, state, depth + 1)
     if (found) inherited = found
   }
-  if (isRecord(ownPaths)) return { paths: ownPaths, base: ownBase ?? folder }
-  if (inherited && ownBase !== null) return { ...inherited, base: ownBase }
-  return inherited
+  state.visiting.delete(path)
+  const result = isRecord(ownPaths)
+    ? { paths: ownPaths, base: ownBase ?? folder }
+    : inherited && ownBase !== null
+      ? { ...inherited, base: ownBase }
+      : inherited
+  state.cache.set(path, result)
+  return result
 }
 
-export function readLayout(files: readonly RepositoryFile[]): ProjectLayout {
+export function readLayout(
+  files: readonly RepositoryFile[],
+  limits: ExtractLimits = EXTRACT_LIMITS,
+): ProjectLayout {
   const known = new Set(files.map((file) => file.path))
   const manifests: { folder: string; manifest: unknown }[] = []
   const configs = new Map<string, unknown>()
@@ -127,11 +152,18 @@ export function readLayout(files: readonly RepositoryFile[]): ProjectLayout {
     }
   }
   const tsconfigs: { folder: string; config: unknown }[] = []
+  const state: ExtendsState = {
+    configs,
+    cache: new Map(),
+    visiting: new Set(),
+    hopsLeft: limits.extendsHops,
+    limits,
+  }
   for (const path of configs.keys()) {
     const name = path.slice(path.lastIndexOf('/') + 1)
     // The files TypeScript picks for a folder; the others count only when one extends them.
     if (name !== 'tsconfig.json' && name !== 'jsconfig.json') continue
-    const effective = effectivePaths(path, configs)
+    const effective = effectivePaths(path, state)
     if (!effective) continue
     const folder = dirname(path)
     tsconfigs.push({

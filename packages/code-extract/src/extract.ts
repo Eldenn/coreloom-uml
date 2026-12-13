@@ -17,7 +17,7 @@ import { EXTRACT_LIMITS, type ExtractLimits } from './limits.ts'
 import { type LinkCounts, linkFacts, type ReadFile } from './link.ts'
 import { MapBuilder } from './merge.ts'
 import { parseSource, sourceLanguage } from './parse.ts'
-import { readLayout } from './project.ts'
+import { type ProjectLayout, readLayout } from './project.ts'
 import { type Repository, readRepository, type SkipCounts } from './repository.ts'
 import { readSymbols } from './symbols.ts'
 import { walk } from './syntax.ts'
@@ -27,6 +27,11 @@ export const EXTRACTOR = { name: 'code-extract', version: '1' } as const
 
 export type ExtractOptions = PathFilter & {
   limits?: ExtractLimits
+  /**
+   * The repository's layout, when the caller read it already (`readLayout` of the same files):
+   * read once, never twice.
+   */
+  layout?: ProjectLayout
   /**
    * graphify's `graph.json`, already parsed: the base the facts are added to (through
    * `importGraphify`, with the repository's aliases and the same `exclude` / `include`). Without
@@ -50,6 +55,11 @@ export type ExtractStats = {
   skipped: SkipCounts
   /** Files whose syntax tree was deeper than `syntaxDepth`: read up to it. */
   truncated: number
+  /**
+   * Routes left out: past `routesPerFile` in a file, or with a path longer than
+   * `CODE_MAP_LIMITS.routePath`.
+   */
+  droppedRoutes: number
   /** Edges version 2 refuses, left out (`MapBuilder.build`). */
   droppedEdges: number
   found: LinkCounts
@@ -83,7 +93,9 @@ export function readFileFacts(
   const { truncated } = walk(program, limits.syntaxDepth, () => undefined)
   const symbols = readSymbols(program)
   const facts: FileFacts = emptyFacts()
-  facts.routes = readRoutes(program, symbols)
+  const routes = readRoutes(program, symbols, limits)
+  facts.routes = routes.routes
+  facts.droppedRoutes = routes.dropped
   facts.namedMiddleware = readNamedMiddleware(program, symbols)
   if (isMigrationPath(path)) facts.migration = readMigration(program, limits.syntaxDepth)
   if (!isGeneratedSchema(path)) facts.models = readModels(symbols)
@@ -114,7 +126,7 @@ export function extractFromRepository(
     ...(options.exclude ? { exclude: options.exclude } : {}),
     ...(options.include ? { include: options.include } : {}),
   }
-  const layout = readLayout(repository.files)
+  const layout = options.layout ?? readLayout(repository.files, limits)
   let base = emptyMap()
   let excluded = 0
   let graphSkipped = { nodes: 0, edges: 0 }
@@ -134,6 +146,7 @@ export function extractFromRepository(
   const unparsed = { syntax: 0, depth: 0 }
   let parsed = 0
   let truncated = 0
+  let droppedRoutes = 0
   const files: ReadFile[] = []
   for (const { path, text } of repository.files) {
     if (sourceLanguage(path) !== null && Date.now() > deadline) {
@@ -146,6 +159,7 @@ export function extractFromRepository(
     if (read.failure) unparsed[read.failure] += 1
     else if (read.file.symbols) parsed += 1
     if (read.truncated) truncated += 1
+    droppedRoutes += read.file.facts?.droppedRoutes ?? 0
   }
 
   const builder = new MapBuilder(base)
@@ -189,6 +203,7 @@ export function extractFromRepository(
       unparsed,
       skipped,
       truncated,
+      droppedRoutes,
       droppedEdges: dropped,
       found,
       excluded,

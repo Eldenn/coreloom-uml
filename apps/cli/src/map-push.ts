@@ -55,7 +55,12 @@ function readCodeMap(
   labels: { repository?: string; branch?: string; commit?: string; generatedAt: string },
   io: Io,
 ): ReadMap {
-  const extracted = extractFromRepository(repository, { graph, graphRoot: cwd, ...labels })
+  const extracted = extractFromRepository(repository, {
+    graph,
+    graphRoot: cwd,
+    layout,
+    ...labels,
+  })
   if (extracted.ok) {
     const { found, parsed, unparsed, skipped } = extracted.stats
     const left =

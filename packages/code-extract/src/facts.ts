@@ -65,6 +65,11 @@ export type UsageFact = Usage & {
 /** Everything one file holds for the readers. */
 export type FileFacts = {
   routes: RouteFact[]
+  /**
+   * Routes the file declares that were left out: past `routesPerFile`, or a path longer than
+   * `CODE_MAP_LIMITS.routePath`.
+   */
+  droppedRoutes: number
   namedMiddleware: NamedMiddlewareFact[]
   /** Set for a migration: what its `up()` does, in order. */
   migration: TableOperation[] | undefined
@@ -77,6 +82,7 @@ export type FileFacts = {
 export function emptyFacts(): FileFacts {
   return {
     routes: [],
+    droppedRoutes: 0,
     namedMiddleware: [],
     migration: undefined,
     models: [],
