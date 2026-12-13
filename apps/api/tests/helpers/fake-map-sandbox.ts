@@ -33,6 +33,7 @@ export const EXTRACTED_MAP = {
       name: 'projects-controller.ts',
       kind: 'file',
       path: 'apps/api/app/projects/controllers/projects-controller.ts',
+      contentHash: 'd'.repeat(64),
     },
     {
       key: 'route:apps/api GET /projects',

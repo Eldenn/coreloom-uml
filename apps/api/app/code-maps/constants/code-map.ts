@@ -61,6 +61,13 @@ export const CODE_MAP_UPLOAD_EXTENSIONS = ['json', 'gz'] as const
 export const CODE_MAP_STORAGE_FOLDER = 'code-maps'
 
 /**
+ * The HKDF `info` prefix of a project's content-hash key (`keyContentHashes`): the key is
+ * `HKDF-SHA256(APP_KEY, info = CONTENT_HASH_KEY_PURPOSE + projectId)`. Changing it changes every
+ * stored hash's meaning: maps stored before stop comparing with maps stored after.
+ */
+export const CONTENT_HASH_KEY_PURPOSE = 'code-map-hash:'
+
+/**
  * The queue of GitHub extractions (`config/queue.ts`): one at a time, each in its own sandbox.
  */
 export const CODE_MAPS_QUEUE = 'code-maps' as const

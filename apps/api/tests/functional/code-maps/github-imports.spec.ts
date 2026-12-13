@@ -1,6 +1,7 @@
 import { gunzipSync, gzipSync } from 'node:zlib'
 import type { Logger } from '@adonisjs/core/logger'
 import drive from '@adonisjs/drive/services/main'
+import type { CodeMap as CodeMapValue } from '@coreloom-uml/codemap'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import { test } from '@japa/runner'
 import queue from '@nemoventures/adonis-jobs/services/main'
@@ -23,6 +24,7 @@ import {
   GITHUB_IMPORT_LIMITS,
 } from '#app/code-maps/constants/code-map'
 import CodeMap from '#app/code-maps/models/code-map'
+import { keyContentHashes } from '#app/code-maps/services/content-hash-key'
 import { parseGithubRepository } from '#app/code-maps/services/github-repository'
 import type { CodeMapDetailOutput, CodeMapOutput } from '#app/code-maps/validators/code-maps-output'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
@@ -339,6 +341,14 @@ test.group('GitHub code maps: job', (group) => {
     assert.include(
       stored.nodes.map((node) => node.kind),
       'route',
+    )
+    // The sandbox's hash is keyed for the project, as an upload's is.
+    const sentHash = EXTRACTED_MAP.nodes[1]?.contentHash
+    const storedHash = stored.nodes.find((node) => node.kind === 'file')?.contentHash
+    assert.notEqual(storedHash, sentHash)
+    assert.equal(
+      storedHash,
+      keyContentHashes(project.id, EXTRACTED_MAP as CodeMapValue).nodes[1]?.contentHash,
     )
   })
 
