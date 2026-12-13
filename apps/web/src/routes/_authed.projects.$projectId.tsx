@@ -1,7 +1,7 @@
 // One project: its architectures as cards, its agent conventions in a second tab, its code (maps
 // of the repository, matched against the diagrams) in a third when `code-maps` is on, its
-// requirements and decisions in another when `design-records` is on, and the project's own
-// actions (rename, delete).
+// requirements and decisions in another when `design-records` is on, its architecture model in
+// another when `architecture-model` is on, and the project's own actions (rename, delete).
 import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
 import { PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import * as React from 'react'
@@ -27,7 +27,9 @@ import { CODE_VIEWS, type CodeTabState, useCodeConformance } from '@/lib/code-ma
 import { projectCrumbs } from '@/lib/crumbs'
 import { useFeature } from '@/lib/feature-flags'
 import { useT } from '@/lib/locale'
+import { isProjectTab, PROJECT_TABS, visibleTab } from '@/lib/project-tabs'
 import { type Project, projectQueryOptions, useProject } from '@/lib/projects'
+import { ModelTab } from '@/model/model-tab'
 import { DeleteProjectDialog, EditProjectDialog } from '@/projects/project-dialogs'
 
 export const Route = createFileRoute('/_authed/projects/$projectId')({
@@ -39,10 +41,11 @@ export const Route = createFileRoute('/_authed/projects/$projectId')({
   // with `step=rules` for the catalog of ready-made rules (and `pack=<id>`, `group=<slot>`) and
   // `generation=<id>` for generated files and `section=<id>` for a section of the summary;
   // `?tab=code` shows the code maps, with `view`, `map=<id>`, `diagram=<id>` and `review=<id>`;
-  // `?tab=design` shows the requirements and decisions.
+  // `?tab=design` shows the requirements and decisions; `?tab=model` the architecture model, with
+  // `element=<id>` for an element's sheet.
   validateSearch: z.object({
     new: z.boolean().optional().catch(undefined),
-    tab: z.enum(['architectures', 'agents', 'code', 'design']).optional().catch(undefined),
+    tab: z.enum(PROJECT_TABS).optional().catch(undefined),
     step: z.enum(['rules']).optional().catch(undefined),
     pack: z.string().optional().catch(undefined),
     group: z.string().optional().catch(undefined),
@@ -52,6 +55,7 @@ export const Route = createFileRoute('/_authed/projects/$projectId')({
     map: z.coerce.number().int().positive().optional().catch(undefined),
     diagram: z.coerce.number().int().positive().optional().catch(undefined),
     review: z.coerce.number().int().positive().optional().catch(undefined),
+    element: z.coerce.number().int().positive().optional().catch(undefined),
   }),
   // The project's name, for the breadcrumbs; the page shows its own error if it can't load.
   loader: ({ context: { queryClient }, params: { projectId } }) =>
@@ -99,10 +103,9 @@ function ProjectView({ project }: { project: Project }) {
   } = Route.useSearch()
   const codeMaps = useFeature('code-maps')
   const designRecords = useFeature('design-records')
+  const architectureModel = useFeature('architecture-model')
   // While its flag is off (or still loading), a tab falls back to the architectures.
-  const hidden =
-    (requestedTab === 'code' && !codeMaps) || (requestedTab === 'design' && !designRecords)
-  const tab = hidden ? 'architectures' : requestedTab
+  const tab = visibleTab(requestedTab, { codeMaps, designRecords, architectureModel })
   const [editing, setEditing] = React.useState(false)
   const [deleting, setDeleting] = React.useState(false)
   const [search, setSearch] = React.useState('')
@@ -126,7 +129,7 @@ function ProjectView({ project }: { project: Project }) {
     void navigate({ search: open ? { new: true } : {}, replace: true })
   const setTab = (next: string) =>
     void navigate({
-      search: next === 'agents' || next === 'code' || next === 'design' ? { tab: next } : {},
+      search: isProjectTab(next) && next !== 'architectures' ? { tab: next } : {},
       replace: true,
     })
   const setCodeState = (state: CodeTabState) =>
@@ -167,6 +170,7 @@ function ProjectView({ project }: { project: Project }) {
             </TabsTrigger>
           )}
           {designRecords && <TabsTrigger value="design">{t.design.tab}</TabsTrigger>}
+          {architectureModel && <TabsTrigger value="model">{t.model.tab}</TabsTrigger>}
         </TabsList>
         <TabsContent value="architectures" className="flex flex-col gap-4">
           <Input
@@ -208,6 +212,11 @@ function ProjectView({ project }: { project: Project }) {
         {designRecords && (
           <TabsContent value="design">
             <DesignTab projectId={project.id} />
+          </TabsContent>
+        )}
+        {architectureModel && (
+          <TabsContent value="model">
+            <ModelTab projectId={project.id} />
           </TabsContent>
         )}
       </Tabs>
