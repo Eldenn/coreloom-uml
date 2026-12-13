@@ -354,6 +354,9 @@ export const en = {
     linkedPartsHint: 'The elements, relations, members or steps this decision is about.',
     partOption: (diagram: string, part: string) => `${diagram} · ${part}`,
     partGone: (part: string) => `${part} (no longer in the view)`,
+    modelElements: 'Model elements',
+    modelElementsHint:
+      'The elements of the architecture model this decision is about: they follow a rename.',
   },
   model: {
     tab: 'Model',
@@ -3236,6 +3239,9 @@ export const fr: Messages = {
     linkedPartsHint: 'Les éléments, relations, membres ou étapes que cette décision concerne.',
     partOption: (diagram: string, part: string) => `${diagram} · ${part}`,
     partGone: (part: string) => `${part} (plus dans la vue)`,
+    modelElements: 'Éléments du modèle',
+    modelElementsHint:
+      'Les éléments du modèle d’architecture que cette décision concerne : ils suivent un renommage.',
   },
   model: {
     tab: 'Modèle',

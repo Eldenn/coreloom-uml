@@ -134,7 +134,7 @@ async function problem(
   }
   if (fields.parts?.length && !(await partsInProject(projectId, fields.parts, client)))
     return refuse('parts', 'These are not all parts of diagrams of the project.')
-  const elements = await elementsProblem(projectId, fields.elements ?? [], client)
+  const elements = await elementsProblem(projectId, selfId, fields.elements ?? [], client)
   if (elements) return refuse('elements', elements)
   return null
 }

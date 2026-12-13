@@ -1,9 +1,27 @@
 // The parts of views a decision names, under the view each belongs to; a part its view no longer
-// has is marked, as the design review reports it.
+// has is marked, as the design review reports it. The elements of the architecture model it names
+// come first, by their label.
 import { Badge } from '@/components/ui/badge'
 import { type DecisionPart, partKey, partMissing } from '@/lib/decision-parts'
+import type { Decision } from '@/lib/design-records'
 import { useT } from '@/lib/locale'
 import type { ProjectDiagram } from '@/lib/project-diagrams'
+
+/** The elements of the architecture model a decision names; nothing when it names none. */
+export function DecisionElements({ elements }: { elements: Decision['elements'] }) {
+  const t = useT()
+  if (elements.length === 0) return null
+  return (
+    <p className="m-0 flex flex-wrap items-center gap-1.5 text-[13px]">
+      <span className="text-muted-foreground">{t.design.modelElements}:</span>
+      {elements.map((element) => (
+        <Badge key={element.id} variant="outline">
+          {element.label}
+        </Badge>
+      ))}
+    </p>
+  )
+}
 
 export function DecisionParts({
   parts,

@@ -134,6 +134,16 @@ test.group('Decisions - elements of the architecture model', (group) => {
     const off = await create(client, user, project.id, { elements: [ids.api] })
     off.assertStatus(422)
     assert.equal(off.body().error.field, 'elements')
+    // The ones it names already may be sent back, or fewer, as the Design tab's form does.
+    const resent = await patch(client, user, kept.body().decision.id, {
+      title: 'Kept while off',
+      elements: [ids.api],
+    })
+    resent.assertStatus(200)
+    const added = await patch(client, user, kept.body().decision.id, {
+      elements: [ids.api, ids.db],
+    })
+    added.assertStatus(422)
     // What was named stays named, and listed.
     const listed = await client.get(`/projects/${project.id}/decisions`).headers(json).loginAs(user)
     const decision = listed

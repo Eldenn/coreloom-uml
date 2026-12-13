@@ -1,3 +1,4 @@
+import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { linkedElementNamed } from '@coreloom-uml/uml'
 import Architecture from '#app/architectures/models/architecture'
@@ -24,19 +25,32 @@ export const partIdentity = ({ diagramId, type, label }: DecisionPartRef) =>
   JSON.stringify([diagramId, type, label])
 
 /**
- * Why a decision of `projectId` cannot name these elements, or null: the architecture model is
- * off for the project's owner, or an id is not an element of the project's model.
+ * Why a decision of `projectId` cannot name these elements, or null: an id is not an element of
+ * the project's model, or one it does not name yet (`decisionId`'s, none for a new decision) is
+ * given while the architecture model is off for the project's owner. The ones it names already
+ * may be sent back as they are, or fewer, whatever the flag.
  */
 export async function elementsProblem(
   projectId: number,
+  decisionId: number | null,
   elementIds: readonly number[],
   client?: TransactionClientContract,
 ): Promise<string | null> {
   if (!elementIds.length) return null
-  const project = await Project.find(projectId, { client })
-  const owner = project && (await User.find(project.userId, { client }))
-  if (!owner || !(await modelEnabled(owner)))
-    return 'The architecture model is off: a decision names no element of it.'
+  const named: { element_id: number }[] =
+    decisionId === null
+      ? []
+      : await (client ?? db)
+          .from('decision_elements')
+          .where('decision_id', decisionId)
+          .select('element_id')
+  const held = new Set(named.map((row) => row.element_id))
+  if (elementIds.some((id) => !held.has(id))) {
+    const project = await Project.find(projectId, { client })
+    const owner = project && (await User.find(project.userId, { client }))
+    if (!owner || !(await modelEnabled(owner)))
+      return 'The architecture model is off: a decision names no new element of it.'
+  }
   const found = await ModelElement.query({ client })
     .where('projectId', projectId)
     .whereIn('id', [...elementIds])
