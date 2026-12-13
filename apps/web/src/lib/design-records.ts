@@ -4,7 +4,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as React from 'react'
 
-import { client } from '@/lib/client'
+import { client, TuyauError } from '@/lib/client'
 import { MODEL_CALL, type StoredProvider } from '@/lib/llm-provider'
 import { callBody } from '@/lib/llm-provider-body'
 import { projectKeys } from '@/lib/projects'
@@ -16,7 +16,12 @@ export type Decision = Awaited<ReturnType<typeof client.api.projects.decisions.s
 type RequirementBody = Parameters<typeof client.api.projects.requirements.store>[0]['body']
 type DecisionBody = Parameters<typeof client.api.projects.decisions.store>[0]['body']
 
+/**
+ * Every category, `functional` first. The forms offer `functional` only while
+ * `requirement-extraction` is on (`offeredCategories`); the API takes it whatever the flag.
+ */
 export const REQUIREMENT_CATEGORIES = [
+  'functional',
   'performance',
   'availability',
   'security',
@@ -24,6 +29,17 @@ export const REQUIREMENT_CATEGORIES = [
   'evolvability',
   'constraint',
 ] as const satisfies readonly Requirement['category'][]
+
+/** The categories a form offers: `functional` with the flag, or when the one edited has it. */
+export function offeredCategories(
+  functionalOffered: boolean,
+  current?: Requirement['category'],
+): Requirement['category'][] {
+  return REQUIREMENT_CATEGORIES.filter(
+    (category) => category !== 'functional' || functionalOffered || current === 'functional',
+  )
+}
+
 export const REQUIREMENT_PRIORITIES = [
   'must',
   'should',
@@ -45,6 +61,8 @@ export const DESIGN_LIMITS = {
   options: 5,
   /** Parts of views one decision names. */
   parts: 50,
+  /** Requirements one project holds (`REQUIREMENT_LIMITS.perProject`). */
+  requirementsPerProject: 100,
 } as const
 
 const keys = {
@@ -175,6 +193,8 @@ export function useSaveRequirement(projectId: number) {
         ? client.api.projects.requirements.store({ params: { id: projectId }, body })
         : client.api.requirements.update({ params: { id }, body }),
     onSuccess,
+    // 409: the project is full, so the list is behind; read it again.
+    onError: (error) => (error instanceof TuyauError && error.status === 409 ? onSuccess() : null),
   })
 }
 
@@ -183,6 +203,38 @@ export function useDeleteRequirement(projectId: number) {
   return useMutation({
     mutationFn: (id: number) => client.api.requirements.destroy({ params: { id } }),
     onSuccess,
+  })
+}
+
+/** One part of a document, as `POST /projects/:id/requirements/extractions` takes it. */
+export interface DocumentPart {
+  text: string
+  /** From 0, below `parts`. */
+  part: number
+  parts: number
+  documentName: string | null
+}
+
+/**
+ * `POST /projects/:id/requirements/extractions`: the owner's model proposes the requirements one
+ * part of a document states; nothing is stored. A mutation, so the text never reaches the query
+ * cache, and dropped from the mutation cache as soon as the dialog lets it go (`gcTime: 0`).
+ * `signal` aborts the request in flight.
+ */
+export function useExtractRequirements(projectId: number) {
+  return useMutation({
+    mutationFn: ({
+      provider,
+      signal,
+      ...part
+    }: DocumentPart & { provider: StoredProvider; signal: AbortSignal }) =>
+      client.api.projects.requirements.extractions.store({
+        params: { id: projectId },
+        body: { ...callBody(provider), ...part },
+        signal,
+        ...MODEL_CALL,
+      }),
+    gcTime: 0,
   })
 }
 

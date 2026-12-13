@@ -12,12 +12,14 @@ import {
   type Decision,
   DECISION_STATUSES,
   DESIGN_LIMITS,
+  offeredCategories,
   type Requirement,
   REQUIREMENT_CATEGORIES,
   REQUIREMENT_PRIORITIES,
   useSaveDecision,
   useSaveRequirement,
 } from '@/lib/design-records'
+import { useFeature } from '@/lib/feature-flags'
 import { useT } from '@/lib/locale'
 import type { ProjectDiagram } from '@/lib/project-diagrams'
 
@@ -36,9 +38,10 @@ export function RequirementForm({
 }) {
   const t = useT()
   const save = useSaveRequirement(projectId)
+  const categories = offeredCategories(useFeature('requirement-extraction'), requirement?.category)
   const form = useAppForm({
     defaultValues: {
-      category: requirement?.category ?? REQUIREMENT_CATEGORIES[0],
+      category: requirement?.category ?? categories[0],
       priority: requirement?.priority ?? REQUIREMENT_PRIORITIES[0],
       statement: requirement?.statement ?? '',
       measure: requirement?.measure ?? '',
@@ -98,7 +101,7 @@ export function RequirementForm({
             {(field) => (
               <field.SelectField
                 label={t.design.category}
-                options={REQUIREMENT_CATEGORIES.map((value) => ({
+                options={categories.map((value) => ({
                   value,
                   label: t.design.categories[value],
                 }))}
