@@ -213,6 +213,7 @@ test.group('MCP server - architecture model', (group) => {
           title: 'View',
           kind: 'c4',
           level: 'container',
+          asBoundary: false,
         },
       ],
       viewCount: 1,
