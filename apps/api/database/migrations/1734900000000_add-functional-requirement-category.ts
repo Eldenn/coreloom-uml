@@ -17,9 +17,8 @@ function categoryCheck(values: readonly string[]): string {
  */
 export default class extends BaseSchema {
   async up() {
-    this.schema.raw(
-      'ALTER TABLE requirements DROP CONSTRAINT IF EXISTS requirements_category_check',
-    )
+    // No IF EXISTS: a constraint under another name fails here, loudly.
+    this.schema.raw('ALTER TABLE requirements DROP CONSTRAINT requirements_category_check')
     this.schema.raw(categoryCheck(AFTER))
   }
 
