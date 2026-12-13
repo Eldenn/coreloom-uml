@@ -6,6 +6,7 @@ import {
   crumbsOf,
   drillDown,
   generatedOf,
+  generatedTitle,
   type ProjectModelRead,
   toArchitectureModel,
   TRAIL_LIMIT,
@@ -152,5 +153,17 @@ describe('trailAfter and crumbsOf', () => {
     expect(
       crumbsOf([crumb(1), crumb(2)]).map((step) => step.trail.map((c) => c.diagramId)),
     ).toEqual([[], [1]])
+  })
+})
+
+describe('generatedTitle', () => {
+  it('names the view after its kind and its system', () => {
+    const t = {
+      context: (s: string) => `Context of ${s}`,
+      containers: (s: string) => `Containers of ${s}`,
+    }
+    const system = { key: 'shop', label: 'Shop' }
+    expect(generatedTitle({ kind: 'context', system }, t)).toBe('Context of Shop')
+    expect(generatedTitle({ kind: 'container', system }, t)).toBe('Containers of Shop')
   })
 })

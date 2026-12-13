@@ -162,3 +162,11 @@ export function trailAfter(
 export function crumbsOf(trail: readonly Crumb[]): { crumb: Crumb; trail: Crumb[] }[] {
   return trail.map((crumb, index) => ({ crumb, trail: trail.slice(0, index) }))
 }
+
+/** A generated view's title: "Context of Shop", "Containers of Shop" (the app's words). */
+export function generatedTitle(
+  view: Pick<GeneratedView, 'kind' | 'system'>,
+  t: { context: (system: string) => string; containers: (system: string) => string },
+): string {
+  return view.kind === 'context' ? t.context(view.system.label) : t.containers(view.system.label)
+}

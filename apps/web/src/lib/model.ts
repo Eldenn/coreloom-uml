@@ -3,6 +3,7 @@
 // writes. A write can rewrite the views of the project's linked architectures (a deletion, a key
 // change, a relation's new label) and always changes what they show once hydrated, so every write
 // reads the architectures again too.
+import { type C4Diagram, toUmlJson } from '@coreloom-uml/uml'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { architectureKeys } from '@/lib/architectures'
@@ -36,12 +37,17 @@ export function useProjectModel(projectId: number | null, enabled = true) {
   })
 }
 
+/** An element's sheet, for a read outside a component (the editor's drill-down). */
+export const elementSheetQueryOptions = (projectId: number, elementId: number) =>
+  queryOptions({
+    queryKey: modelKeys.element(projectId, elementId),
+    queryFn: () => client.api.model.elements.show({ params: { id: projectId, elementId } }),
+  })
+
 /** An element's sheet: its relations, parent, children and the views it appears in. */
 export function useElementSheet(projectId: number, elementId: number | null) {
   return useQuery({
-    queryKey: modelKeys.element(projectId, elementId ?? 0),
-    queryFn: () =>
-      client.api.model.elements.show({ params: { id: projectId, elementId: elementId ?? 0 } }),
+    ...elementSheetQueryOptions(projectId, elementId ?? 0),
     enabled: elementId !== null,
   })
 }
@@ -148,5 +154,30 @@ export function useDeleteRelation(projectId: number) {
       queryClient.removeQueries({ queryKey: modelKeys.relationImpact(projectId, relationId) })
       void invalidate()
     },
+  })
+}
+
+/**
+ * Saves a generated view as a view of a linked architecture of the project (`POST
+ * /architectures/:id/diagrams` with its content as UML JSON): the create path writes it into the
+ * model like any new linked view, which changes nothing the model did not say already.
+ */
+export function useSaveGeneratedView(projectId: number) {
+  const invalidate = useInvalidateModel(projectId)
+  return useMutation({
+    mutationFn: ({
+      architectureId,
+      title,
+      diagram,
+    }: {
+      architectureId: number
+      title: string
+      diagram: C4Diagram
+    }) =>
+      client.api.architectures.diagrams.store({
+        params: { id: architectureId },
+        body: { title, source: toUmlJson(diagram), format: 'json' },
+      }),
+    onSuccess: invalidate,
   })
 }
