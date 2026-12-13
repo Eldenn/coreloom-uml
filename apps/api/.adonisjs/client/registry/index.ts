@@ -1242,6 +1242,24 @@ const routes = {
     tokens: [{"old":"/projects/:id/model/relations/:relationId","type":0,"val":"projects","end":""},{"old":"/projects/:id/model/relations/:relationId","type":1,"val":"id","end":""},{"old":"/projects/:id/model/relations/:relationId","type":0,"val":"model","end":""},{"old":"/projects/:id/model/relations/:relationId","type":0,"val":"relations","end":""},{"old":"/projects/:id/model/relations/:relationId","type":1,"val":"relationId","end":""}],
     types: placeholder as Registry['model.relations.destroy']['types'],
   },
+  'model.adoption.show': {
+    methods: ["GET","HEAD"],
+    pattern: '/projects/:id/model/adoption',
+    tokens: [{"old":"/projects/:id/model/adoption","type":0,"val":"projects","end":""},{"old":"/projects/:id/model/adoption","type":1,"val":"id","end":""},{"old":"/projects/:id/model/adoption","type":0,"val":"model","end":""},{"old":"/projects/:id/model/adoption","type":0,"val":"adoption","end":""}],
+    types: placeholder as Registry['model.adoption.show']['types'],
+  },
+  'model.adoption.items.store': {
+    methods: ["POST"],
+    pattern: '/projects/:id/model/adoption/items',
+    tokens: [{"old":"/projects/:id/model/adoption/items","type":0,"val":"projects","end":""},{"old":"/projects/:id/model/adoption/items","type":1,"val":"id","end":""},{"old":"/projects/:id/model/adoption/items","type":0,"val":"model","end":""},{"old":"/projects/:id/model/adoption/items","type":0,"val":"adoption","end":""},{"old":"/projects/:id/model/adoption/items","type":0,"val":"items","end":""}],
+    types: placeholder as Registry['model.adoption.items.store']['types'],
+  },
+  'model.adoption.link': {
+    methods: ["POST"],
+    pattern: '/architectures/:id/model-link',
+    tokens: [{"old":"/architectures/:id/model-link","type":0,"val":"architectures","end":""},{"old":"/architectures/:id/model-link","type":1,"val":"id","end":""},{"old":"/architectures/:id/model-link","type":0,"val":"model-link","end":""}],
+    types: placeholder as Registry['model.adoption.link']['types'],
+  },
   'uml.validate': {
     methods: ["POST"],
     pattern: '/uml/validate',
