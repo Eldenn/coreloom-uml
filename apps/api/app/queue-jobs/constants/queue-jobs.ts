@@ -2,6 +2,7 @@ import { CODE_MAPS_QUEUE } from '#app/code-maps/constants/code-map'
 import { CONVENTION_EVALS_QUEUE } from '#app/convention-evals/constants/queue'
 import { SKILL_SCANS_QUEUE } from '#app/skills/constants/skill-scan'
 import { SKILL_TOPICS_QUEUE } from '#app/skills/constants/skill-topics'
+import { WEBHOOKS_QUEUE } from '#app/webhooks/constants/webhooks'
 
 /** Every queue of `config/queue.ts`: the admin's view of the jobs reads them all. */
 export const WATCHED_QUEUES = [
@@ -10,6 +11,7 @@ export const WATCHED_QUEUES = [
   SKILL_SCANS_QUEUE,
   SKILL_TOPICS_QUEUE,
   CONVENTION_EVALS_QUEUE,
+  WEBHOOKS_QUEUE,
 ] as const
 
 /** What the admin's view says of a job (BullMQ's waiting, delayed and prioritized are all `queued`). */

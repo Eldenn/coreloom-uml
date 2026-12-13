@@ -715,6 +715,102 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/decisions/controllers/design-findings-controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'projects.webhooks.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/projects/:id/webhooks'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQueryForGet<InferInput<(typeof import('#app/webhooks/validators/webhooks-input').listWebhooksInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhooks-controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhooks-controller').default['index']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'projects.webhooks.store': {
+    methods: ["POST"]
+    pattern: '/projects/:id/webhooks'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/webhooks/validators/webhooks-input').createWebhookInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/webhooks/validators/webhooks-input').createWebhookInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhooks-controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhooks-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'projects.webhooks.update': {
+    methods: ["PATCH"]
+    pattern: '/projects/:id/webhooks/:webhookId'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/webhooks/validators/webhooks-input').updateWebhookInput)>>
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; webhookId: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/webhooks/validators/webhooks-input').updateWebhookInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhooks-controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhooks-controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'projects.webhooks.destroy': {
+    methods: ["DELETE"]
+    pattern: '/projects/:id/webhooks/:webhookId'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; webhookId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhooks-controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhooks-controller').default['destroy']>>>
+    }
+  }
+  'projects.webhooks.secret': {
+    methods: ["POST"]
+    pattern: '/projects/:id/webhooks/:webhookId/secret'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; webhookId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhooks-controller').default['regenerateSecret']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhooks-controller').default['regenerateSecret']>>>
+    }
+  }
+  'projects.webhooks.ping': {
+    methods: ["POST"]
+    pattern: '/projects/:id/webhooks/:webhookId/ping'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; webhookId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhooks-controller').default['ping']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhooks-controller').default['ping']>>>
+    }
+  }
+  'projects.webhooks.deliveries.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/projects/:id/webhooks/:webhookId/deliveries'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; webhookId: ParamValue }
+      query: ExtractQueryForGet<InferInput<(typeof import('#app/webhooks/validators/webhooks-input').listWebhookDeliveriesInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhook-deliveries-controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhook-deliveries-controller').default['index']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'projects.webhooks.deliveries.resend': {
+    methods: ["POST"]
+    pattern: '/projects/:id/webhooks/:webhookId/deliveries/:deliveryId/resend'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue, ParamValue]
+      params: { id: ParamValue; webhookId: ParamValue; deliveryId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhook-deliveries-controller').default['resend']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhook-deliveries-controller').default['resend']>>>
+    }
+  }
   'projects.code_reviews.index': {
     methods: ["GET","HEAD"]
     pattern: '/projects/:id/code-reviews'

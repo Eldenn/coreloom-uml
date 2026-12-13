@@ -13,6 +13,12 @@ export const agentSecretsKeysList = (env.get('AGENT_SECRETS_ENCRYPTION_KEYS') ??
   .map((key) => key.trim())
   .filter(Boolean)
 
+/** The keys of `WEBHOOK_SECRETS_ENCRYPTION_KEYS`, comma-separated; empty when it is not set. */
+export const webhookSecretsKeysList = (env.get('WEBHOOK_SECRETS_ENCRYPTION_KEYS') ?? '')
+  .split(',')
+  .map((key) => key.trim())
+  .filter(Boolean)
+
 /**
  * The dedicated encrypter for every stored LLM secret (saved keys, ChatGPT tokens, Claude
  * subscriptions): separate from `APP_KEY` so rotating one never breaks the other. The first key
@@ -49,6 +55,21 @@ const encryptionConfig = defineConfig({
       keys:
         agentSecretsKeysList.length > 0
           ? agentSecretsKeysList
+          : env.get('NODE_ENV') === 'production'
+            ? []
+            : [env.get('APP_KEY')],
+    }),
+    /**
+     * The secrets that sign the outbound webhooks (`webhook_endpoints`), separate from every key
+     * above, rotated the same way. Development and test fall back to `APP_KEY`; production
+     * without its keys has none, so every webhook route answers 503 and no delivery is sent
+     * (`webhookSecretsProblem`) while everything else runs.
+     */
+    webhookSecrets: drivers.aes256gcm({
+      id: 'whks',
+      keys:
+        webhookSecretsKeysList.length > 0
+          ? webhookSecretsKeysList
           : env.get('NODE_ENV') === 'production'
             ? []
             : [env.get('APP_KEY')],

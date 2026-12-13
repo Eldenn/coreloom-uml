@@ -1439,3 +1439,59 @@ export class WebSearchSettingSchema extends BaseModel {
   @column.dateTime()
   declare verifiedAt: DateTime
 }
+
+export class WebhookDeliverySchema extends BaseModel {
+  static $columns = ['attempts', 'body', 'createdAt', 'durationMs', 'event', 'failure', 'id', 'lastStatusCode', 'status', 'updatedAt', 'uuid', 'webhookEndpointId'] as const
+  $columns = WebhookDeliverySchema.$columns
+  @column()
+  declare attempts: number
+  @column()
+  declare body: string
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare durationMs: number | null
+  @column()
+  declare event: string
+  @column()
+  declare failure: string | null
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare lastStatusCode: number | null
+  @column()
+  declare status: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare uuid: string
+  @column()
+  declare webhookEndpointId: number
+}
+
+export class WebhookEndpointSchema extends BaseModel {
+  static $columns = ['active', 'consecutiveFailures', 'createdAt', 'disabledAt', 'events', 'id', 'projectId', 'sealedSecret', 'updatedAt', 'url', 'userId'] as const
+  $columns = WebhookEndpointSchema.$columns
+  @column()
+  declare active: boolean
+  @column()
+  declare consecutiveFailures: number
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column.dateTime()
+  declare disabledAt: DateTime | null
+  @column()
+  declare events: any
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare projectId: number
+  @column()
+  declare sealedSecret: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare url: string
+  @column()
+  declare userId: number
+}

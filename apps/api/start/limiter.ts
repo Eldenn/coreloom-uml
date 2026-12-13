@@ -4,6 +4,7 @@ import { API_TOKEN_REQUESTS_PER_MINUTE } from '#app/api-tokens/constants/api-tok
 import { TERMINAL_COMMANDS_PER_MINUTE } from '#app/assistant/constants/repository'
 import { CLI_LOGIN_REQUESTS_PER_MINUTE } from '#app/cli-logins/constants/cli-login'
 import { LLM_REQUESTS_PER_MINUTE } from '#app/llm/constants/llm'
+import { WEBHOOK_TESTS_PER_MINUTE } from '#app/webhooks/constants/webhooks'
 
 /**
  * Per-IP throttle on the auth endpoints (register/login/logout/me), guarding
@@ -63,4 +64,15 @@ export const terminalThrottle = limiter.define('terminal', ({ auth }) => {
     .allowRequests(TERMINAL_COMMANDS_PER_MINUTE)
     .every('1 minute')
     .usingKey(`terminal_${auth.getUserOrFail().id}`)
+})
+
+/**
+ * Per-user throttle on the webhook calls the owner asks for (Test and Resend, one budget for
+ * both): each makes the server call a URL the owner typed.
+ */
+export const webhookTestsThrottle = limiter.define('webhook_tests', ({ auth }) => {
+  return limiter
+    .allowRequests(WEBHOOK_TESTS_PER_MINUTE)
+    .every('1 minute')
+    .usingKey(`webhook_tests_${auth.getUserOrFail().id}`)
 })

@@ -7,6 +7,7 @@ import {
   cliLoginThrottle,
   llmThrottle,
   terminalThrottle,
+  webhookTestsThrottle,
 } from '#start/limiter'
 
 /*
@@ -327,6 +328,55 @@ router
       .as('design_findings.update')
   })
   .where('id', router.matchers.number())
+  .use(middleware.auth())
+
+/*
+|--------------------------------------------------------------------------
+| Outbound webhooks of a project (behind `architecture-agents`)
+|--------------------------------------------------------------------------
+|
+| The owner's URLs told, by a signed call, when a coding agent proposes a decision or the owner
+| reviews one. The secret is answered by the creation and the regeneration only. Test and Resend
+| make the server call the URL now: throttled per user. Session only.
+*/
+const webhooksController = () => import('#app/webhooks/controllers/webhooks-controller')
+const webhookDeliveriesController = () =>
+  import('#app/webhooks/controllers/webhook-deliveries-controller')
+router
+  .group(() => {
+    router
+      .get('/projects/:id/webhooks', [webhooksController, 'index'])
+      .as('projects.webhooks.index')
+    router
+      .post('/projects/:id/webhooks', [webhooksController, 'store'])
+      .as('projects.webhooks.store')
+    router
+      .patch('/projects/:id/webhooks/:webhookId', [webhooksController, 'update'])
+      .as('projects.webhooks.update')
+    router
+      .delete('/projects/:id/webhooks/:webhookId', [webhooksController, 'destroy'])
+      .as('projects.webhooks.destroy')
+    router
+      .post('/projects/:id/webhooks/:webhookId/secret', [webhooksController, 'regenerateSecret'])
+      .as('projects.webhooks.secret')
+    router
+      .post('/projects/:id/webhooks/:webhookId/ping', [webhooksController, 'ping'])
+      .as('projects.webhooks.ping')
+      .use(webhookTestsThrottle)
+    router
+      .get('/projects/:id/webhooks/:webhookId/deliveries', [webhookDeliveriesController, 'index'])
+      .as('projects.webhooks.deliveries.index')
+    router
+      .post('/projects/:id/webhooks/:webhookId/deliveries/:deliveryId/resend', [
+        webhookDeliveriesController,
+        'resend',
+      ])
+      .as('projects.webhooks.deliveries.resend')
+      .use(webhookTestsThrottle)
+  })
+  .where('id', router.matchers.number())
+  .where('webhookId', router.matchers.number())
+  .where('deliveryId', router.matchers.number())
   .use(middleware.auth())
 
 /*

@@ -1,0 +1,251 @@
+import { createHmac, timingSafeEqual } from 'node:crypto'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { type AddressInfo, isIP } from 'node:net'
+import type { Logger } from '@adonisjs/core/logger'
+import app from '@adonisjs/core/services/app'
+import DeliverWebhookJob from '#app/jobs/deliver-webhook_job'
+import type Project from '#app/projects/models/project'
+import {
+  WEBHOOK_DELIVERY,
+  WEBHOOK_SUBSCRIBABLE_EVENTS,
+  WebhookFailure,
+} from '#app/webhooks/constants/webhooks'
+import type WebhookEndpoint from '#app/webhooks/models/webhook-endpoint'
+import {
+  checkWebhookUrl,
+  type ResolvedAddress,
+  webhooksRequireHttps,
+} from '#app/webhooks/services/webhook-address'
+import { createWebhook, type WebhookFields } from '#app/webhooks/services/webhook-endpoints'
+import WebhookResolver from '#app/webhooks/services/webhook-resolver'
+import WebhookSender, {
+  type WebhookCall,
+  type WebhookCallResult,
+} from '#app/webhooks/services/webhook-sender'
+
+/**
+ * A resolver that never reaches a DNS server: each name answers the addresses it was given, an
+ * unknown name answers none. `asked` lists the names asked, in order. Swap it in with
+ * `app.container.swap(WebhookResolver, () => resolver)`.
+ */
+export class FakeWebhookResolver implements Pick<WebhookResolver, 'resolve'> {
+  readonly asked: string[] = []
+  readonly #names = new Map<string, string[]>()
+
+  constructor(names: Record<string, string[]> = {}) {
+    for (const [name, addresses] of Object.entries(names)) this.#names.set(name, addresses)
+  }
+
+  set(name: string, addresses: string[]) {
+    this.#names.set(name, addresses)
+  }
+
+  async resolve(host: string): Promise<ResolvedAddress[]> {
+    this.asked.push(host)
+    return (this.#names.get(host) ?? []).map((address) => ({ address, family: isIP(address) }))
+  }
+}
+
+/** What one scripted answer of the fake sender is. */
+export type FakeAnswer =
+  | { status: number }
+  | { failure: (typeof WebhookFailure)[keyof typeof WebhookFailure] }
+
+/**
+ * A sender that never opens a connection but keeps the real URL guard (`checkWebhookUrl`, with
+ * the container's resolver unless given one): a refused URL fails as it would for real. Each
+ * call it would make is recorded in `calls` and answered from `answers`, in order (the last one
+ * repeats; 200 when none). Swap it in with `app.container.swap(WebhookSender, () => sender)`.
+ */
+export class FakeWebhookSender extends WebhookSender {
+  readonly calls: WebhookCall[] = []
+  answers: FakeAnswer[]
+
+  constructor(
+    answers: FakeAnswer[] = [{ status: 200 }],
+    private readonly fakeResolver?: Pick<WebhookResolver, 'resolve'>,
+  ) {
+    super()
+    this.answers = answers
+  }
+
+  override async send(call: WebhookCall): Promise<WebhookCallResult> {
+    const resolver = this.fakeResolver ?? (await app.container.make(WebhookResolver))
+    const checked = await checkWebhookUrl(call.url, {
+      requireHttps: webhooksRequireHttps(),
+      resolve: (host) => resolver.resolve(host),
+    })
+    if (!checked.ok) {
+      return {
+        delivered: false,
+        failure: checked.failure,
+        statusCode: null,
+        durationMs: 0,
+        answerBytes: 0,
+      }
+    }
+    this.calls.push(call)
+    const answer = this.answers[Math.min(this.calls.length - 1, this.answers.length - 1)] ?? {
+      status: 200,
+    }
+    if ('failure' in answer) {
+      return {
+        delivered: false,
+        failure: answer.failure,
+        statusCode: null,
+        durationMs: 1,
+        answerBytes: 0,
+      }
+    }
+    if (answer.status >= 200 && answer.status < 300) {
+      return { delivered: true, statusCode: answer.status, durationMs: 1, answerBytes: 0 }
+    }
+    return {
+      delivered: false,
+      failure:
+        answer.status >= 300 && answer.status < 400
+          ? WebhookFailure.Redirect
+          : WebhookFailure.HttpStatus,
+      statusCode: answer.status,
+      durationMs: 1,
+      answerBytes: 0,
+    }
+  }
+}
+
+/**
+ * Checks `X-Coreloom-Signature` as a receiver would, independently of the app's code: the hex
+ * HMAC-SHA256 of `<timestamp>.<body>` keyed by the secret.
+ */
+export function verifyWebhookSignature(
+  secret: string,
+  timestamp: string,
+  body: string,
+  header: string | undefined,
+): boolean {
+  if (!header?.startsWith('sha256=')) return false
+  const given = Buffer.from(header.slice('sha256='.length), 'hex')
+  const expected = createHmac('sha256', secret).update(`${timestamp}.${body}`, 'utf8').digest()
+  return given.length === expected.length && timingSafeEqual(given, expected)
+}
+
+/** One request a local server got. */
+export type ReceivedRequest = { headers: IncomingMessage['headers']; body: string; url: string }
+
+/**
+ * A server on 127.0.0.1 answering with `handler`; `received` holds each request it got. Reach it
+ * with `localSender()`, the real sender whose guard lets 127.0.0.1 alone through.
+ */
+export async function localWebhookServer(
+  handler: (req: IncomingMessage, res: ServerResponse) => void,
+) {
+  const received: ReceivedRequest[] = []
+  const server: Server = createServer((req, res) => {
+    const chunks: Buffer[] = []
+    req.on('data', (chunk: Buffer) => chunks.push(chunk))
+    req.on('end', () => {
+      received.push({
+        headers: req.headers,
+        body: Buffer.concat(chunks).toString('utf8'),
+        url: req.url ?? '',
+      })
+      handler(req, res)
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address() as AddressInfo
+  const close = () =>
+    new Promise<void>((resolve) => {
+      server.closeAllConnections()
+      server.close(() => resolve())
+    })
+  return { port, received, close }
+}
+
+/**
+ * The real `WebhookSender` as the specs build it: the names given resolve as said (by default
+ * `hooks.test` to 127.0.0.1), and 127.0.0.1 alone is let through the denied ranges.
+ */
+export function localSender(
+  resolver: Pick<WebhookResolver, 'resolve'> = new FakeWebhookResolver({
+    'hooks.test': ['127.0.0.1'],
+  }),
+  options: { timeoutMs?: number } = {},
+) {
+  return new WebhookSender({
+    resolver,
+    requireHttps: false,
+    allowedAddresses: ['127.0.0.1'],
+    ...options,
+  })
+}
+
+/**
+ * Replaces a job's `dispatch` until `restore` is called; `sent` holds the data of each dispatch.
+ * With `fail`, every dispatch throws (a queue that cannot be reached).
+ */
+export function stubDispatch(job: object, { fail = false } = {}) {
+  const sent: unknown[] = []
+  const own = Object.getOwnPropertyDescriptor(job, 'dispatch')
+  Object.defineProperty(job, 'dispatch', {
+    configurable: true,
+    writable: true,
+    value: async (data: unknown) => {
+      if (fail) throw new Error('The queue cannot be reached')
+      sent.push(data)
+    },
+  })
+  const restore = () => {
+    if (own) Object.defineProperty(job, 'dispatch', own)
+    else delete (job as Record<string, unknown>).dispatch
+  }
+  return { sent, restore }
+}
+
+/** One line `DeliverWebhookJob` logged. */
+export type LoggedLine = { level: string; merge: Record<string, unknown>; message: string }
+
+/**
+ * Runs `DeliverWebhookJob.process()` in the test process, as BullMQ's attempt `attemptsMade + 1`
+ * of `WEBHOOK_DELIVERY.attempts`. Answers what it logged and the error it threw (a retry), if any.
+ */
+export async function runDeliveryJob(deliveryId: number, attemptsMade = 0) {
+  const logs: LoggedLine[] = []
+  const line = (level: string) => (merge: Record<string, unknown>, message: string) =>
+    logs.push({ level, merge, message })
+  const job = new DeliverWebhookJob()
+  job.data = { deliveryId }
+  job.job = { attemptsMade, opts: { attempts: WEBHOOK_DELIVERY.attempts } } as never
+  job.logger = { info: line('info'), warn: line('warn'), error: line('error') } as unknown as Logger
+  try {
+    await job.process()
+    return { logs, error: null }
+  } catch (error) {
+    return { logs, error: error as Error }
+  }
+}
+
+/** Runs the job's attempts one after another, as BullMQ would, until one does not throw. */
+export async function runDeliveryToTheEnd(deliveryId: number) {
+  const logs: LoggedLine[] = []
+  for (let attemptsMade = 0; attemptsMade < WEBHOOK_DELIVERY.attempts; attemptsMade++) {
+    const run = await runDeliveryJob(deliveryId, attemptsMade)
+    logs.push(...run.logs)
+    if (!run.error) break
+  }
+  return logs
+}
+
+/** An endpoint of `project` made through the service, with the secret its creation answered. */
+export async function createTestWebhook(
+  project: Project,
+  fields: Partial<WebhookFields> = {},
+): Promise<{ endpoint: WebhookEndpoint; secret: string }> {
+  const created = await createWebhook(project, {
+    url: 'https://hooks.example.com/coreloom',
+    events: [...WEBHOOK_SUBSCRIBABLE_EVENTS],
+    ...fields,
+  })
+  if (created === 'full') throw new Error('The project holds as many webhooks as it may')
+  return created
+}
