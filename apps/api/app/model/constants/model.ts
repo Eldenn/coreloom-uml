@@ -25,3 +25,6 @@ export const MODEL_CODE_LINK_MATCHES = Object.values(ModelCodeLinkMatch)
 
 /** The status an element gets when none is given. */
 export const DEFAULT_MODEL_ELEMENT_STATUS = 'current' as const
+
+/** The `code` of the 409 of a key change: a view already uses the new key for another box. */
+export const ModelKeyChangeErrorCode = { KeyInUse: 'key_in_use' } as const

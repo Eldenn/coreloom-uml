@@ -219,6 +219,7 @@ test.group('Model key change', (group) => {
 
     response.assertStatus(409)
     assert.equal(response.body().error.diagramId, viewA.id)
+    assert.equal(response.body().error.code, 'key_in_use')
     assert.include(response.body().error.message, 'View')
     const afterA = await storedView(viewA.id)
     const afterB = await storedView(viewB.id)

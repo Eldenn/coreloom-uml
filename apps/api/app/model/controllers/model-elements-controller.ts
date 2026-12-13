@@ -1,5 +1,6 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { invalidDiagram } from '#app/diagrams/services/diagram-content'
+import { ModelKeyChangeErrorCode } from '#app/model/constants/model'
 import { serializeModelElement } from '#app/model/serializers/model-serializer'
 import { changeElementKey } from '#app/model/services/key-change'
 import { MODEL_NOT_FOUND, modelEnabled } from '#app/model/services/model-flag'
@@ -16,6 +17,7 @@ import {
   updateElementInput,
   updateElementKeyInput,
 } from '#app/model/validators/model-input'
+import type { ModelKeyChangeOutput, ModelKeyInUseOutput } from '#app/model/validators/model-output'
 import { findOwnedProject, PROJECT_NOT_FOUND } from '#app/projects/services/owned-project'
 
 /**
@@ -76,7 +78,11 @@ export default class ModelElementsController {
 
     const result = await changeElementKey(project, params.elementId, key)
     if (result.ok) {
-      return response.ok({ element: serializeModelElement(result.element), views: result.views })
+      const output: ModelKeyChangeOutput = {
+        element: serializeModelElement(result.element),
+        views: result.views,
+      }
+      return response.ok(output)
     }
     if (result.reason === 'invalid') {
       return response.unprocessableEntity(invalidModel(result.problems))
@@ -85,12 +91,14 @@ export default class ModelElementsController {
       return response.unprocessableEntity(invalidDiagram(result.problems))
     }
     if (result.reason === 'key_in_use') {
-      return response.conflict({
+      const conflict: ModelKeyInUseOutput = {
         error: {
+          code: ModelKeyChangeErrorCode.KeyInUse,
           message: `The view "${result.view.title}" already uses ${key} for another element.`,
           diagramId: result.view.id,
         },
-      })
+      }
+      return response.conflict(conflict)
     }
     return response.notFound(MODEL_ELEMENT_NOT_FOUND)
   }
