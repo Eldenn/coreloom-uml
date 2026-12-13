@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import app from '@adonisjs/core/services/app'
 import drive from '@adonisjs/drive/services/main'
-import type { CodeMap as CodeMapValue } from '@coreloom-uml/codemap'
+import type { CodeMapV1 } from '@coreloom-uml/codemap'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import type { UmlSpec } from '@coreloom-uml/uml'
 import { test } from '@japa/runner'
@@ -34,8 +34,8 @@ const APP = 'apps/api/app'
 /** graphify's own output on part of this repository (see `packages/codemap/fixtures`). */
 const GRAPH = readFileSync(app.makePath('../../packages/codemap/fixtures/adonis-graph.json'))
 
-/** A map the CLI would send: one file, nothing else. */
-function smallMap(path = 'src/a.ts'): CodeMapValue {
+/** A map the published CLI sends (format version 1): one file, nothing else. */
+function smallMap(path = 'src/a.ts'): CodeMapV1 {
   return {
     header: {
       version: 1,

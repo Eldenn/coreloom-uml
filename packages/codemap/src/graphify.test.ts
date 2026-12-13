@@ -28,7 +28,7 @@ describe('importGraphify', () => {
 
     expect(codeMapSchema.safeParse(map).success).toBe(true)
     expect(map.header).toEqual({
-      version: 1,
+      version: 2,
       extractor: { name: 'graphify', version: '0.9.108' },
       repository: 'https://github.com/eldenn/coreloom-uml',
       branch: 'main',
