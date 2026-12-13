@@ -165,6 +165,12 @@ export {
   type ModelExtraction,
   type ModelRelationChanges,
 } from './uml-model-extract.ts'
+export {
+  MODEL_RENAME_ERROR_CODES,
+  ModelRenameError,
+  type ModelRenameErrorCode,
+  renameKeyInView,
+} from './uml-model-rename.ts'
 export { hydrateView } from './uml-model-views.ts'
 export {
   hasUmlPart,
