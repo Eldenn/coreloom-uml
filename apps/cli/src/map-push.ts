@@ -1,6 +1,6 @@
 import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
-import { importGraphify } from '@coreloom-uml/codemap'
+import { type CodeMap, type CodeMapV1, importGraphify, toCodeMapV1 } from '@coreloom-uml/codemap'
 import type { FetchLike } from './api.ts'
 import { type StoredCodeMap, uploadCodeMap } from './code-maps-api.ts'
 import { CliError, ExitCode } from './errors.ts'
@@ -12,6 +12,14 @@ import { type CommandRunner, runCommand } from './run-command.ts'
 import { requireApiKey, resolveApiUrl } from './settings.ts'
 
 const gzipAsync = promisify(gzip)
+
+/**
+ * The map as sent: in format version 1 while it holds no fact of version 2 (always the case with
+ * graphify alone), so that a server not yet reading version 2 keeps accepting it.
+ */
+function wireFormat(map: CodeMap): CodeMap | CodeMapV1 {
+  return toCodeMapV1(map) ?? map
+}
 
 /** The API's upload limit (`CODE_MAP_LIMITS.uploadSize`), checked before anything is sent. */
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
@@ -155,7 +163,7 @@ export async function pushCodeMap(options: MapPushOptions): Promise<StoredCodeMa
   ].filter(Boolean)
   if (labelParts.length > 0) io.log(`Labelled with ${labelParts.join(', ')}.`)
 
-  const gzipped = await gzipAsync(JSON.stringify(map))
+  const gzipped = await gzipAsync(JSON.stringify(wireFormat(map)))
   if (gzipped.byteLength > MAX_UPLOAD_BYTES) {
     throw new CliError(
       `The code map is ${(gzipped.byteLength / 1024 / 1024).toFixed(1)} MB gzipped, over the ` +

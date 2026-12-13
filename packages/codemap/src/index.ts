@@ -32,6 +32,7 @@ export {
   READABLE_CODE_MAP_VERSIONS,
   routeKey,
   tableKey,
+  toCodeMapV1,
   upgradeCodeMap,
 } from './code-map.ts'
 export {

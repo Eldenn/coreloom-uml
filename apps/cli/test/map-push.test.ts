@@ -212,6 +212,8 @@ it('sends the map built from a graph.json, labelled with Git, never the code', a
   expect(file.name).toBe(CODE_MAP_UPLOAD_NAME)
   const map = JSON.parse(gunzipSync(Buffer.from(await file.arrayBuffer())).toString())
   expect(map.header).toMatchObject({
+    // Version 1 while graphify alone made the map: servers not yet reading version 2 accept it.
+    version: 1,
     extractor: { name: 'graphify', version: '0.9.108' },
     repository: 'https://github.com/acme/shop',
     branch: 'main',

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   appKey,
   type CodeEdge,
+  type CodeMap,
   type CodeNode,
   columnKey,
   dirname,
@@ -13,6 +14,7 @@ import {
   parseCodeMap,
   routeKey,
   tableKey,
+  toCodeMapV1,
   upgradeCodeMap,
   within,
 } from './code-map.ts'
@@ -26,6 +28,13 @@ const OWNER = 'apps/api/app/shared/authorization/assert-owner.ts'
 const JOB = 'apps/api/app/jobs/refresh-skills_job.ts'
 const MODEL = 'apps/api/app/projects/models/project.ts'
 const HASH = 'a'.repeat(64)
+
+/** A map that must parse. */
+function parseOk(value: unknown): CodeMap {
+  const result = parseCodeMap(value)
+  if (!result.ok) throw new Error(result.problems.join('\n'))
+  return result.map
+}
 
 /** A map of version 2 with nodes and edges of every new kind. */
 function frameworkMap(nodes: CodeNode[] = [], edges: CodeEdge[] = []) {
@@ -361,6 +370,32 @@ describe('parseCodeMap', () => {
         'header: The header counts do not match the nodes and edges',
       ],
     })
+  })
+})
+
+describe('toCodeMapV1', () => {
+  it('turns a map with facts of version 1 only back into version 1, and refuses the others', () => {
+    const imported = fixtureMap('adonis')
+    const v1 = toCodeMapV1(imported)
+    expect(v1).toEqual(
+      JSON.parse(JSON.stringify({ ...imported, header: { ...imported.header, version: 1 } })),
+    )
+    // What a server of version 1 reads, and back.
+    expect(parseCodeMap(v1)).toEqual({ ok: true, map: imported })
+
+    expect(toCodeMapV1(parseOk(frameworkMap()))).toBeNull()
+    const [first, ...rest] = imported.nodes
+    const hashed = { ...imported, nodes: [{ ...(first as CodeNode), contentHash: HASH }, ...rest] }
+    expect(toCodeMapV1(hashed)).toBeNull()
+    const edge = { from: imported.nodes[0]?.key ?? '', to: imported.nodes[1]?.key ?? '' }
+    const dispatched = {
+      ...imported,
+      edges: [
+        ...imported.edges,
+        { ...edge, kind: 'dispatches' as const, confidence: 'extracted' as const },
+      ],
+    }
+    expect(toCodeMapV1(dispatched)).toBeNull()
   })
 })
 

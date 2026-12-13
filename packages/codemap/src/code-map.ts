@@ -396,6 +396,39 @@ const codeMapV1Schema = z
   .superRefine(checkGraph)
 export type CodeMapV1 = z.infer<typeof codeMapV1Schema>
 
+function isV1Node(node: CodeNode): node is CodeMapV1['nodes'][number] & CodeNode {
+  return (
+    (V1_NODE_KINDS as readonly string[]).includes(node.kind) &&
+    node.contentHash === undefined &&
+    node.route === undefined &&
+    node.column === undefined
+  )
+}
+
+function isV1Edge(edge: CodeEdge): edge is CodeMapV1['edges'][number] & CodeEdge {
+  return (V1_EDGE_KINDS as readonly string[]).includes(edge.kind)
+}
+
+/**
+ * The same map in version 1, for a server that reads version 1 only: null as soon as it holds a
+ * fact of version 2 (a kind or edge of version 2, a `contentHash`). A map graphify alone produced
+ * always converts, so a CLI keeps sending what every server reads until an extractor adds facts.
+ */
+export function toCodeMapV1(map: CodeMap): CodeMapV1 | null {
+  const nodes: CodeMapV1['nodes'] = []
+  for (const node of map.nodes) {
+    if (!isV1Node(node)) return null
+    const { contentHash: _hash, route: _route, column: _column, ...v1 } = node
+    nodes.push(v1)
+  }
+  const edges: CodeMapV1['edges'] = []
+  for (const edge of map.edges) {
+    if (!isV1Edge(edge)) return null
+    edges.push(edge)
+  }
+  return { header: { ...map.header, version: 1 }, nodes, edges }
+}
+
 /**
  * A map of any readable version, as the current version. Version 2 only added kinds, so a map of
  * version 1 reads the same once its header says 2: no key, kind or field changes.
