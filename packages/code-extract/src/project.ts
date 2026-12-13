@@ -69,6 +69,17 @@ function within(path: string, folder: string): boolean {
 
 type TsconfigPaths = { paths: Record<string, unknown>; base: string }
 
+/** npm's longest package name. */
+const PACKAGE_NAME_LENGTH = 214
+
+/** A package name npm accepts: lower case, optionally scoped (`@scope/name`). */
+const PACKAGE_NAME = /^(@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*$/
+
+/** Whether a manifest's `name` is one npm accepts; else the map names it by its folder. */
+export function isPackageName(name: string): boolean {
+  return name.length <= PACKAGE_NAME_LENGTH && PACKAGE_NAME.test(name)
+}
+
 /**
  * One repository's `extends` resolution: every config resolved once (`cache`), the configs being
  * resolved (`visiting`, which breaks a cycle) and the hops left (`EXTRACT_LIMITS.extendsHops`
@@ -190,7 +201,7 @@ export function readLayout(
     apps,
     packageName: (folder) => {
       const name = field(manifests.find((entry) => entry.folder === folder)?.manifest, 'name')
-      if (typeof name === 'string' && name.trim() !== '') return name
+      if (typeof name === 'string' && isPackageName(name)) return name
       return folder === '' ? '.' : folder.slice(folder.lastIndexOf('/') + 1)
     },
     aliases,

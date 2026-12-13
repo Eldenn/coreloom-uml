@@ -3,7 +3,7 @@ import { lucidTableName } from './adonis/models.ts'
 import { contentHash } from './content-hash.ts'
 import { extractFromRepository, readFileFacts } from './extract.ts'
 import { parseJsonc } from './jsonc.ts'
-import { readLayout } from './project.ts'
+import { isPackageName, readLayout } from './project.ts'
 import { emptySkipCounts } from './repository.ts'
 import { urlHost } from './services.ts'
 
@@ -84,6 +84,32 @@ describe('migrations', () => {
        }`,
     ).file.facts?.migration
 
+  it('keeps a column type SQL could write, else the builder name; an enum by its count', () => {
+    const operations = migration(`
+      this.schema.createTable('posts', (table) => {
+        table.specificType('a', 'varchar(255)[]')
+        table.specificType('b', 'double precision')
+        table.specificType('c', "int; DROP TABLE users; --")
+        table.specificType('d', 'x'.repeat(10))
+        table.specificType('e', '${'n'.repeat(70)}')
+        table.specificType('f', 'text\\u202e')
+        table.enum('g', [${Array.from({ length: 500 }, (_, i) => `'v${i}'`).join(', ')}])
+        table.string('h', 254)
+      })
+    `)
+    const [create] = operations ?? []
+    expect(create?.kind === 'create' && create.columns.map((c) => [c.name, c.type])).toEqual([
+      ['a', 'varchar(255)[]'],
+      ['b', 'double precision'],
+      ['c', 'specificType'],
+      ['d', 'specificType'],
+      ['e', 'specificType'],
+      ['f', 'specificType'],
+      ['g', 'enum(500)'],
+      ['h', 'string(254)'],
+    ])
+  })
+
   it('reads createTable, alterTable, dropTable and renameTable from up() only', () => {
     const operations = migration(`
       this.schema.createTable(this.tableName, (table) => {
@@ -114,7 +140,7 @@ describe('migrations', () => {
     ).toEqual([
       ['id', 'increments', false],
       ['email', 'citext', false],
-      ['state', 'enum(draft, live)', undefined],
+      ['state', 'enum(2)', undefined],
       ['created_at', 'timestamp', undefined],
       ['updated_at', 'timestamp', undefined],
     ])
@@ -236,5 +262,25 @@ describe('contentHash (O18)', () => {
     expect(contentHash('x'.repeat(128))).toMatch(/^[0-9a-f]{64}$/)
     // Bytes, not characters: 64 two-byte characters are 128 bytes.
     expect(contentHash('é'.repeat(64))).toMatch(/^[0-9a-f]{64}$/)
+  })
+})
+
+describe('package names', () => {
+  it('keeps a name npm accepts, else names the package by its folder', () => {
+    const layout = readLayout([
+      { path: 'package.json', text: '{"name":"root","workspaces":["apps/*"]}' },
+      { path: 'apps/a/package.json', text: '{"name":"@scope/a-b.c"}' },
+      { path: 'apps/b/package.json', text: '{"name":"Bad Name\\n<script>"}' },
+      { path: 'apps/c/package.json', text: `{"name":"${'x'.repeat(300)}"}` },
+      { path: 'apps/d/package.json', text: '{"name":"d\\u202e"}' },
+    ])
+    expect(['apps/a', 'apps/b', 'apps/c', 'apps/d'].map(layout.packageName)).toEqual([
+      '@scope/a-b.c',
+      'b',
+      'c',
+      'd',
+    ])
+    expect(isPackageName('@coreloom-uml/code-extract')).toBe(true)
+    expect(isPackageName('UPPER')).toBe(false)
   })
 })
