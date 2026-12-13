@@ -17,7 +17,7 @@ import {
 } from '#app/assistant/constants/assistant'
 import { DECISION_LIMITS, DecisionStatus } from '#app/decisions/constants/decision'
 import Decision from '#app/decisions/models/decision'
-import { serializeParts } from '#app/decisions/serializers/decision-serializer'
+import { serializeElements, serializeParts } from '#app/decisions/serializers/decision-serializer'
 import { awaitsReview, reviewed } from '#app/decisions/services/agent-proposals'
 import {
   createDecision,
@@ -154,6 +154,7 @@ export const DESIGN_ACTIONS: readonly AssistantAction[] = [
           requirementIds: decision.requirements.map((requirement) => requirement.id),
           diagramIds: decision.diagrams.map((diagram) => diagram.id),
           parts: serializeParts(decision),
+          elements: serializeElements(decision),
         })),
       }
     },
