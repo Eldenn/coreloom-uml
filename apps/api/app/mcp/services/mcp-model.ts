@@ -54,15 +54,16 @@ export function registerModelTools(server: McpServer, user: User) {
       description:
         "Returns one element of a project's architecture model by its key: its attributes " +
         '(label, description, technology, status, owner, tags, links), its parent and children, ' +
-        'its relations both ways (those the model implies marked implied) and the views of the ' +
-        'project that draw it (list_diagrams, get_diagram).',
+        'its relations both ways (those the model implies marked implied), the views of the ' +
+        'project that draw it (list_diagrams, get_diagram) and, with requirements and decisions ' +
+        'turned on, the decisions that name it, with the requirements they serve (list_decisions).',
       inputSchema: getElementInput,
       annotations: READ_ONLY,
     },
     async ({ projectId, key }) => {
       const project = await findOwnedProject(projectId, user)
       if (!project) return failure('Project not found')
-      const element = await elementByKey(project, key)
+      const element = await elementByKey(project, key, user)
       if (!element) return failure('Element not found')
       return json(element)
     },

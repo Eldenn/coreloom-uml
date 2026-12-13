@@ -166,7 +166,7 @@ export const MODEL_ACTIONS: readonly AssistantAction[] = [
       const project = await findOwnedProject(projectId, user)
       if (!project) return { error: NOT_FOUND_SENTENCE }
       if (key !== undefined)
-        return (await elementByKey(project, key)) ?? { error: NOT_FOUND_SENTENCE }
+        return (await elementByKey(project, key, user)) ?? { error: NOT_FOUND_SENTENCE }
       const model = await compactModel(project.id, {
         ...(under === undefined ? {} : { under }),
         max: ASSISTANT_READ_LIST_MAX,

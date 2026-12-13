@@ -5,6 +5,7 @@ import { compareText } from '#app/model/services/model-context'
 import { readProjectModel } from '#app/model/services/model-rows'
 import { modelFromRows } from '#app/model/services/model-writes'
 import type Project from '#app/projects/models/project'
+import type User from '#app/users/models/user'
 
 /*
  * What an agent reads of a project's architecture model: the MCP tools `get_model` and
@@ -140,15 +141,16 @@ export async function compactModel(
 
 /**
  * One element of the project's model by its key: its attributes, its parent and children, its
- * relations both ways (the implied ones marked) and the views of the project's linked
- * architectures that draw it (`appearances`, bounded like the sheet). Null when no element has
+ * relations both ways (the implied ones marked), the views of the project's linked architectures
+ * that draw it (`appearances`, bounded like the sheet) and, with `design-records` for `user`, the
+ * decisions that name it (through `reviewed`, as the sheet reads them). Null when no element has
  * that key.
  */
-export async function elementByKey(project: Project, key: string) {
+export async function elementByKey(project: Project, key: string, user: User) {
   const { elements, relations } = await readProjectModel(project.id)
   const element = elements.find((candidate) => candidate.key === key)
   if (!element) return null
-  const sheet = await elementSheet(project, element.id)
+  const sheet = await elementSheet(project, element.id, user)
   if (!sheet) return null
   const implied = impliedRelations(modelFromRows(elements, relations))
   const { description, shape, owner, tags, links } = sheet.element
@@ -180,5 +182,6 @@ export async function elementByKey(project: Project, key: string) {
     ],
     views: sheet.appearances,
     viewCount: sheet.appearanceCount,
+    ...(sheet.decisions ? { decisions: sheet.decisions } : {}),
   }
 }

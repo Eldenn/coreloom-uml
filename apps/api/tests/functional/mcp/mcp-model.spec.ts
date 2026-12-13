@@ -223,6 +223,53 @@ test.group('MCP server - architecture model', (group) => {
     assert.equal(unknown.content[0]?.text, 'Element not found')
   })
 
+  test('get_element names the decisions that name the element, with design-records on', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project, secret } = await seed(client, 'mcp-model-decisions@example.com')
+    await updateFlag(FeatureFlagKey.DesignRecords, { ...OFF, enabled: true, rollout: 100 }, user)
+    const api = await elementOf(project.id, 'api')
+    const named = await client
+      .post(`/projects/${project.id}/decisions`)
+      .headers({ accept: 'application/json' })
+      .loginAs(user)
+      .json({
+        title: 'How does the API scale?',
+        options: [{ name: 'Stateless' }],
+        elements: [api.id],
+      })
+    named.assertStatus(201)
+    const unrelated = await client
+      .post(`/projects/${project.id}/decisions`)
+      .headers({ accept: 'application/json' })
+      .loginAs(user)
+      .json({ title: 'Unrelated', options: [{ name: 'A' }] })
+    unrelated.assertStatus(201)
+
+    const result = await callTool(client, secret, McpTool.GetElement, {
+      projectId: project.id,
+      key: 'api',
+    })
+
+    const body = JSON.parse(result.content[0]?.text ?? '')
+    assert.deepEqual(body.decisions, [
+      {
+        id: named.body().decision.id,
+        title: 'How does the API scale?',
+        status: 'proposed',
+        requirements: [],
+      },
+    ])
+
+    await updateFlag(FeatureFlagKey.DesignRecords, OFF, user)
+    const off = await callTool(client, secret, McpTool.GetElement, {
+      projectId: project.id,
+      key: 'api',
+    })
+    assert.notProperty(JSON.parse(off.content[0]?.text ?? ''), 'decisions')
+  })
+
   test('reads another account’s project as not found', async ({ client, assert }) => {
     const { secret } = await owner(client, 'mcp-model-reader@example.com')
     const other = await seed(client, 'mcp-model-other@example.com')
