@@ -11,7 +11,7 @@ function entries(map: CodeMap) {
 function tiny(nodes: CodeMap['nodes'], edges: CodeMap['edges'] = []): CodeMap {
   return {
     header: {
-      version: 1,
+      version: 2,
       extractor: { name: 'test', version: '1' },
       nodeCount: nodes.length,
       edgeCount: edges.length,

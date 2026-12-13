@@ -212,6 +212,8 @@ it('sends the map built from a graph.json, labelled with Git, never the code', a
   expect(file.name).toBe(CODE_MAP_UPLOAD_NAME)
   const map = JSON.parse(gunzipSync(Buffer.from(await file.arrayBuffer())).toString())
   expect(map.header).toMatchObject({
+    // Version 1 while graphify alone made the map: servers not yet reading version 2 accept it.
+    version: 1,
     extractor: { name: 'graphify', version: '0.9.108' },
     repository: 'https://github.com/acme/shop',
     branch: 'main',
@@ -224,6 +226,66 @@ it('sends the map built from a graph.json, labelled with Git, never the code', a
     'src/shop.ts#Cart.add',
   ])
   expect(recorder.output()).toContain('Code map 12 stored in project 7: 3 nodes, 2 links.')
+})
+
+it('leaves test files out of the map it sends, and says how many nodes that was', async () => {
+  const graph = graphifyGraph()
+  graph.nodes.push(
+    {
+      id: 'src_shop_test',
+      label: 'shop.test.ts',
+      file_type: 'code',
+      source_file: 'src/shop.test.ts',
+      source_location: 'L1',
+      community: 1,
+    },
+    {
+      id: 'tests_cart_spec',
+      label: 'cart.spec.ts',
+      file_type: 'code',
+      source_file: 'tests/cart.spec.ts',
+      source_location: 'L1',
+      community: 1,
+    },
+  )
+  graph.links.push(
+    {
+      source: 'src_shop_test',
+      target: 'src_shop_ts',
+      relation: 'imports_from',
+      confidence: 'EXTRACTED',
+    },
+    {
+      source: 'tests_cart_spec',
+      target: 'src_shop_cart',
+      relation: 'imports_from',
+      confidence: 'EXTRACTED',
+    },
+  )
+  await writeGraph('out/graph.json', graph)
+  const recorder = recordingIo()
+
+  await mapPush({
+    cwd: dir.path,
+    io: recorder.io,
+    env,
+    run: fakeRunner().run,
+    apiUrl: api.url,
+    project: '7',
+    graph: 'out/graph.json',
+  })
+
+  const file = (api.uploads[0] as Upload).form.get('file') as File
+  const map = JSON.parse(gunzipSync(Buffer.from(await file.arrayBuffer())).toString())
+  expect(map.nodes.map((node: { key: string }) => node.key)).toEqual([
+    'src/shop.ts',
+    'src/shop.ts#Cart',
+    'src/shop.ts#Cart.add',
+  ])
+  expect(map.edges).toHaveLength(2)
+  expect(recorder.output()).toContain(
+    '(2 nodes of tests, generated or vendored code, and 1 other node and 2 links of the graph left out)',
+  )
 })
 
 it('runs graphify without a model or a key, and skips build output', async () => {

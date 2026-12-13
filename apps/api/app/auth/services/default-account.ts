@@ -25,6 +25,12 @@ export const DEFAULT_ACCOUNT_REQUIRED = [
   'DEFAULT_ACCOUNT_PASSWORD',
 ] as const
 type DefaultAccountVariable = (typeof DEFAULT_ACCOUNT_REQUIRED)[number]
+type DefaultAccountValues = Partial<Record<DefaultAccountVariable | 'DEFAULT_ACCOUNT_NAME', string>>
+
+/** The value, or undefined when it is missing or made of white space only (`"   "` is not set). */
+function notBlank(value: string | undefined): string | undefined {
+  return value?.trim() ? value : undefined
+}
 
 /**
  * Why this process cannot run without the default account, one line per missing variable, or
@@ -37,7 +43,7 @@ export function defaultAccountProblems(
   values: Partial<Record<DefaultAccountVariable, string>>,
 ): string[] {
   if (nodeEnv !== 'production') return []
-  return DEFAULT_ACCOUNT_REQUIRED.filter((name) => !values[name]).map(
+  return DEFAULT_ACCOUNT_REQUIRED.filter((name) => notBlank(values[name]) === undefined).map(
     (name) => `Missing environment variable "${name}" (required in production)`,
   )
 }
@@ -51,15 +57,27 @@ export function currentDefaultAccountProblems(): string[] {
 }
 
 /**
+ * The default account these values describe, or null when the email or the password is missing
+ * or blank (the same test as `defaultAccountProblems`). The password is kept as typed.
+ */
+export function defaultAccountFrom(values: DefaultAccountValues): DefaultAccountConfig | null {
+  const email = notBlank(values.DEFAULT_ACCOUNT_EMAIL)?.trim().toLowerCase()
+  const password = notBlank(values.DEFAULT_ACCOUNT_PASSWORD)
+  if (email === undefined || password === undefined) return null
+  return { email, password, fullName: values.DEFAULT_ACCOUNT_NAME?.trim() || null }
+}
+
+/**
  * The default account as described by the environment, or null when the
  * variables are not set (allowed outside production and in a worker, see
  * `start/env.ts`).
  */
 export function defaultAccountConfig(): DefaultAccountConfig | null {
-  const email = env.get('DEFAULT_ACCOUNT_EMAIL')?.trim().toLowerCase()
-  const password = env.get('DEFAULT_ACCOUNT_PASSWORD')
-  if (!email || !password) return null
-  return { email, password, fullName: env.get('DEFAULT_ACCOUNT_NAME')?.trim() || null }
+  return defaultAccountFrom({
+    DEFAULT_ACCOUNT_EMAIL: env.get('DEFAULT_ACCOUNT_EMAIL'),
+    DEFAULT_ACCOUNT_PASSWORD: env.get('DEFAULT_ACCOUNT_PASSWORD'),
+    DEFAULT_ACCOUNT_NAME: env.get('DEFAULT_ACCOUNT_NAME'),
+  })
 }
 
 /**

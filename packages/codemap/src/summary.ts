@@ -1,4 +1,14 @@
-import { type CodeMap, compare, dirname, type EntryKind } from './code-map.ts'
+import { type CodeMap, type CodeNodeKind, compare, dirname, type EntryKind } from './code-map.ts'
+
+/** The kinds counted as symbols; routes, tables, columns, domains, apps and externals are none. */
+const SYMBOL_KINDS: ReadonlySet<CodeNodeKind> = new Set([
+  'class',
+  'function',
+  'method',
+  'variable',
+  'validator',
+  'guard',
+])
 
 export type CodeMapSummary = {
   /** Folders down to `depth` levels, with the files they hold (nested ones included). */
@@ -19,7 +29,7 @@ export function summarizeCodeMap(map: CodeMap, depth = 3): CodeMapSummary {
   for (const node of map.nodes) {
     if (node.kind === 'module') counts.modules += 1
     else if (node.kind === 'file') counts.files += 1
-    else counts.symbols += 1
+    else if (SYMBOL_KINDS.has(node.kind)) counts.symbols += 1
     if (node.path === undefined) continue
     const folder = dirname(node.path)
     if (node.kind === 'file') {

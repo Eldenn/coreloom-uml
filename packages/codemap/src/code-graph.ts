@@ -6,6 +6,10 @@ export type CodeGraph = {
   byKey: ReadonlyMap<string, CodeNode>
   /** Everything a file or a class holds directly (`contains` edges). */
   children: ReadonlyMap<string, readonly CodeNode[]>
+  /**
+   * The links each node starts, between nodes of the repository: a call out to an `external`
+   * service is left out, so flows, outlines and slices stay in the code (`map.edges` has it).
+   */
   outgoing: ReadonlyMap<string, readonly CodeEdge[]>
   /** Every node with a path, by path: a file and its symbols. */
   byPath: ReadonlyMap<string, readonly CodeNode[]>
@@ -41,9 +45,9 @@ export function buildCodeGraph(map: CodeMap): CodeGraph {
 
   for (const node of map.nodes) if (node.path !== undefined) push(byPath, node.path, node)
   for (const edge of map.edges) {
-    push(outgoing, edge.from, edge)
     const from = byKey.get(edge.from)
     const to = byKey.get(edge.to)
+    if (to?.kind !== 'external') push(outgoing, edge.from, edge)
     if (!from || !to) continue
     if (edge.kind === 'contains') push(children, edge.from, to)
     if (edge.kind === 'imports' && to.kind === 'module' && from.path !== undefined) {
