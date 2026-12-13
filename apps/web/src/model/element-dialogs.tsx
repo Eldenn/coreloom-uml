@@ -1,10 +1,13 @@
 // The sheet's dialogs that rewrite views: deleting an element or a relation, and changing an
 // element's key, each confirmed only once the dialog lists what it takes or rewrites (read from
-// the impact routes when it opens); and the new relation, made without drawing.
+// the impact routes when it opens, never a copy of an earlier opening); and the new relation,
+// made without drawing. A refusal because of one view names it, with a link to open it.
 import { isModelKey, MODEL_LIMITS, MODEL_RELATION_INTERACTIONS } from '@coreloom-uml/uml'
+import { Link } from '@tanstack/react-router'
 import * as React from 'react'
 import { z } from 'zod'
 
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -38,7 +41,7 @@ import {
   useElementImpact,
   useRelationImpact,
 } from '@/lib/model'
-import { modelErrorMessage } from '@/model/model-errors'
+import { type BlockingView, blockingViewOf, modelErrorMessage } from '@/model/model-errors'
 import {
   createRelationBody,
   EMPTY_RELATION,
@@ -47,6 +50,7 @@ import {
   relationFormSchema,
   relationName,
 } from '@/model/model-form'
+import { useViewRewriteGuard } from '@/model/view-rewrite-guard'
 
 type ImpactView = ElementImpact['keyChange']['views'][number]
 
@@ -105,6 +109,71 @@ function viewItems(views: readonly ImpactView[], t: ReturnType<typeof useT>['mod
   }))
 }
 
+/** A view named by an impact list or a refusal: opens its architecture on it. */
+function ViewLink({ view }: { view: ImpactView }) {
+  const t = useT().model
+  const name = t.viewRef(view.architectureTitle, view.title)
+  return (
+    <Link
+      to="/architectures/$id"
+      params={{ id: view.architectureId }}
+      search={{ diagram: view.diagramId }}
+      aria-label={t.openView(name)}
+      className="rounded-sm text-primary-text underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring"
+    >
+      {name}
+    </Link>
+  )
+}
+
+/** A write the API refused because of one view (409): what it said, and that view to open. */
+function BlockedAlert({
+  blocked,
+  views,
+}: {
+  blocked: BlockingView | null
+  views: readonly ImpactView[]
+}) {
+  const t = useT().model
+  if (!blocked) return null
+  const view = views.find((candidate) => candidate.diagramId === blocked.diagramId)
+  return (
+    <Alert variant="destructive">
+      <AlertTitle>{t.blockedTitle}</AlertTitle>
+      <AlertDescription className="flex flex-col gap-1">
+        <span>{blocked.message}</span>
+        {view && <ViewLink view={view} />}
+      </AlertDescription>
+    </Alert>
+  )
+}
+
+/**
+ * Runs a write that rewrites views through the page's guard (the editor saves its drafts first);
+ * a refusal naming a view is kept for the dialog to show, any other one is said in a toast.
+ */
+function useRewrite(onBlocked: () => void) {
+  const t = useT().model
+  const guard = useViewRewriteGuard()
+  const [blocked, setBlocked] = React.useState<BlockingView | null>(null)
+  const run = async <T extends { views: readonly { id: number }[] }>(
+    task: () => Promise<T>,
+  ): Promise<T | null> => {
+    setBlocked(null)
+    try {
+      return await guard(task)
+    } catch (error) {
+      const view = blockingViewOf(error, t)
+      if (view) {
+        setBlocked(view)
+        onBlocked()
+      } else toast.error(modelErrorMessage(error, t))
+      return null
+    }
+  }
+  return { blocked, run, clear: () => setBlocked(null) }
+}
+
 interface ElementDialogProps {
   projectId: number
   element: Pick<ModelElement, 'id' | 'key' | 'label'>
@@ -119,30 +188,49 @@ export function DeleteElementDialog({
   open,
   onOpenChange,
   onDeleted,
-}: ElementDialogProps & { onDeleted: () => void }) {
+}: ElementDialogProps & {
+  /** Once the dialog has closed on a deletion: the page moves the focus somewhere that stays. */
+  onDeleted: () => void
+}) {
   const t = useT().model
   const impact = useElementImpact(projectId, element.id, open)
   const remove = useDeleteElement(projectId)
-  const deletion = impact.data?.deletion
+  // A refusal naming a view reads the impact again, which then lists that view as blocked.
+  const rewrite = useRewrite(() => void impact.refetch())
+  const deleted = React.useRef(false)
+  const deletion = impact.isFetching ? undefined : impact.data?.deletion
   const blocked = deletion?.views.some((view) => !view.removable) ?? false
   const confirm = async () => {
-    try {
-      const { views } = await remove.mutateAsync(element.id)
-      toast.success(t.deleted(element.label, views.length))
-      onOpenChange(false)
-      onDeleted()
-    } catch (error) {
-      toast.error(modelErrorMessage(error, t))
-    }
+    const answer = await rewrite.run(() => remove.mutateAsync(element.id))
+    if (!answer) return
+    toast.success(t.deleted(element.label, answer.views.length))
+    deleted.current = true
+    onOpenChange(false)
   }
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent className="max-h-[90vh] overflow-y-auto">
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) rewrite.clear()
+        onOpenChange(next)
+      }}
+    >
+      <AlertDialogContent
+        className="max-h-[90vh] overflow-y-auto"
+        onCloseAutoFocus={(e) => {
+          if (!deleted.current) return
+          // The button that opened it went with the element.
+          deleted.current = false
+          e.preventDefault()
+          onDeleted()
+        }}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>{t.deleteTitle(element.label)}</AlertDialogTitle>
           <AlertDialogDescription>{t.deleteIntro}</AlertDialogDescription>
         </AlertDialogHeader>
-        <ImpactState pending={impact.isPending} failed={impact.isError} />
+        <ImpactState pending={impact.isFetching} failed={impact.isError} />
+        <BlockedAlert blocked={rewrite.blocked} views={deletion?.views ?? []} />
         {deletion && (
           <div className="flex flex-col gap-3">
             <ImpactList
@@ -150,12 +238,12 @@ export function DeleteElementDialog({
               empty={t.impactNoView}
               items={deletion.views.map((view) => ({
                 key: String(view.diagramId),
-                text: (
+                text: view.removable ? (
+                  t.viewRef(view.architectureTitle, view.title)
+                ) : (
                   <>
-                    {t.viewRef(view.architectureTitle, view.title)}
-                    {!view.removable && (
-                      <span className="block text-destructive">{t.impactBlocked}</span>
-                    )}
+                    <ViewLink view={view} />
+                    <span className="block text-destructive">{t.impactBlocked}</span>
                   </>
                 ),
               }))}
@@ -212,6 +300,8 @@ export function ChangeKeyDialog({
   const t = useT().model
   const impact = useElementImpact(projectId, element.id, open)
   const change = useChangeElementKey(projectId)
+  const rewrite = useRewrite(() => undefined)
+  const views = impact.isFetching ? undefined : impact.data?.keyChange.views
   const others = takenKeys.filter((key) => key !== element.key)
   const form = useAppForm({
     defaultValues: { key: element.key },
@@ -226,37 +316,35 @@ export function ChangeKeyDialog({
       }),
     },
     onSubmit: async ({ value }) => {
-      try {
-        const key = value.key.trim()
-        await change.mutateAsync({ elementId: element.id, key })
-        toast.success(t.keyChanged(key))
-        onOpenChange(false)
-      } catch (error) {
-        toast.error(modelErrorMessage(error, t))
-      }
+      const key = value.key.trim()
+      const answer = await rewrite.run(() => change.mutateAsync({ elementId: element.id, key }))
+      if (!answer) return
+      toast.success(t.keyChanged(key))
+      onOpenChange(false)
     },
   })
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) form.reset()
+        if (!next) rewrite.clear()
         onOpenChange(next)
       }}
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent
+        className="max-h-[90vh] overflow-y-auto"
+        // Each opening starts from the element's key as it is now.
+        onOpenAutoFocus={() => {
+          form.reset({ key: element.key })
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{t.keyTitle(element.label)}</DialogTitle>
           <DialogDescription>{t.keyIntro}</DialogDescription>
         </DialogHeader>
-        <ImpactState pending={impact.isPending} failed={impact.isError} />
-        {impact.data && (
-          <ImpactList
-            title={t.keyViews}
-            empty={t.keyNoView}
-            items={viewItems(impact.data.keyChange.views, t)}
-          />
-        )}
+        <ImpactState pending={impact.isFetching} failed={impact.isError} />
+        <BlockedAlert blocked={rewrite.blocked} views={views ?? []} />
+        {views && <ImpactList title={t.keyViews} empty={t.keyNoView} items={viewItems(views, t)} />}
         <form
           noValidate
           className="flex flex-col gap-4"
@@ -287,7 +375,7 @@ export function ChangeKeyDialog({
               >
                 {t.cancel}
               </Button>
-              <form.SubmitButton disabled={!impact.data}>{t.changeKey}</form.SubmitButton>
+              <form.SubmitButton disabled={!views}>{t.changeKey}</form.SubmitButton>
             </DialogFooter>
           </form.AppForm>
         </form>
@@ -302,54 +390,63 @@ export function DeleteRelationDialog({
   relationId,
   name,
   onClose,
+  onDeleted,
 }: {
   projectId: number
   /** The relation asked about; null while closed. */
   relationId: number | null
   name: string
   onClose: () => void
+  /** Once the dialog has closed on a deletion: the page moves the focus somewhere that stays. */
+  onDeleted: () => void
 }) {
   const t = useT().model
   const open = relationId !== null
   const impact = useRelationImpact(projectId, relationId ?? 0, open)
   const remove = useDeleteRelation(projectId)
+  const rewrite = useRewrite(() => undefined)
+  const deleted = React.useRef(false)
+  const views = impact.isFetching ? undefined : impact.data?.views
   const confirm = async () => {
     if (relationId === null) return
-    try {
-      await remove.mutateAsync(relationId)
-      toast.success(t.relationDeleted)
-      onClose()
-    } catch (error) {
-      toast.error(modelErrorMessage(error, t))
-    }
+    const answer = await rewrite.run(() => remove.mutateAsync(relationId))
+    if (!answer) return
+    toast.success(t.relationDeleted)
+    deleted.current = true
+    onClose()
   }
   return (
     <AlertDialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) onClose()
+        if (next) return
+        rewrite.clear()
+        onClose()
       }}
     >
-      <AlertDialogContent>
+      <AlertDialogContent
+        onCloseAutoFocus={(e) => {
+          if (!deleted.current) return
+          // The button that opened it went with the relation.
+          deleted.current = false
+          e.preventDefault()
+          onDeleted()
+        }}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>{t.deleteRelationTitle}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {name} — {t.deleteRelationIntro}
-          </AlertDialogDescription>
+          <AlertDialogDescription>{t.deleteRelationIntro(name)}</AlertDialogDescription>
         </AlertDialogHeader>
-        <ImpactState pending={impact.isPending} failed={impact.isError} />
-        {impact.data && (
-          <ImpactList
-            title={t.impactViews}
-            empty={t.impactNoView}
-            items={viewItems(impact.data.views, t)}
-          />
+        <ImpactState pending={impact.isFetching} failed={impact.isError} />
+        <BlockedAlert blocked={rewrite.blocked} views={views ?? []} />
+        {views && (
+          <ImpactList title={t.impactViews} empty={t.impactNoView} items={viewItems(views, t)} />
         )}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={remove.isPending}>{t.cancel}</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
-            disabled={!impact.data || remove.isPending}
+            disabled={!views || remove.isPending}
             onClick={(e) => {
               e.preventDefault()
               void confirm()

@@ -445,7 +445,8 @@ export const en = {
     relationDeleted: 'Relation deleted.',
     deleteRelation: (name: string) => `Delete the relation ${name}`,
     deleteRelationTitle: 'Delete this relation?',
-    deleteRelationIntro: 'It leaves the model and every view that draws it.',
+    deleteRelationIntro: (name: string) =>
+      `${name}: it leaves the model and every view that draws it.`,
     hierarchy: 'Parent and children',
     children: 'Children',
     noChild: 'None.',
@@ -498,6 +499,14 @@ export const en = {
     },
     openSheet: 'Open the sheet',
     sheetDescription: 'This element of the project’s model, as every view shows it.',
+    alreadyInModel: (label: string, key: string) =>
+      `“${label}” may already be in the model, as ${key}.`,
+    alreadyInModelHint:
+      'The box you drew got another key, so it is not linked. To show the model’s element, add it from the Model elements palette.',
+    removedFromView: (label: string) => `${label} left this view. It stays in the model.`,
+    blockedTitle: 'Nothing was changed',
+    saveFirstFailed:
+      'The open views could not be saved first, so nothing was changed. Save them, then try again.',
   },
   architectures: {
     title: 'Architectures',
@@ -3213,7 +3222,8 @@ export const fr: Messages = {
     relationDeleted: 'Relation supprimée.',
     deleteRelation: (name: string) => `Supprimer la relation ${name}`,
     deleteRelationTitle: 'Supprimer cette relation ?',
-    deleteRelationIntro: 'Elle quitte le modèle et toutes les vues qui la dessinent.',
+    deleteRelationIntro: (name: string) =>
+      `${name} : elle quitte le modèle et toutes les vues qui la dessinent.`,
     hierarchy: 'Parent et enfants',
     children: 'Enfants',
     noChild: 'Aucun.',
@@ -3266,6 +3276,14 @@ export const fr: Messages = {
     },
     openSheet: 'Ouvrir la fiche',
     sheetDescription: 'Cet élément du modèle du projet, tel que toutes les vues le montrent.',
+    alreadyInModel: (label: string, key: string) =>
+      `« ${label} » est peut-être déjà dans le modèle, sous la clé ${key}.`,
+    alreadyInModelHint:
+      'La boîte dessinée a reçu une autre clé : elle n’est donc pas liée. Pour montrer l’élément du modèle, ajoutez-le depuis la palette Éléments du modèle.',
+    removedFromView: (label: string) => `${label} a quitté cette vue. Il reste dans le modèle.`,
+    blockedTitle: 'Rien n’a été modifié',
+    saveFirstFailed:
+      'Les vues ouvertes n’ont pas pu être enregistrées d’abord : rien n’a été modifié. Enregistrez-les, puis réessayez.',
   },
   architectures: {
     title: 'Architectures',

@@ -205,8 +205,6 @@ function SheetBody({
         onOpenChange={closeDialog}
       />
       <ChangeKeyDialog
-        // The form starts from the element's key: a new key, or another element, starts it again.
-        key={`${String(element.id)}:${element.key}`}
         projectId={projectId}
         element={element}
         takenKeys={elements.map((e) => e.key)}
@@ -227,17 +225,25 @@ function SheetBody({
 function SheetSection({
   title,
   description,
+  headingRef,
   children,
 }: {
   title: string
   description?: string
+  /** Set when the focus may be moved to the heading (after a row of the section went). */
+  headingRef?: React.Ref<HTMLHeadingElement>
   children: React.ReactNode
 }) {
   const id = React.useId()
   return (
     <section aria-labelledby={id} className="flex flex-col gap-3">
       <div className="flex flex-col gap-0.5">
-        <h3 id={id} className="m-0 text-[15px] font-semibold text-foreground">
+        <h3
+          id={id}
+          ref={headingRef}
+          tabIndex={headingRef ? -1 : undefined}
+          className="m-0 rounded-sm text-[15px] font-semibold text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+        >
           {title}
         </h3>
         {description && <p className="m-0 text-[13px] text-muted-foreground">{description}</p>}
@@ -283,6 +289,7 @@ function Relations({
 }) {
   const t = useT().model
   const [deleting, setDeleting] = React.useState<Sheet['outgoing'][number] | null>(null)
+  const heading = React.useRef<HTMLHeadingElement>(null)
   const list = (title: string, relations: Sheet['outgoing']) => (
     <div className="flex flex-col gap-1">
       <h4 className="m-0 text-[13px] font-medium text-muted-foreground">{title}</h4>
@@ -334,7 +341,7 @@ function Relations({
     </div>
   )
   return (
-    <SheetSection title={t.relations}>
+    <SheetSection title={t.relations} headingRef={heading}>
       {list(t.outgoing, sheet.outgoing)}
       {list(t.incoming, sheet.incoming)}
       <DeleteRelationDialog
@@ -344,6 +351,8 @@ function Relations({
         onClose={() => {
           setDeleting(null)
         }}
+        // Its row is gone: the focus stays in the section, on its heading.
+        onDeleted={() => heading.current?.focus()}
       />
     </SheetSection>
   )

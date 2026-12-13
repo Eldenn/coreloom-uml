@@ -132,10 +132,8 @@ export function ModelTab({ projectId }: ModelTabProps) {
             elementId={open}
             elements={elements}
             onSelect={onSelectedChange}
-            onDeleted={() => {
-              onSelectedChange(undefined)
-              newButton.current?.focus()
-            }}
+            // The tree item and the sheet went with the element: "New element" stays.
+            focusAfterDelete={() => newButton.current?.focus()}
           />
         </div>
       )}
@@ -344,16 +342,19 @@ function SheetPanel({
   elementId,
   elements,
   onSelect,
-  onDeleted,
+  focusAfterDelete,
 }: {
   projectId: number
   elementId: number | undefined
   elements: readonly ModelElement[]
   onSelect: (elementId: number | undefined) => void
-  onDeleted: () => void
+  /** Where the focus goes once the element is deleted and its sheet closed. */
+  focusAfterDelete: () => void
 }) {
   const t = useT().model
   const mobile = useIsMobile()
+  // On a phone the side sheet closes too: the focus moves once it has, not before.
+  const deleted = React.useRef(false)
   const label = elements.find((e) => e.id === elementId)?.label ?? ''
   if (mobile)
     return (
@@ -363,7 +364,15 @@ function SheetPanel({
           if (!open) onSelect(undefined)
         }}
       >
-        <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
+        <SheetContent
+          className="w-full overflow-y-auto sm:max-w-xl"
+          onCloseAutoFocus={(e) => {
+            if (!deleted.current) return
+            deleted.current = false
+            e.preventDefault()
+            focusAfterDelete()
+          }}
+        >
           <SheetHeader>
             <SheetTitle>{label}</SheetTitle>
             <SheetDescription>{t.sheetDescription}</SheetDescription>
@@ -375,7 +384,10 @@ function SheetPanel({
                 elementId={elementId}
                 elements={elements}
                 onSelect={onSelect}
-                onDeleted={onDeleted}
+                onDeleted={() => {
+                  deleted.current = true
+                  onSelect(undefined)
+                }}
                 renderTitle={() => null}
               />
             </div>
@@ -398,7 +410,10 @@ function SheetPanel({
             elementId={elementId}
             elements={elements}
             onSelect={onSelect}
-            onDeleted={onDeleted}
+            onDeleted={() => {
+              onSelect(undefined)
+              focusAfterDelete()
+            }}
           />
         )}
       </CardContent>

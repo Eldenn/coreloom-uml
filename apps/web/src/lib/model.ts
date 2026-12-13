@@ -7,6 +7,10 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/r
 
 import { architectureKeys } from '@/lib/architectures'
 import { client } from '@/lib/client'
+import { modelKeys } from '@/lib/model-keys'
+import { projectKeys } from '@/lib/projects'
+
+export { modelKeys }
 
 export type ProjectModel = Awaited<ReturnType<typeof client.api.model.show>>
 export type ModelElement = ProjectModel['elements'][number]
@@ -17,21 +21,6 @@ export type RelationImpact = Awaited<ReturnType<typeof client.api.model.relation
 export type CreateElementBody = Parameters<typeof client.api.model.elements.store>[0]['body']
 export type UpdateElementBody = Parameters<typeof client.api.model.elements.update>[0]['body']
 export type CreateRelationBody = Parameters<typeof client.api.model.relations.store>[0]['body']
-
-export const modelKeys = {
-  all: ['model'] as const,
-  project: (projectId: number) => ['model', projectId] as const,
-  model: (projectId: number) => ['model', projectId, 'whole'] as const,
-  element: (projectId: number, elementId: number) =>
-    ['model', projectId, 'element', elementId] as const,
-  elementImpact: (projectId: number, elementId: number) =>
-    ['model', projectId, 'element-impact', elementId] as const,
-  relationImpact: (projectId: number, relationId: number) =>
-    ['model', projectId, 'relation-impact', relationId] as const,
-}
-
-/** Projects show how many elements their model holds. */
-const PROJECTS_KEY = ['projects'] as const
 
 export const projectModelQueryOptions = (projectId: number) =>
   queryOptions({
@@ -57,24 +46,28 @@ export function useElementSheet(projectId: number, elementId: number | null) {
   })
 }
 
-/** What deleting the element takes and which views a key change rewrites; read when asked. */
+/**
+ * What deleting the element takes and which views a key change rewrites; read when asked. Never
+ * kept once its dialog closes, so a dialog opened again never shows the answer of the last time.
+ */
 export function useElementImpact(projectId: number, elementId: number, enabled: boolean) {
   return useQuery({
     queryKey: modelKeys.elementImpact(projectId, elementId),
     queryFn: () => client.api.model.elements.impact({ params: { id: projectId, elementId } }),
     enabled,
-    // Asked again each time a dialog opens: it must say what the write will do now.
     staleTime: 0,
+    gcTime: 0,
   })
 }
 
-/** The views a relation is drawn in, which its deletion removes it from. */
+/** The views a relation is drawn in, which its deletion removes it from; never kept either. */
 export function useRelationImpact(projectId: number, relationId: number, enabled: boolean) {
   return useQuery({
     queryKey: modelKeys.relationImpact(projectId, relationId),
     queryFn: () => client.api.model.relations.impact({ params: { id: projectId, relationId } }),
     enabled,
     staleTime: 0,
+    gcTime: 0,
   })
 }
 
@@ -85,7 +78,8 @@ function useInvalidateModel(projectId: number) {
     Promise.all([
       queryClient.invalidateQueries({ queryKey: modelKeys.project(projectId) }),
       queryClient.invalidateQueries({ queryKey: architectureKeys.all }),
-      queryClient.invalidateQueries({ queryKey: PROJECTS_KEY }),
+      // Projects show how many elements their model holds.
+      queryClient.invalidateQueries({ queryKey: projectKeys.all }),
     ])
 }
 

@@ -52,12 +52,48 @@ function isConflict(error: unknown) {
   return error instanceof TuyauError && error.status === 409
 }
 
+/** `afterSaving` ran nothing: a pending change of a view could not be saved first. */
+export class UnsavedViewsError extends Error {
+  constructor() {
+    super('The pending changes of the views could not be saved first')
+    this.name = 'UnsavedViewsError'
+  }
+}
+
+/** Runs tasks one at a time, so a view's flush waits for a save already on its way. */
+function useSaveQueue() {
+  const queue = React.useRef<Promise<unknown>>(Promise.resolve())
+  return React.useCallback(<T>(task: () => Promise<T>) => {
+    const run = queue.current.then(task)
+    // A task that fails must not stop the saves queued after it.
+    queue.current = run.catch(() => undefined)
+    return run
+  }, [])
+}
+
+/** The view in conflict, mirrored in a ref for calls made from an older render. */
+function useConflict() {
+  const [conflictId, setConflictId] = React.useState<number | null>(null)
+  const conflict = React.useRef<number | null>(null)
+  const markConflict = React.useCallback((diagramId: number | null) => {
+    conflict.current = diagramId
+    setConflictId(diagramId)
+  }, [])
+  return { conflictId, conflict, markConflict }
+}
+
+/** The drafts without those of `ids`: those views show the server's copy again. */
+const withoutDrafts =
+  (ids: readonly number[]) =>
+  <D>(all: Record<number, D>): Record<number, D> =>
+    Object.fromEntries(Object.entries(all).filter(([id]) => !ids.includes(Number(id))))
+
 export function useDiagramAutosave(architecture: ArchitectureDetail) {
   const save = useSaveDiagram(architecture.id)
   const [drafts, setDrafts] = React.useState<Record<number, Draft>>({})
   const [state, setState] = React.useState<SaveState>('saved')
   const [savedAt, setSavedAt] = React.useState<Date>()
-  const [conflictId, setConflictId] = React.useState<number | null>(null)
+  const { conflictId, conflict, markConflict } = useConflict()
   const pending = React.useRef(new Map<number, Pending>())
   /**
    * The model revision each edited view's text was read at, kept while its draft lives: the cached
@@ -70,21 +106,7 @@ export function useDiagramAutosave(architecture: ArchitectureDetail) {
   const architectureId = architecture.id
 
   const draftOf = (diagram: Diagram) => drafts[diagram.id] ?? initialDraft(diagram)
-
-  // Saves run one at a time, so a view's flush waits for a save already on its way.
-  const queue = React.useRef<Promise<unknown>>(Promise.resolve())
-  const enqueue = React.useCallback(<T>(task: () => Promise<T>) => {
-    const run = queue.current.then(task)
-    // A task that fails must not stop the saves queued after it.
-    queue.current = run.catch(() => undefined)
-    return run
-  }, [])
-  // Mirrors `conflictId` for calls made from an older render (an awaited assistant change).
-  const conflict = React.useRef<number | null>(null)
-  const markConflict = React.useCallback((diagramId: number | null) => {
-    conflict.current = diagramId
-    setConflictId(diagramId)
-  }, [])
+  const enqueue = useSaveQueue()
 
   /** Saves one view's pending change; a change dropped meanwhile (`reset`) is never sent. */
   const saveChange = React.useCallback(
@@ -128,24 +150,46 @@ export function useDiagramAutosave(architecture: ArchitectureDetail) {
     setState(pending.current.size ? 'unsaved' : 'saved')
   }, [])
 
-  const flush = React.useCallback(
-    (force = false) =>
-      enqueue(async () => {
-        setState('saving')
-        for (const [diagramId, change] of [...pending.current]) {
-          try {
-            await saveChange(diagramId, change, force)
-          } catch (error) {
-            if (isConflict(error)) markConflict(diagramId)
-            setState('error')
-            return
-          }
+  /** Saves every pending change in turn; false at the first that fails (or meets a conflict). */
+  const saveAll = React.useCallback(
+    async (force: boolean) => {
+      setState('saving')
+      for (const [diagramId, change] of [...pending.current]) {
+        try {
+          await saveChange(diagramId, change, force)
+        } catch (error) {
+          if (isConflict(error)) markConflict(diagramId)
+          setState('error')
+          return false
         }
-        markConflict(null)
-        saved()
-      }),
-    [enqueue, saveChange, markConflict, saved],
+      }
+      markConflict(null)
+      saved()
+      return true
+    },
+    [saveChange, markConflict, saved],
   )
+
+  const flush = React.useCallback(
+    (force = false) => enqueue(() => saveAll(force)),
+    [enqueue, saveAll],
+  )
+
+  /**
+   * Saves every pending change, then runs `task` (a write of the model that rewrites views) with
+   * every save held back until it settles; rejects with `UnsavedViewsError`, running nothing, when
+   * a save failed. The views it answers it rewrote then show the server's copy again (unless they
+   * were edited meanwhile), so the editor never keeps, nor saves back, the text it rewrote.
+   */
+  const afterSaving = <T extends { views: readonly { id: number }[] }>(task: () => Promise<T>) =>
+    enqueue(async () => {
+      if (!(await saveAll(false))) throw new UnsavedViewsError()
+      const result = await task()
+      const rewritten = result.views.map((view) => view.id).filter((id) => !pending.current.has(id))
+      for (const diagramId of rewritten) basedOn.current.delete(diagramId)
+      setDrafts(withoutDrafts(rewritten))
+      return result
+    })
 
   /**
    * Saves only this view's pending change: `failed` when that save failed or met a conflict,
@@ -228,6 +272,7 @@ export function useDiagramAutosave(architecture: ArchitectureDetail) {
     flushDiagram,
     /** Runs `task` with every save held back until it settles. */
     exclusive: enqueue,
+    afterSaving,
     /** After an assistant change: the editor reads the server's copy of that view again. */
     reset: discard,
   }
