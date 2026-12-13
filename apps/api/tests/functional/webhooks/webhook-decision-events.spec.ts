@@ -1,0 +1,231 @@
+import app from '@adonisjs/core/services/app'
+import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
+import { test } from '@japa/runner'
+import type { TestContext } from '@japa/runner/core'
+import type { CreatedApiTokenOutput } from '#app/api-tokens/validators/api-tokens-output'
+import Decision from '#app/decisions/models/decision'
+import { updateFlag } from '#app/feature-flags/services/feature-flags'
+import DeliverWebhookJob from '#app/jobs/deliver-webhook_job'
+import { McpTool } from '#app/mcp/constants/mcp'
+import Project from '#app/projects/models/project'
+import User from '#app/users/models/user'
+import WebhookDelivery from '#app/webhooks/models/webhook-delivery'
+import WebhookEndpoint from '#app/webhooks/models/webhook-endpoint'
+import WebhookResolver from '#app/webhooks/services/webhook-resolver'
+import { withDefaultFlags } from '#tests/helpers/feature-flags'
+import { createTestWebhook, FakeWebhookResolver, stubDispatch } from '#tests/helpers/webhooks'
+
+type Client = TestContext['client']
+
+const json = { accept: 'application/json' }
+const ON = { enabled: true, rollout: 100, rules: [] }
+const OFF = { enabled: false, rollout: 0, rules: [] }
+
+/** An account with design records, the MCP server and (unless told otherwise) webhooks on. */
+async function setup(email: string, webhooks = true) {
+  const user = await User.create({ email, password: 'a-very-strong-passphrase' })
+  await updateFlag(FeatureFlagKey.DesignRecords, ON, user)
+  await updateFlag(FeatureFlagKey.McpServer, ON, user)
+  await updateFlag(FeatureFlagKey.ArchitectureAgents, webhooks ? ON : OFF, user)
+  const project = await Project.create({ userId: user.id, name: 'Shop', description: null })
+  return { user, project }
+}
+
+async function writeToken(client: Client, user: User) {
+  const response = await client
+    .post('/account/api-tokens')
+    .headers(json)
+    .loginAs(user)
+    .json({ name: 'Agent', abilities: ['read', 'write'], expiresInDays: 30 })
+  response.assertStatus(201)
+  return (response.body() as CreatedApiTokenOutput).secret
+}
+
+async function propose(client: Client, token: string, projectId: number) {
+  const response = await client
+    .post('/mcp')
+    .header('accept', 'application/json, text/event-stream')
+    .header('authorization', `Bearer ${token}`)
+    .json({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: {
+        name: McpTool.ProposeDecision,
+        arguments: {
+          projectId,
+          title: 'Quorvexa: how are mails sent now?',
+          context: 'Private context of the owner.',
+          options: [{ name: 'Queue' }, { name: 'Direct call' }],
+          chosen: 'Direct call',
+        },
+      },
+    })
+  response.assertStatus(200)
+  const result = response.body().result as { content: { text: string }[]; isError?: true }
+  if (result.isError) throw new Error(result.content[0]?.text)
+  return Decision.findOrFail(JSON.parse(result.content[0].text).id)
+}
+
+/** The deliveries of an endpoint, oldest first, with their parsed body. */
+async function deliveriesOf(endpoint: WebhookEndpoint) {
+  const rows = await WebhookDelivery.query()
+    .where('webhookEndpointId', endpoint.id)
+    .orderBy('id', 'asc')
+  return rows.map((row) => ({ row, body: JSON.parse(row.body) }))
+}
+
+test.group('Webhooks - decision events', (group) => {
+  let dispatched: ReturnType<typeof stubDispatch>
+  group.each.setup(() => withDefaultFlags())
+  group.each.setup(() => {
+    app.container.swap(
+      WebhookResolver,
+      () => new FakeWebhookResolver({ 'hooks.example.com': ['93.184.216.34'] }),
+    )
+    dispatched = stubDispatch(DeliverWebhookJob)
+    return () => {
+      app.container.restore(WebhookResolver)
+      dispatched.restore()
+    }
+  })
+
+  test("an agent's proposal tells the active endpoints that subscribed to it, ids only", async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await setup('ev-proposed@example.com')
+    const subscribed = await createTestWebhook(project, { events: ['decision.proposed'] })
+    const other = await createTestWebhook(project, { events: ['decision.reviewed'] })
+    const disabled = await createTestWebhook(project, { events: ['decision.proposed'] })
+    await WebhookEndpoint.query().where('id', disabled.endpoint.id).update({ active: false })
+    const token = await writeToken(client, user)
+
+    const decision = await propose(client, token, project.id)
+
+    const [delivery, ...more] = await deliveriesOf(subscribed.endpoint)
+    assert.lengthOf(more, 0)
+    assert.lengthOf(await deliveriesOf(other.endpoint), 0)
+    assert.lengthOf(await deliveriesOf(disabled.endpoint), 0)
+    assert.equal(delivery.row.event, 'decision.proposed')
+    assert.deepEqual(delivery.body.decision, {
+      id: decision.id,
+      origin: 'agent',
+      status: 'proposed',
+    })
+    assert.deepEqual(delivery.body.project, { id: project.id })
+    assert.match(delivery.body.url, new RegExp(`/projects/${project.id}\\?tab=design$`))
+    assert.notInclude(delivery.row.body, 'Quorvexa')
+    assert.notInclude(delivery.row.body, 'Private')
+    assert.notInclude(delivery.row.body, 'Shop')
+    assert.deepEqual(dispatched.sent, [{ deliveryId: delivery.row.id }])
+  })
+
+  test('nothing is emitted while the flag is off for the owner', async ({ client, assert }) => {
+    const { user, project } = await setup('ev-off@example.com', false)
+    const { endpoint } = await createTestWebhook(project)
+    const token = await writeToken(client, user)
+
+    const decision = await propose(client, token, project.id)
+    ;(
+      await client
+        .patch(`/decisions/${decision.id}`)
+        .headers(json)
+        .loginAs(user)
+        .json({ origin: 'owner' })
+    ).assertStatus(200)
+
+    assert.lengthOf(await deliveriesOf(endpoint), 0)
+    assert.lengthOf(dispatched.sent, 0)
+  })
+
+  test("keeping an agent's proposal sends decision.reviewed with outcome kept", async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await setup('ev-kept@example.com')
+    const { endpoint } = await createTestWebhook(project, { events: ['decision.reviewed'] })
+    const token = await writeToken(client, user)
+    const decision = await propose(client, token, project.id)
+
+    const kept = await client
+      .patch(`/decisions/${decision.id}`)
+      .headers(json)
+      .loginAs(user)
+      .json({ origin: 'owner', status: 'accepted' })
+    kept.assertStatus(200)
+    // Edited again by its owner: no second event.
+    ;(
+      await client
+        .patch(`/decisions/${decision.id}`)
+        .headers(json)
+        .loginAs(user)
+        .json({ title: 'Edited' })
+    ).assertStatus(200)
+
+    const deliveries = await deliveriesOf(endpoint)
+    assert.lengthOf(deliveries, 1)
+    assert.equal(deliveries[0].row.event, 'decision.reviewed')
+    assert.deepEqual(deliveries[0].body.decision, {
+      id: decision.id,
+      origin: 'owner',
+      status: 'accepted',
+      outcome: 'kept',
+    })
+  })
+
+  test("deleting an agent's proposal sends decision.reviewed with outcome dismissed", async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await setup('ev-dismissed@example.com')
+    const { endpoint } = await createTestWebhook(project, { events: ['decision.reviewed'] })
+    const token = await writeToken(client, user)
+    const decision = await propose(client, token, project.id)
+    const own = await client
+      .post(`/projects/${project.id}/decisions`)
+      .headers(json)
+      .loginAs(user)
+      .json({ title: 'Owner decision', options: [{ name: 'A' }] })
+    own.assertStatus(201)
+
+    ;(await client.delete(`/decisions/${decision.id}`).headers(json).loginAs(user)).assertStatus(
+      204,
+    )
+    // The owner's own decision deleted: not a review, nothing sent.
+    ;(
+      await client.delete(`/decisions/${own.body().decision.id}`).headers(json).loginAs(user)
+    ).assertStatus(204)
+
+    const deliveries = await deliveriesOf(endpoint)
+    assert.lengthOf(deliveries, 1)
+    assert.deepEqual(deliveries[0].body.decision, {
+      id: decision.id,
+      origin: 'agent',
+      status: 'proposed',
+      outcome: 'dismissed',
+    })
+  })
+
+  test('a queue that cannot take the delivery never fails the caller', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await setup('ev-queue-down@example.com')
+    const { endpoint } = await createTestWebhook(project, { events: ['decision.reviewed'] })
+    const token = await writeToken(client, user)
+    const decision = await propose(client, token, project.id)
+    dispatched.restore()
+    dispatched = stubDispatch(DeliverWebhookJob, { fail: true })
+
+    const kept = await client
+      .patch(`/decisions/${decision.id}`)
+      .headers(json)
+      .loginAs(user)
+      .json({ origin: 'owner' })
+
+    kept.assertStatus(200)
+    const [delivery] = await deliveriesOf(endpoint)
+    assert.include(delivery.row.toJSON(), { status: 'failed', failure: 'queue_unavailable' })
+  })
+})

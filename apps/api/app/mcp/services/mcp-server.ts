@@ -38,6 +38,8 @@ import { findOwnedProject } from '#app/projects/services/owned-project'
 import Requirement from '#app/requirements/models/requirement'
 import { assertOwner } from '#app/shared/authorization/assert-owner'
 import type User from '#app/users/models/user'
+import { WebhookEvent } from '#app/webhooks/constants/webhooks'
+import { emitWebhookEvent } from '#app/webhooks/services/webhook-events'
 
 const READ_ONLY = { readOnlyHint: true, openWorldHint: false } as const
 /** A tool that adds a record for the owner to review: it changes nothing already stored. */
@@ -358,6 +360,9 @@ function registerDesignProposalTool(server: McpServer, user: User) {
       })
       if (decision === 'full') return failure(DECISIONS_FULL.error.message)
       if ('refused' in decision) return failure(decision.refused.error.message)
+      await emitWebhookEvent(WebhookEvent.DecisionProposed, project, {
+        decision: { id: decision.id, origin: decision.origin, status: decision.status },
+      })
       return json({
         id: decision.id,
         status: decision.status,
