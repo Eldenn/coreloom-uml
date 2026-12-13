@@ -406,6 +406,19 @@ export function deleteElement(
       const problems = blockingProblems(model)
       if (problems.length) return invalid(problems)
 
+      // Its children lose their parent here rather than through `ON DELETE SET NULL`, so they get
+      // a new revision: a tab that read them before cannot put the old parent back.
+      if (elements.some((candidate) => candidate.parentId === element.id)) {
+        await trx
+          .from('model_elements')
+          .where('project_id', project.id)
+          .where('parent_id', element.id)
+          .update({
+            parent_id: null,
+            revision: await nextModelRevision(trx),
+            updated_at: new Date(),
+          })
+      }
       element.useTransaction(trx)
       await element.delete()
       return { ok: true, value: null }

@@ -117,4 +117,36 @@ test.group('Model revision', (group) => {
     deleted.assertStatus(204)
     assert.deepEqual(await keysChangedSince(project.id, 0), ['erp', 'shop'])
   })
+
+  test('gives the children of a deleted element a new revision', async ({ client, assert }) => {
+    const { user, project } = await setup('revision-orphans@example.com')
+    const shop = await create(client, user, project, 'shop')
+    const api = await client
+      .post(`/projects/${project.id}/model/elements`)
+      .headers(json)
+      .loginAs(user)
+      .json({ key: 'api', kind: 'container', label: 'API', parentId: shop.id })
+    api.assertStatus(201)
+    const erp = await create(client, user, project, 'erp')
+    const loaded = erp.revision
+
+    const deleted = await client
+      .delete(`/projects/${project.id}/model/elements/${shop.id}`)
+      .headers(json)
+      .loginAs(user)
+    deleted.assertStatus(204)
+
+    assert.deepEqual(await keysChangedSince(project.id, loaded), ['api'])
+    const read = await client.get(`/projects/${project.id}/model`).headers(json).loginAs(user)
+    const orphan = read
+      .body()
+      .elements.find((element: ElementBody) => element.key === 'api') as ElementBody & {
+      parentId: number | null
+      updatedAt: string
+    }
+    assert.isNull(orphan.parentId)
+    assert.isAbove(orphan.revision, loaded)
+    assert.equal(read.body().modelRevision, orphan.revision)
+    assert.notEqual(orphan.updatedAt, api.body().element.updatedAt)
+  })
 })
