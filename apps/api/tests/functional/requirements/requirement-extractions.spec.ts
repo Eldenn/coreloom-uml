@@ -121,6 +121,26 @@ test.group('Requirements from a document', (group) => {
     assert.lengthOf(model.doGenerateCalls, 0)
   })
 
+  test('refuses an API token: the route is session only', async ({ client, assert }) => {
+    const model = answeringModel(ANSWER)
+    useModel(model)
+    const { user, project } = await setup('extract-token@example.com')
+    const token = await client
+      .post('/account/api-tokens')
+      .headers(json)
+      .loginAs(user)
+      .json({ name: 'Agent', abilities: ['read', 'write'], expiresInDays: 30 })
+    token.assertStatus(201)
+
+    const response = await client
+      .post(`/projects/${project.id}/requirements/extractions`)
+      .headers(json)
+      .header('authorization', `Bearer ${token.body().secret}`)
+      .json({ provider: PROVIDER, text: TEXT, part: 0, parts: 1 })
+    response.assertStatus(401)
+    assert.lengthOf(model.doGenerateCalls, 0)
+  })
+
   test("reads another account's project as 404, and no model is called", async ({
     client,
     assert,
@@ -183,7 +203,8 @@ test.group('Requirements from a document', (group) => {
     assert.include(prompt, 'Part 2 of 3')
     assert.include(prompt, '- Only the owner sees a private architecture.')
     // The document's closing tag is broken: it cannot end the block.
-    assert.include(prompt, '< /document>')
+    assert.include(prompt, '‹/document>')
+    assert.include(prompt, '<document_name>')
 
     const logged = logs.lines.join('\n')
     assert.include(logged, 'requirement extraction')

@@ -247,6 +247,7 @@ export {
   type RequirementExtractionResult,
   type RequirementExtractionSource,
   requirementExtractionPrompt,
+  withoutInvisibleCharacters,
 } from './requirement-extraction.ts'
 export {
   RESEARCH_FINDINGS_MAX_LENGTH,
