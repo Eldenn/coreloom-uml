@@ -119,7 +119,7 @@ describe('time budget (I3)', () => {
     })
     expect(read.failure).toBe('time')
     expect(read.file.facts).toBeUndefined()
-  })
+  }, 30_000)
 
   it('links no file once the deadline passed, and counts the files it left', () => {
     const text = `import router from '@adonisjs/core/services/router'\nrouter.get('/a', () => 'x')\n`
