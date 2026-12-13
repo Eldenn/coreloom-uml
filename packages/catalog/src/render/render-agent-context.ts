@@ -410,9 +410,11 @@ function renderProject(project: AgentContextProject, rules: string[]): string {
   const decisions = (project.decisions ?? []).map(({ title, chosen, consequences, elements }) => {
     const choice = chosen ? ` ${inlineMarkdown(chosen, PROJECT_TEXT_MAX_LENGTH)}.` : ''
     const cost = consequences ? ` ${inlineMarkdown(consequences, DESIGN_TEXT_MAX_LENGTH)}` : ''
-    const named = (elements ?? [])
+    const shown = (elements ?? [])
       .slice(0, DECISION_ELEMENTS_MAX)
       .map((label) => inlineMarkdown(label, PROJECT_TEXT_MAX_LENGTH))
+    const left = (elements ?? []).length - shown.length
+    const named = left > 0 ? [...shown, `(${String(left)} more)`] : shown
     const about = named.length > 0 ? ` (About: ${named.join(', ')}.)` : ''
     return `- **${inlineMarkdown(title, PROJECT_TEXT_MAX_LENGTH)}**${choice}${cost}${about}`
   })

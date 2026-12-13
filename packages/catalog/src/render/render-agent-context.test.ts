@@ -185,7 +185,7 @@ describe('renderAgentContext', () => {
     })
 
     expect(text).toContain(
-      `- **Where are payments kept?** Postgres. (About: Payments API, Ledger \\*db\\*, ${Array(8).fill('X').join(', ')}.)`,
+      `- **Where are payments kept?** Postgres. (About: Payments API, Ledger \\*db\\*, ${Array(8).fill('X').join(', ')}, (4 more).)`,
     )
     expect(text).toContain('- **Plain**\n')
   })
