@@ -1,6 +1,7 @@
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import type { ModelQueryBuilderContract } from '@adonisjs/lucid/types/model'
+import { POINTED_LABEL_MAX_LENGTH } from '#app/assistant/constants/assistant'
 import {
   DECISION_LIMITS,
   type DecisionOption,
@@ -253,4 +254,54 @@ export async function updateDecision(
   assign(decision, fields)
   const refused = await problem(decision.projectId, decision.id, fields, decision, client)
   return refused ? { refused } : save(decision, fields, client)
+}
+
+/** A part's identity on its view, for the maps of `relabelViewParts`. */
+export const partKey = (type: string, label: string) => JSON.stringify([type, label])
+
+/**
+ * Renames the parts decisions name on views whose parts got other lines without being changed by
+ * the owner: a key change of the architecture model renames a sequence participant without a
+ * label, which is named by its id. `relabels` maps each view to its parts' new lines, by
+ * `partKey(type, old line)`. A part whose new line its decision already names on that view is
+ * dropped rather than kept twice. Runs in the caller's transaction (the key change's).
+ */
+export async function relabelViewParts(
+  relabels: ReadonlyMap<number, ReadonlyMap<string, string>>,
+  trx: TransactionClientContract,
+): Promise<void> {
+  for (const [diagramId, lines] of relabels) {
+    if (!lines.size) continue
+    const parts = await DecisionPart.query({ client: trx }).where('diagramId', diagramId)
+    const changed = parts.filter((part) => lines.has(partKey(part.type, part.label)))
+    if (!changed.length) continue
+    const named = (decisionId: number, type: string, label: string) =>
+      JSON.stringify([decisionId, type, label])
+    const taken = new Set(
+      parts
+        .filter((part) => !changed.includes(part))
+        .map((part) => named(part.decisionId, part.type, part.label)),
+    )
+    // Deleted, then created again: two parts may swap lines, which an update in place refuses.
+    await DecisionPart.query({ client: trx })
+      .whereIn(
+        'id',
+        changed.map((part) => part.id),
+      )
+      .delete()
+    const renamed = new Map<
+      string,
+      Pick<DecisionPart, 'decisionId' | 'diagramId' | 'type' | 'label'>
+    >()
+    for (const part of changed) {
+      const label = (lines.get(partKey(part.type, part.label)) ?? part.label).slice(
+        0,
+        POINTED_LABEL_MAX_LENGTH,
+      )
+      const key = named(part.decisionId, part.type, label)
+      if (taken.has(key) || renamed.has(key)) continue
+      renamed.set(key, { decisionId: part.decisionId, diagramId, type: part.type, label })
+    }
+    await DecisionPart.createMany([...renamed.values()], { client: trx })
+  }
 }
