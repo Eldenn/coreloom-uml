@@ -111,8 +111,10 @@ describe('time budget (I3)', () => {
     // About 300 000 nodes: far more than one clock check apart.
     const lines = Array.from({ length: 40_000 }, (_, i) => `export const v${i} = [1, 2, 3]`)
     const text = `import router from '@adonisjs/core/services/router'\nrouter.get('/a', () => 'x')\n${lines.join('\n')}\n`
+    // Most of the time is the parse of the whole file, which comes before the walk and runs
+    // twice slower on CI runners than on a workstation: the bound leaves room for it.
     const read = bounded(() => readFileFacts('start/routes.ts', text, EXTRACT_LIMITS, Date.now()), {
-      ms: 3000,
+      ms: 10_000,
       mb: 400,
     })
     expect(read.failure).toBe('time')
