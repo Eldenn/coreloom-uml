@@ -287,8 +287,9 @@ router
 |--------------------------------------------------------------------------
 |
 | What the architecture has to hold, and the decisions taken to hold it, with the options weighed.
-| The assistant reads both before it draws a view of the project. These routes call no model.
-| Session only.
+| The assistant reads both before it draws a view of the project. These routes call no model, but
+| the design review of an architecture and the requirements proposed from a document
+| (`requirement-extraction` too, throttled with the other model calls). Session only.
 */
 const requirementsController = () => import('#app/requirements/controllers/requirements-controller')
 const decisionsController = () => import('#app/decisions/controllers/decisions-controller')
@@ -301,6 +302,13 @@ router
     router
       .post('/projects/:id/requirements', [requirementsController, 'store'])
       .as('projects.requirements.store')
+    router
+      .post('/projects/:id/requirements/extractions', [
+        () => import('#app/requirements/controllers/requirement-extractions-controller'),
+        'store',
+      ])
+      .as('projects.requirements.extractions.store')
+      .use(llmThrottle)
     router.patch('/requirements/:id', [requirementsController, 'update']).as('requirements.update')
     router
       .delete('/requirements/:id', [requirementsController, 'destroy'])
