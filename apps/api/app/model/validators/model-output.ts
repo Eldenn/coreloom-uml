@@ -100,6 +100,8 @@ export type ModelViewRefOutput = {
 export type ModelAppearanceOutput = ModelViewRefOutput & {
   /** What a drill-down opens: the view of the level below that draws the element. */
   level: C4Level | null
+  /** Whether a C4 view draws the element as one of its boundaries (its inside), not a box. */
+  asBoundary: boolean
 }
 
 /**
