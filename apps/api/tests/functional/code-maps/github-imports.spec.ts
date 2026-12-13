@@ -1,12 +1,19 @@
-import { gzipSync } from 'node:zlib'
+import { gunzipSync, gzipSync } from 'node:zlib'
 import type { Logger } from '@adonisjs/core/logger'
 import drive from '@adonisjs/drive/services/main'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import { test } from '@japa/runner'
 import queue from '@nemoventures/adonis-jobs/services/main'
 import { DateTime } from 'luxon'
-import { REPOSITORY_SANDBOX } from '#app/assistant/constants/repository'
-import { CLONE, cloneKillSeconds, MAP, MAP_EXIT } from '#app/assistant/services/repository-commands'
+import { REPOSITORY_SANDBOX, REPOSITORY_TEMPLATE } from '#app/assistant/constants/repository'
+import {
+  CLONE,
+  cloneKillSeconds,
+  EXTRACT,
+  extractKillSeconds,
+  MAP,
+  MAP_EXIT,
+} from '#app/assistant/services/repository-commands'
 import {
   CODE_MAP_LIMITS,
   CODE_MAPS_QUEUE,
@@ -24,6 +31,7 @@ import Project from '#app/projects/models/project'
 import User from '#app/users/models/user'
 import env from '#start/env'
 import {
+  EXTRACTED_MAP,
   type FakeMapSandboxes,
   MAPPED_SHA,
   useFakeMapSandboxes,
@@ -189,7 +197,11 @@ test.group('GitHub code maps: route', (group) => {
     const stale = await pendingMap(user, project)
     await CodeMap.query()
       .where('id', stale.id)
-      .update({ updatedAt: DateTime.now().minus({ minutes: 31 }).toSQL() })
+      .update({
+        updatedAt: DateTime.now()
+          .minus({ minutes: GITHUB_IMPORT_LIMITS.staleMinutes + 1 })
+          .toSQL(),
+      })
 
     const response = await client
       .post(`/projects/${project.id}/code-maps/github`)
@@ -288,6 +300,101 @@ test.group('GitHub code maps: job', (group) => {
     detail.assertStatus(200)
     const { codeMap } = detail.body() as { codeMap: CodeMapDetailOutput }
     assert.isNotNull(codeMap.summary)
+  })
+
+  test('with code-graph on, runs the extractor after graphify and stores its map', async ({
+    assert,
+  }) => {
+    const { user, project } = await setup()
+    await updateFlag(FeatureFlagKey.CodeGraph, ON, user)
+    const pending = await pendingMap(user, project)
+
+    assert.isNull(await runJob(pending.id))
+
+    assert.deepEqual(
+      sandboxes.runs.map((run) => run.command),
+      [CLONE, MAP, EXTRACT],
+    )
+    // Cut off the network once the clone is in, before graphify and the extractor read the code.
+    assert.deepEqual(sandboxes.isolatedAfter, [[CLONE]])
+    // No token, no secret: the clone's root, the bundle and the time it is given.
+    assert.deepEqual(sandboxes.runs[2]?.envs, {
+      REPO_ROOT: REPOSITORY_SANDBOX.root,
+      EXTRACTOR_BUNDLE: REPOSITORY_TEMPLATE.extractorPath,
+      ...extractKillSeconds(GITHUB_IMPORT_LIMITS.extractTimeoutMs),
+    })
+    const row = await CodeMap.findOrFail(pending.id)
+    assert.equal(row.status, CodeMapStatus.Ready)
+    assert.isNull(row.failureReason)
+    assert.equal(row.extractor, 'graphify+code-extract')
+    assert.equal(row.extractorVersion, '0.9.108+1')
+    assert.equal(row.nodeCount, EXTRACTED_MAP.nodes.length)
+    // The repository's commit and branch, as the clone and graphify reported them.
+    assert.equal(row.commitSha, SHA)
+    assert.equal(row.branch, 'main')
+    const stored = JSON.parse(
+      gunzipSync(await drive.use().getBytes(row.storageKey ?? '')).toString('utf8'),
+    ) as typeof EXTRACTED_MAP
+    assert.equal(stored.header.version, 2)
+    assert.include(
+      stored.nodes.map((node) => node.kind),
+      'route',
+    )
+  })
+
+  test('with code-graph off, runs CLONE and MAP only', async ({ assert }) => {
+    const { user, project } = await setup()
+    const pending = await pendingMap(user, project)
+
+    await runJob(pending.id)
+
+    assert.deepEqual(
+      sandboxes.runs.map((run) => run.command),
+      [CLONE, MAP],
+    )
+    assert.equal((await CodeMap.findOrFail(pending.id)).extractor, 'graphify')
+  })
+
+  test('an extractor that fails leaves graphify map, stored with the reason', async ({
+    assert,
+  }) => {
+    const cases = [
+      { answer: { exitCode: MAP_EXIT.extractTimeout, output: '' }, reason: 'extractTimeout' },
+      { answer: { exitCode: 124, output: '' }, reason: 'extractTimeout' },
+      { answer: { exitCode: MAP_EXIT.extractFailed, output: '' }, reason: 'extractFailed' },
+      { answer: { exitCode: 0, output: '' }, extracted: null, reason: 'extractFailed' },
+      {
+        answer: { exitCode: 0, output: '' },
+        extracted: gzipSync(JSON.stringify({ header: { version: 2 }, nodes: [], edges: [] })),
+        reason: 'extractFailed',
+      },
+    ] as const
+    for (const { answer, reason, ...rest } of cases) {
+      const { user, project } = await setup()
+      await updateFlag(FeatureFlagKey.CodeGraph, ON, user)
+      const pending = await pendingMap(user, project)
+      sandboxes.extract = answer
+      if ('extracted' in rest) sandboxes.extracted = rest.extracted
+      else sandboxes.extracted = gzipSync(JSON.stringify(EXTRACTED_MAP))
+
+      assert.isNull(await runJob(pending.id))
+
+      const row = await CodeMap.findOrFail(pending.id)
+      assert.equal(row.status, CodeMapStatus.Ready, reason)
+      assert.equal(row.failureReason, GITHUB_IMPORT_FAILURES[reason])
+      assert.equal(row.extractor, 'graphify')
+      assert.isAbove(row.nodeCount, EXTRACTED_MAP.nodes.length)
+    }
+  })
+
+  test('a sandbox that stops answering during the extractor is tried again', async ({ assert }) => {
+    const { user, project } = await setup()
+    await updateFlag(FeatureFlagKey.CodeGraph, ON, user)
+    const pending = await pendingMap(user, project)
+    sandboxes.extract = { exitCode: REPOSITORY_SANDBOX.goneExitCode, output: '' }
+
+    assert.instanceOf(await runJob(pending.id), Error)
+    assert.equal((await CodeMap.findOrFail(pending.id)).status, CodeMapStatus.Running)
   })
 
   test('sends the branch it was asked for', async ({ assert }) => {
