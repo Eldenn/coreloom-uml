@@ -185,7 +185,7 @@ export {
   type ModelRelationChanges,
 } from './uml-model-extract.ts'
 export { type ImpliedRelation, impliedRelations } from './uml-model-implied.ts'
-export { linkedElementNamed } from './uml-model-parts.ts'
+export { elementPartLabel, linkedElementNamed } from './uml-model-parts.ts'
 export {
   drawsKey,
   type LinkedRelationRef,

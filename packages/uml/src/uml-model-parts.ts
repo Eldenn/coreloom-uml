@@ -24,4 +24,13 @@ function linkedElementNamed(
   return id !== undefined && linkedKeys(view, model).has(id) ? id : null
 }
 
-export { linkedElementNamed }
+/**
+ * The one line that names the element of id `key` in `view` as an `element` part (the reverse of
+ * `linkedElementNamed`), or null when the view draws no such element.
+ */
+function elementPartLabel(view: UmlSpec, key: string): string | null {
+  if (view.kind !== 'c4' && view.kind !== 'sequence') return null
+  return umlElementNames(view).get(key) ?? null
+}
+
+export { elementPartLabel, linkedElementNamed }

@@ -2,6 +2,7 @@ import AgentConfig from '#app/agent-configs/models/agent-config'
 import { agentRolesEnabled } from '#app/agent-configs/services/roles-flag'
 import Architecture from '#app/architectures/models/architecture'
 import Decision from '#app/decisions/models/decision'
+import { partsWithElements } from '#app/decisions/services/decision-element-parts'
 import { withLinks } from '#app/decisions/services/decision-writes'
 import Milestone from '#app/milestones/models/milestone'
 import Project from '#app/projects/models/project'
@@ -82,6 +83,7 @@ async function projectBundle(
   const decisions = flags.records
     ? await withLinks(Decision.query().where('projectId', project.id)).orderBy('id')
     : []
+  const parts = await partsWithElements(project.id, decisions)
   return {
     name: project.name,
     description: project.description,
@@ -107,7 +109,7 @@ async function projectBundle(
       supersedesRef: decision.supersedesId,
       requirementRefs: decision.requirements.map((requirement) => requirement.id),
       diagramRefs: decision.diagrams.map((diagram) => diagram.id),
-      parts: decision.parts.map(({ diagramId, type, label }) => ({
+      parts: (parts.get(decision.id) ?? []).map(({ diagramId, type, label }) => ({
         diagramRef: diagramId,
         type,
         label,

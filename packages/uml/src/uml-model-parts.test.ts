@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   type ArchitectureModel,
   type C4Diagram,
+  elementPartLabel,
   hydrateView,
   linkedElementNamed,
   type ModelElement,
@@ -82,5 +83,18 @@ describe('linkedElementNamed', () => {
       relations: [],
     } as const
     expect(linkedElementNamed(classes as never, MODEL, 'Payments API')).toBeNull()
+  })
+})
+
+describe('elementPartLabel', () => {
+  it('gives the line an element part names a drawn box or participant by, back again', () => {
+    const served = hydrateView(VIEW, MODEL)
+    expect(elementPartLabel(served, 'api')).toBe('Payments API')
+    expect(linkedElementNamed(served, MODEL, elementPartLabel(served, 'api') ?? '')).toBe('api')
+    expect(elementPartLabel(VIEW, 'api')).toBe('API')
+    expect(elementPartLabel(VIEW, 'shop')).toBe('Shop')
+    expect(elementPartLabel(VIEW, 'nothing')).toBeNull()
+    const classes = { kind: 'class', classes: [{ id: 'api' }], relations: [] } as const
+    expect(elementPartLabel(classes as never, 'api')).toBeNull()
   })
 })
