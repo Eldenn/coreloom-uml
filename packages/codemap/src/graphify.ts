@@ -14,7 +14,12 @@ import {
   isRepoPath,
 } from './code-map.ts'
 import { detectEntryPoints } from './entry-points.ts'
-import { isExcludedPath, type PathFilter, pathPatternProblem } from './excluded-paths.ts'
+import {
+  DEFAULT_EXCLUDED_PATHS,
+  isExcludedPath,
+  type PathFilter,
+  pathPatternProblem,
+} from './excluded-paths.ts'
 import { aliasResolver, type ImportAliases } from './import-aliases.ts'
 
 /**
@@ -29,26 +34,31 @@ export const GRAPHIFY_SCHEMA_VERSION = 1
 export const GRAPHIFY_TESTED_VERSION = '0.9.108'
 
 /**
- * Folders graphify is told not to read at all: the CLI and the GitHub import write them to
- * `.graphifyignore` (gitignore rules: at any depth). The importer itself leaves out what
- * `DEFAULT_EXCLUDE` says instead, which keeps a `build/` or `vendor/` inside a package's source.
+ * The `.graphifyignore` the CLI and the GitHub import write, so that graphify does not read the
+ * folders of `DEFAULT_EXCLUDED_PATHS` that nobody wrote (generated, vendored, tooling; tests are
+ * read, since `include` may keep them). graphify reads it with gitignore's rules: `name/` is a
+ * folder at any depth, and a leading `/` anchors a pattern at the root. So a folder pattern that
+ * holds at any depth (`**\/node_modules/`) is written `node_modules/`, and one that holds at a
+ * package's root only (`dist/`, `build/`, `vendor/`...) is written once per package folder
+ * given, anchored (`/dist/`, `/apps/api/dist/`), never at any depth: `packages/build/src/` or
+ * `src/vendor/` stay read. What graphify still reads that the defaults leave out (a `dist/` of a
+ * package not listed), `importGraphify` drops.
  */
-export const DEFAULT_IGNORED_FOLDERS = [
-  '.adonisjs',
-  '.git',
-  '.next',
-  '.turbo',
-  'build',
-  'coverage',
-  'dist',
-  'graphify-out',
-  'node_modules',
-  'vendor',
-] as const
-
-/** The `.graphifyignore` content for `DEFAULT_IGNORED_FOLDERS`. */
-export function defaultGraphifyIgnore(): string {
-  return `${DEFAULT_IGNORED_FOLDERS.map((folder) => `${folder}/`).join('\n')}\n`
+export function defaultGraphifyIgnore(packageFolders: readonly string[] = ['']): string {
+  const { generated, vendored, tooling } = DEFAULT_EXCLUDED_PATHS
+  const lines = new Set<string>()
+  for (const pattern of [...generated, ...vendored, ...tooling]) {
+    if (!pattern.endsWith('/')) continue
+    if (pattern.startsWith('**/')) {
+      lines.add(pattern.slice(3))
+      continue
+    }
+    if (pattern.slice(0, -1).includes('/')) continue
+    for (const folder of [...packageFolders].sort(compare)) {
+      lines.add(`/${folder === '' ? '' : `${folder}/`}${pattern}`)
+    }
+  }
+  return `${[...lines].join('\n')}\n`
 }
 
 const graphifyNode = z.looseObject({

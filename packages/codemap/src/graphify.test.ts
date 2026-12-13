@@ -405,8 +405,22 @@ describe('importGraphify, import aliases', () => {
 })
 
 describe('defaultGraphifyIgnore', () => {
-  it('lists the ignored folders, one per line', () => {
-    expect(defaultGraphifyIgnore()).toContain('node_modules/\n')
-    expect(defaultGraphifyIgnore()).toContain('.adonisjs/\n')
+  it('writes the folders that hold at any depth as gitignore does, one per line', () => {
+    const lines = defaultGraphifyIgnore().split('\n')
+    expect(lines).toContain('node_modules/')
+    expect(lines).toContain('.adonisjs/')
+    expect(lines).toContain('graphify-out/')
+    // Tests are read by graphify: `include` may keep them.
+    expect(lines).not.toContain('tests/')
+  })
+
+  it('anchors the folders of a package root to each package, never at any depth', () => {
+    const lines = defaultGraphifyIgnore(['', 'apps/api']).split('\n')
+    expect(lines).toEqual(
+      expect.arrayContaining(['/dist/', '/build/', '/apps/api/dist/', '/vendor/']),
+    )
+    expect(lines).not.toContain('dist/')
+    expect(lines).not.toContain('build/')
+    expect(defaultGraphifyIgnore().split('\n')).not.toContain('/apps/api/dist/')
   })
 })
