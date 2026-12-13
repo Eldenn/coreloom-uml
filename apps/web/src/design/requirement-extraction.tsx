@@ -3,7 +3,7 @@
 // own model, which proposes the requirements it states. Each proposal is accepted (created
 // through the usual route) or dismissed; nothing of the document is kept once the dialog closes.
 import { Link } from '@tanstack/react-router'
-import { CheckIcon, FileTextIcon, XIcon } from 'lucide-react'
+import { CheckIcon, FileTextIcon, TriangleAlertIcon, XIcon } from 'lucide-react'
 import * as React from 'react'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -51,6 +51,7 @@ import {
   documentName,
   documentParts,
   mergeProposals,
+  proposalRisks,
   REQUIREMENT_EXTRACTION_LIMITS,
   type RequirementProposal,
   retryAfterMs,
@@ -582,6 +583,11 @@ function ProposalItem({
   onDismiss: () => void
 }) {
   const t = useT().design
+  const risks = proposalRisks(proposal)
+  const riskId = React.useId()
+  const describedBy = [full ? roomId : null, risks.length > 0 ? riskId : null]
+    .filter((id) => id !== null)
+    .join(' ')
   return (
     <Item variant="outline" size="sm" className="items-start">
       <ItemContent className="min-w-0 gap-1.5">
@@ -591,11 +597,25 @@ function ProposalItem({
           </Badge>
           <Badge variant="outline">{t.categories[proposal.category]}</Badge>
         </ItemTitle>
-        <p className="m-0 text-sm text-foreground">{proposal.statement}</p>
+        {/* Statement, measure and passage are plain text: nothing in them is ever made a link. */}
+        <p className="m-0 text-sm break-words text-foreground">{proposal.statement}</p>
         {proposal.measure && (
-          <ItemDescription>
+          <ItemDescription className="break-words">
             {t.measure}: {proposal.measure}
           </ItemDescription>
+        )}
+        {risks.length > 0 && (
+          // A note, not an alert: proposals arrive in batches, each would interrupt the reader.
+          // The Accept button names it in its description.
+          <Alert variant="warning" role="note" id={riskId}>
+            <TriangleAlertIcon aria-hidden />
+            <AlertTitle className="flex flex-col gap-0.5">
+              {risks.map((risk) => (
+                <span key={risk}>{t.proposalRisks[risk]}</span>
+              ))}
+            </AlertTitle>
+            <AlertDescription>{t.proposalRiskNote}</AlertDescription>
+          </Alert>
         )}
         {/* The document's own words: a stranger's text, shown as plain text only. */}
         <figure className="m-0 flex flex-col gap-0.5">
@@ -610,7 +630,7 @@ function ProposalItem({
           variant="outline"
           size="sm"
           aria-label={t.acceptItem(proposal.statement)}
-          aria-describedby={full ? roomId : undefined}
+          aria-describedby={describedBy === '' ? undefined : describedBy}
           disabled={full || accepting}
           onClick={() => {
             void onAccept()

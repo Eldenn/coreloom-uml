@@ -334,6 +334,14 @@ export const en = {
     extractProposals: 'Proposals',
     extractNoProposal: 'No proposal in what was read.',
     extractPassage: 'From the document',
+    proposalRisks: {
+      link: 'Contains a link: check it before accepting.',
+      email: 'Contains an email address: check it before accepting.',
+      command: 'Contains a shell command: check it before accepting.',
+      path: 'Contains a file path: check it before accepting.',
+    },
+    proposalRiskNote:
+      'Coding agents read your requirements: accept only what you would ask of them yourself.',
     accept: 'Accept',
     acceptItem: (name: string) => `Accept “${name}”`,
     dismissAll: 'Dismiss all',
@@ -3004,6 +3012,14 @@ export const fr: Messages = {
     extractProposals: 'Propositions',
     extractNoProposal: 'Aucune proposition dans ce qui a été lu.',
     extractPassage: 'Extrait du document',
+    proposalRisks: {
+      link: 'Contient un lien : vérifiez-le avant d’accepter.',
+      email: 'Contient une adresse e-mail : vérifiez-la avant d’accepter.',
+      command: 'Contient une commande shell : vérifiez-la avant d’accepter.',
+      path: 'Contient un chemin de fichier : vérifiez-le avant d’accepter.',
+    },
+    proposalRiskNote:
+      'Les agents de code lisent vos exigences : n’acceptez que ce que vous leur demanderiez vous-même.',
     accept: 'Accepter',
     acceptItem: (name: string) => `Accepter « ${name} »`,
     dismissAll: 'Tout écarter',

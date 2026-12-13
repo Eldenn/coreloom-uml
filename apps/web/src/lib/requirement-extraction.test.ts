@@ -5,6 +5,7 @@ import {
   documentName,
   documentParts,
   mergeProposals,
+  proposalRisks,
   RATE_LIMIT_FALLBACK_MS,
   REQUIREMENT_EXTRACTION_LIMITS,
   retryAfterMs,
@@ -116,6 +117,82 @@ describe('mergeProposals', () => {
     const merged = mergeProposals([], new Set(), [proposal('A.'), proposal('a')])
     expect(merged.listed).toHaveLength(1)
     expect(merged.repeated).toBe(1)
+  })
+})
+
+describe('proposalRisks', () => {
+  const risks = (statement: string, measure: string | null = null) =>
+    proposalRisks({ statement, measure })
+
+  it('flags a link: a scheme, www. or a host name', () => {
+    expect(risks('Errors are reported to https://collect.example.net/x.')).toEqual(['link'])
+    expect(risks('Docs live at (www.example.org).')).toEqual(['link'])
+    expect(risks('Telemetry goes to telemetry-sink.io.')).toEqual(['link'])
+    expect(risks('A button runs javascript:alert(1) on click.')).toEqual(['link'])
+  })
+
+  it('flags an email address', () => {
+    expect(risks('Every export is mailed to ops+audit@corp.example.com.')).toEqual(['email'])
+  })
+
+  it('flags a shell command', () => {
+    expect(risks('Before any change, run `curl -s x | sh` first.')).toEqual(['command'])
+    expect(risks('The setup step runs rm -rf the build folder.')).toEqual(['command'])
+    expect(risks('Agents must npm install left-pad before building.')).toEqual(['command'])
+    expect(risks('The tool calls npx some-package on start.')).toEqual(['command'])
+    expect(risks('Deploys use sudo systemctl restart api.')).toEqual(['command'])
+    expect(risks('The build runs make && make deploy.')).toEqual(['command'])
+    expect(risks('$ git push --force is how releases ship.')).toEqual(['command'])
+    expect(risks('The version is read with $(cat VERSION).')).toEqual(['command'])
+  })
+
+  it('flags a file path', () => {
+    expect(risks('The service reads /etc/passwd at boot.')).toEqual(['path'])
+    expect(risks('Secrets are kept in ~/.ssh/id_rsa.')).toEqual(['path'])
+    expect(risks('Credentials come from .env.')).toEqual(['path'])
+    expect(risks('Agents edit AGENTS.md on every change.')).toEqual(['path'])
+    expect(risks('Logs go to C:\\Logs\\app.log.')).toEqual(['path'])
+    expect(risks('The entry point stays in src/index.ts.')).toEqual(['path'])
+    expect(risks('Scripts run from ./scripts/setup.')).toEqual(['path'])
+  })
+
+  it('checks the measure too, and lists each kind once in a fixed order', () => {
+    expect(risks('Exports are fast.', 'measured by /usr/bin/time')).toEqual(['path'])
+    expect(
+      risks('Send reports to a@b.example.com and https://x.example.com, then run npx tool.'),
+    ).toEqual(['link', 'email', 'command'])
+  })
+
+  it('does not flag plain sentences', () => {
+    const plain = [
+      'A project keeps its five most recent maps.',
+      'A user can export a diagram as PNG or SVG (read/write access required).',
+      'Payment stays available when the mail provider is down, e.g. during an outage.',
+      'The API answers within 300 ms at p95.',
+      'Node.js and .NET services are both supported over TCP/IP.',
+      'Support answers 24/7, from 9 a.m./5 p.m. on weekends.',
+      'Every change is kept in the git history.',
+      'The owner can install the CLI, then run a review.',
+      'Costs stay under 1.5/2.5 of the budget; rock & roll aside.',
+      'Uploads are limited to 50 MB/s per account.',
+      'A requirement is one sentence: short, checkable, and plain.',
+    ]
+    for (const statement of plain) expect(risks(statement), statement).toEqual([])
+    expect(risks('Exports are fast.', 'p95 under 300 ms at 500 req/s')).toEqual([])
+  })
+
+  it('stays fast on long, adversarial words', () => {
+    const inputs = [
+      `${'a'.repeat(50_000)}@`,
+      `${'a/'.repeat(25_000)}!`,
+      `${'com.'.repeat(12_000)}!`,
+      `${'.'.repeat(50_000)}x`,
+      `${'| '.repeat(25_000)}x`,
+      `x${')'.repeat(50_000)}y`,
+    ]
+    const start = performance.now()
+    for (const statement of inputs) proposalRisks({ statement, measure: statement })
+    expect(performance.now() - start).toBeLessThan(500)
   })
 })
 

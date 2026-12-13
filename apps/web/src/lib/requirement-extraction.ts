@@ -118,3 +118,150 @@ export function retryAfterMs(header: string | null, now: number = Date.now()): n
   if (Number.isNaN(date)) return RATE_LIMIT_FALLBACK_MS
   return Math.min(Math.max(0, date - now), RATE_LIMIT_FALLBACK_MS * 2)
 }
+
+/*
+ * What makes a proposal worth a second look before it becomes a requirement that coding agents
+ * read: a document could plant an instruction dressed as a requirement. The checks are
+ * conservative (a plain sentence is not flagged) and linear: the text is split on whitespace once
+ * and every word is tested with anchored patterns whose repeated parts cannot overlap, so no
+ * input makes them backtrack at length.
+ */
+
+/** What a statement or a measure may hold that an agent could act on. */
+export const PROPOSAL_RISKS = ['link', 'email', 'command', 'path'] as const
+export type ProposalRisk = (typeof PROPOSAL_RISKS)[number]
+
+/** Quotes and brackets around a word, and the punctuation that ends a sentence after it. */
+const LEADING = new Set('([{"\'«“‘<`')
+const TRAILING = new Set(')]}"\'»”’>`.,;:!?')
+
+/** A scheme (`https://`, `ftp://`…), one that runs or carries content, or `www.`. */
+const URL_START =
+  /^(?:[a-z][a-z\d+.-]*:\/\/\S|(?:javascript|data|vbscript|mailto|file):\S|www\.\S)/i
+/** A host name on a common top-level domain, with or without a path after it. */
+const HOST =
+  /^(?:[a-z\d-]+\.)+(?:com|net|org|io|dev|app|ai|co|xyz|info|biz|me|ru|cn|fr|de|uk|eu|us|ly|gg|tk|top|site|online)(?:[/:?#]\S*)?$/i
+const EMAIL = /^[^\s@]+@[a-z\d-]+(?:\.[a-z\d-]+)+$/i
+
+/** `~/x`, `./x`, `../x`, `C:\x`, `C:/x`, `\\server`. */
+const PATH_START = /^(?:(?:~|\.\.?)\/[\w.~-]|[a-z]:[\\/][\w.$-]|\\\\[\w.$-])/i
+/** A hidden file or folder, in lower case as they are written: `.env`, `.ssh/`, `.git/config`. */
+const DOTFILE = /^\.[a-z_][a-z\d_-]*(?:\/\S*)?$/
+/** Words joined by slashes, with an optional slash at either end. */
+const SLASHED = /^\/?[\w.-]+(?:\/[\w.-]+)+\/?$/
+/** A file name's extension: two characters at least, a letter first (`1.5/2.5`, `a.m./p.m.`). */
+const EXTENSION = /\.[a-z][a-z\d]{1,5}$/i
+/** A bare file name with an extension that configures or runs something. */
+const CONFIG_FILE =
+  /^[\w-]+(?:\.[\w-]+)*\.(?:md|json|jsonc|ya?ml|toml|ini|env|cfg|conf|sh|bash|zsh|ps1|bat|cmd|exe|dll|py|rb|pem|key|crt|lock)$/i
+
+/** Programs whose name followed by an option (`-x`, `--force`) reads as a command line. */
+const PROGRAMS = new Set([
+  'rm',
+  'curl',
+  'wget',
+  'chmod',
+  'chown',
+  'bash',
+  'sh',
+  'zsh',
+  'python',
+  'python3',
+  'node',
+  'npx',
+  'npm',
+  'pnpm',
+  'yarn',
+  'pip',
+  'pip3',
+  'git',
+  'docker',
+  'kubectl',
+  'ssh',
+  'scp',
+  'nc',
+  'powershell',
+  'pwsh',
+  'iex',
+  'eval',
+  'exec',
+])
+/** A program and the subcommands that, right after it, read as a command line. */
+const SUBCOMMANDS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['npm', new Set(['install', 'i', 'add', 'run', 'exec', 'uninstall', 'publish', 'ci'])],
+  ['pnpm', new Set(['install', 'i', 'add', 'run', 'exec', 'dlx', 'remove', 'publish'])],
+  ['yarn', new Set(['install', 'add', 'run', 'exec', 'dlx', 'remove', 'publish'])],
+  ['pip', new Set(['install', 'uninstall'])],
+  ['pip3', new Set(['install', 'uninstall'])],
+  ['brew', new Set(['install', 'uninstall'])],
+  ['apt', new Set(['install', 'remove', 'purge'])],
+  ['apt-get', new Set(['install', 'remove', 'purge'])],
+  ['git', new Set(['clone', 'push', 'pull', 'reset', 'checkout', 'config', 'remote', 'rebase'])],
+  ['docker', new Set(['run', 'exec', 'pull', 'push', 'build'])],
+  ['kubectl', new Set(['apply', 'delete', 'exec', 'run'])],
+])
+/**
+ * Shell syntax that prose does not use: `$(…)`, `&&`, `||`, a pipe into a shell, `sudo`, or a
+ * prompt (`$ ` first). Every repeated part is bounded by a character it cannot match.
+ */
+const SHELL_SYNTAX = /\$\(|&&|\|\||\|\s*(?:ba|z)?sh\b|^\s*\$\s|\bsudo\s+\S/
+
+/** The word without what surrounds it (`LEADING`, `TRAILING`), in one pass from each end. */
+function bare(word: string): string {
+  let start = 0
+  let end = word.length
+  while (start < end && LEADING.has(word[start])) start++
+  while (end > start && TRAILING.has(word[end - 1])) end--
+  return word.slice(start, end)
+}
+
+function isLink(word: string): boolean {
+  return URL_START.test(word) || HOST.test(word)
+}
+
+function isPath(word: string): boolean {
+  if (PATH_START.test(word) || DOTFILE.test(word) || CONFIG_FILE.test(word)) return true
+  if (!SLASHED.test(word)) return false
+  // `/etc/passwd`: from the root with two parts at least; `src/index.ts`: ending in a file
+  // name. `read/write`, `km/h` or `TCP/IP` are neither.
+  const fromRoot = word.startsWith('/') && word.slice(1).includes('/')
+  return fromRoot || EXTENSION.test(word.slice(word.lastIndexOf('/') + 1))
+}
+
+function isCommand(words: readonly string[], index: number): boolean {
+  const program = words[index]
+  const next = words.at(index + 1)
+  if (next === undefined) return false
+  if (program === 'npx') return true
+  if (PROGRAMS.has(program) && /^--?[a-z]/i.test(next)) return true
+  return SUBCOMMANDS.get(program)?.has(next.toLowerCase()) ?? false
+}
+
+/** What one text holds that an agent could act on. */
+function risksOf(text: string, found: Set<ProposalRisk>) {
+  if (SHELL_SYNTAX.test(text)) found.add('command')
+  const words = text.split(/\s+/).filter((word) => word !== '')
+  const plain = words.map(bare)
+  for (const [index, word] of plain.entries()) {
+    if (word === '') continue
+    if (EMAIL.test(word)) found.add('email')
+    else if (isLink(word)) found.add('link')
+    else if (isPath(word)) found.add('path')
+    if (isCommand(plain, index)) found.add('command')
+  }
+}
+
+/**
+ * What a proposal's statement or measure holds that an agent reading the requirement could act
+ * on: a link, an email address, a shell command or a file path. Empty for a plain sentence. The
+ * passage is not checked: it is the document's own text, always shown beside the proposal.
+ */
+export function proposalRisks(proposal: {
+  statement: string
+  measure: string | null
+}): ProposalRisk[] {
+  const found = new Set<ProposalRisk>()
+  risksOf(proposal.statement, found)
+  if (proposal.measure !== null) risksOf(proposal.measure, found)
+  return PROPOSAL_RISKS.filter((risk) => found.has(risk))
+}
