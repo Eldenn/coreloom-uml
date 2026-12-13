@@ -423,6 +423,27 @@ describe('defaultGraphifyIgnore', () => {
     expect(lines).not.toContain('build/')
     expect(defaultGraphifyIgnore().split('\n')).not.toContain('/apps/api/dist/')
   })
+
+  it('writes no package folder that gitignore would read as a rule, a pattern or an escape', () => {
+    const hostile = [
+      'a\n!secret',
+      'b c',
+      'x*',
+      'y?',
+      '[z]',
+      '!neg',
+      '#c',
+      'back\\slash',
+      'u\u202ev',
+    ]
+    const lines = defaultGraphifyIgnore(['', 'apps/ok', ...hostile]).split('\n')
+    expect(lines).toContain('/apps/ok/dist/')
+    expect(lines.filter((line) => line.startsWith('/') && line.endsWith('/dist/'))).toEqual([
+      '/dist/',
+      '/apps/ok/dist/',
+    ])
+    expect(lines).not.toContain('!secret/dist/')
+  })
 })
 
 describe('cleanName', () => {

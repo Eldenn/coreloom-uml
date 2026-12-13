@@ -34,6 +34,14 @@ export const GRAPHIFY_SCHEMA_VERSION = 1
 export const GRAPHIFY_TESTED_VERSION = '0.9.108'
 
 /**
+ * Characters a package folder written into `.graphifyignore` may not hold: whitespace (a line
+ * break would add a rule of its own) and what gitignore reads as a pattern or an escape
+ * (`* ? [ ] ! # \`). A folder holding one is not written: graphify reads it, `importGraphify`
+ * still drops what it should not keep.
+ */
+const IGNORE_SPECIAL = /[\s*?[\]!#\\]/
+
+/**
  * The `.graphifyignore` the CLI and the GitHub import write, so that graphify does not read the
  * folders of `DEFAULT_EXCLUDED_PATHS` that nobody wrote (generated, vendored, tooling; tests are
  * read, since `include` may keep them). graphify reads it with gitignore's rules: `name/` is a
@@ -46,6 +54,9 @@ export const GRAPHIFY_TESTED_VERSION = '0.9.108'
  */
 export function defaultGraphifyIgnore(packageFolders: readonly string[] = ['']): string {
   const { generated, vendored, tooling } = DEFAULT_EXCLUDED_PATHS
+  const folders = [...packageFolders]
+    .filter((folder) => !IGNORE_SPECIAL.test(folder) && ![...folder].some(isControlCharacter))
+    .sort(compare)
   const lines = new Set<string>()
   for (const pattern of [...generated, ...vendored, ...tooling]) {
     if (!pattern.endsWith('/')) continue
@@ -54,7 +65,7 @@ export function defaultGraphifyIgnore(packageFolders: readonly string[] = ['']):
       continue
     }
     if (pattern.slice(0, -1).includes('/')) continue
-    for (const folder of [...packageFolders].sort(compare)) {
+    for (const folder of folders) {
       lines.add(`/${folder === '' ? '' : `${folder}/`}${pattern}`)
     }
   }
