@@ -1,6 +1,7 @@
 import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
 import {
+  EXTRACT_LIMITS,
   extractFromRepository,
   type ProjectLayout,
   type Repository,
@@ -41,26 +42,29 @@ type ReadMap =
   | { ok: true; map: CodeMap; excluded: number; skipped: { nodes: number; edges: number } }
   | { ok: false; problems: string[] }
 
+type ReadMapInput = {
+  graph: unknown
+  repository: Repository
+  layout: ProjectLayout
+  cwd: string
+  labels: { repository?: string; branch?: string; commit?: string; generatedAt: string }
+  /** Epoch milliseconds past which the extractor stops (and counts what it left). */
+  deadline: number
+}
+
 /**
  * graphify's graph and what the extractors read in the working directory (routes, tables,
  * validators... `@coreloom-uml/code-extract`, which parses the files and never runs them), as
  * one map. When the extractors cannot build it, graphify's map alone (with the repository's
  * import aliases), and a warning saying why.
  */
-function readCodeMap(
-  graph: unknown,
-  repository: Repository,
-  layout: ProjectLayout,
-  cwd: string,
-  labels: { repository?: string; branch?: string; commit?: string; generatedAt: string },
-  io: Io,
-): ReadMap {
-  const extracted = extractFromRepository(repository, {
-    graph,
-    graphRoot: cwd,
-    layout,
-    ...labels,
-  })
+function readCodeMap(input: ReadMapInput, io: Io): ReadMap {
+  const { graph, repository, layout, cwd, labels, deadline } = input
+  const extracted = extractFromRepository(
+    repository,
+    { graph, graphRoot: cwd, layout, ...labels },
+    deadline,
+  )
   if (extracted.ok) {
     const { found, parsed, unparsed, skipped } = extracted.stats
     const left =
@@ -194,7 +198,11 @@ export async function pushCodeMap(options: MapPushOptions): Promise<StoredCodeMa
     )
   }
 
-  const repository = await readRepository(cwd)
+  // One `totalMs` budget for the extractor's two steps (reading, then extracting), graphify's
+  // own run left out of it: what reading spent is taken from what extracting gets.
+  const readStarted = Date.now()
+  const repository = await readRepository(cwd, { deadline: readStarted + EXTRACT_LIMITS.totalMs })
+  const readMs = Date.now() - readStarted
   const layout = readLayout(repository.files)
   const source = await obtainGraph({
     cwd,
@@ -211,7 +219,8 @@ export async function pushCodeMap(options: MapPushOptions): Promise<StoredCodeMa
     ...(label.commit ? { commit: label.commit } : {}),
     generatedAt: (options.now?.() ?? new Date()).toISOString(),
   }
-  const read = readCodeMap(graph, repository, layout, cwd, labels, io)
+  const deadline = Date.now() + Math.max(0, EXTRACT_LIMITS.totalMs - readMs)
+  const read = readCodeMap({ graph, repository, layout, cwd, labels, deadline }, io)
   if (!read.ok) {
     throw new CliError(
       [`${source.path} could not be read as a code map:`, ...read.problems].join('\n  - '),

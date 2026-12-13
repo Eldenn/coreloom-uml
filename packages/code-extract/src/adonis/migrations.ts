@@ -10,6 +10,7 @@ import {
   type SyntaxNode,
   stringValue,
   unwrap,
+  type WalkBounds,
   walk,
 } from '../syntax.ts'
 
@@ -131,14 +132,14 @@ type TableChanges = {
 }
 
 /** What a `createTable` or `alterTable` callback does to its table. */
-function readTableCallback(callback: SyntaxNode | undefined, maxDepth: number): TableChanges {
+function readTableCallback(callback: SyntaxNode | undefined, bounds: WalkBounds): TableChanges {
   const changes: TableChanges = { columns: [], dropped: [], renamed: [], nullable: [] }
   const fn = unwrap(callback)
   if (!is(fn, 'ArrowFunctionExpression', 'FunctionExpression')) return changes
   const table = identifierName(children(fn, 'params')[0])
   const body = child(fn, 'body')
   if (table === undefined || body === undefined) return changes
-  walk(body, maxDepth, (node) => {
+  walk(body, bounds, (node) => {
     if (!is(node, 'ExpressionStatement')) return undefined
     const steps = builderSteps(child(node, 'expression'), table)
     const [base] = steps ?? []
@@ -219,12 +220,15 @@ const CREATE = new Set(['createTable', 'createTableIfNotExists'])
 const ALTER = new Set(['alterTable', 'table'])
 const DROP = new Set(['dropTable', 'dropTableIfExists'])
 
-export function readMigration(program: SyntaxNode, maxDepth: number): TableOperation[] | undefined {
+export function readMigration(
+  program: SyntaxNode,
+  bounds: WalkBounds,
+): TableOperation[] | undefined {
   const found = migrationClass(program)
   if (!found?.up) return found ? [] : undefined
   const { properties, up } = found
   const operations: TableOperation[] = []
-  walk(up, maxDepth, (node) => {
+  walk(up, bounds, (node) => {
     if (!is(node, 'CallExpression')) return undefined
     const callee = unwrap(child(node, 'callee'))
     if (!is(callee, 'MemberExpression')) return undefined
@@ -248,12 +252,12 @@ export function readMigration(program: SyntaxNode, maxDepth: number): TableOpera
         kind: 'create',
         table,
         ...span,
-        columns: readTableCallback(args[1], maxDepth).columns,
+        columns: readTableCallback(args[1], bounds).columns,
       })
       return false
     }
     if (ALTER.has(method)) {
-      operations.push({ kind: 'alter', table, ...span, ...readTableCallback(args[1], maxDepth) })
+      operations.push({ kind: 'alter', table, ...span, ...readTableCallback(args[1], bounds) })
       return false
     }
     if (DROP.has(method)) {

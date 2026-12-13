@@ -227,8 +227,12 @@ function resourceRoutes(
 ): Pending[] | undefined {
   const name = stringValue(args[0])?.replace(/^\//, '').replace(/\/$/, '')
   if (!name) return undefined
-  const controller = controllerRef(args[1], context.symbols)
   const resources = name.split('.')
+  // Names past `identifierLength` are left out before `resourceId` runs its patterns on them.
+  if (resources.some((resource) => resource.length > context.limits.identifierLength)) {
+    return undefined
+  }
+  const controller = controllerRef(args[1], context.symbols)
   const main = resources.pop() as string
   const parents = resources.map((resource) => `${resource}/:${resourceId(resource)}`)
   const base = `${parents.join('/')}/${main}`

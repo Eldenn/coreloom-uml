@@ -133,20 +133,34 @@ export function memberPath(node: SyntaxNode | undefined): string[] | undefined {
   return undefined
 }
 
+/** Nodes `walk` visits between two looks at the clock. */
+const NODES_PER_CLOCK_CHECK = 1024
+
+/** How far a walk goes: a depth, and the epoch milliseconds past which it stops. */
+export type WalkBounds = { readonly depth: number; readonly deadline: number }
+
 /**
  * Every node under `root` (itself included), depth first and in source order, each with its
- * ancestors, without recursion: a hostile file nests as deep as it likes. Nodes deeper than
- * `maxDepth` are not visited, and `visit` answering `false` skips a node's children.
+ * ancestors, without recursion: a hostile file nests as deep as it likes. Nodes deeper than the
+ * bounds' depth are not visited, `visit` answering `false` skips a node's children, and the walk
+ * stops once past the bounds' deadline (`expired`, checked every `NODES_PER_CLOCK_CHECK` nodes).
  */
 export function walk(
   root: SyntaxNode,
-  maxDepth: number,
+  bounds: number | WalkBounds,
   visit: (node: SyntaxNode, ancestors: readonly SyntaxNode[]) => boolean | undefined,
-): { truncated: boolean } {
+): { truncated: boolean; expired: boolean } {
+  const maxDepth = typeof bounds === 'number' ? bounds : bounds.depth
+  const deadline = typeof bounds === 'number' ? Number.POSITIVE_INFINITY : bounds.deadline
   const ancestors: SyntaxNode[] = []
   const stack: { node: SyntaxNode; depth: number }[] = [{ node: root, depth: 0 }]
   let truncated = false
+  let visited = 0
   while (stack.length > 0) {
+    visited += 1
+    if (visited % NODES_PER_CLOCK_CHECK === 0 && Date.now() > deadline) {
+      return { truncated, expired: true }
+    }
     const { node, depth } = stack.pop() as { node: SyntaxNode; depth: number }
     ancestors.length = depth
     if (visit(node, ancestors) === false) continue
@@ -167,7 +181,7 @@ export function walk(
       stack.push({ node: kids[index] as SyntaxNode, depth: depth + 1 })
     }
   }
-  return { truncated }
+  return { truncated, expired: false }
 }
 
 /** The 1-based line a node starts on. */

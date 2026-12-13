@@ -1,4 +1,5 @@
 import type { ModelFact, RelationKind } from '../facts.ts'
+import { EXTRACT_LIMITS, type ExtractLimits } from '../limits.ts'
 import type { FileSymbols } from '../symbols.ts'
 import {
   child,
@@ -58,10 +59,15 @@ function decoratorCall(decorator: SyntaxNode): { name: string; args: SyntaxNode[
   return { name: path.join('.'), args: children(expression, 'arguments') }
 }
 
-export function readModels(symbols: FileSymbols): ModelFact[] {
+/** The models of a file; a class whose name is longer than `identifierLength` is left out. */
+export function readModels(
+  symbols: FileSymbols,
+  limits: ExtractLimits = EXTRACT_LIMITS,
+): ModelFact[] {
   const models: ModelFact[] = []
   for (const declaration of symbols.declarations) {
     if (declaration.kind !== 'class') continue
+    if (declaration.name.length > limits.identifierLength) continue
     const node = declaration.node
     if (!is(node, 'ClassDeclaration', 'ClassExpression')) continue
     let table: string | undefined
@@ -100,8 +106,14 @@ export function isGeneratedSchema(path: string): boolean {
 /**
  * Lucid's default table name for a model class (`SnakeCaseNamingStrategy`): the class name in
  * snake case, its last word in the plural (`CodeMap` → `code_maps`, `Category` → `categories`).
+ * Undefined for a name longer than `identifierLength`, before any pattern runs on it (the second
+ * one is quadratic on a long run of capitals).
  */
-export function lucidTableName(className: string): string {
+export function lucidTableName(
+  className: string,
+  limits: ExtractLimits = EXTRACT_LIMITS,
+): string | undefined {
+  if (className.length > limits.identifierLength) return undefined
   const snake = className
     .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
     .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')

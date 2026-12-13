@@ -79,28 +79,37 @@ export type ExtractResult =
     }
   | { ok: false; problems: string[] }
 
-/** What the readers find in one file; null when it is not code they parse, or does not parse. */
+/**
+ * What the readers find in one file. `failure` says why a source file holds no facts: it is not
+ * valid code (`syntax`), nests past the parser's stack (`depth`), or the readers were still on it
+ * at `deadline` (`time`: its facts are dropped, the file counted as over the limit).
+ */
 export function readFileFacts(
   path: string,
   text: string,
   limits: ExtractLimits = EXTRACT_LIMITS,
-): { file: ReadFile; failure?: 'syntax' | 'depth'; truncated: boolean } {
+  deadline: number = Number.POSITIVE_INFINITY,
+): { file: ReadFile; failure?: 'syntax' | 'depth' | 'time'; truncated: boolean } {
   if (sourceLanguage(path) === null) return { file: { path, text }, truncated: false }
   const parsed = parseSource(path, text)
   if (!parsed.ok) return { file: { path, text }, failure: parsed.reason, truncated: false }
   const { program } = parsed
+  const bounds = { depth: limits.syntaxDepth, deadline }
   // One walk to learn whether the tree goes deeper than the readers look.
-  const { truncated } = walk(program, limits.syntaxDepth, () => undefined)
+  const { truncated, expired } = walk(program, bounds, () => undefined)
+  if (expired) return { file: { path, text }, failure: 'time', truncated }
   const symbols = readSymbols(program)
   const facts: FileFacts = emptyFacts()
   const routes = readRoutes(program, symbols, limits)
   facts.routes = routes.routes
   facts.droppedRoutes = routes.dropped
   facts.namedMiddleware = readNamedMiddleware(program, symbols)
-  if (isMigrationPath(path)) facts.migration = readMigration(program, limits.syntaxDepth)
-  if (!isGeneratedSchema(path)) facts.models = readModels(symbols)
+  if (isMigrationPath(path)) facts.migration = readMigration(program, bounds)
+  if (!isGeneratedSchema(path)) facts.models = readModels(symbols, limits)
   facts.validators = readValidators(symbols)
-  facts.usages = readUsages(program, symbols, limits.syntaxDepth)
+  facts.usages = readUsages(program, symbols, bounds)
+  // A walk stopped at the deadline read part of the file: none of it is kept.
+  if (Date.now() > deadline) return { file: { path, text }, failure: 'time', truncated }
   return { file: { path, text, symbols, facts }, truncated }
 }
 
@@ -154,16 +163,19 @@ export function extractFromRepository(
       files.push({ path, text })
       continue
     }
-    const read = readFileFacts(path, text, limits)
+    const read = readFileFacts(path, text, limits, deadline)
     files.push(read.file)
-    if (read.failure) unparsed[read.failure] += 1
+    if (read.failure === 'time') skipped.overLimit += 1
+    else if (read.failure) unparsed[read.failure] += 1
     else if (read.file.symbols) parsed += 1
     if (read.truncated) truncated += 1
     droppedRoutes += read.file.facts?.droppedRoutes ?? 0
   }
 
   const builder = new MapBuilder(base)
-  const found = linkFacts(builder, layout, files, limits.hashMinBytes)
+  const linked = linkFacts(builder, layout, files, { hashMinBytes: limits.hashMinBytes, deadline })
+  const found = linked.counts
+  skipped.overLimit += linked.unlinked
   const built = builder.build({ extractor: base.header.extractor, ...pick(base.header, options) })
   const { dropped } = built
   // Signed by both only when the readers added something: graphify's map alone stays its own.

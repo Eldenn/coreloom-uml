@@ -53,6 +53,16 @@ type Context = {
   files: ReadonlyMap<string, ReadFile>
   hashMinBytes: number
   counts: LinkCounts
+  /** Epoch milliseconds past which the loops stop (`linkFacts`). */
+  deadline: number
+}
+
+/** Loop steps between two looks at the clock in the containers and hashes. */
+const STEPS_PER_CLOCK_CHECK = 1024
+
+/** Whether `step` is one to look at the clock on, and the deadline is past. */
+function late(context: Context, step: number): boolean {
+  return step % STEPS_PER_CLOCK_CHECK === 0 && Date.now() > context.deadline
 }
 
 /** The file and class a reference names, resolved from the file it is written in. */
@@ -259,7 +269,7 @@ function linkModels(context: Context, file: ReadFile) {
     if (!modelKey) continue
     context.counts.models += 1
     const table = model.table ?? lucidTableName(model.className)
-    if (isSqlName(table)) {
+    if (table !== undefined && isSqlName(table)) {
       const key = tableKey(table, scope)
       if (!context.builder.get(key)) context.builder.add({ key, name: table, kind: 'table' })
       context.builder.edge(modelKey, key, 'references', 'extracted')
@@ -334,7 +344,10 @@ function linkContainers(context: Context) {
   const files = [...builder.allNodes()].filter(
     (node) => node.kind === 'file' && node.path !== undefined,
   )
+  let step = 0
   for (const file of files) {
+    step += 1
+    if (late(context, step)) return
     const path = file.path as string
     const app = layout.appOf(path)
     if (app === undefined) continue
@@ -358,7 +371,10 @@ function linkContainers(context: Context) {
 
 /** Files get the hash of their text; declarations the readers parsed, of their span. */
 function hashCode(context: Context) {
+  let step = 0
   for (const node of context.builder.allNodes()) {
+    step += 1
+    if (late(context, step)) return
     if (node.contentHash !== undefined || node.path === undefined) continue
     const file = context.files.get(node.path)
     if (!file) continue
@@ -398,18 +414,24 @@ export function emptyLinkCounts(): LinkCounts {
   }
 }
 
+/**
+ * Links every file's facts into the map, in path order, until `deadline`: the files left past it
+ * are not linked (`unlinked`), and nodes not hashed by then carry no hash (unknown to a reader).
+ */
 export function linkFacts(
   builder: MapBuilder,
   layout: ProjectLayout,
   files: readonly ReadFile[],
-  hashMinBytes: number,
-): LinkCounts {
+  options: { hashMinBytes: number; deadline?: number },
+): { counts: LinkCounts; unlinked: number } {
+  const deadline = options.deadline ?? Number.POSITIVE_INFINITY
   const context: Context = {
     builder,
     layout,
     files: new Map(files.map((file) => [file.path, file])),
-    hashMinBytes,
+    hashMinBytes: options.hashMinBytes,
     counts: emptyLinkCounts(),
+    deadline,
   }
   // Each application's named middleware (its `start/kernel.ts`), by name.
   const middleware = new Map<string, Map<string, SymbolRef & { from: string }>>()
@@ -423,12 +445,17 @@ export function linkFacts(
   }
   const sorted = [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
   linkTables(context, sorted)
+  let unlinked = 0
   for (const file of sorted) {
+    if (Date.now() > deadline) {
+      if (file.facts) unlinked += 1
+      continue
+    }
     linkRoutes(context, file, middleware)
     linkModels(context, file)
     linkCode(context, file)
   }
   linkContainers(context)
   hashCode(context)
-  return context.counts
+  return { counts: context.counts, unlinked }
 }

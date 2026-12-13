@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { readFileFacts } from './extract.ts'
+import { lucidTableName } from './adonis/models.ts'
+import { extractFromRepository, readFileFacts } from './extract.ts'
 import { EXTRACT_LIMITS } from './limits.ts'
+import { linkFacts } from './link.ts'
+import { MapBuilder } from './merge.ts'
 import { readLayout } from './project.ts'
+import { emptySkipCounts } from './repository.ts'
 
 /**
  * Small files written to make one step of the extractor blow up in time or memory (the probes of
@@ -79,6 +83,66 @@ describe('tsconfig extends (I1)', () => {
     ]
     const layout = readLayout(hops, { ...EXTRACT_LIMITS, extendsHops: 1 })
     expect(layout.aliases.map((alias) => alias.pattern)).toEqual(['#a/*'])
+  })
+})
+
+describe('time budget (I3)', () => {
+  it('skips a class name of 900 000 capitals before any pattern runs on it', () => {
+    const name = 'A'.repeat(900_000)
+    const text = `import { BaseModel } from '@adonisjs/lucid/orm'\nexport default class ${name} extends BaseModel {}\n`
+    const result = bounded(
+      () =>
+        extractFromRepository({
+          files: [
+            { path: 'package.json', text: '{"name":"app"}' },
+            { path: 'app/models/x.ts', text },
+          ],
+          skipped: emptySkipCounts(),
+          bytes: text.length,
+        }),
+      { ms: 3000, mb: 300 },
+    )
+    expect(result.ok && result.stats.found.models).toBe(0)
+    expect(bounded(() => lucidTableName(name), { ms: 50, mb: 10 })).toBeUndefined()
+    expect(lucidTableName('CodeMap')).toBe('code_maps')
+  })
+
+  it('stops reading a file when the deadline passes during its walk, and keeps none of it', () => {
+    // About 300 000 nodes: far more than one clock check apart.
+    const lines = Array.from({ length: 40_000 }, (_, i) => `export const v${i} = [1, 2, 3]`)
+    const text = `import router from '@adonisjs/core/services/router'\nrouter.get('/a', () => 'x')\n${lines.join('\n')}\n`
+    const read = bounded(() => readFileFacts('start/routes.ts', text, EXTRACT_LIMITS, Date.now()), {
+      ms: 3000,
+      mb: 400,
+    })
+    expect(read.failure).toBe('time')
+    expect(read.file.facts).toBeUndefined()
+  })
+
+  it('links no file once the deadline passed, and counts the files it left', () => {
+    const text = `import router from '@adonisjs/core/services/router'\nrouter.get('/a', () => 'x')\n`
+    const read = readFileFacts('start/routes.ts', text)
+    const builder = new MapBuilder({
+      header: { version: 2, extractor: { name: 'x', version: '1' }, nodeCount: 0, edgeCount: 0 },
+      nodes: [],
+      edges: [],
+    })
+    const linked = linkFacts(builder, readLayout([]), [read.file], {
+      hashMinBytes: EXTRACT_LIMITS.hashMinBytes,
+      deadline: 0,
+    })
+    expect(linked.unlinked).toBe(1)
+    expect(linked.counts.routes).toBe(0)
+  })
+
+  it('counts a file the extraction had no time left for as over the limit', () => {
+    const files = [
+      { path: 'package.json', text: '{"name":"app"}' },
+      { path: 'start/routes.ts', text: `${ROUTER}router.get('/a', () => 'x')\n` },
+    ]
+    const late = extractFromRepository({ files, skipped: emptySkipCounts(), bytes: 0 }, {}, 0)
+    expect(late.ok && late.stats.skipped.overLimit).toBe(1)
+    expect(late.ok && late.map.nodes.filter((node) => node.kind === 'route')).toEqual([])
   })
 })
 

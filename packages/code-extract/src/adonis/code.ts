@@ -10,6 +10,7 @@ import {
   type SyntaxNode,
   staticPrefix,
   unwrap,
+  type WalkBounds,
   walk,
 } from '../syntax.ts'
 import { controllerRef } from './routes.ts'
@@ -56,7 +57,7 @@ function calleeRoot(node: SyntaxNode | undefined): string | undefined {
 export function readUsages(
   program: SyntaxNode,
   symbols: FileSymbols,
-  maxDepth: number,
+  bounds: WalkBounds,
 ): UsageFact[] {
   const usages: UsageFact[] = []
   const seen = new Set<string>()
@@ -72,7 +73,7 @@ export function readUsages(
     const service = serviceOf(binding.specifier)
     if (service !== undefined) services.set(local, service)
   }
-  walk(program, maxDepth, (node) => {
+  walk(program, bounds, (node) => {
     if (!is(node, 'CallExpression', 'NewExpression')) return undefined
     const callee = unwrap(child(node, 'callee'))
     const args = children(node, 'arguments')
