@@ -11,6 +11,7 @@ import {
 import {
   type CodeMap,
   type CodeMapV1,
+  cleanName,
   defaultGraphifyIgnore,
   importGraphify,
   toCodeMapV1,
@@ -52,19 +53,34 @@ type ReadMapInput = {
   deadline: number
 }
 
+/** Characters of an extractor problem shown in a warning. */
+const MAX_REASON_LENGTH = 300
+
+/** A short, printable reason: no control or format character of the repository reaches a terminal. */
+function printable(text: string): string {
+  return cleanName(text).slice(0, MAX_REASON_LENGTH)
+}
+
 /**
  * graphify's graph and what the extractors read in the working directory (routes, tables,
  * validators... `@coreloom-uml/code-extract`, which parses the files and never runs them), as
- * one map. When the extractors cannot build it, graphify's map alone (with the repository's
- * import aliases), and a warning saying why.
+ * one map. When the extractors cannot build it, or throw, graphify's map alone (with the
+ * repository's import aliases), and a warning saying why.
  */
 function readCodeMap(input: ReadMapInput, io: Io): ReadMap {
   const { graph, repository, layout, cwd, labels, deadline } = input
-  const extracted = extractFromRepository(
-    repository,
-    { graph, graphRoot: cwd, layout, ...labels },
-    deadline,
-  )
+  let extracted: ReturnType<typeof extractFromRepository>
+  try {
+    extracted = extractFromRepository(
+      repository,
+      { graph, graphRoot: cwd, layout, ...labels },
+      deadline,
+    )
+  } catch (error) {
+    // A bug of the extractor never costs the push: graphify's map goes, with the reason.
+    const message = error instanceof Error ? error.message : String(error)
+    extracted = { ok: false, problems: [`the extractor failed (${message})`] }
+  }
   if (extracted.ok) {
     const { found, parsed, unparsed, skipped } = extracted.stats
     const left =
@@ -89,7 +105,7 @@ function readCodeMap(input: ReadMapInput, io: Io): ReadMap {
   })
   if (!imported.ok) return imported
   io.warn(
-    `Routes, tables and validators could not be read from the code: ${extracted.problems[0] ?? ''}`,
+    `Routes, tables and validators could not be read from the code: ${printable(extracted.problems[0] ?? '')}`,
   )
   return imported
 }

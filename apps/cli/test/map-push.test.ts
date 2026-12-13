@@ -4,13 +4,29 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { parseCodeMap } from '@coreloom-uml/codemap'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CODE_MAP_UPLOAD_NAME } from '../src/code-maps-api.ts'
 import { CliError } from '../src/errors.ts'
 import { remoteWebUrl } from '../src/git.ts'
 import { mapPush } from '../src/map-push.ts'
 import type { CommandRunner } from '../src/run-command.ts'
 import { API_KEY, recordingIo, tempDir } from './fixtures.ts'
+
+/** When set, the extractor throws it (a bug of the extractor); the real one runs otherwise. */
+const extractor = vi.hoisted(() => ({ failure: undefined as Error | undefined }))
+vi.mock('@coreloom-uml/code-extract', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@coreloom-uml/code-extract')>()
+  return {
+    ...real,
+    extractFromRepository: (...args: Parameters<typeof real.extractFromRepository>) => {
+      if (extractor.failure) throw extractor.failure
+      return real.extractFromRepository(...args)
+    },
+  }
+})
+afterEach(() => {
+  extractor.failure = undefined
+})
 
 const COMMIT = '0123456789abcdef0123456789abcdef01234567'
 
@@ -538,6 +554,29 @@ describe('with the extractors', () => {
     expect(keys).toContain('apps/api/app/projects/validators/projects-input.ts#createProjectInput')
     expect(map.nodes.filter((node: { kind: string }) => node.kind === 'route')).toHaveLength(212)
     expect(recorder.output()).toContain('Read from the code: 212 routes, 3 tables, 3 models')
+  })
+
+  it("sends graphify's map, with a printable warning, when the extractor throws", async () => {
+    extractor.failure = new Error('boom \u001b[2J\u202e in a file')
+    const recorder = recordingIo()
+    const code = await mapPush({
+      cwd: adonis,
+      io: recorder.io,
+      env,
+      run: fakeRunner().run,
+      apiUrl: api.url,
+      project: '7',
+      graph,
+    })
+
+    expect(code).toBe(0)
+    const file = (api.uploads[0] as Upload).form.get('file') as File
+    const map = JSON.parse(gunzipSync(Buffer.from(await file.arrayBuffer())).toString())
+    expect(map.header.extractor.name).toBe('graphify')
+    expect(map.nodes.filter((node: { kind: string }) => node.kind === 'route')).toEqual([])
+    const output = recorder.output()
+    expect(output).toContain('could not be read from the code: the extractor failed (boom')
+    expect(output.includes('\u001b') || output.includes('\u202e')).toBe(false)
   })
 
   it('writes a .graphifyignore that anchors build folders to each package', async () => {
