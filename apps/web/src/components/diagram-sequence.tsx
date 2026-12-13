@@ -1,3 +1,9 @@
+'use client'
+
+// Coreloom UI — Diagram sequence parts. For a sequence diagram, the diagram editor shows its
+// participants and steps as a list to pick from (the keyboard's way to what a click on the
+// drawing picks), and a form for the picked step: a message's ends, text and arrow, a note's
+// place, an activation, a block's kind and conditions, and its order.
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, XIcon } from 'lucide-react'
 import * as React from 'react'
 

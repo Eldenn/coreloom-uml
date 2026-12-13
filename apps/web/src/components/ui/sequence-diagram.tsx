@@ -6,13 +6,21 @@ import {
   annotationMap,
   SequenceAnnotations,
   type UmlAnnotation,
-  type UmlAnnotationStatus,
 } from '@/components/ui/uml-diagram-annotations'
 import {
   DiagramContextMenu,
   sequenceMenu,
   type UmlContextActions,
 } from '@/components/ui/uml-diagram-context'
+import {
+  type DeltaLayer,
+  deltaStroke,
+  ParticipantChanges,
+  SequenceDelta,
+  type UmlDeltaMark,
+  useDeltaLayer,
+} from '@/components/ui/uml-diagram-delta'
+import { SequenceMarkers } from '@/components/ui/uml-diagram-markers'
 import { type Messages, useCoreloomI18n } from '@/lib/i18n'
 import type { SequenceArrow, SequenceDiagram, SequenceStep } from '@/lib/uml'
 import {
@@ -37,6 +45,11 @@ interface SequenceDiagramViewProps {
   annotations?: readonly UmlAnnotation[] | undefined
   /** Makes each badge a button that hands its participant or step id back. */
   onAnnotationSelect?: ((element: string) => void) | undefined
+  /**
+   * What changed between two versions: participants and steps (`step:<path>`) by id, drawn in the
+   * change's colour with a badge, and said in the steps list. Relation marks don't apply here.
+   */
+  delta?: readonly UmlDeltaMark[] | undefined
   /**
    * A still picture scaled into its box (`maxHeight` is then its height): not focusable, one
    * accessible name, no step list. Default: false.
@@ -103,11 +116,31 @@ function Lines({
   )
 }
 
-/** The outline of an annotated participant or message; a selection's outline wins. */
-type Tones = ReadonlyMap<string, UmlAnnotationStatus>
+/**
+ * The outline of a changed or annotated participant or step: the change's colour (and a removed
+ * part's dashes), then the annotation's colour over it. A selection's outline wins.
+ */
+type Tones = ReadonlyMap<string, React.CSSProperties>
+type Tone = React.CSSProperties | undefined
 
-function toneStyle(tone: UmlAnnotationStatus | undefined, picked: boolean) {
-  return tone && !picked ? { stroke: ANNOTATION_STROKE[tone], strokeWidth: 2 } : undefined
+function toneStyle(tone: Tone, picked: boolean) {
+  return picked ? undefined : tone
+}
+
+function sequenceTones(annotations: ReadonlyMap<string, UmlAnnotation>, delta: DeltaLayer): Tones {
+  const ids = new Set([...annotations.keys(), ...delta.elements.keys()])
+  return new Map(
+    [...ids].map((id) => {
+      const status = annotations.get(id)?.status
+      return [
+        id,
+        {
+          ...deltaStroke(delta.elements.get(id)),
+          ...(status ? { stroke: ANNOTATION_STROKE[status], strokeWidth: 2 } : {}),
+        },
+      ]
+    }),
+  )
 }
 
 function Participant({
@@ -121,7 +154,7 @@ function Participant({
   y: number
   actor: boolean
   picked: boolean
-  tone: UmlAnnotationStatus | undefined
+  tone: Tone
 }) {
   const toned = toneStyle(tone, picked)
   if (col.kind === 'actor') {
@@ -184,15 +217,15 @@ function Message({
   item: Extract<SequenceItem, { type: 'message' }>
   markers: string
   picked: boolean
-  tone: UmlAnnotationStatus | undefined
+  tone: Tone
 }) {
   const head = HEAD[item.arrow]
   const style = {
     stroke: picked ? 'var(--color-primary)' : 'var(--diagram-edge)',
     strokeWidth: picked ? 2 : 1.25,
+    ...(DASHED.has(item.arrow) ? { strokeDasharray: '5 4' } : {}),
     ...toneStyle(tone, picked),
     fill: 'none',
-    ...(DASHED.has(item.arrow) ? { strokeDasharray: '5 4' } : {}),
   }
   const end = head ? `url(#${markers}-${head})` : undefined
   const left = Math.min(item.from, item.to)
@@ -246,10 +279,12 @@ function Block({
   item,
   t,
   picked,
+  tone,
 }: {
   item: Extract<SequenceItem, { type: 'block' }>
   t: SequenceText
   picked: boolean
+  tone: Tone
 }) {
   const name = t.blocks[item.kind]
   const tab = name.length * 6.6 + 18
@@ -262,6 +297,7 @@ function Block({
         height={item.height}
         rx={4}
         className={cn('fill-inset/40 stroke-border-strong', picked && PICKED)}
+        style={toneStyle(tone, picked)}
       />
       <path
         d={`M${String(item.x)} ${String(item.y + 20)} H${String(item.x + tab)} L${String(item.x + tab + 8)} ${String(item.y + 12)} V${String(item.y)}`}
@@ -308,9 +344,10 @@ function Item({
   tones: Tones
 }) {
   const picked = 'id' in item && selected.has(item.id)
+  const tone = 'id' in item ? tones.get(item.id) : undefined
   switch (item.type) {
     case 'message':
-      return <Message item={item} markers={markers} picked={picked} tone={tones.get(item.id)} />
+      return <Message item={item} markers={markers} picked={picked} tone={tone} />
     case 'note':
       return (
         <g data-id={item.id}>
@@ -321,6 +358,7 @@ function Item({
             height={item.height}
             rx={3}
             className={cn('fill-warning-subtle stroke-border-strong', picked && PICKED)}
+            style={toneStyle(tone, picked)}
           />
           <Lines
             text={item.text}
@@ -341,86 +379,57 @@ function Item({
         />
       )
     case 'block':
-      return <Block item={item} t={t} picked={picked} />
+      return <Block item={item} t={t} picked={picked} tone={tone} />
   }
 }
 
-function Markers({ prefix }: { prefix: string }) {
-  return (
-    <defs>
-      <marker
-        id={`${prefix}-filled`}
-        viewBox="0 0 10 10"
-        refX={10}
-        refY={5}
-        markerWidth={10}
-        markerHeight={10}
-        markerUnits="userSpaceOnUse"
-        orient="auto"
-      >
-        <path d="M0 0 L10 5 L0 10 Z" fill="var(--diagram-edge)" />
-      </marker>
-      <marker
-        id={`${prefix}-open`}
-        viewBox="0 0 10 10"
-        refX={10}
-        refY={5}
-        markerWidth={10}
-        markerHeight={10}
-        markerUnits="userSpaceOnUse"
-        orient="auto"
-      >
-        <path d="M0 0 L10 5 L0 10" fill="none" stroke="var(--diagram-edge)" strokeWidth={1.25} />
-      </marker>
-      <marker
-        id={`${prefix}-cross`}
-        viewBox="0 0 10 10"
-        refX={5}
-        refY={5}
-        markerWidth={10}
-        markerHeight={10}
-        markerUnits="userSpaceOnUse"
-        orient="auto"
-      >
-        <path d="M1 1 L9 9 M9 1 L1 9" fill="none" stroke="var(--diagram-edge)" strokeWidth={1.5} />
-      </marker>
-    </defs>
-  )
-}
-
-/** The steps in words, for screen readers. */
+/** The steps in words, for screen readers; a changed step starts with its change. */
 function StepList({
   steps,
   names,
   t,
+  delta,
+  path = 'step:',
 }: {
   steps: readonly SequenceStep[]
   names: Map<string, string>
   t: SequenceText
+  delta: DeltaLayer
+  /** The id of this list's steps up to their index: `step:` at the top, `step:2.1.` in a block. */
+  path?: string
 }) {
   const name = (id: string) => names.get(id) ?? id
   return (
     <ol>
-      {steps.map((step, i) => (
-        // eslint-disable-next-line @eslint-react/no-array-index-key -- steps have no ids; order is meaning
-        <li key={i}>
-          <StepText step={step} name={name} names={names} t={t} />
-        </li>
-      ))}
+      {steps.map((step, i) => {
+        const id = `${path}${String(i)}`
+        const change = delta.elements.get(id)
+        return (
+          // eslint-disable-next-line @eslint-react/no-array-index-key -- steps have no ids; order is meaning
+          <li key={i}>
+            {change && delta.t.step(delta.t.change[change])}
+            <StepText step={step} id={id} name={name} names={names} t={t} delta={delta} />
+          </li>
+        )
+      })}
     </ol>
   )
 }
 
 function StepText({
   step,
+  id,
   name,
   names,
   t,
+  delta,
 }: {
   step: SequenceStep
+  id: string
   name: (id: string) => string
   names: Map<string, string>
   t: SequenceText
+  delta: DeltaLayer
 }) {
   switch (step.type) {
     case 'message': {
@@ -447,7 +456,13 @@ function StepText({
             <React.Fragment key={i}>
               {(s.label || i > 0) &&
                 ` [${[i > 0 ? t.sections[step.kind] : '', s.label].filter(Boolean).join(' ')}]`}
-              <StepList steps={s.steps} names={names} t={t} />
+              <StepList
+                steps={s.steps}
+                names={names}
+                t={t}
+                delta={delta}
+                path={`${id}.${String(i)}.`}
+              />
             </React.Fragment>
           ))}
         </>
@@ -503,7 +518,7 @@ function SequenceSvg({
           }
         : {})}
     >
-      <Markers prefix={markers} />
+      <SequenceMarkers prefix={markers} />
       {layout.columns.map((c) => (
         <line
           key={c.id}
@@ -545,6 +560,7 @@ function SequenceDiagramView({
   onSelect,
   annotations,
   onAnnotationSelect,
+  delta: deltaMarks,
   fit = false,
   contextActions,
   ref,
@@ -558,7 +574,8 @@ function SequenceDiagramView({
   const name = label ?? messages.kinds.sequence
   const drawn = layout.columns.length > 0
   const marks = annotationMap(annotations)
-  const tones: Tones = new Map([...marks].map(([id, a]) => [id, a.status]))
+  const delta = useDeltaLayer(deltaMarks, false)
+  const tones = sequenceTones(marks, delta)
   const style = { maxHeight, '--diagram-edge': 'var(--color-muted-foreground)' }
   if (fit)
     return (
@@ -620,13 +637,15 @@ function SequenceDiagramView({
             <AnnotationContext value={{ onSelect: onAnnotationSelect }}>
               <SequenceAnnotations layout={layout} annotations={marks} />
             </AnnotationContext>
+            <SequenceDelta layout={layout} marks={delta.elements} />
           </div>
         ) : (
           <p className="p-6 text-center text-[13px] text-muted-foreground">{messages.empty}</p>
         )}
         <div className="sr-only">
+          <ParticipantChanges names={names} marks={delta.elements} t={delta.t} />
           <p>{t.steps}</p>
-          <StepList steps={diagram.steps} names={names} t={t} />
+          <StepList steps={diagram.steps} names={names} t={t} delta={delta} />
         </div>
       </div>
     </DiagramContextMenu>

@@ -1,9 +1,3 @@
-'use client'
-
-// Coreloom UI — Diagram members. The class members part of the diagram editor's properties panel:
-// one row per attribute or method, with its visibility, static and abstract flags, order and
-// removal under a menu at the start of the row. A row's text applies when it loses focus (or on
-// Enter); typing `-total() Money$` sets the flags the Mermaid way.
 import { ArrowDownIcon, ArrowUpIcon, EllipsisIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import * as React from 'react'
 

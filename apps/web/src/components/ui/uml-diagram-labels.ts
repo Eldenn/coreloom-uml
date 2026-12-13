@@ -1,7 +1,3 @@
-// Coreloom UI — UmlDiagram labels. What a right-click hit in a drawing is (an element, one of its
-// members, a relation or a sequence step) and the one line that names it: `Payment`,
-// `Payment.total: number`, `Order → Payment: pays`, `Client -> API: login()`. The line is made
-// from the model alone, so it reads the same for everyone and an app can show it or hand it on.
 import type { SequenceArrow, SequenceDiagram, SequenceStep } from '@/lib/uml'
 import type { UmlSelection } from '@/lib/uml-edit'
 import { stepOf, stepPath } from '@/lib/uml-edit-sequence'

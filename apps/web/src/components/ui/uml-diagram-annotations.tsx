@@ -37,6 +37,8 @@ interface UmlAnnotation {
 }
 
 type AnnotationText = Messages['diagramAnnotations']
+/** A block's name in words ("Loop"), for a badge on it. */
+type BlockNames = Messages['diagram']['sequence']['blocks']
 
 const ICON: Record<UmlAnnotationStatus, LucideIcon> = {
   ok: CircleCheckIcon,
@@ -121,6 +123,27 @@ function useAnnotationLayer({
   }
 }
 
+/** A badge's look on a diagram: 24px high at least, a target a finger can hit. */
+const BADGE_LOOK = 'h-6 min-w-6 gap-1 px-1.5 py-0 shadow-sm ring-2 ring-background'
+
+/**
+ * Where a badge sits: over the drawing, on the card colour that keeps a see-through subtle colour
+ * readable.
+ */
+const BADGE_SPOT = 'absolute z-10 rounded-pill bg-card'
+
+/**
+ * A badge on a canvas node keeps its size at every zoom, so it stays readable and easy to press on
+ * a zoomed-out diagram; on a thumbnail it shrinks with the drawing.
+ */
+function useBadgeScale(
+  origin: 'top right' | 'bottom right' | 'top left',
+): React.CSSProperties | undefined {
+  const zoom = useStore((s) => s.transform[2])
+  const { preview = false } = React.use(AnnotationContext)
+  return preview ? undefined : { transform: `scale(${String(1 / zoom)})`, transformOrigin: origin }
+}
+
 /** The badge on an element's corner: a button when the app listens, a mark otherwise. */
 function AnnotationBadge({
   annotation,
@@ -144,18 +167,15 @@ function AnnotationBadge({
       {count > 1 && <span>{count}</span>}
     </>
   )
-  // 24px high at least: a target a finger can hit.
-  const look = 'h-6 min-w-6 gap-1 px-1.5 py-0 shadow-sm ring-2 ring-background'
   return (
     <span
       data-slot="uml-annotation"
       data-status={annotation.status}
-      // The subtle colours are see-through: the card colour underneath keeps the badge readable.
-      className={cn('absolute z-10 rounded-pill bg-card', className)}
+      className={cn(BADGE_SPOT, className)}
       style={style}
     >
       {onSelect ? (
-        <Badge asChild variant={VARIANT[annotation.status]} className={look}>
+        <Badge asChild variant={VARIANT[annotation.status]} className={BADGE_LOOK}>
           <button
             type="button"
             // React Flow must not start a drag or a pan from the badge.
@@ -170,7 +190,7 @@ function AnnotationBadge({
           </button>
         </Badge>
       ) : (
-        <Badge variant={VARIANT[annotation.status]} className={look} aria-hidden>
+        <Badge variant={VARIANT[annotation.status]} className={BADGE_LOOK} aria-hidden>
           {content}
         </Badge>
       )}
@@ -187,25 +207,17 @@ interface AnnotatedProps {
   }
 }
 
-/**
- * A node shape with its annotation's badge on the top right corner. The badge keeps its size at
- * every zoom, so it stays readable and easy to press on a zoomed-out diagram.
- */
+/** A node shape with its annotation's badge on the top right corner (see `useBadgeScale`). */
 function withAnnotation<P extends AnnotatedProps>(Shape: React.ComponentType<P>) {
   function Annotated(props: P) {
     const { annotation, node } = props.data
-    const zoom = useStore((s) => s.transform[2])
-    const { preview = false } = React.use(AnnotationContext)
+    const scale = useBadgeScale('top right')
     return (
       <>
         <Shape {...props} />
         {annotation && (
           <AnnotationBadge
-            {...(preview
-              ? {}
-              : {
-                  style: { transform: `scale(${String(1 / zoom)})`, transformOrigin: 'top right' },
-                })}
+            {...(scale ? { style: scale } : {})}
             annotation={annotation}
             // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- an empty title falls back too
             name={node.title || node.body || props.id}
@@ -218,8 +230,11 @@ function withAnnotation<P extends AnnotatedProps>(Shape: React.ComponentType<P>)
   return Annotated
 }
 
-/** Where a badge goes on a sequence diagram: a participant's top box, or the end of a message. */
-function sequenceSpots(layout: SequenceLayout, top: number) {
+/**
+ * Where a badge goes on a sequence diagram: a participant's top box, the end of a message, or the
+ * top right corner of a note or a block.
+ */
+function sequenceSpots(layout: SequenceLayout, top: number, blocks: BlockNames) {
   const actor = layout.columns.some((c) => c.kind === 'actor')
   const spots = new Map<string, { x: number; y: number; name: string }>()
   for (const col of layout.columns) {
@@ -231,6 +246,10 @@ function sequenceSpots(layout: SequenceLayout, top: number) {
   }
   const names = new Map(layout.columns.map((c) => [c.id, c.label]))
   for (const item of layout.items) {
+    if (item.type === 'note' || item.type === 'block') {
+      const name = item.type === 'note' ? item.text.replace(/\n/g, ' ') : blocks[item.kind]
+      spots.set(item.id, { x: item.x + item.width, y: top + item.y, name })
+    }
     if (item.type !== 'message') continue
     const x = item.self ? item.from + 44 : Math.max(item.from, item.to) - 12
     const name = item.text || `${names.get(item.fromId) ?? ''} → ${names.get(item.toId) ?? ''}`
@@ -250,8 +269,9 @@ function SequenceAnnotations({
   /** How far below the box's top the drawing starts. */
   top?: number
 }) {
+  const blocks = useCoreloomI18n().messages.diagram.sequence.blocks
   if (!annotations.size) return null
-  const spots = sequenceSpots(layout, top)
+  const spots = sequenceSpots(layout, top, blocks)
   return [...annotations.values()].map((annotation) => {
     const spot = spots.get(annotation.element)
     if (!spot) return null
@@ -274,9 +294,13 @@ export {
   type AnnotationLayer,
   annotationMap,
   annotationText,
+  BADGE_LOOK,
+  BADGE_SPOT,
   SequenceAnnotations,
+  sequenceSpots,
   type UmlAnnotation,
   type UmlAnnotationStatus,
   useAnnotationLayer,
+  useBadgeScale,
   withAnnotation,
 }

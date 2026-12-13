@@ -2,14 +2,21 @@ import { Handle, type Node, type NodeProps, Position, useConnection } from '@xyf
 import type * as React from 'react'
 
 import type { UmlAnnotation } from '@/components/ui/uml-diagram-annotations'
+import type { UmlDeltaChange } from '@/components/ui/uml-diagram-delta'
 import type { DiagramNode } from '@/lib/uml-graph'
 import { cn } from '@/lib/utils'
 
-/** `connectable`: the node shows a dot to drag a new line from; `annotation`: its badge. */
+/**
+ * `connectable`: the node shows a dot to drag a new line from; `annotation` and `delta`: its
+ * badges.
+ */
 interface NodeData extends Record<string, unknown> {
   node: DiagramNode
   connectable?: boolean
   annotation?: UmlAnnotation | undefined
+  delta?: UmlDeltaChange | undefined
+  /** Linked to the app's model: it carries the mark. */
+  linked?: boolean | undefined
 }
 type ActorNodeType = Node<NodeData, 'actor'>
 type EllipseNodeType = Node<NodeData, 'ellipse'>

@@ -219,8 +219,11 @@ function mappedNotes(
   }
 }
 
-function pasteClass(d: ClassDiagram, clip: UmlClip & { diagram: ClassDiagram }): PasteResult {
-  const taken = takenIds(d)
+function pasteClass(
+  d: ClassDiagram,
+  clip: UmlClip & { diagram: ClassDiagram },
+  taken: Set<string>,
+): PasteResult {
   const map = freshIds(
     clip.diagram.classes.map((c) => c.id),
     taken,
@@ -242,10 +245,10 @@ function pasteClass(d: ClassDiagram, clip: UmlClip & { diagram: ClassDiagram }):
   return { diagram: { ...next, ...notes.notes }, selection: { elements, relations: [] } }
 }
 
-function pasteState(d: StateDiagram, clip: StateDiagram): PasteResult {
+function pasteState(d: StateDiagram, clip: StateDiagram, taken: Set<string>): PasteResult {
   const map = freshIds(
     clip.states.map((s) => s.id),
-    takenIds(d),
+    taken,
   )
   const id = (x: string) => map.get(x) ?? x
   const parent = <T extends { parent?: string }>(x: T): T =>
@@ -270,10 +273,10 @@ function pasteState(d: StateDiagram, clip: StateDiagram): PasteResult {
   return { diagram: { ...next, ...notes.notes }, selection: { elements, relations: [] } }
 }
 
-function pasteEr(d: ErDiagram, clip: ErDiagram): PasteResult {
+function pasteEr(d: ErDiagram, clip: ErDiagram, taken: Set<string>): PasteResult {
   const map = freshIds(
     clip.entities.map((e) => e.id),
-    takenIds(d),
+    taken,
   )
   const id = (x: string) => map.get(x) ?? x
   const entities = clip.entities.map((e) => ({ ...e, id: id(e.id) }))
@@ -285,12 +288,9 @@ function pasteEr(d: ErDiagram, clip: ErDiagram): PasteResult {
   return { diagram: next, selection: { elements: entities.map((e) => e.id), relations: [] } }
 }
 
-function pasteC4(d: C4Diagram, clip: C4Diagram): PasteResult {
+function pasteC4(d: C4Diagram, clip: C4Diagram, taken: Set<string>): PasteResult {
   const boundaries = clip.boundaries ?? []
-  const map = freshIds(
-    [...boundaries.map((b) => b.id), ...clip.elements.map((e) => e.id)],
-    takenIds(d),
-  )
+  const map = freshIds([...boundaries.map((b) => b.id), ...clip.elements.map((e) => e.id)], taken)
   const id = (x: string) => map.get(x) ?? x
   const frames = boundaries.map((b) => ({
     ...b,
@@ -340,10 +340,15 @@ function mapSteps(steps: readonly SequenceStep[], id: (x: string) => string): Se
   })
 }
 
-function pasteSequence(d: SequenceDiagram, clip: SequenceDiagram, near?: string): PasteResult {
+function pasteSequence(
+  d: SequenceDiagram,
+  clip: SequenceDiagram,
+  taken: Set<string>,
+  near?: string,
+): PasteResult {
   const map = freshIds(
     clip.participants.map((p) => p.id),
-    takenIds(d),
+    taken,
   )
   const id = (x: string) => map.get(x) ?? x
   const participants = clip.participants.map((p) => ({ ...p, id: id(p.id) }))
@@ -364,32 +369,48 @@ function pasteSequence(d: SequenceDiagram, clip: SequenceDiagram, near?: string)
 
 /**
  * Pastes a clip under fresh ids: elements beside where they were copied from, sequence steps
- * after the step `near` names (or at the end). Unchanged when the clip is another kind.
+ * after the step `near` names (or at the end). Unchanged when the clip is another kind. No pasted
+ * element takes an id of `reserved` (the keys of a model the app shares between views): it gets
+ * the next free one.
  */
-function pasteItems(diagram: UmlSpec, clip: UmlClip, near?: string): PasteResult {
+function pasteItems(
+  diagram: UmlSpec,
+  clip: UmlClip,
+  near?: string,
+  reserved?: ReadonlySet<string>,
+): PasteResult {
   const nothing = { diagram, selection: { elements: [], relations: [] } }
+  const taken = new Set([...takenIds(diagram), ...(reserved ?? [])])
   const c = clip.diagram
   if (diagram.kind === 'class' && c.kind === 'class')
-    return pasteClass(diagram, { ...clip, diagram: c })
-  if (diagram.kind === 'state' && c.kind === 'state') return pasteState(diagram, c)
-  if (diagram.kind === 'er' && c.kind === 'er') return pasteEr(diagram, c)
-  if (diagram.kind === 'c4' && c.kind === 'c4') return pasteC4(diagram, c)
-  if (diagram.kind === 'sequence' && c.kind === 'sequence') return pasteSequence(diagram, c, near)
+    return pasteClass(diagram, { ...clip, diagram: c }, taken)
+  if (diagram.kind === 'state' && c.kind === 'state') return pasteState(diagram, c, taken)
+  if (diagram.kind === 'er' && c.kind === 'er') return pasteEr(diagram, c, taken)
+  if (diagram.kind === 'c4' && c.kind === 'c4') return pasteC4(diagram, c, taken)
+  if (diagram.kind === 'sequence' && c.kind === 'sequence')
+    return pasteSequence(diagram, c, taken, near)
   if (isElementDiagram(diagram) && isElementDiagram(c)) {
-    const pasted = pasteIn(diagram, c, (ids) => freshIds(ids, takenIds(diagram)))
+    const pasted = pasteIn(diagram, c, (ids) => freshIds(ids, taken))
     if (pasted)
       return { diagram: pasted.diagram, selection: { elements: pasted.ids, relations: [] } }
   }
   return nothing
 }
 
-/** Copies and pastes at once: the selection again, beside itself (steps after the last one). */
-function duplicateItems(diagram: UmlSpec, selection: UmlSelection): PasteResult {
+/**
+ * Copies and pastes at once: the selection again, beside itself (steps after the last one), under
+ * ids that are neither taken nor `reserved`.
+ */
+function duplicateItems(
+  diagram: UmlSpec,
+  selection: UmlSelection,
+  reserved?: ReadonlySet<string>,
+): PasteResult {
   const clip = copyItems(diagram, selection)
   if (!clip) return { diagram, selection }
   const steps = selection.elements.filter((id) => stepPath(id))
   const last = [...steps].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).at(-1)
-  return pasteItems(diagram, clip, last)
+  return pasteItems(diagram, clip, last, reserved)
 }
 
 /** True when `selection` has something `copyItems` takes. */

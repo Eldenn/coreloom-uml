@@ -1,10 +1,11 @@
-'use client'
-
-// Coreloom UI — DiagramContextMenu. The menu a right-click, a long press, or the context-menu key
-// (or Shift+F10) on a focused target opens in a drawing or a list of views: the component's own
-// actions for what's under the pointer, a separator, then the app's. Nothing to show for a
-// target: no menu opens, and the browser's own menu stays.
-import { CopyPlusIcon, PencilIcon, Trash2Icon } from 'lucide-react'
+import {
+  CopyPlusIcon,
+  PanelRightOpenIcon,
+  PencilIcon,
+  SquareMinusIcon,
+  Trash2Icon,
+  ZoomInIcon,
+} from 'lucide-react'
 import * as React from 'react'
 
 import {
@@ -21,6 +22,7 @@ import {
   type UmlContextPart,
   type UmlContextTarget,
 } from '@/components/ui/uml-diagram-labels'
+import { opensView } from '@/components/ui/uml-diagram-model'
 import type { Messages } from '@/lib/i18n'
 import type { SequenceDiagram, UmlSpec } from '@/lib/uml'
 import { canDelete, type UmlSelection } from '@/lib/uml-edit'
@@ -116,6 +118,93 @@ function drawingActions(
 /** The app's entries for a target of a drawing. */
 type UmlContextActions = (target: UmlContextTarget) => readonly DiagramContextAction[]
 
+/** What the app wired for elements of the model it shares between views (see UmlDiagram). */
+interface ModelMenuInput {
+  /** The ids of the elements linked to the app's model. */
+  linked?: readonly string[] | undefined
+  onSheetOpen?: ((id: string) => void) | undefined
+  onElementOpen?: ((id: string) => void) | undefined
+  onRemoveFromView?: ((id: string) => void) | undefined
+}
+
+/** Whether the app wired anything a menu can offer on a model element. */
+function offersModel(input: ModelMenuInput): boolean {
+  if (input.onElementOpen) return true
+  return Boolean(input.linked?.length) && Boolean(input.onSheetOpen ?? input.onRemoveFromView)
+}
+
+/** The element a model entry acts on: one element, linked when `linked` is asked. */
+function modelElement(target: UmlContextTarget, input: ModelMenuInput, linked: boolean) {
+  if (target.type !== 'element') return null
+  return !linked || input.linked?.includes(target.id) ? target.id : null
+}
+
+/**
+ * The entries that open something, before the drawing's own: Open detailed view on a C4 system or
+ * container (`onElementOpen`), Open sheet on a linked element (`onSheetOpen`).
+ */
+function openActions(
+  diagram: UmlSpec,
+  target: UmlContextTarget,
+  input: ModelMenuInput,
+  t: Messages['diagram']['model'],
+): DiagramContextAction[] {
+  const out: DiagramContextAction[] = []
+  const { onElementOpen, onSheetOpen } = input
+  const opened = modelElement(target, input, false)
+  if (opened !== null && onElementOpen && opensView(diagram, opened))
+    out.push({
+      label: t.openView,
+      icon: <ZoomInIcon aria-hidden />,
+      onSelect: () => {
+        onElementOpen(opened)
+      },
+    })
+  const linked = modelElement(target, input, true)
+  if (linked !== null && onSheetOpen)
+    out.push({
+      label: t.openSheet,
+      icon: <PanelRightOpenIcon aria-hidden />,
+      onSelect: () => {
+        onSheetOpen(linked)
+      },
+    })
+  return out
+}
+
+/** Remove from view on a linked element of a drawing that can be changed, in place of Delete. */
+function removalAction(
+  target: UmlContextTarget,
+  input: ModelMenuInput,
+  t: Messages['diagram']['model'],
+): DiagramContextAction | null {
+  const { onRemoveFromView } = input
+  const id = modelElement(target, input, true)
+  if (id === null || !onRemoveFromView) return null
+  return {
+    label: t.removeFromView,
+    icon: <SquareMinusIcon aria-hidden />,
+    onSelect: () => {
+      onRemoveFromView(id)
+    },
+  }
+}
+
+/**
+ * The drawing's own entries when it can be changed; on a linked element with `onRemoveFromView`,
+ * Remove from view takes Delete's place, since the element stays in the app's model.
+ */
+function editActions(
+  diagram: UmlSpec,
+  target: UmlContextTarget,
+  { edits, input, messages }: { edits: DrawingEdits; input: ModelMenuInput; messages: Messages },
+): DiagramContextAction[] {
+  const removal = removalAction(target, input, messages.diagram.model)
+  const own = removal ? { ...edits, onDelete: undefined } : edits
+  const out = drawingActions(diagram, target, own, messages.diagramTools)
+  return removal ? [...out, removal] : out
+}
+
 /** What a canvas element stands for: a line, a box, or a row of a box. */
 function canvasHit(element: Element): GraphHit {
   const edge = element.closest('.react-flow__edge')?.getAttribute('data-id')
@@ -147,7 +236,7 @@ function selectionOf(target: UmlContextTarget): UmlSelection {
 }
 
 /** The drawing's props a context menu reads (UmlDiagram's), and its i18n messages. */
-interface DrawingMenuInput extends Omit<DrawingEdits, 'rename'> {
+interface DrawingMenuInput extends Omit<DrawingEdits, 'rename'>, ModelMenuInput {
   diagram: UmlSpec
   /** The drawing can be changed: its own entries are offered. */
   editable?: boolean | undefined
@@ -175,6 +264,9 @@ function drawingMenu(
   const { diagram, contextActions, select, messages } = input
   const selection = input.selection ?? NOTHING
   const edits: DrawingEdits = { ...input, rename: input.onRename && rename }
+  const t = messages.diagram.model
+  // The shared model is a C4 matter: other kinds of diagram ignore its props.
+  const model: ModelMenuInput = diagram.kind === 'c4' ? input : {}
   // On one of several selected parts, the menu is about all of them.
   const whole = (part: UmlContextPart): UmlContextTarget => {
     if (selection.elements.length + selection.relations.length < 2) return part
@@ -189,13 +281,16 @@ function drawingMenu(
     }
   }
   return {
-    enabled: !input.preview && contextActions !== undefined,
+    enabled: !input.preview && (contextActions !== undefined || offersModel(model)),
     resolve: (element: Element): UmlContextTarget | null => {
       const part = resolve(element)
       return part && whole(part)
     },
     lists: (target: UmlContextTarget) => ({
-      own: input.editable ? drawingActions(diagram, target, edits, messages.diagramTools) : [],
+      own: [
+        ...openActions(diagram, target, model, t),
+        ...(input.editable ? editActions(diagram, target, { edits, input: model, messages }) : []),
+      ],
       app: contextActions?.(target) ?? [],
     }),
     onOpen: (target: UmlContextTarget) => {
