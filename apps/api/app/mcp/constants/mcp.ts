@@ -19,6 +19,10 @@ export const McpTool = {
   ListDecisions: 'list_decisions',
   /** Behind the `design-records` flag and the token's `write` ability: stores a proposal. */
   ProposeDecision: 'propose_decision',
+  /** Behind the `architecture-model` flag too. */
+  GetModel: 'get_model',
+  /** Behind the `architecture-model` flag too. */
+  GetElement: 'get_element',
 } as const
 export type McpTool = (typeof McpTool)[keyof typeof McpTool]
 
@@ -40,3 +44,9 @@ export const WRITE_TOOLS: readonly McpTool[] = [McpTool.ProposeDecision]
 
 /** Projects, architectures or agent conventions listed by one call, newest first. */
 export const MCP_LIST_MAX = 200
+
+/** The tools only listed to an account with the architecture model turned on. */
+export const MODEL_TOOLS: readonly McpTool[] = [McpTool.GetModel, McpTool.GetElement]
+
+/** Elements, and relations, `get_model` answers in one call: it counts the rest. */
+export const MCP_MODEL_MAX = 40
