@@ -4,6 +4,7 @@ import {
   SecretFilter,
   secretForms,
 } from '#app/convention-evals/services/output-filter'
+import { generateWebhookSecret } from '#app/webhooks/services/webhook-secrets'
 
 /** A fixture key, built so no file holds it whole. */
 const KEY = ['sk-ant-api03', 'fixture', 'Q'.repeat(32)].join('-')
@@ -39,6 +40,18 @@ test.group('Convention tests - the output filter', () => {
     assert.isFalse(filter.leaks('fix: the sum starts at the first value'))
     assert.isFalse(filter.leaks('pnpm add slugify && git commit -m "feat: slug"'))
     assert.isAbove(SECRET_PATTERNS.length, 4)
+  })
+
+  test("finds a webhook's secret, as the server makes it", ({ assert }) => {
+    const filter = new SecretFilter([])
+    for (let index = 0; index < 5; index++) {
+      const made = generateWebhookSecret()
+      assert.isTrue(filter.leaks(`signed with ${made}.`), 'a generated secret')
+    }
+    assert.isTrue(filter.leaks(['whsec', `${'A_b-'.repeat(10)}xyz`].join('_')))
+    // Too short, or inside a longer name: not a secret.
+    assert.isFalse(filter.leaks(['whsec', 'short'].join('_')))
+    assert.isFalse(filter.leaks(['the-whsec', 'Q'.repeat(43)].join('_')))
   })
 
   test('reads no key in a kebab-case name that holds `sk-`', ({ assert }) => {
