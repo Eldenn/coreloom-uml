@@ -34,6 +34,7 @@ export {
   type DesignContext,
   FILE_PASSAGES_MAX_LENGTH,
   type FilePassageText,
+  type ModelContext,
   type PointedPart,
   type ProposedChange,
   summarizeConversation,
