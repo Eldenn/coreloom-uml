@@ -77,6 +77,25 @@ async function deliveriesOf(endpoint: WebhookEndpoint) {
 
 test.group('Webhooks - decision events', (group) => {
   let dispatched: ReturnType<typeof stubDispatch>
+  /*
+   * Two queries at once on one connection (`preload` of several relations inside a transaction,
+   * the whole test inside the global one) make pg warn. Node prints a deprecation once per
+   * process, so this catches it when this file runs first or alone, as the QA ran it.
+   */
+  const overlaps: string[] = []
+  const onWarning = (warning: Error) => {
+    if (warning.message.includes('already executing a query')) overlaps.push(warning.message)
+  }
+  group.setup(() => {
+    process.on('warning', onWarning)
+    return () => {
+      process.off('warning', onWarning)
+    }
+  })
+  group.each.teardown(({ context }) => {
+    const seen = overlaps.splice(0)
+    context.assert.deepEqual(seen, [], 'no two queries at once on one connection')
+  })
   group.each.setup(() => withDefaultFlags())
   group.each.setup(() => {
     app.container.swap(

@@ -50,9 +50,9 @@ const refuse = (field: keyof DecisionFields, message: string): DecisionRefusal =
 
 /** The decision with its links if `user` owns it, else null: callers answer 404 either way. */
 export async function findOwnedDecision(id: number, user: User): Promise<Decision | null> {
-  const decision = await withLinks(Decision.query().where('id', id)).first()
-  if (!decision || !assertOwner(decision, user)) return null
-  return decision
+  const found = await Decision.query().where('id', id).first()
+  if (!found || !assertOwner(found, user)) return null
+  return loadLinks(found)
 }
 
 /** Loads the ids of the requirements and diagrams a decision names, which its output lists. */
@@ -200,7 +200,18 @@ async function save(
     if (fields.parts) await replaceParts(decision, fields.parts, trx)
   }
   await (client ? write(client) : db.transaction(write))
-  return withLinks(Decision.query({ client }).where('id', decision.id)).firstOrFail()
+  return loadLinks(await Decision.query({ client }).where('id', decision.id).firstOrFail())
+}
+
+/**
+ * Loads the links `withLinks` preloads, one relation after the other: `preload` runs them at
+ * once, which on one connection (a transaction's) overlaps queries on the same client.
+ */
+async function loadLinks(decision: Decision): Promise<Decision> {
+  await decision.load('requirements', (requirements) => requirements.select('id'))
+  await decision.load('diagrams', (diagrams) => diagrams.select('id'))
+  await decision.load('parts', (parts) => parts.orderBy('id', 'asc'))
+  return decision
 }
 
 /**
