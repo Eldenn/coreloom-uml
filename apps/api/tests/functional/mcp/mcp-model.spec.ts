@@ -135,12 +135,29 @@ test.group('MCP server - architecture model', (group) => {
     assert,
   }) => {
     const { project, secret } = await owner(client, 'mcp-model-bound@example.com')
+    const ids = new Map<string, number>()
     for (let index = 0; index < MCP_MODEL_MAX + 3; index++) {
-      await write(
+      const key = `s${String(index).padStart(2, '0')}`
+      const element = await write(
         createElement(project as Project, {
-          key: `s${String(index).padStart(2, '0')}`,
+          key,
           kind: 'system',
           label: `System ${String(index)}`,
+        }),
+      )
+      ids.set(key, element.id)
+    }
+    // One between two systems answered, two touching a system left out (s40 to s42 are).
+    for (const [from, to] of [
+      ['s00', 's01'],
+      ['s00', 's42'],
+      ['s41', 's42'],
+    ]) {
+      await write(
+        createRelation(project as Project, {
+          fromId: ids.get(from) as number,
+          toId: ids.get(to) as number,
+          label: 'Calls',
         }),
       )
     }
@@ -149,7 +166,8 @@ test.group('MCP server - architecture model', (group) => {
 
     const body = JSON.parse(result.content[0]?.text ?? '')
     assert.lengthOf(body.elements, MCP_MODEL_MAX)
-    assert.deepEqual(body.leftOut, { elements: 3, relations: 0 })
+    assert.deepEqual(body.relations, [{ from: 's00', to: 's01', label: 'Calls' }])
+    assert.deepEqual(body.leftOut, { elements: 3, relations: 2 })
   })
 
   test('get_element answers an element with its relations and the views that draw it', async ({

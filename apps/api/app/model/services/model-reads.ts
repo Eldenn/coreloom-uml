@@ -30,7 +30,11 @@ export type CompactModel = {
   modelRevision: number | null
   elements: CompactElement[]
   relations: CompactRelation[]
-  /** What the bound left out: read it with `under`, or element by element. */
+  /**
+   * What the bound left out: the elements of the scope not answered, and every relation of the
+   * scope not answered (one touching an element left out included). Read them with `under`, or
+   * element by element.
+   */
   leftOut: { elements: number; relations: number }
 }
 
@@ -98,19 +102,20 @@ export async function compactModel(
   }
 
   const keys = new Set([...kept.keys()].map((elementId) => byId.get(elementId)?.key))
+  const scope = new Set(reachable.map((element) => element.key))
   const model = modelFromRows(elements, relations)
-  const between = (relation: { fromKey: string; toKey: string }) =>
-    keys.has(relation.fromKey) && keys.has(relation.toKey)
+  const inScope = (relation: { fromKey: string; toKey: string }) =>
+    scope.has(relation.fromKey) && scope.has(relation.toKey)
   const all: CompactRelation[] = [
     ...model.relations
-      .filter(between)
+      .filter(inScope)
       .map(({ fromKey, toKey, label }) => ({ from: fromKey, to: toKey, label }))
       .sort(
         (a, b) =>
           compareText(a.from, b.from) || compareText(a.to, b.to) || compareText(a.label, b.label),
       ),
     ...impliedRelations(model)
-      .filter(between)
+      .filter(inScope)
       .map(({ fromKey, toKey, label }) => ({
         from: fromKey,
         to: toKey,
@@ -118,6 +123,8 @@ export async function compactModel(
         implied: true as const,
       })),
   ]
+  // Those between the elements answered, up to `max`; every other one of the scope is counted.
+  const answered = all.filter(({ from, to }) => keys.has(from) && keys.has(to)).slice(0, max)
   return {
     modelRevision: elements.length
       ? Math.max(...elements.map((element) => element.revision))
@@ -126,8 +133,8 @@ export async function compactModel(
       const node = kept.get(root.id)
       return node ? [node] : []
     }),
-    relations: all.slice(0, max),
-    leftOut: { elements: reachable.length - kept.size, relations: Math.max(0, all.length - max) },
+    relations: answered,
+    leftOut: { elements: reachable.length - kept.size, relations: all.length - answered.length },
   }
 }
 
