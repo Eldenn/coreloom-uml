@@ -162,6 +162,9 @@ export {
 export {
   type AdoptionArchitectureInput,
   type AdoptionCollision,
+  type AdoptionDifference,
+  type AdoptionDifferenceField,
+  type AdoptionDifferenceValue,
   type AdoptionElement,
   type AdoptionInput,
   type AdoptionInvalidId,

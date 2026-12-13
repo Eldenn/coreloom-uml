@@ -110,10 +110,41 @@ interface AdoptionParticipant {
   views: AdoptionViewRef[]
 }
 
+/** An attribute that is not part of a collision but is drawn more than one way. */
+type AdoptionDifferenceField =
+  | 'description'
+  | 'technology'
+  | 'shape'
+  | 'external'
+  | 'participantLabel'
+
+/** One value of a differing attribute, and where it is drawn. */
+interface AdoptionDifferenceValue {
+  /** `null`: the model's element holds no value. */
+  value: string | boolean | null
+  /** The model's own value (always first when the model holds the element). */
+  inModel: boolean
+  views: AdoptionViewRef[]
+}
+
+/**
+ * An attribute of an element (or the label of a sequence participant) drawn with different values
+ * across views, or other than the model's value. Unlike a collision it blocks nothing: at the link
+ * the model's value wins, and for a new element the first view's value does (`elements`). It is
+ * there so the owner sees it before linking.
+ */
+interface AdoptionDifference {
+  key: string
+  field: AdoptionDifferenceField
+  values: AdoptionDifferenceValue[]
+}
+
 interface AdoptionPlan {
   elements: AdoptionElement[]
   relations: AdoptionRelation[]
   collisions: AdoptionCollision[]
+  /** Settled ids whose other attributes differ, by key then field. */
+  differences: AdoptionDifference[]
   invalidIds: AdoptionInvalidId[]
   participants: AdoptionParticipant[]
   /** Views whose content doesn't read: nothing of them is in the plan. */
@@ -138,6 +169,8 @@ interface Reading {
   invalid: Map<string, AdoptionViewRef[]>
   relations: Map<string, RelationSighting[]>
   participants: Map<string, { labels: string[]; views: AdoptionViewRef[] }>
+  /** Each labelled participant whose id is a key, with its view. */
+  participantLabels: Map<string, { label: string; view: AdoptionViewRef }[]>
   unreadable: AdoptionViewRef[]
 }
 
@@ -185,6 +218,7 @@ function readSequence(view: SequenceDiagram, ref: AdoptionViewRef, out: Reading)
     const known = out.participants.get(p.id) ?? { labels: [], views: [] }
     known.views.push(ref)
     if (p.label && !known.labels.includes(p.label)) known.labels.push(p.label)
+    if (p.label) push(out.participantLabels, p.id, { label: p.label, view: ref })
     out.participants.set(p.id, known)
   }
 }
@@ -198,6 +232,7 @@ function readViews(architectures: readonly AdoptionArchitectureInput[]): Reading
     invalid: new Map(),
     relations: new Map(),
     participants: new Map(),
+    participantLabels: new Map(),
     unreadable: [],
   }
   const sorted = [...architectures]
@@ -305,6 +340,90 @@ function proposedElement(
   }
 }
 
+type Drawn = { value: string | boolean; view: AdoptionViewRef }
+
+/**
+ * The values of one attribute, the reference first, or `null` when there is no difference. Only
+ * the values a view states count (a view that leaves an attribute out shows the model's once
+ * linked). With a reference (the model's value, `null` for none, or the label a participant will
+ * show), every stated value is compared to it; without one, between themselves.
+ */
+function difference(
+  key: string,
+  field: AdoptionDifferenceField,
+  drawn: readonly Drawn[],
+  reference: AdoptionDifferenceValue | undefined,
+): AdoptionDifference | null {
+  const values: AdoptionDifferenceValue[] = reference
+    ? [{ ...reference, views: [...reference.views] }]
+    : []
+  for (const d of drawn) {
+    const found = values.find((v) => v.value === d.value)
+    if (found) {
+      if (!found.views.includes(d.view)) found.views.push(d.view)
+    } else values.push({ value: d.value, inModel: false, views: [d.view] })
+  }
+  return values.length < 2 ? null : { key, field, values }
+}
+
+/** The stated values of one attribute of a box across its sightings. */
+function stated(
+  sightings: readonly Sighting[],
+  read: (s: Sighting) => string | boolean | undefined,
+): Drawn[] {
+  const out: Drawn[] = []
+  for (const s of sightings) {
+    const value = read(s)
+    if (value !== undefined && value !== '' && value !== false) out.push({ value, view: s.view })
+  }
+  return out
+}
+
+const BOX_FIELDS = ['description', 'technology', 'shape', 'external'] as const
+
+const modelValue = (value: string | boolean | undefined): AdoptionDifferenceValue => ({
+  value: value === undefined || value === '' || value === false ? null : value,
+  inModel: true,
+  views: [],
+})
+
+/**
+ * The attributes of the settled boxes and the participant labels that differ. A participant is
+ * compared to the label its element will show: the model's, or the new element's (first view).
+ */
+function differences(
+  settled: ReadonlyMap<string, readonly Sighting[]>,
+  participantLabels: Reading['participantLabels'],
+  elements: readonly AdoptionElement[],
+  byKey: ReadonlyMap<string, ModelElement>,
+  colliding: ReadonlySet<string>,
+): AdoptionDifference[] {
+  const out: AdoptionDifference[] = []
+  for (const [key, sightings] of settled) {
+    const element = byKey.get(key)
+    for (const field of BOX_FIELDS) {
+      const drawn = stated(sightings, (s) => s.node.attributes[field])
+      const found = difference(key, field, drawn, element && modelValue(element[field]))
+      if (found) out.push(found)
+    }
+  }
+  const adopted = new Map(elements.map((e) => [e.key, e]))
+  for (const [key, labels] of participantLabels) {
+    // A participant of a colliding id waits for the collision; one of no element links to nothing.
+    if (colliding.has(key)) continue
+    const modelled = byKey.get(key)
+    const proposed = adopted.get(key)
+    const reference: AdoptionDifferenceValue | undefined = modelled
+      ? modelValue(modelled.label)
+      : proposed && { value: proposed.label, inModel: false, views: proposed.views }
+    if (!reference) continue
+    const drawn = labels.map((d) => ({ value: d.label, view: d.view }))
+    const found = difference(key, 'participantLabel', drawn, reference)
+    if (found) out.push(found)
+  }
+  return out.sort((a, b) => compareText(a.key, b.key) || compareText(a.field, b.field))
+}
+
 function proposedRelation(
   sightings: readonly RelationSighting[],
   stored: ReadonlySet<string>,
@@ -333,6 +452,11 @@ function proposedRelation(
  *   other than the model's element of that key; each lists every reading and its views. Neither
  *   the id nor its relations are in `elements` and `relations` until it is settled.
  * - `invalidIds`: the boxes whose id `isModelKey` refuses, with where they are.
+ * - `differences`: for the settled ids, a description, technology, shape or `external` stated
+ *   other than the model's value or, for a new element, two ways across views; and the labels of
+ *   sequence participants other than the label their element will show. They block nothing: once
+ *   linked, the model's value wins (the model is the authority), and a new element takes its first
+ *   view's value, as `elements` says. They are listed so the owner sees them first.
  * - `participants`: the sequence participants whose id is the key of a model element, of an
  *   element of the plan, or of a colliding id: those link once their architecture is linked.
  * - `unreadableViews`: views given without content.
@@ -380,6 +504,7 @@ function adoptionPlan(input: AdoptionInput): AdoptionPlan {
     elements,
     relations,
     collisions,
+    differences: differences(settled, reading.participantLabels, elements, byKey, colliding),
     invalidIds: [...reading.invalid]
       .map(([id, views]) => ({ id, views }))
       .sort((a, b) => compareText(a.id, b.id)),
@@ -391,6 +516,9 @@ function adoptionPlan(input: AdoptionInput): AdoptionPlan {
 export {
   type AdoptionArchitectureInput,
   type AdoptionCollision,
+  type AdoptionDifference,
+  type AdoptionDifferenceField,
+  type AdoptionDifferenceValue,
   type AdoptionElement,
   type AdoptionInput,
   type AdoptionInvalidId,

@@ -352,6 +352,7 @@ describe('adoptionPlan', () => {
       elements: [],
       relations: [],
       collisions: [],
+      differences: [],
       invalidIds: [],
       participants: [],
       unreadableViews: [ref('a', 'a1')],
@@ -390,5 +391,93 @@ describe('adoptionPlan', () => {
     expect(forward.elements.find((e) => e.key === 'api')?.technology).toBe('Rust')
     expect(forward.collisions.map((c) => c.key)).toEqual(['db'])
     expect(forward.relations).toEqual([])
+  })
+
+  it('lists attributes stated differently across views, or other than the model, without blocking', () => {
+    const model: ArchitectureModel = {
+      elements: [element('db', 'container', { label: 'DB', technology: 'PostgreSQL' })],
+      relations: [],
+    }
+    const plan = adoptionPlan({
+      model,
+      architectures: [
+        architecture('a', [
+          [
+            'a1',
+            c4([
+              { id: 'api', kind: 'container', label: 'API', description: 'Serves the shop' },
+              { id: 'db', kind: 'container', label: 'DB', technology: 'MySQL' },
+            ]),
+          ],
+          [
+            'a2',
+            {
+              kind: 'sequence',
+              participants: [
+                { id: 'api', label: 'Backend' },
+                { id: 'db', label: 'DB' },
+              ],
+              steps: [],
+            },
+          ],
+        ]),
+        architecture('b', [
+          [
+            'b1',
+            c4([
+              { id: 'api', kind: 'container', label: 'API', description: 'Serves orders' },
+              { id: 'db', kind: 'container', label: 'DB' },
+            ]),
+          ],
+        ]),
+      ],
+    })
+    expect(plan.collisions).toEqual([])
+    expect(plan.differences).toEqual([
+      {
+        key: 'api',
+        field: 'description',
+        values: [
+          { value: 'Serves the shop', inModel: false, views: [ref('a', 'a1')] },
+          { value: 'Serves orders', inModel: false, views: [ref('b', 'b1')] },
+        ],
+      },
+      {
+        key: 'api',
+        field: 'participantLabel',
+        values: [
+          { value: 'API', inModel: false, views: [ref('a', 'a1'), ref('b', 'b1')] },
+          { value: 'Backend', inModel: false, views: [ref('a', 'a2')] },
+        ],
+      },
+      {
+        key: 'db',
+        field: 'technology',
+        values: [
+          { value: 'PostgreSQL', inModel: true, views: [] },
+          { value: 'MySQL', inModel: false, views: [ref('a', 'a1')] },
+        ],
+      },
+    ])
+    // The new element still takes its first view's value; the model's element keeps its own.
+    expect(plan.elements.find((e) => e.key === 'api')?.description).toBe('Serves the shop')
+    expect(plan.elements.find((e) => e.key === 'db')?.technology).toBe('PostgreSQL')
+  })
+
+  it('compares no attribute of a colliding id, nor a participant of it', () => {
+    const plan = adoptionPlan({
+      model: EMPTY,
+      architectures: [
+        architecture('a', [
+          ['a1', c4([{ id: 'api', kind: 'container', label: 'API', technology: 'Go' }])],
+          ['a2', { kind: 'sequence', participants: [{ id: 'api', label: 'Gateway' }], steps: [] }],
+        ]),
+        architecture('b', [
+          ['b1', c4([{ id: 'api', kind: 'container', label: 'Payments', technology: 'Rust' }])],
+        ]),
+      ],
+    })
+    expect(plan.collisions.map((c) => c.key)).toEqual(['api'])
+    expect(plan.differences).toEqual([])
   })
 })
