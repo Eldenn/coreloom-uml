@@ -351,6 +351,44 @@ function capitalized(text: string): string {
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}`
 }
 
+/** Every problem of an edge's ends, each with the end it is about (none for `contains`). */
+function edgeIssues(
+  kind: CodeEdgeKind,
+  fromKind: CodeNodeKind,
+  toKind: CodeNodeKind,
+): { end?: 'from' | 'to'; message: string }[] {
+  const issues: { end?: 'from' | 'to'; message: string }[] = []
+  if (kind === 'contains') {
+    const problem = containsProblem(fromKind, toKind)
+    if (problem) issues.push({ message: problem })
+  }
+  const ends = EDGE_ENDS[kind]
+  for (const end of ['from', 'to'] as const) {
+    const allowed = ends?.[end]
+    const endKind = end === 'from' ? fromKind : toKind
+    if (allowed && !allowed.includes(endKind)) {
+      issues.push({
+        end,
+        message: `A ${kind} edge cannot ${end === 'from' ? 'start' : 'end'} at ${article(endKind)}`,
+      })
+    }
+  }
+  return issues
+}
+
+/**
+ * What is wrong with an edge of `kind` from a node of `fromKind` to one of `toKind`, or
+ * undefined when version 2 accepts it: what `parseCodeMap` checks on every edge, for a builder
+ * to leave out an edge the map would be refused for.
+ */
+export function edgeEndsProblem(
+  kind: CodeEdgeKind,
+  fromKind: CodeNodeKind,
+  toKind: CodeNodeKind,
+): string | undefined {
+  return edgeIssues(kind, fromKind, toKind)[0]?.message
+}
+
 /** What the kinds of version 2 add: keys built from their fields, fields on their kind only. */
 function checkKinds(map: { nodes: CodeNode[]; edges: CodeEdge[] }, context: z.RefinementCtx) {
   const kindOf = new Map<string, CodeNodeKind>()
@@ -362,21 +400,10 @@ function checkKinds(map: { nodes: CodeNode[]; edges: CodeEdge[] }, context: z.Re
   for (const [index, edge] of map.edges.entries()) {
     const fromKind = kindOf.get(edge.from)
     const toKind = kindOf.get(edge.to)
-    if (edge.kind === 'contains' && fromKind && toKind) {
-      const problem = containsProblem(fromKind, toKind)
-      if (problem) context.addIssue({ code: 'custom', path: ['edges', index], message: problem })
-    }
-    const ends = EDGE_ENDS[edge.kind]
-    for (const end of ['from', 'to'] as const) {
-      const allowed = ends?.[end]
-      const kind = end === 'from' ? fromKind : toKind
-      if (allowed && kind && !allowed.includes(kind)) {
-        context.addIssue({
-          code: 'custom',
-          path: ['edges', index, end],
-          message: `A ${edge.kind} edge cannot ${end === 'from' ? 'start' : 'end'} at ${article(kind)}`,
-        })
-      }
+    if (!fromKind || !toKind) continue
+    for (const { end, message } of edgeIssues(edge.kind, fromKind, toKind)) {
+      const path = end === undefined ? ['edges', index] : ['edges', index, end]
+      context.addIssue({ code: 'custom', path, message })
     }
   }
 }

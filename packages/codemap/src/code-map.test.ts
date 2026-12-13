@@ -9,6 +9,7 @@ import {
   columnKey,
   dirname,
   domainKey,
+  edgeEndsProblem,
   externalKey,
   folderKey,
   isRepoPath,
@@ -601,5 +602,17 @@ describe('paths', () => {
     expect(within('apps/api/start/routes.ts', 'apps/api')).toBe(true)
     expect(within('apps/apix/a.ts', 'apps/api')).toBe(false)
     expect(within('anything', '')).toBe(true)
+  })
+})
+
+describe('edgeEndsProblem', () => {
+  it('answers what parseCodeMap would refuse in an edge, and nothing for an edge it accepts', () => {
+    expect(edgeEndsProblem('serves', 'method', 'route')).toBeUndefined()
+    expect(edgeEndsProblem('dispatches', 'method', 'class')).toBeUndefined()
+    expect(edgeEndsProblem('contains', 'file', 'class')).toBeUndefined()
+    expect(edgeEndsProblem('dispatches', 'method', 'guard')).toBe(
+      'A dispatches edge cannot end at a guard',
+    )
+    expect(edgeEndsProblem('contains', 'table', 'file')).toBe('A table cannot contain a file')
   })
 })
