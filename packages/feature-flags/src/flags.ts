@@ -19,6 +19,7 @@ export const FeatureFlagKey = {
   TechWatch: 'tech-watch',
   ComputedSkillAffinities: 'computed-skill-affinities',
   AgentTools: 'agent-tools',
+  ArchitectureAgents: 'architecture-agents',
 } as const
 
 export type FeatureFlagKey = (typeof FeatureFlagKey)[keyof typeof FeatureFlagKey]
@@ -151,6 +152,14 @@ export const FEATURE_FLAGS: readonly FeatureFlagDeclaration[] = [
     name: 'Agent tools',
     description:
       "Tools in agent conventions: MCP servers and HTTP APIs written into each coding tool's settings, with the values they need stored encrypted. Keep off until the CLI starts servers with `coreloom-uml mcp run`.",
+    tags: ['agents'],
+    defaultState: OFF,
+  },
+  {
+    key: FeatureFlagKey.ArchitectureAgents,
+    name: 'Architecture agents',
+    description:
+      "Outbound webhooks of a project: signed calls to the owner's own URLs when a coding agent proposes a decision or the owner reviews one. Needs WEBHOOK_SECRETS_ENCRYPTION_KEYS in production.",
     tags: ['agents'],
     defaultState: OFF,
   },
