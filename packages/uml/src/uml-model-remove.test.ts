@@ -1,0 +1,198 @@
+import { describe, expect, it } from 'vitest'
+import {
+  type C4Diagram,
+  drawsKey,
+  ModelRemoveError,
+  relabelRelationInView,
+  removeElementFromView,
+  removeRelationFromView,
+  type SequenceDiagram,
+  type UmlSpec,
+} from './index.ts'
+
+const C4: C4Diagram = {
+  kind: 'c4',
+  level: 'component',
+  elements: [
+    { id: 'orders', kind: 'component', label: 'Orders', boundary: 'api' },
+    { id: 'customer', kind: 'person', label: 'Customer' },
+    { id: 'db', kind: 'container', label: 'DB', shape: 'database', boundary: 'shop' },
+  ],
+  boundaries: [
+    { id: 'shop', label: 'Shop', kind: 'system' },
+    { id: 'api', label: 'API', kind: 'container', parent: 'shop' },
+    { id: 'internals', label: 'Internals', parent: 'api' },
+  ],
+  relations: [
+    { from: 'customer', to: 'api', label: 'Uses' },
+    { from: 'api', to: 'orders' },
+    { from: 'orders', to: 'db', label: 'Reads', technology: 'SQL' },
+    { from: 'orders', to: 'db', label: 'Writes' },
+  ],
+  layout: { api: { x: 1, y: 2 }, orders: { x: 3, y: 4 } },
+}
+
+const SEQUENCE: SequenceDiagram = {
+  kind: 'sequence',
+  participants: [{ id: 'customer', kind: 'actor' }, { id: 'api' }, { id: 'db' }, { id: 'idle' }],
+  steps: [
+    { type: 'message', from: 'customer', to: 'api', text: 'Checkout', arrow: 'sync' },
+    {
+      type: 'block',
+      kind: 'loop',
+      sections: [
+        {
+          label: 'each line',
+          steps: [{ type: 'note', position: 'over', participants: ['db'], text: 'Lock' }],
+        },
+      ],
+    },
+  ],
+}
+
+const deepFrozen = <T>(value: T): T => {
+  if (value && typeof value === 'object') {
+    for (const inner of Object.values(value)) deepFrozen(inner)
+    Object.freeze(value)
+  }
+  return value
+}
+
+describe('drawsKey', () => {
+  it('finds C4 elements and boundaries and sequence participants only', () => {
+    expect(drawsKey(C4, 'orders')).toBe(true)
+    expect(drawsKey(C4, 'internals')).toBe(true)
+    expect(drawsKey(C4, 'nope')).toBe(false)
+    expect(drawsKey(SEQUENCE, 'idle')).toBe(true)
+    expect(drawsKey({ kind: 'class', classes: [], relations: [] } as UmlSpec, 'idle')).toBe(false)
+  })
+})
+
+describe('removeElementFromView', () => {
+  it('removes a C4 element, its relations and its layout entry', () => {
+    const view = removeElementFromView(deepFrozen(structuredClone(C4)), 'orders') as C4Diagram
+    expect(view.elements.map((e) => e.id)).toEqual(['customer', 'db'])
+    expect(view.relations).toEqual([{ from: 'customer', to: 'api', label: 'Uses' }])
+    expect(view.layout).toEqual({ api: { x: 1, y: 2 } })
+    expect(view.boundaries).toEqual(C4.boundaries)
+  })
+
+  it('moves the children of a removed boundary to its parent boundary', () => {
+    const view = removeElementFromView(C4, 'api') as C4Diagram
+    expect(view.boundaries).toEqual([
+      { id: 'shop', label: 'Shop', kind: 'system' },
+      { id: 'internals', label: 'Internals', parent: 'shop' },
+    ])
+    expect(view.elements.find((e) => e.id === 'orders')?.boundary).toBe('shop')
+    expect(view.relations.some((r) => r.from === 'api' || r.to === 'api')).toBe(false)
+    expect(view.layout).toEqual({ orders: { x: 3, y: 4 } })
+  })
+
+  it('moves the children of a top boundary out of any boundary', () => {
+    const view = removeElementFromView(C4, 'shop') as C4Diagram
+    expect(view.boundaries?.find((b) => b.id === 'api')).toEqual({
+      id: 'api',
+      label: 'API',
+      kind: 'container',
+    })
+    const db = view.elements.find((e) => e.id === 'db')
+    expect(db && 'boundary' in db).toBe(false)
+  })
+
+  it('removes a sequence participant no step names', () => {
+    const view = removeElementFromView(SEQUENCE, 'idle') as SequenceDiagram
+    expect(view.participants.map((p) => p.id)).toEqual(['customer', 'api', 'db'])
+    expect(view.steps).toEqual(SEQUENCE.steps)
+  })
+
+  it('refuses a participant a step names, nested blocks included', () => {
+    expect(() => removeElementFromView(SEQUENCE, 'api')).toThrow(ModelRemoveError)
+    try {
+      removeElementFromView(SEQUENCE, 'db')
+      expect.unreachable()
+    } catch (error) {
+      expect(error).toBeInstanceOf(ModelRemoveError)
+      expect((error as ModelRemoveError).code).toBe('participant_in_use')
+      expect((error as ModelRemoveError).key).toBe('db')
+    }
+  })
+
+  it('returns the same view when the key is not drawn, and other kinds as they are', () => {
+    expect(removeElementFromView(C4, 'nope')).toBe(C4)
+    expect(removeElementFromView(SEQUENCE, 'nope')).toBe(SEQUENCE)
+    const other = { kind: 'class', classes: [], relations: [] } as unknown as UmlSpec
+    expect(removeElementFromView(other, 'orders')).toBe(other)
+  })
+
+  it('shares nothing with the input', () => {
+    const view = removeElementFromView(C4, 'customer') as C4Diagram
+    expect(view.elements[0]).not.toBe(C4.elements[0])
+    expect(view.elements[0]).toEqual(C4.elements[0])
+  })
+})
+
+describe('removeRelationFromView', () => {
+  it('removes the relation with those ends and label only', () => {
+    const view = removeRelationFromView(C4, {
+      fromKey: 'orders',
+      toKey: 'db',
+      label: 'Reads',
+    }) as C4Diagram
+    expect(view.relations).toEqual([
+      { from: 'customer', to: 'api', label: 'Uses' },
+      { from: 'api', to: 'orders' },
+      { from: 'orders', to: 'db', label: 'Writes' },
+    ])
+  })
+
+  it('reads a missing label as the empty label', () => {
+    const view = removeRelationFromView(C4, { fromKey: 'api', toKey: 'orders', label: '' })
+    expect((view as C4Diagram).relations).toHaveLength(3)
+  })
+
+  it('returns the same view when it draws no such relation', () => {
+    expect(removeRelationFromView(C4, { fromKey: 'db', toKey: 'orders', label: 'Reads' })).toBe(C4)
+    expect(removeRelationFromView(SEQUENCE, { fromKey: 'customer', toKey: 'api', label: '' })).toBe(
+      SEQUENCE,
+    )
+  })
+})
+
+describe('relabelRelationInView', () => {
+  const reads = { fromKey: 'orders', toKey: 'db', label: 'Reads' }
+
+  it('relabels the relation and keeps its technology', () => {
+    const view = relabelRelationInView(C4, reads, 'Queries') as C4Diagram
+    expect(view.relations[2]).toEqual({
+      from: 'orders',
+      to: 'db',
+      label: 'Queries',
+      technology: 'SQL',
+    })
+    expect(C4.relations[2]?.label).toBe('Reads')
+  })
+
+  it('removes the label for an empty one, and labels an unlabelled relation', () => {
+    const cleared = relabelRelationInView(C4, reads, '') as C4Diagram
+    expect(cleared.relations[2]).toEqual({ from: 'orders', to: 'db', technology: 'SQL' })
+    const labelled = relabelRelationInView(
+      C4,
+      { fromKey: 'api', toKey: 'orders', label: '' },
+      'Calls',
+    ) as C4Diagram
+    expect(labelled.relations[1]).toEqual({ from: 'api', to: 'orders', label: 'Calls' })
+  })
+
+  it('drops the relabelled relation when the view already draws the new one', () => {
+    const view = relabelRelationInView(C4, reads, 'Writes') as C4Diagram
+    expect(view.relations.filter((r) => r.from === 'orders')).toEqual([
+      { from: 'orders', to: 'db', label: 'Writes' },
+    ])
+  })
+
+  it('returns the same view for the same label, no such relation or another kind', () => {
+    expect(relabelRelationInView(C4, reads, 'Reads')).toBe(C4)
+    expect(relabelRelationInView(C4, { ...reads, label: 'Deletes' }, 'X')).toBe(C4)
+    expect(relabelRelationInView(SEQUENCE, reads, 'X')).toBe(SEQUENCE)
+  })
+})
