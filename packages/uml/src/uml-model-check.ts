@@ -157,6 +157,7 @@ function checkModel(
   const byKey = new Map<string, ModelElement>()
   const elements: ModelProblem[] = []
   for (const element of model.elements) {
+    // The first element of a duplicated key is the reference; each later one is the duplicate.
     if (byKey.has(element.key))
       elements.push({
         code: 'duplicate_key',

@@ -386,6 +386,8 @@ function touchedProblems(model: ArchitectureModel, extraction: ModelExtraction):
  *   the first value; `staleKeys` closes that.
  * - `options.staleKeys`: the elements that changed in the model after `base` was loaded. Their
  *   change in this view is dropped with a `stale_element` warning: the model's newer value wins.
+ *   It protects elements only: a relation's technology keeps the "changed since `base`" rule (a
+ *   follow-up gives relations a revision).
  *
  * Returns elements to create (every C4 box whose id is a free key), elements to update, relations
  * to create and to update, and the problems: the extraction's own warnings (`invalid_key`,
