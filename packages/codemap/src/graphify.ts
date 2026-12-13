@@ -14,6 +14,7 @@ import {
   isRepoPath,
 } from './code-map.ts'
 import { detectEntryPoints } from './entry-points.ts'
+import { isExcludedPath, type PathFilter } from './excluded-paths.ts'
 
 /**
  * Reads the `graph.json` that graphify writes (`graphify-out/graph.json`, a NetworkX node-link
@@ -68,6 +69,7 @@ const graphifyEdge = z.looseObject({
   confidence: z.string().nullish(),
   context: z.string().nullish(),
 })
+type GraphifyEdge = z.infer<typeof graphifyEdge>
 
 const graphifyGraph = z.looseObject({
   graph: z.looseObject({
@@ -98,7 +100,12 @@ const RELATIONS: Record<string, CodeEdgeKind> = {
 /** Files graphify reads as code although they hold no code symbol worth mapping. */
 const DATA_FILE = /\.(?:json|jsonc|ya?ml|toml|lock|md|mdx|txt|csv|ini|env)$/i
 
-export type GraphifyImportOptions = {
+/**
+ * `exclude` and `include` (see `excluded-paths.ts`) leave tests, generated and vendored code out
+ * by default: their nodes are dropped with every edge that touches them, and so is an outside
+ * package only they import.
+ */
+export type GraphifyImportOptions = PathFilter & {
   /** Stripped from the start of absolute paths, when graphify ran with absolute paths. */
   root?: string
   repository?: string
@@ -169,7 +176,13 @@ function repoPathOf(raw: string, root: string | undefined): string | null {
 
 type Classified = { node: GraphifyNode; kind: CodeNodeKind; name: string; path?: string }
 
-function classify(node: GraphifyNode, options: GraphifyImportOptions): Classified | null {
+/** A node of a path the options leave out: dropped, and what only it used is dropped too. */
+const EXCLUDED = 'excluded'
+
+function classify(
+  node: GraphifyNode,
+  options: GraphifyImportOptions,
+): Classified | typeof EXCLUDED | null {
   if (isModule(node)) {
     const name = moduleName(node)
     return name ? { node, kind: 'module', name } : null
@@ -179,7 +192,8 @@ function classify(node: GraphifyNode, options: GraphifyImportOptions): Classifie
   const path = repoPathOf(node.source_file, options.root)
   if (!path || DATA_FILE.test(path)) return null
   const ignored = options.ignoredFolders ?? DEFAULT_IGNORED_FOLDERS
-  if (path.split('/').some((segment) => ignored.includes(segment))) return null
+  if (path.split('/').some((segment) => ignored.includes(segment))) return EXCLUDED
+  if (isExcludedPath(path, options)) return EXCLUDED
 
   const label = node.label ?? ''
   const location = node.source_location ?? ''
@@ -208,9 +222,36 @@ function parseItems<T>(schema: z.ZodType<T>, items: readonly unknown[]): [T[], n
 }
 
 /**
- * Turns graphify's `graph.json` (already parsed from JSON) into a `CodeMap`, entry points
- * included. Refuses an unknown `schema_version` and a graph over the map's limits; drops what has
- * no place in a map (documents, configuration files, ignored folders, unresolved names).
+ * Drops the outside packages left with no link to the map: the ones only excluded code imported.
+ * A package no kept code imports but that nothing excluded imported either (declared in a
+ * manifest) stays, as before.
+ */
+function dropOrphanedModules(
+  edges: readonly GraphifyEdge[],
+  classified: Map<string, Classified>,
+  excluded: ReadonlySet<string>,
+) {
+  const linked = new Set<string>()
+  const orphaned = new Set<string>()
+  for (const edge of edges) {
+    for (const [self, other] of [
+      [edge.source, edge.target],
+      [edge.target, edge.source],
+    ] as const) {
+      if (classified.get(self)?.kind !== 'module') continue
+      const neighbour = classified.get(other)
+      if (excluded.has(other)) orphaned.add(self)
+      else if (neighbour && neighbour.kind !== 'module') linked.add(self)
+    }
+  }
+  for (const id of orphaned) if (!linked.has(id)) classified.delete(id)
+}
+
+/**
+ * Turns graphify's `graph.json` (already parsed from JSON) into a `CodeMap` of the current
+ * version, entry points included. Refuses an unknown `schema_version` and a graph over the map's
+ * limits; drops what has no place in a map (documents, configuration files, ignored folders,
+ * excluded paths, unresolved names).
  */
 export function importGraphify(
   value: unknown,
@@ -250,10 +291,13 @@ export function importGraphify(
   const byId = new Map(nodes.map((node) => [node.id, node]))
 
   const classified = new Map<string, Classified>()
+  const excluded = new Set<string>()
   for (const node of nodes) {
     const item = classify(node, options)
-    if (item) classified.set(node.id, item)
+    if (item === EXCLUDED) excluded.add(node.id)
+    else if (item) classified.set(node.id, item)
   }
+  dropOrphanedModules(edges, classified, excluded)
 
   // A method's key names its class: graphify links them with a `method` edge.
   const classOf = new Map<string, string>()

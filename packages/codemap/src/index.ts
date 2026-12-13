@@ -42,6 +42,13 @@ export {
 } from './conformance.ts'
 export { detectEntryPoints } from './entry-points.ts'
 export {
+  DEFAULT_EXCLUDE,
+  DEFAULT_EXCLUDED_PATHS,
+  isExcludedPath,
+  matchesPathPattern,
+  type PathFilter,
+} from './excluded-paths.ts'
+export {
   type CodeFlow,
   DEFAULT_FLOW_DEPTH,
   type FlowOptions,

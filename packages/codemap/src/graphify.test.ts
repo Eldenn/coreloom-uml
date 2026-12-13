@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { codeMapSchema } from './code-map.ts'
+import { DEFAULT_EXCLUDE } from './excluded-paths.ts'
 import { defaultGraphifyIgnore, importGraphify } from './graphify.ts'
 import { readGraph } from './test-fixtures.ts'
 
@@ -182,6 +183,79 @@ describe('importGraphify', () => {
     expect(map.edges).toEqual([
       { from: 'a.ts#run', to: 'a.ts#run@L9', kind: 'calls', confidence: 'extracted' },
     ])
+  })
+})
+
+describe('importGraphify, excluded paths', () => {
+  const nodes = [
+    { id: 'a', label: 'a.ts', source_file: 'src/a.ts', source_location: 'L1' },
+    { id: 'a_run', label: 'run()', source_file: 'src/a.ts', source_location: 'L3' },
+    { id: 't', label: 'a.test.ts', source_file: 'src/a.test.ts', source_location: 'L1' },
+    { id: 't_it', label: 'check()', source_file: 'src/a.test.ts', source_location: 'L5' },
+    {
+      id: 'g',
+      label: 'api.generated.ts',
+      source_file: 'src/api.generated.ts',
+      source_location: 'L1',
+    },
+    { id: 'v', label: 'lib.ts', source_file: 'third_party/lib.ts', source_location: 'L1' },
+    { id: 'ui', label: 'button.tsx', source_file: 'src/ui/button.tsx', source_location: 'L1' },
+    { id: 'ref_vitest', label: 'ref_vitest', external: true, type: 'external', source_file: '' },
+    { id: 'ref_zod', label: 'ref_zod', external: true, type: 'external', source_file: '' },
+    // Declared by a manifest, imported by nothing: kept, as before.
+    { id: 'ref_luxon', label: 'luxon', file_type: 'concept', source_file: 'package.json' },
+  ]
+  const links = [
+    { source: 'a', target: 'a_run', relation: 'contains', confidence: 'EXTRACTED' },
+    { source: 't', target: 't_it', relation: 'contains', confidence: 'EXTRACTED' },
+    { source: 't', target: 'a', relation: 'imports_from', confidence: 'EXTRACTED' },
+    { source: 't_it', target: 'a_run', relation: 'calls', confidence: 'EXTRACTED' },
+    { source: 't', target: 'ref_vitest', relation: 'imports_from', confidence: 'EXTRACTED' },
+    { source: 't', target: 'ref_zod', relation: 'imports_from', confidence: 'EXTRACTED' },
+    { source: 'a', target: 'ref_zod', relation: 'imports_from', confidence: 'EXTRACTED' },
+    { source: 'a', target: 'g', relation: 'imports_from', confidence: 'EXTRACTED' },
+    { source: 'a', target: 'v', relation: 'imports_from', confidence: 'EXTRACTED' },
+  ]
+
+  it('leaves out tests, generated and vendored code, their edges and what only they import', () => {
+    const { map, skipped } = imported(graph(nodes, links))
+    expect(map.nodes.map((node) => node.key)).toEqual([
+      'module:luxon',
+      'module:zod',
+      'src/a.ts',
+      'src/a.ts#run',
+      'src/ui/button.tsx',
+    ])
+    expect(map.edges).toEqual([
+      { from: 'src/a.ts', to: 'module:zod', kind: 'imports', confidence: 'extracted' },
+      { from: 'src/a.ts', to: 'src/a.ts#run', kind: 'contains', confidence: 'extracted' },
+    ])
+    expect(skipped).toEqual({ nodes: 5, edges: 7 })
+  })
+
+  it('keeps what include names and leaves out the extra patterns', () => {
+    const tests = imported(graph(nodes, links), { include: ['*.test.*'] }).map
+    expect(tests.nodes.map((node) => node.key)).toContain('src/a.test.ts#check')
+    expect(tests.nodes.map((node) => node.key)).toContain('module:vitest')
+    expect(tests.edges).toContainEqual({
+      from: 'src/a.test.ts#check',
+      to: 'src/a.ts#run',
+      kind: 'calls',
+      confidence: 'extracted',
+    })
+
+    const all = imported(graph(nodes, links), { exclude: [] }).map
+    expect(all.nodes).toHaveLength(nodes.length)
+
+    const noUi = imported(graph(nodes, links), { exclude: [...DEFAULT_EXCLUDE, 'src/ui/'] }).map
+    expect(noUi.nodes.map((node) => node.key)).not.toContain('src/ui/button.tsx')
+  })
+
+  it('changes nothing in the fixtures, which hold no test', () => {
+    for (const name of ['adonis', 'frameworks'] as const) {
+      const byDefault = imported(readGraph(name)).map
+      expect(imported(readGraph(name), { exclude: [] }).map).toEqual(byDefault)
+    }
   })
 })
 
