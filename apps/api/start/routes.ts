@@ -1153,7 +1153,8 @@ router
 | The people, systems, containers and components of a project and their relations, shared by its
 | views. Every write goes through `app/model/services/model-writes.ts` and keeps the rules of
 | `packages/uml` (422 with the model's problems). The model is read whole, not paginated. A key
-| never changes through `PATCH`. Session only.
+| never changes through `PATCH`. Deleting an element or a relation, or relabelling a relation,
+| rewrites the linked views that draw it (`view-rewrites.ts`, `version + 1`). Session only.
 */
 const modelController = () => import('#app/model/controllers/model-controller')
 const modelElementsController = () => import('#app/model/controllers/model-elements-controller')
@@ -1162,6 +1163,12 @@ router
   .group(() => {
     router.get('/', [modelController, 'show']).as('model.show')
     router.post('/elements', [modelElementsController, 'store']).as('model.elements.store')
+    // The element's sheet: relations, parent, children and the views it appears in.
+    router.get('/elements/:elementId', [modelElementsController, 'show']).as('model.elements.show')
+    // What a deletion takes and which views a key change rewrites; writes nothing.
+    router
+      .get('/elements/:elementId/impact', [modelElementsController, 'impact'])
+      .as('model.elements.impact')
     router
       .patch('/elements/:elementId', [modelElementsController, 'update'])
       .as('model.elements.update')
@@ -1169,13 +1176,19 @@ router
     router
       .put('/elements/:elementId/key', [modelElementsController, 'updateKey'])
       .as('model.elements.key_update')
+    // Removes the element from those views too (409 while a step of a sequence names it).
     router
       .delete('/elements/:elementId', [modelElementsController, 'destroy'])
       .as('model.elements.destroy')
     router.post('/relations', [modelRelationsController, 'store']).as('model.relations.store')
     router
+      .get('/relations/:relationId/impact', [modelRelationsController, 'impact'])
+      .as('model.relations.impact')
+    // A new label relabels the relation in the views that draw it.
+    router
       .patch('/relations/:relationId', [modelRelationsController, 'update'])
       .as('model.relations.update')
+    // Removes the relation from the views that draw it too.
     router
       .delete('/relations/:relationId', [modelRelationsController, 'destroy'])
       .as('model.relations.destroy')

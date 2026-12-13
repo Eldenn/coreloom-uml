@@ -110,7 +110,7 @@ test.group('Model relations', (group) => {
     cleared.assertStatus(200)
     assert.equal(cleared.body().relation.label, '')
 
-    ;(await client.delete(`${base}/relations/${id}`).headers(json).loginAs(user)).assertStatus(204)
+    ;(await client.delete(`${base}/relations/${id}`).headers(json).loginAs(user)).assertStatus(200)
     assert.isNull(await ModelRelation.find(id))
   })
 

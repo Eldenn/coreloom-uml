@@ -114,7 +114,7 @@ test.group('Model revision', (group) => {
       .delete(`/projects/${project.id}/model/elements/${api.id}`)
       .headers(json)
       .loginAs(user)
-    deleted.assertStatus(204)
+    deleted.assertStatus(200)
     assert.deepEqual(await keysChangedSince(project.id, 0), ['erp', 'shop'])
   })
 
@@ -134,7 +134,7 @@ test.group('Model revision', (group) => {
       .delete(`/projects/${project.id}/model/elements/${shop.id}`)
       .headers(json)
       .loginAs(user)
-    deleted.assertStatus(204)
+    deleted.assertStatus(200)
 
     assert.deepEqual(await keysChangedSince(project.id, loaded), ['api'])
     const read = await client.get(`/projects/${project.id}/model`).headers(json).loginAs(user)

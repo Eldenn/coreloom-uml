@@ -190,7 +190,7 @@ test.group('Model elements', (group) => {
     assert.equal(rekeyed.body().element.key, 'api')
 
     ;(await client.delete(`${base}/elements/${apiId}`).headers(json).loginAs(user)).assertStatus(
-      204,
+      200,
     )
     assert.isNull(await ModelElement.find(apiId))
   })
@@ -385,7 +385,7 @@ test.group('Model elements', (group) => {
       .delete(`/projects/${project.id}/model/elements/${shopId}`)
       .headers(json)
       .loginAs(user)
-    deleted.assertStatus(204)
+    deleted.assertStatus(200)
     assert.isNull(await ModelElementCodeLink.find(link.id))
     assert.isNull((await ModelElement.findOrFail(apiId)).parentId)
 
@@ -394,7 +394,7 @@ test.group('Model elements', (group) => {
         .delete(`/projects/${project.id}/model/elements/${apiId}`)
         .headers(json)
         .loginAs(user)
-    ).assertStatus(204)
+    ).assertStatus(200)
     assert.isNull(await ModelRelation.find(relation.body().relation.id))
     assert.isNotNull(await ModelElement.find(webId))
   })

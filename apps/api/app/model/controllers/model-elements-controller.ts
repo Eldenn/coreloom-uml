@@ -2,16 +2,21 @@ import type { HttpContext } from '@adonisjs/core/http'
 import { invalidDiagram } from '#app/diagrams/services/diagram-content'
 import { ModelKeyChangeErrorCode } from '#app/model/constants/model'
 import { serializeModelElement } from '#app/model/serializers/model-serializer'
+import { elementSheet } from '#app/model/services/element-sheet'
 import { changeElementKey } from '#app/model/services/key-change'
 import { MODEL_NOT_FOUND, modelEnabled } from '#app/model/services/model-flag'
 import {
   createElement,
-  deleteElement,
   invalidModel,
   MODEL_ELEMENT_NOT_FOUND,
   MODEL_ELEMENTS_FULL,
   updateElement,
 } from '#app/model/services/model-writes'
+import {
+  answerRefusedRewrite,
+  deleteElementEverywhere,
+  elementImpact,
+} from '#app/model/services/view-rewrites'
 import {
   createElementInput,
   updateElementInput,
@@ -110,13 +115,35 @@ export default class ModelElementsController {
     const project = await findOwnedProject(params.id, user)
     if (!project) return response.notFound(PROJECT_NOT_FOUND)
 
-    const result = await deleteElement(project, params.elementId)
-    if (!result.ok) {
-      if (result.reason === 'invalid') {
-        return response.unprocessableEntity(invalidModel(result.problems))
-      }
-      return response.notFound(MODEL_ELEMENT_NOT_FOUND)
-    }
-    return response.noContent()
+    const result = await deleteElementEverywhere(project, params.elementId)
+    if (result.ok) return response.ok({ views: result.views })
+    return answerRefusedRewrite(response, result, MODEL_ELEMENT_NOT_FOUND)
+  }
+
+  /** `GET /projects/:id/model/elements/:elementId`: the element's sheet. */
+  async show({ params, auth, response }: HttpContext) {
+    const user = auth.getUserOrFail()
+    if (!(await modelEnabled(user))) return response.notFound(MODEL_NOT_FOUND)
+    const project = await findOwnedProject(params.id, user)
+    if (!project) return response.notFound(PROJECT_NOT_FOUND)
+
+    const sheet = await elementSheet(project, params.elementId)
+    if (!sheet) return response.notFound(MODEL_ELEMENT_NOT_FOUND)
+    return response.ok(sheet)
+  }
+
+  /**
+   * `GET /projects/:id/model/elements/:elementId/impact`: what deleting the element takes and
+   * which views a key change rewrites, for the sheet to say before either runs.
+   */
+  async impact({ params, auth, response }: HttpContext) {
+    const user = auth.getUserOrFail()
+    if (!(await modelEnabled(user))) return response.notFound(MODEL_NOT_FOUND)
+    const project = await findOwnedProject(params.id, user)
+    if (!project) return response.notFound(PROJECT_NOT_FOUND)
+
+    const impact = await elementImpact(project, params.elementId)
+    if (!impact) return response.notFound(MODEL_ELEMENT_NOT_FOUND)
+    return response.ok(impact)
   }
 }
