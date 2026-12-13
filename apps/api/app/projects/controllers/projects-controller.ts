@@ -24,6 +24,7 @@ export default class ProjectsController {
       .withCount('codeMaps', (query) => query.as('code_maps_count'))
       .withCount('requirements')
       .withCount('decisions')
+      .withCount('modelElements', (query) => query.as('model_elements_count'))
       .orderBy('updatedAt', 'desc')
       .orderBy('id', 'desc')
     if (search) query.whereILike('name', likePattern(search))
