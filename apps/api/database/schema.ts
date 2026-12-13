@@ -984,7 +984,7 @@ export class ModelElementCodeLinkSchema extends BaseModel {
 }
 
 export class ModelElementSchema extends BaseModel {
-  static $columns = ['createdAt', 'description', 'external', 'id', 'key', 'kind', 'label', 'links', 'owner', 'parentId', 'projectId', 'shape', 'status', 'tags', 'technology', 'updatedAt', 'userId'] as const
+  static $columns = ['createdAt', 'description', 'external', 'id', 'key', 'kind', 'label', 'links', 'owner', 'parentId', 'projectId', 'revision', 'shape', 'status', 'tags', 'technology', 'updatedAt', 'userId'] as const
   $columns = ModelElementSchema.$columns
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
@@ -1008,6 +1008,8 @@ export class ModelElementSchema extends BaseModel {
   declare parentId: number | null
   @column()
   declare projectId: number
+  @column()
+  declare revision: bigint | number
   @column()
   declare shape: string | null
   @column()

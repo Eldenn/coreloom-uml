@@ -62,6 +62,14 @@ export default class ModelElement extends BaseModel {
   @column(json)
   declare links: ModelLink[]
 
+  /**
+   * The value of `model_revision_seq` taken by the last write of this element: grows across the
+   * instance, so the elements changed after a revision are those above it. Postgres returns a
+   * `bigint` as a string; the sequence stays far below `Number.MAX_SAFE_INTEGER`.
+   */
+  @column({ consume: (value: string | number) => Number(value) })
+  declare revision: number
+
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
 

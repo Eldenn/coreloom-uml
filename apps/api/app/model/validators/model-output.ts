@@ -22,6 +22,8 @@ export type ModelElementOutput = {
   owner: string | null
   tags: string[]
   links: ModelLink[]
+  /** Grows on every write of the element; see `modelRevision`. */
+  revision: number
   createdAt: string
   updatedAt: string
 }
@@ -39,8 +41,13 @@ export type ModelRelationOutput = {
   updatedAt: string
 }
 
-/** Shape returned by `GET /projects/:id/model`: the whole model, not paginated. */
+/**
+ * Shape returned by `GET /projects/:id/model`: the whole model, not paginated. `modelRevision` is
+ * the highest `revision` of its elements (`null` for none): sent back with a save, it tells which
+ * elements changed since the model was read. Relations have no revision yet.
+ */
 export type ModelOutput = {
+  modelRevision: number | null
   elements: ModelElementOutput[]
   relations: ModelRelationOutput[]
 }

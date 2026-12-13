@@ -18,6 +18,7 @@ export function serializeModelElement(element: ModelElement): ModelElementOutput
     owner: element.owner,
     tags: element.tags,
     links: element.links,
+    revision: element.revision,
     createdAt: element.createdAt.toISO() ?? '',
     updatedAt: element.updatedAt.toISO() ?? '',
   }

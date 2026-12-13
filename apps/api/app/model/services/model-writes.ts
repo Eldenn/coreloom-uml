@@ -17,7 +17,11 @@ import {
 import { DEFAULT_MODEL_ELEMENT_STATUS } from '#app/model/constants/model'
 import ModelElement from '#app/model/models/model-element'
 import ModelRelation from '#app/model/models/model-relation'
-import { projectElements, projectRelations } from '#app/model/services/model-rows'
+import {
+  nextModelRevision,
+  projectElements,
+  projectRelations,
+} from '#app/model/services/model-rows'
 import Project from '#app/projects/models/project'
 import { PgErrorCode } from '#app/shared/database/pg-error'
 
@@ -322,7 +326,12 @@ export function createElement(
       if (problems.length) return invalid(problems)
 
       const created = await ModelElement.create(
-        { ...values, projectId: project.id, userId: project.userId },
+        {
+          ...values,
+          projectId: project.id,
+          userId: project.userId,
+          revision: await nextModelRevision(trx),
+        },
         { client: trx },
       )
       return { ok: true, value: created }
@@ -360,6 +369,8 @@ export function updateElement(
 
       element.useTransaction(trx)
       element.merge(values)
+      // A change that changes nothing keeps the revision: no tab has to see the element as stale.
+      if (element.$isDirty) element.revision = await nextModelRevision(trx)
       await element.save()
       return { ok: true, value: element }
     },

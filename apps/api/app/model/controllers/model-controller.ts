@@ -26,6 +26,10 @@ export default class ModelController {
       projectRelations(project.id),
     ])
     const model: ModelOutput = {
+      // From the rows read, so the revision matches the elements returned.
+      modelRevision: elements.length
+        ? Math.max(...elements.map((element) => element.revision))
+        : null,
       elements: elements.map(serializeModelElement),
       relations: relations.map(serializeModelRelation),
     }
