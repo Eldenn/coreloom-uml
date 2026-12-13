@@ -7,7 +7,7 @@ import { createElement, createRelation, updateElement } from '#app/model/service
 import Project from '#app/projects/models/project'
 import User from '#app/users/models/user'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
-import { json, ON } from '#tests/helpers/model-views'
+import { elementOf, json, ON } from '#tests/helpers/model-views'
 
 type Client = TestContext['client']
 
@@ -84,7 +84,7 @@ test.group('Architecture model - agent conventions', (group) => {
 
     assert.include(
       content,
-      '## Architecture\n\n- Systems of the architecture model, by the key its views use: **Payments** (`psp`, external), **Shop** (`shop`).\n- Containers: **API** (`api`, AdonisJS, in `shop`).\n- Relations: `api` → `psp` (Charges).\n- Do not add new calls to: **Legacy \\*API\\*** (`legacy`, container).',
+      '## Architecture\n\n- Systems of the architecture model, by the key its views use: **Payments** (`psp`, external), **Shop** (`shop`).\n- Containers: **API** (`api`, AdonisJS, in `shop`).\n- Relations: `api` → `psp` (Charges), `shop` → `psp` (Charges).\n- Do not add new calls to: **Legacy \\*API\\*** (`legacy`, container).',
     )
   })
 
@@ -107,6 +107,50 @@ test.group('Architecture model - agent conventions', (group) => {
     }
     await unchanged(off)
     await unchanged(await setup(client))
+  })
+
+  test('lists the relations implied by components, each once with the stored ones', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project, configId } = await setup(client)
+    const { api } = await seedModel(project)
+    const write = async <T>(result: Promise<{ ok: true; value: T } | { ok: false }>) => {
+      const outcome = await result
+      if (!outcome.ok) throw new Error('model write refused')
+      return outcome.value
+    }
+    const shop = api.parentId as number
+    const worker = await write(
+      createElement(project, { key: 'worker', kind: 'container', label: 'Worker', parentId: shop }),
+    )
+    const orders = await write(
+      createElement(project, {
+        key: 'orders',
+        kind: 'component',
+        label: 'Orders',
+        parentId: api.id,
+      }),
+    )
+    const jobs = await write(
+      createElement(project, {
+        key: 'jobs',
+        kind: 'component',
+        label: 'Jobs',
+        parentId: worker.id,
+      }),
+    )
+    const psp = await elementOf(project.id, 'psp')
+    await write(createRelation(project, { fromId: orders.id, toId: jobs.id, label: 'Queues' }))
+    await write(createRelation(project, { fromId: orders.id, toId: psp.id, label: 'Charges' }))
+
+    const content = await agentsMd(client, user, configId)
+
+    // api → psp is stored and implied: once. shop → psp and api → worker come from components.
+    assert.include(
+      content,
+      '- Relations: `api` → `psp` (Charges), `api` → `worker` (Queues), `shop` → `psp` (Charges).\n',
+    )
   })
 
   test('marks the latest generation stale when the model changes', async ({ client, assert }) => {

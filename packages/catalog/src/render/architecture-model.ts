@@ -10,7 +10,7 @@ export type AgentContextModel = {
   systems: { key: string; label: string; external: boolean }[]
   /** `system`: the key of the system it is in, when it has one. */
   containers: { key: string; label: string; technology: string | null; system: string | null }[]
-  /** Between systems and containers, by key; `label` is `''` when it has none. */
+  /** Between systems and containers, by key, stored or implied by inner ones; `label` is `''` when it has none. */
   relations: { from: string; to: string; label: string }[]
   /** Every element whose status is `deprecated`, of any kind. */
   deprecated: { key: string; label: string; kind: string }[]
