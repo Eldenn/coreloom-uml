@@ -62,6 +62,9 @@ importers:
       '@coreloom-uml/catalog':
         specifier: workspace:*
         version: link:../../packages/catalog
+      '@coreloom-uml/code-extract':
+        specifier: workspace:*
+        version: link:../../packages/code-extract
       '@coreloom-uml/codemap':
         specifier: workspace:*
         version: link:../../packages/codemap

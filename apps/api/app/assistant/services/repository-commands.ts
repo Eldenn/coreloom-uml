@@ -18,9 +18,10 @@ import { GITHUB_SOURCE_LIMITS } from '#app/github/constants/github'
  * it, removes the file before anything else and gives it to its one fetching git process only
  * (`GIT_CONFIG_*`). Each caps what it answers inside the sandbox (`head`), and the API cuts it
  * again. The repository's own code is never run: no hook, filter, LFS, submodule or symbolic
- * link. `MAP` is the one line that writes besides the clone: graphify reads the clone
- * (tree-sitter only, no model) and leaves its graph beside it. Tested against this machine's bash
- * and git (`tests/unit/assistant/repository-commands.spec.ts`).
+ * link. `MAP` and `EXTRACT` are the lines that write besides the clone: graphify reads the clone
+ * (tree-sitter only, no model) and leaves its graph beside it, then our extractor reads the clone
+ * and that graph (parsing, never running) and leaves its map beside it. Tested against this
+ * machine's bash, git and Node (`tests/unit/assistant/repository-commands.spec.ts`).
  */
 
 /**
@@ -195,8 +196,16 @@ export const TERMINAL = `S="$REPO_ROOT.terminal"; export S; cd -- "$REPO_ROOT" |
 /** Stops the command `TERMINAL` is running, and what it started (Ctrl+C). */
 export const STOP_TERMINAL = `kill -TERM "$(cat "$REPO_ROOT.terminal.pid" 2>/dev/null)" 2>/dev/null; true`
 
-/** What `MAP` exits with when the clone cannot be mapped. */
-export const MAP_EXIT = { extraction: 2, tooLarge: 4, tooManyFiles: 5 } as const
+/** What `MAP` and `EXTRACT` exit with when the clone cannot be mapped. */
+export const MAP_EXIT = {
+  extraction: 2,
+  tooLarge: 4,
+  tooManyFiles: 5,
+  /** `EXTRACT` killed after `$EXTRACT_TIMEOUT` seconds (or for want of memory). */
+  extractTimeout: 6,
+  /** `EXTRACT` could not write a map: no graph, the extractor failed, or its map is too large. */
+  extractFailed: 7,
+} as const
 
 /** Where `MAP` leaves the graph, gzipped: beside the clone, like its Git folder. */
 export const mapFile = (root: string) => `${root}.graph.gz`
@@ -209,6 +218,33 @@ export const mapFile = (root: string) => `${root}.graph.gz`
  * it without the token the clone had: graphify reads code that may be hostile.
  */
 export const MAP = `bash -c 'cd -- "$REPO_ROOT" && B=$(${git} rev-parse --abbrev-ref HEAD) || exit 1; rm -rf -- .git "$REPO_ROOT.git" graphify-out; test "$(find . -type f | head -n ${String(GITHUB_IMPORT_LIMITS.maxFiles + 1)} | wc -l)" -le ${String(GITHUB_IMPORT_LIMITS.maxFiles)} || exit ${String(MAP_EXIT.tooManyFiles)}; test -e .graphifyignore || printf "%s" "$MAP_IGNORE" > .graphifyignore; export GRAPHIFY_BACKEND=none GRAPHIFY_QUERY_LOG_DISABLE=1; graphify update . --no-cluster --force >/dev/null 2>&1 && graphify cluster-only . --no-viz --no-label >/dev/null 2>&1 || exit ${String(MAP_EXIT.extraction)}; G=graphify-out/graph.json; test -f "$G" && test ! -L "$G" && gzip -c "$G" > "${mapFile('$REPO_ROOT')}" || exit ${String(MAP_EXIT.extraction)}; test "$(stat -c %s "${mapFile('$REPO_ROOT')}")" -le ${String(GITHUB_IMPORT_LIMITS.graphBytes)} || exit ${String(MAP_EXIT.tooLarge)}; printf "%s\\n" "$B"'`
+
+/** Where `EXTRACT` leaves the merged map, gzipped: beside the clone, like graphify's graph. */
+export const extractFile = (root: string) => `${root}.map.gz`
+
+/**
+ * `$EXTRACT_TIMEOUT` of an `EXTRACT` the API waits `timeoutMs` for: the line kills the extractor
+ * `cloneKillMarginMs` before, so nothing of it runs once the API gave up.
+ */
+export function extractKillSeconds(timeoutMs: number): { EXTRACT_TIMEOUT: string } {
+  const seconds = Math.floor((timeoutMs - REPOSITORY_SANDBOX.cloneKillMarginMs) / 1000)
+  return { EXTRACT_TIMEOUT: String(Math.max(1, seconds)) }
+}
+
+const extractFailed = String(MAP_EXIT.extractFailed)
+
+/**
+ * Runs our extractor (`$EXTRACTOR_BUNDLE`, the bundle of `packages/code-extract` the template
+ * holds) on the clone `MAP` mapped and on graphify's `graph.json` there, and leaves the merged
+ * map of format version 2, gzipped, in `extractFile($REPO_ROOT)`. The extractor parses the
+ * repository's files and never runs them; it starts from `/`, with no environment but `PATH`,
+ * no standard input and a bounded heap (`extractHeapMb`), prints nothing that is kept, and is
+ * killed after `$EXTRACT_TIMEOUT` seconds (`extractKillSeconds`). Exits `extractTimeout` when
+ * killed (or out of memory), `extractFailed` when there is no graph, the extractor failed, or its
+ * map is a link or larger than `graphBytes`. Run it without a token, after `MAP`, in a sandbox
+ * cut off the network: it reads code that may be hostile.
+ */
+export const EXTRACT = `bash -c 'cd / || exit ${extractFailed}; case "$EXTRACT_TIMEOUT" in "" | *[!0-9]*) exit ${extractFailed} ;; esac; G="$REPO_ROOT/graphify-out/graph.json"; O="${extractFile('$REPO_ROOT')}"; test -f "$G" && test ! -L "$G" || exit ${extractFailed}; rm -f -- "$O"; timeout -k 2 "$EXTRACT_TIMEOUT" env -i PATH="$PATH" node --max-old-space-size=${String(GITHUB_IMPORT_LIMITS.extractHeapMb)} -- "$EXTRACTOR_BUNDLE" "$REPO_ROOT" "$G" "$O" < /dev/null > /dev/null 2>&1; S=$?; case "$S" in 0) ;; 124 | 137) exit ${String(MAP_EXIT.extractTimeout)} ;; *) exit ${extractFailed} ;; esac; test -f "$O" && test ! -L "$O" || exit ${extractFailed}; test "$(stat -c %s "$O")" -le ${String(GITHUB_IMPORT_LIMITS.graphBytes)} || exit ${extractFailed}'`
 
 /** The entries under `$LIST_PATH` (the root when empty), folders ending in `/`, sorted. */
 export const LIST = `bash -c '${inside('LIST_PATH')} && cd -- "$P" && find . -mindepth 1 -maxdepth ${String(REPOSITORY_TOOL_LIMITS.listDepth)} -name .git -prune -o \\( -type d -printf "%P/\\n" -o -type f -printf "%P\\n" \\) | sort | head -n ${String(REPOSITORY_TOOL_LIMITS.listEntries)} | ${cap}'`

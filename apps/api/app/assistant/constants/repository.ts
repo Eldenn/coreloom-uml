@@ -24,6 +24,20 @@ export const REPOSITORY_TEMPLATE = {
    * 600 MB free once graphify is installed.
    */
   minFreeDiskMb: 2048,
+  /**
+   * Node for our extractor (`EXTRACT`): `base` ships Node 20, past its end of life, and the
+   * extractor's bundle targets Node 22 or later. The version the API's image runs.
+   */
+  node: {
+    version: '26.3.0',
+    /** From https://nodejs.org/dist/v26.3.0/SHASUMS256.txt, for `node-v26.3.0-linux-x64.tar.xz`. */
+    sha256: '0ce210831380ab75a5fec0d3fb6b5af0958898016b2cae51cc2fa11057d2f77e',
+  },
+  /**
+   * Where the template holds the extractor's bundle (`CODE_EXTRACT_BUNDLE`, copied in when the
+   * template is built): what `EXTRACT` runs, as `$EXTRACTOR_BUNDLE`.
+   */
+  extractorPath: '/opt/coreloom-uml/code-extract.mjs',
   revision: 1,
 } as const
 
