@@ -259,6 +259,95 @@ describe('importGraphify, excluded paths', () => {
   })
 })
 
+describe('importGraphify, import aliases', () => {
+  it('finds the aliases of this repository resolved by graphify itself', () => {
+    // apps/api imports `#app/...` (package.json `imports`): graphify read them as files.
+    const { map } = imported(readGraph('adonis'))
+    expect(
+      map.edges
+        .filter((edge) => edge.from === CONTROLLER && edge.kind === 'imports')
+        .map((edge) => edge.to),
+    ).toEqual(
+      expect.arrayContaining([
+        'apps/api/app/projects/models/project.ts',
+        'apps/api/app/projects/services/owned-project.ts#findOwnedProject',
+        'apps/api/app/projects/validators/projects-input.ts',
+      ]),
+    )
+    expect(map.nodes.some((node) => node.key === 'module:app')).toBe(false)
+  })
+
+  // The shapes graphify writes for an alias it did not resolve: an outside "package" named after
+  // the specifier's root (`#app/users/x` → `ref_app`, `#config` → `ref_config`), flagged external.
+  const unresolved = graph(
+    [
+      {
+        id: 'c',
+        label: 'users-controller.ts',
+        source_file: 'apps/api/app/users/users-controller.ts',
+        source_location: 'L1',
+      },
+      {
+        id: 's',
+        label: 'users-service.ts',
+        source_file: 'apps/api/app/users/users-service.ts',
+        source_location: 'L1',
+      },
+      {
+        id: 'k',
+        label: 'index.ts',
+        source_file: 'apps/api/config/index.ts',
+        source_location: 'L1',
+      },
+      { id: 'w', label: 'page.ts', source_file: 'apps/web/src/page.ts', source_location: 'L1' },
+      { id: 'ref_app', label: 'ref_app', external: true, type: 'external', source_file: '' },
+      { id: 'ref_config', label: 'ref_config', external: true, type: 'external', source_file: '' },
+    ],
+    [
+      { source: 'c', target: 'ref_app', relation: 'imports_from', confidence: 'EXTRACTED' },
+      { source: 'c', target: 'ref_config', relation: 'imports_from', confidence: 'EXTRACTED' },
+      // From apps/web, where `#app/*` means nothing: a package called `app`.
+      { source: 'w', target: 'ref_app', relation: 'imports_from', confidence: 'EXTRACTED' },
+    ],
+  )
+  const aliases = [
+    { scope: 'apps/api', pattern: '#app/*', target: 'apps/api/app/*.js' },
+    { scope: 'apps/api', pattern: '#config', target: 'apps/api/config/index.js' },
+  ]
+
+  it('without aliases, keeps them as outside packages, as before', () => {
+    const { map } = imported(unresolved)
+    expect(map.nodes.filter((node) => node.kind === 'module').map((node) => node.key)).toEqual([
+      'module:app',
+      'module:config',
+    ])
+  })
+
+  it('with aliases, links the import that names one file and drops the one that names several', () => {
+    const { map, skipped } = imported(unresolved, { aliases })
+    expect(map.edges).toEqual([
+      {
+        from: 'apps/api/app/users/users-controller.ts',
+        to: 'apps/api/config/index.ts',
+        kind: 'imports',
+        confidence: 'extracted',
+      },
+      { from: 'apps/web/src/page.ts', to: 'module:app', kind: 'imports', confidence: 'extracted' },
+    ])
+    // `config` was only the alias: no outside package any more. `app` is still one for apps/web.
+    expect(map.nodes.filter((node) => node.kind === 'module').map((node) => node.key)).toEqual([
+      'module:app',
+    ])
+    expect(skipped.edges).toBe(1)
+
+    const apiOnly = imported(
+      { ...unresolved, links: unresolved.links.slice(0, 2) },
+      { aliases },
+    ).map
+    expect(apiOnly.nodes.some((node) => node.kind === 'module')).toBe(false)
+  })
+})
+
 describe('defaultGraphifyIgnore', () => {
   it('lists the ignored folders, one per line', () => {
     expect(defaultGraphifyIgnore()).toContain('node_modules/\n')

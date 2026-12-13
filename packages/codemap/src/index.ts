@@ -72,6 +72,12 @@ export {
   importGraphify,
 } from './graphify.ts'
 export {
+  type ImportAlias,
+  type ImportAliases,
+  type ImportAliasSources,
+  importAliasesFrom,
+} from './import-aliases.ts'
+export {
   type DiagramCodeLink,
   type DiagramMatch,
   type ElementMatch,

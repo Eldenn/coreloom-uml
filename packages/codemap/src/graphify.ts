@@ -15,6 +15,7 @@ import {
 } from './code-map.ts'
 import { detectEntryPoints } from './entry-points.ts'
 import { isExcludedPath, type PathFilter } from './excluded-paths.ts'
+import { aliasResolver, type ImportAliases } from './import-aliases.ts'
 
 /**
  * Reads the `graph.json` that graphify writes (`graphify-out/graph.json`, a NetworkX node-link
@@ -114,6 +115,14 @@ export type GraphifyImportOptions = PathFilter & {
   generatedAt?: string
   /** Folder names left out wherever they appear. Default: `DEFAULT_IGNORED_FOLDERS`. */
   ignoredFolders?: readonly string[]
+  /**
+   * The repository's import aliases (`importAliasesFrom`). graphify resolves the aliases it finds
+   * in tsconfig and package.json files by itself; one it missed reaches the graph as an outside
+   * package named after the alias's first segment (`#app/users/x` as `ref_app`), the rest of the
+   * specifier lost. With the aliases, such an import links to its file when only one file of the
+   * repository can be meant, and is dropped when several can: never an outside package.
+   */
+  aliases?: ImportAliases
 }
 
 export type GraphifyImportResult =
@@ -221,18 +230,64 @@ function parseItems<T>(schema: z.ZodType<T>, items: readonly unknown[]): [T[], n
   return [parsed, invalid]
 }
 
+/** An import graphify could not resolve: its label is still its id, `ref_<specifier>`. */
+function isUnresolvedImport(node: GraphifyNode): boolean {
+  const label = node.label ?? node.id
+  return label === 'ref' || label.startsWith('ref_')
+}
+
 /**
- * Drops the outside packages left with no link to the map: the ones only excluded code imported.
- * A package no kept code imports but that nothing excluded imported either (declared in a
- * manifest) stays, as before.
+ * Points the imports graphify left unresolved through an alias at the file they name (see
+ * `GraphifyImportOptions.aliases`); one that may name several files is dropped. `aliased` lists
+ * the outside packages that some of these imports pointed at.
+ */
+function resolveAliases(
+  edges: GraphifyEdge[],
+  classified: ReadonlyMap<string, Classified>,
+  aliases: ImportAliases | undefined,
+): { edges: GraphifyEdge[]; aliased: Set<string> } {
+  const aliased = new Set<string>()
+  if (!aliases || aliases.length === 0) return { edges, aliased }
+  const fileIds = new Map<string, string>()
+  for (const [id, item] of classified) {
+    if (item.kind === 'file' && item.path !== undefined) fileIds.set(item.path, id)
+  }
+  const filesFor = aliasResolver(aliases, [...fileIds.keys()])
+  const result: GraphifyEdge[] = []
+  for (const edge of edges) {
+    const target = classified.get(edge.target)
+    const importer = classified.get(edge.source)?.path
+    if (
+      target?.kind !== 'module' ||
+      importer === undefined ||
+      RELATIONS[edge.relation] !== 'imports' ||
+      !isUnresolvedImport(target.node)
+    ) {
+      result.push(edge)
+      continue
+    }
+    const files = filesFor(importer, target.node.label ?? target.node.id)
+    const file = files.length === 1 ? fileIds.get(files[0] as string) : undefined
+    if (files.length > 0) aliased.add(edge.target)
+    if (files.length === 0) result.push(edge)
+    else if (file !== undefined) result.push({ ...edge, target: file })
+  }
+  return { edges: result, aliased }
+}
+
+/**
+ * Drops the outside packages left with no link to the map: the ones only excluded code imported,
+ * and the "packages" that were aliases of the repository. A package no kept code imports but that
+ * nothing excluded imported either (declared in a manifest) stays, as before.
  */
 function dropOrphanedModules(
   edges: readonly GraphifyEdge[],
   classified: Map<string, Classified>,
   excluded: ReadonlySet<string>,
+  aliased: ReadonlySet<string>,
 ) {
   const linked = new Set<string>()
-  const orphaned = new Set<string>()
+  const orphaned = new Set<string>(aliased)
   for (const edge of edges) {
     for (const [self, other] of [
       [edge.source, edge.target],
@@ -297,11 +352,12 @@ export function importGraphify(
     if (item === EXCLUDED) excluded.add(node.id)
     else if (item) classified.set(node.id, item)
   }
-  dropOrphanedModules(edges, classified, excluded)
+  const { edges: resolvedEdges, aliased } = resolveAliases(edges, classified, options.aliases)
+  dropOrphanedModules(resolvedEdges, classified, excluded, aliased)
 
   // A method's key names its class: graphify links them with a `method` edge.
   const classOf = new Map<string, string>()
-  for (const edge of edges) {
+  for (const edge of resolvedEdges) {
     const owner = classified.get(edge.source)
     if (edge.relation === 'method' && owner?.kind === 'class') classOf.set(edge.target, owner.name)
   }
@@ -341,8 +397,9 @@ export function importGraphify(
   const nodeByKey = new Map(result.map((node) => [node.key, node]))
   const annotations = new Map<string, Set<string>>()
   const edgeByPair = new Map<string, CodeEdge>()
-  let skippedEdges = invalidEdges
-  for (const edge of edges) {
+  // Imports through an alias that matched several files are not edges any more: counted here.
+  let skippedEdges = invalidEdges + edges.length - resolvedEdges.length
+  for (const edge of resolvedEdges) {
     const from = keyOf.get(edge.source)
     if (edge.relation === 'references' && edge.context === 'decorator') {
       const target = byId.get(edge.target)
