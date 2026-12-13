@@ -4,12 +4,15 @@ import Decision from '#app/decisions/models/decision'
 import { reviewed } from '#app/decisions/services/agent-proposals'
 import { withLinks } from '#app/decisions/services/decision-writes'
 import Diagram from '#app/diagrams/models/diagram'
-import { RequirementPriority } from '#app/requirements/constants/requirement'
+import { RequirementCategory, RequirementPriority } from '#app/requirements/constants/requirement'
 import Requirement from '#app/requirements/models/requirement'
 
 /** What the records of a project say against themselves, read without any model. */
 export const DesignFindingKind = {
-  /** A requirement that must hold, which no accepted decision serves. */
+  /**
+   * A requirement that must hold, which no accepted decision serves. A functional requirement is
+   * served by code, not by a decision: it is never one.
+   */
   UnservedRequirement: 'unserved_requirement',
   /** An accepted decision that names no view: nothing shows where it applies. */
   DecisionWithoutDiagram: 'decision_without_diagram',
@@ -28,7 +31,12 @@ export type DesignFinding = {
   subject: string
 }
 
-type ReviewedRequirement = { id: number; priority: RequirementPriority; statement: string }
+type ReviewedRequirement = {
+  id: number
+  category: RequirementCategory
+  priority: RequirementPriority
+  statement: string
+}
 type ReviewedDecision = {
   id: number
   title: string
@@ -57,7 +65,12 @@ export function reviewDesign(
   })
   return [
     ...requirements
-      .filter(({ id, priority }) => priority === RequirementPriority.Must && !served.has(id))
+      .filter(
+        ({ id, category, priority }) =>
+          priority === RequirementPriority.Must &&
+          category !== RequirementCategory.Functional &&
+          !served.has(id),
+      )
       .map(({ id, statement }) => ({
         kind: DesignFindingKind.UnservedRequirement,
         requirementId: id,
