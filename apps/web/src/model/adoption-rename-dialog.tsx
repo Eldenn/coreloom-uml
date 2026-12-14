@@ -2,6 +2,7 @@
 // panel: a collision's reading, or a box whose id can't be a model key. The new id starts from a
 // free suggestion; the API checks it against the view.
 import { isModelKey, MODEL_LIMITS } from '@coreloom-uml/uml'
+import * as React from 'react'
 import { z } from 'zod'
 
 import { Button } from '@/components/ui/button'
@@ -28,14 +29,18 @@ export function AdoptionRenameDialog({
   target,
   onClose,
   onRename,
+  onRenamed,
 }: {
   /** null while closed. */
   target: RenameTarget | null
   onClose: () => void
   /** Renames; resolves true once done (the dialog then closes). */
   onRename: (target: RenameTarget, to: string) => Promise<boolean>
+  /** Once the dialog has closed on a rename: the button that opened it went with the item. */
+  onRenamed: () => void
 }) {
   const t = useT().model
+  const renamed = React.useRef(false)
   const form = useAppForm({
     defaultValues: { to: target?.suggestion ?? '' },
     validators: {
@@ -47,7 +52,10 @@ export function AdoptionRenameDialog({
       }),
     },
     onSubmit: async ({ value }) => {
-      if (target && (await onRename(target, value.to.trim()))) onClose()
+      if (target && (await onRename(target, value.to.trim()))) {
+        renamed.current = true
+        onClose()
+      }
     },
   })
   const viewName = target ? t.viewRef(target.view.architectureTitle, target.view.title) : ''
@@ -62,6 +70,12 @@ export function AdoptionRenameDialog({
         // Each opening starts from the suggestion for that id.
         onOpenAutoFocus={() => {
           form.reset({ to: target?.suggestion ?? '' })
+        }}
+        onCloseAutoFocus={(e) => {
+          if (!renamed.current) return
+          renamed.current = false
+          e.preventDefault()
+          onRenamed()
         }}
       >
         <DialogHeader>

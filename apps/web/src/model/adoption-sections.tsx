@@ -8,24 +8,30 @@ import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useT } from '@/lib/locale'
 import type { Adoption, AdoptionItemBody } from '@/lib/model-adoption'
+import { useListFormat } from '@/lib/use-list-format'
 import {
   type AdoptionView,
   type CollisionChoice,
   collisionChoices,
+  differenceValueText,
   itemId,
   linkBlockers,
+  missingParent,
   renameSuggestion,
 } from '@/model/adoption'
 import type { RenameTarget } from '@/model/adoption-rename-dialog'
 import { ViewLink } from '@/model/element-dialogs'
 
-type ModelText = ReturnType<typeof useT>['model']
-
-/** What the sections need to act on an item; `busy` names the item on its way (`itemId`). */
+/**
+ * What the sections need to act on an item: `busy` names the item on its way (`itemId`), and
+ * `pending` holds every item's buttons while one is on its way.
+ */
 export interface AdoptionActions {
   run: (body: AdoptionItemBody, done: string) => Promise<boolean>
   rename: (target: RenameTarget) => void
   busy: string | null
+  pending: boolean
+  /** Asks to link an architecture: the panel confirms first. */
   link: (architecture: Adoption['architectures'][number]) => void
   linking: number | null
 }
@@ -70,22 +76,36 @@ function Row({ children }: { children: React.ReactNode }) {
   return <li className="flex flex-wrap items-start justify-between gap-2 py-2.5">{children}</li>
 }
 
-/** An action button of one item: shows a spinner while that very item is on its way. */
+/**
+ * An action button of one item: its visible words are its name, followed by what it acts on for
+ * a screen reader (`context`); shows a spinner while that very item is on its way.
+ */
 function ItemButton({
   busy,
-  label,
+  disabled,
+  context,
+  describedBy,
   children,
   onClick,
 }: {
   busy: boolean
-  label: string
+  disabled: boolean
+  context: string
+  describedBy?: string
   children: React.ReactNode
   onClick: () => void
 }) {
   return (
-    <Button variant="outline" size="sm" aria-label={label} disabled={busy} onClick={onClick}>
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={busy || disabled}
+      aria-describedby={describedBy}
+      onClick={onClick}
+    >
       {busy && <Spinner />}
       {children}
+      <span className="sr-only"> ({context})</span>
     </Button>
   )
 }
@@ -98,7 +118,11 @@ interface ActingProps extends SectionProps {
   actions: AdoptionActions
 }
 
-export function ElementsSection({ adoption, actions }: ActingProps) {
+export function ElementsSection({
+  adoption,
+  actions,
+  modelKeys,
+}: ActingProps & { modelKeys: readonly string[] }) {
   const t = useT().model
   const toCreate = adoption.elements.filter((element) => !element.inModel)
   const inModel = adoption.elements.length - toCreate.length
@@ -107,18 +131,33 @@ export function ElementsSection({ adoption, actions }: ActingProps) {
     <Section title={t.adoption.elements} hint={t.adoption.elementsHint}>
       {toCreate.map((element) => {
         const body = { action: 'create', key: element.key } as const
+        const parent = missingParent(element, modelKeys)
+        const parentId = `adoption-parent-${element.key}`
         return (
           <Row key={element.key}>
             <div className="flex min-w-0 flex-col gap-1">
               <span className="text-sm text-foreground">
                 {element.label} <code className="text-[13px]">{element.key}</code>{' '}
                 <Badge variant="outline">{t.kinds[element.kind]}</Badge>
+                {element.parentKey && (
+                  <span className="text-[13px] text-muted-foreground">
+                    {' '}
+                    {t.adoption.inParent(element.parentKey)}
+                  </span>
+                )}
               </span>
               <Views views={element.views} />
+              {parent && (
+                <span id={parentId} className="text-[13px] text-muted-foreground">
+                  {t.adoption.parentFirst(parent)}
+                </span>
+              )}
             </div>
             <ItemButton
               busy={actions.busy === itemId(body)}
-              label={t.adoption.createOf(element.key)}
+              disabled={actions.pending || parent !== null}
+              context={element.key}
+              describedBy={parent ? parentId : undefined}
               onClick={() => void actions.run(body, t.adoption.created(element.key))}
             >
               {t.adoption.create}
@@ -145,7 +184,7 @@ function ChoiceActions({
 }) {
   const t = useT().model
   const { key, view } = choice
-  const name = t.viewRef(view.architectureTitle, view.title)
+  const context = t.adoption.itemContext(key, t.viewRef(view.architectureTitle, view.title))
   const create = { action: 'create', key, diagramId: view.diagramId } as const
   const link = { action: 'link', key, diagramId: view.diagramId } as const
   return (
@@ -153,7 +192,8 @@ function ChoiceActions({
       {choice.actions.includes('create') && (
         <ItemButton
           busy={actions.busy === itemId(create)}
-          label={t.adoption.createFrom(key, name)}
+          disabled={actions.pending}
+          context={context}
           onClick={() => void actions.run(create, t.adoption.created(key))}
         >
           {t.adoption.createHere}
@@ -162,7 +202,8 @@ function ChoiceActions({
       {choice.actions.includes('link') && (
         <ItemButton
           busy={actions.busy === itemId(link)}
-          label={t.adoption.linkOf(key, name)}
+          disabled={actions.pending}
+          context={context}
           onClick={() => void actions.run(link, t.adoption.linked(key))}
         >
           {t.adoption.linkHere}
@@ -170,7 +211,8 @@ function ChoiceActions({
       )}
       <ItemButton
         busy={false}
-        label={t.adoption.renameOf(key, name)}
+        disabled={actions.pending}
+        context={context}
         onClick={() => {
           actions.rename({
             id: key,
@@ -200,17 +242,18 @@ export function CollisionsSection({
   modelKeys,
 }: ActingProps & { modelKeys: readonly string[] }) {
   const t = useT().model
+  const list = useListFormat()
   if (adoption.collisions.length === 0) return null
   const taken = takenKeys(adoption, modelKeys)
   return (
     <Section title={t.adoption.collisions} hint={t.adoption.collisionsHint}>
       {adoption.collisions.map((collision) => {
         const choices = collisionChoices(collision)
-        const fields = collision.fields.map((field) => t.adoption.collisionFields[field]).join(', ')
+        const fields = list(collision.fields.map((field) => t.adoption.collisionFields[field]))
         return (
           <li key={collision.key} className="flex flex-col gap-2 py-2.5">
             <span className="text-sm text-foreground">
-              <code className="text-[13px]">{collision.key}</code> — {t.adoption.differ(fields)}
+              <code className="text-[13px]">{collision.key}</code> {t.adoption.keyDiffers(fields)}
             </span>
             <ul className="m-0 flex list-none flex-col gap-2 border-l-2 border-warning/40 pl-3">
               {collision.variants.map((variant) => (
@@ -265,7 +308,11 @@ export function InvalidIdsSection({
             </span>
             <ItemButton
               busy={false}
-              label={t.adoption.renameOf(invalid.id, t.viewRef(view.architectureTitle, view.title))}
+              disabled={actions.pending}
+              context={t.adoption.itemContext(
+                invalid.id,
+                t.viewRef(view.architectureTitle, view.title),
+              )}
               onClick={() => {
                 actions.rename({
                   id: invalid.id,
@@ -283,12 +330,6 @@ export function InvalidIdsSection({
   )
 }
 
-function valueText(value: string | boolean | null, t: ModelText['adoption']) {
-  if (value === null) return t.noValue
-  if (typeof value === 'boolean') return value ? t.yes : t.no
-  return value
-}
-
 export function DifferencesSection({ adoption }: SectionProps) {
   const t = useT().model
   if (adoption.differences.length === 0) return null
@@ -302,7 +343,9 @@ export function DifferencesSection({ adoption }: SectionProps) {
           <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-[13px]">
             {difference.values.map((value) => (
               <li key={`${String(value.value)}:${String(value.inModel)}`}>
-                <span className="text-foreground">{valueText(value.value, t.adoption)}</span>{' '}
+                <span className="text-foreground">
+                  {differenceValueText(value.value, difference.field, t.adoption)}
+                </span>{' '}
                 {value.inModel && <Badge variant="secondary">{t.adoption.modelVariant}</Badge>}
                 {value.views.length > 0 && <Views views={value.views} />}
               </li>
@@ -350,6 +393,7 @@ export function UnreadableSection({ adoption }: SectionProps) {
 
 export function ArchitecturesSection({ adoption, actions }: ActingProps) {
   const t = useT().model
+  const list = useListFormat()
   return (
     <Section title={t.adoption.architectures}>
       {adoption.architectures.map((architecture) => {
@@ -365,22 +409,22 @@ export function ArchitecturesSection({ adoption, actions }: ActingProps) {
               </span>
               {blockers.length > 0 && (
                 <span id={blockedId} className="text-[13px] text-destructive">
-                  {t.adoption.blockedBy(blockers.join(', '))}
+                  {t.adoption.blockedBy(list(blockers))}
                 </span>
               )}
             </div>
             <Button
               variant="outline"
               size="sm"
-              aria-label={t.adoption.linkArchitecture(architecture.title)}
               aria-describedby={blockers.length > 0 ? blockedId : undefined}
-              disabled={blockers.length > 0 || actions.linking !== null}
+              disabled={blockers.length > 0 || actions.linking !== null || actions.pending}
               onClick={() => {
                 actions.link(architecture)
               }}
             >
               {busy && <Spinner />}
               {t.adoption.link}
+              <span className="sr-only"> ({architecture.title})</span>
             </Button>
           </Row>
         )

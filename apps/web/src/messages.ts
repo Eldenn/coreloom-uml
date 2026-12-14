@@ -515,26 +515,26 @@ export const en = {
       left: (count: number) => (count === 1 ? '1 item to settle' : `${count} items to settle`),
       from: 'Drawn in',
       elements: 'Elements to create',
-      elementsHint: 'Each becomes an element of the model, with the attributes of its first view.',
+      elementsHint:
+        'These will be created when their architecture is linked, with that architecture’s values. Create one here to give it the values of its first view.',
+      inParent: (parent: string) => `in ${parent}`,
+      parentFirst: (parent: string) => `Create ${parent} first: it is drawn inside it.`,
       inModel: (count: number) =>
         count === 1
           ? '1 more element is in the model already: its views link to it.'
           : `${count} more elements are in the model already: their views link to them.`,
       create: 'Create',
-      createOf: (key: string) => `Create ${key} in the model`,
+      itemContext: (key: string, view: string) => `${key} in ${view}`,
       collisions: 'Ids drawn as different things',
       collisionsHint:
         'The same id stands for different things. Pick, view by view, what it is: create the element from one view, link a view to the model’s element, or rename the id in a view.',
       collisionFields: { kind: 'kind', label: 'name' },
-      differ: (fields: string) => `Differs by ${fields}.`,
+      keyDiffers: (fields: string) => `differs by ${fields}.`,
       variant: (label: string, kind: string) => `${label} (${kind})`,
       modelVariant: 'In the model',
-      createFrom: (key: string, view: string) => `Create ${key} from ${view}`,
       createHere: 'Create from this view',
       linkHere: 'Link to the model',
-      linkOf: (key: string, view: string) => `Link ${key} in ${view} to the model’s element`,
       renameHere: 'Rename here',
-      renameOf: (id: string, view: string) => `Rename ${id} in ${view}`,
       renameTitle: (id: string) => `Rename ${id}`,
       renameIntro: (view: string) =>
         `Only the view ${view} changes, with its code links, findings and decision parts.`,
@@ -573,13 +573,36 @@ export const en = {
       architectures: 'Architectures to link',
       views: (count: number) => (count === 1 ? '1 view' : `${count} views`),
       link: 'Link this architecture',
-      linkArchitecture: (title: string) => `Link ${title} to the model`,
       blockedBy: (keys: string) => `Blocked by: ${keys}`,
+      linkTitle: (title: string) => `Link ${title} to the model?`,
+      linkIntro:
+        'Its views are written back from the model and indexed. This cannot be undone: an architecture leaves the model only by leaving the project.',
+      linkCreates: 'Elements it creates',
+      linkCreatesNone: 'None: every element it draws is in the model already.',
+      linkDifferences: 'Drawn more than one way',
+      linkDifferencesHint:
+        'The model’s value wins and is written into its views; an element new to the model takes the value of this architecture’s first view.',
+      linkUnreadable: 'Views that do not read',
+      linkUnreadableHint: 'They are linked, but stay unindexed until saved again.',
+      linkConfirm: 'Link',
       linkedTitle: (title: string) => `${title} is linked to the model.`,
       linkedClean: 'Its views were written back with no warning.',
       linkProblems: 'Its views were written back with these warnings:',
       unreadableView: 'This view does not read: it is linked, but unindexed until saved again.',
       linkRefused: 'This architecture still draws ids as different things: settle them first.',
+      refusals: {
+        missing_field: 'Something this action needs is missing.',
+        not_proposed: 'No view to link proposes this element any more.',
+        choose_view: 'This id is drawn as different things: pick the view to take it from.',
+        parent_first:
+          'The system or container it is drawn in is not in the model yet: create it first.',
+        not_drawn: 'That view no longer draws this id.',
+        not_in_model: 'The model has no element with this key.',
+        kind_mismatch: 'That view draws this id as another kind than the model’s: rename it there.',
+        invalid_key: 'The new id cannot be a key.',
+        key_in_use: 'That view already uses this id for another box.',
+        not_in_project: 'Only an architecture of a project links to its model.',
+      },
       dismiss: 'Dismiss',
     },
   },
@@ -3367,26 +3390,26 @@ export const fr: Messages = {
       left: (count) => (count === 1 ? '1 point à régler' : `${count} points à régler`),
       from: 'Dessiné dans',
       elements: 'Éléments à créer',
-      elementsHint: 'Chacun devient un élément du modèle, avec les attributs de sa première vue.',
+      elementsHint:
+        'Ils seront créés à la liaison de leur architecture, avec les valeurs de celle-ci. Créez-en un ici pour lui donner les valeurs de sa première vue.',
+      inParent: (parent) => `dans ${parent}`,
+      parentFirst: (parent) => `Créez d’abord ${parent} : il est dessiné à l’intérieur.`,
       inModel: (count) =>
         count === 1
           ? '1 autre élément est déjà dans le modèle : ses vues s’y lient.'
           : `${count} autres éléments sont déjà dans le modèle : leurs vues s’y lient.`,
       create: 'Créer',
-      createOf: (key) => `Créer ${key} dans le modèle`,
+      itemContext: (key, view) => `${key} dans ${view}`,
       collisions: 'Identifiants dessinés comme des choses différentes',
       collisionsHint:
         'Le même identifiant désigne des choses différentes. Choisissez, vue par vue, ce qu’il est : créer l’élément depuis une vue, lier une vue à l’élément du modèle, ou renommer l’identifiant dans une vue.',
       collisionFields: { kind: 'type', label: 'nom' },
-      differ: (fields) => `Diffère par : ${fields}.`,
+      keyDiffers: (fields) => `diffère par : ${fields}.`,
       variant: (label, kind) => `${label} (${kind})`,
       modelVariant: 'Dans le modèle',
-      createFrom: (key, view) => `Créer ${key} depuis ${view}`,
       createHere: 'Créer depuis cette vue',
       linkHere: 'Lier au modèle',
-      linkOf: (key, view) => `Lier ${key} dans ${view} à l’élément du modèle`,
       renameHere: 'Renommer ici',
-      renameOf: (id, view) => `Renommer ${id} dans ${view}`,
       renameTitle: (id) => `Renommer ${id}`,
       renameIntro: (view) =>
         `Seule la vue ${view} change, avec ses liens vers le code, ses constats et ses parties de décision.`,
@@ -3425,8 +3448,19 @@ export const fr: Messages = {
       architectures: 'Architectures à lier',
       views: (count) => (count === 1 ? '1 vue' : `${count} vues`),
       link: 'Lier cette architecture',
-      linkArchitecture: (title) => `Lier ${title} au modèle`,
       blockedBy: (keys) => `Bloquée par : ${keys}`,
+      linkTitle: (title) => `Lier ${title} au modèle ?`,
+      linkIntro:
+        'Ses vues sont réécrites d’après le modèle et indexées. C’est sans retour : une architecture ne quitte le modèle qu’en quittant le projet.',
+      linkCreates: 'Éléments qu’elle crée',
+      linkCreatesNone: 'Aucun : chaque élément qu’elle dessine est déjà dans le modèle.',
+      linkDifferences: 'Dessinés de plusieurs façons',
+      linkDifferencesHint:
+        'La valeur du modèle l’emporte et est écrite dans ses vues ; un élément nouveau dans le modèle prend la valeur de la première vue de cette architecture.',
+      linkUnreadable: 'Vues illisibles',
+      linkUnreadableHint:
+        'Elles sont liées, mais restent non indexées jusqu’à leur prochain enregistrement.',
+      linkConfirm: 'Lier',
       linkedTitle: (title) => `${title} est liée au modèle.`,
       linkedClean: 'Ses vues ont été réécrites sans avertissement.',
       linkProblems: 'Ses vues ont été réécrites avec ces avertissements :',
@@ -3434,6 +3468,21 @@ export const fr: Messages = {
         'Cette vue est illisible : elle est liée, mais non indexée jusqu’à son prochain enregistrement.',
       linkRefused:
         'Cette architecture dessine encore des identifiants comme des choses différentes : réglez-les d’abord.',
+      refusals: {
+        missing_field: 'Il manque une information dont cette action a besoin.',
+        not_proposed: 'Plus aucune vue à lier ne propose cet élément.',
+        choose_view:
+          'Cet identifiant est dessiné comme des choses différentes : choisissez la vue d’où le prendre.',
+        parent_first:
+          'Le système ou le conteneur dans lequel il est dessiné n’est pas encore dans le modèle : créez-le d’abord.',
+        not_drawn: 'Cette vue ne dessine plus cet identifiant.',
+        not_in_model: 'Le modèle n’a aucun élément avec cette clé.',
+        kind_mismatch:
+          'Cette vue dessine cet identifiant avec un autre type que celui du modèle : renommez-le dans cette vue.',
+        invalid_key: 'Le nouvel identifiant ne peut pas être une clé.',
+        key_in_use: 'Cette vue utilise déjà cet identifiant pour une autre boîte.',
+        not_in_project: 'Seule une architecture d’un projet se lie à son modèle.',
+      },
       dismiss: 'Fermer',
     },
   },
