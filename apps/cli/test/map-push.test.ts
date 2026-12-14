@@ -4,13 +4,29 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { parseCodeMap } from '@coreloom-uml/codemap'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CODE_MAP_UPLOAD_NAME } from '../src/code-maps-api.ts'
 import { CliError } from '../src/errors.ts'
 import { remoteWebUrl } from '../src/git.ts'
 import { mapPush } from '../src/map-push.ts'
 import type { CommandRunner } from '../src/run-command.ts'
 import { API_KEY, recordingIo, tempDir } from './fixtures.ts'
+
+/** When set, the extractor throws it (a bug of the extractor); the real one runs otherwise. */
+const extractor = vi.hoisted(() => ({ failure: undefined as Error | undefined }))
+vi.mock('@coreloom-uml/code-extract', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@coreloom-uml/code-extract')>()
+  return {
+    ...real,
+    extractFromRepository: (...args: Parameters<typeof real.extractFromRepository>) => {
+      if (extractor.failure) throw extractor.failure
+      return real.extractFromRepository(...args)
+    },
+  }
+})
+afterEach(() => {
+  extractor.failure = undefined
+})
 
 const COMMIT = '0123456789abcdef0123456789abcdef01234567'
 
@@ -498,4 +514,89 @@ it('does not leave a graph behind when it only reads one', async () => {
   })
   await expect(stat(join(dir.path, 'graphify-out'))).rejects.toThrow()
   await expect(stat(join(dir.path, '.graphifyignore'))).rejects.toThrow()
+})
+
+describe('with the extractors', () => {
+  const fixture = join(
+    import.meta.dirname,
+    '..',
+    '..',
+    '..',
+    'packages',
+    'code-extract',
+    'fixtures',
+  )
+  const adonis = join(fixture, 'adonis')
+  const graph = join(fixture, '..', '..', 'codemap', 'fixtures', 'adonis-graph.json')
+
+  it('sends a map of version 2 holding the routes, tables and validators of the code', async () => {
+    const recorder = recordingIo()
+    await mapPush({
+      cwd: adonis,
+      io: recorder.io,
+      env,
+      run: fakeRunner().run,
+      apiUrl: api.url,
+      project: '7',
+      graph,
+    })
+
+    const file = (api.uploads[0] as Upload).form.get('file') as File
+    const map = JSON.parse(gunzipSync(Buffer.from(await file.arrayBuffer())).toString())
+    expect(map.header).toMatchObject({
+      version: 2,
+      extractor: { name: 'graphify+code-extract', version: '0.9.108+1' },
+      commit: COMMIT,
+    })
+    const keys = map.nodes.map((node: { key: string }) => node.key)
+    expect(keys).toContain('route:apps/api GET /projects/:id')
+    expect(keys).toContain('table:apps/api users')
+    expect(keys).toContain('apps/api/app/projects/validators/projects-input.ts#createProjectInput')
+    expect(map.nodes.filter((node: { kind: string }) => node.kind === 'route')).toHaveLength(212)
+    expect(recorder.output()).toContain('Read from the code: 212 routes, 3 tables, 3 models')
+  })
+
+  it("sends graphify's map, with a printable warning, when the extractor throws", async () => {
+    extractor.failure = new Error('boom \u001b[2J\u202e in a file')
+    const recorder = recordingIo()
+    const code = await mapPush({
+      cwd: adonis,
+      io: recorder.io,
+      env,
+      run: fakeRunner().run,
+      apiUrl: api.url,
+      project: '7',
+      graph,
+    })
+
+    expect(code).toBe(0)
+    const file = (api.uploads[0] as Upload).form.get('file') as File
+    const map = JSON.parse(gunzipSync(Buffer.from(await file.arrayBuffer())).toString())
+    expect(map.header.extractor.name).toBe('graphify')
+    expect(map.nodes.filter((node: { kind: string }) => node.kind === 'route')).toEqual([])
+    const output = recorder.output()
+    expect(output).toContain('could not be read from the code: the extractor failed (boom')
+    expect(output.includes('\u001b') || output.includes('\u202e')).toBe(false)
+  })
+
+  it('writes a .graphifyignore that anchors build folders to each package', async () => {
+    await mkdir(join(dir.path, 'apps', 'api'), { recursive: true })
+    await writeFile(join(dir.path, 'package.json'), '{"name":"root"}')
+    await writeFile(join(dir.path, 'apps', 'api', 'package.json'), '{"name":"api"}')
+
+    await mapPush({
+      cwd: dir.path,
+      io: recordingIo().io,
+      env,
+      run: fakeRunner({ graphify: '0.9.108' }).run,
+      apiUrl: api.url,
+      project: '7',
+    })
+
+    const lines = (await readFile(join(dir.path, '.graphifyignore'), 'utf8')).split('\n')
+    expect(lines).toEqual(expect.arrayContaining(['node_modules/', '/dist/', '/apps/api/dist/']))
+    // `packages/build/` or `src/vendor/` would be source: never ignored at any depth.
+    expect(lines).not.toContain('dist/')
+    expect(lines).not.toContain('vendor/')
+  })
 })

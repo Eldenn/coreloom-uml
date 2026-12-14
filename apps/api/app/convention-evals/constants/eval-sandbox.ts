@@ -1,3 +1,5 @@
+import { nodeInstallCommands } from '#app/shared/sandbox/node-install'
+
 /**
  * The E2B template the harness's trials start from (path II): the install's `base` template
  * (Debian, git) plus Node.js and pnpm at the versions the API's image runs, and slugify in pnpm's
@@ -26,20 +28,13 @@ export const EVAL_TEMPLATE = {
 export const EVAL_TEMPLATE_NAME = `coreloom-uml-convention-evals-r${String(EVAL_TEMPLATE.revision)}`
 
 /**
- * The build steps, as the root user of the template. `base` ships its own Node (20) in
- * `/usr/local`: extracting another over it mixes two npm installs, and npm then fails. So Node
- * goes to a folder of its own and its binaries are linked over the old ones.
+ * The build steps, as the root user of the template: Node (`nodeInstallCommands`), then pnpm in
+ * Node's own folder.
  */
 export function evalTemplateCommands(): string[] {
-  const { version, sha256 } = EVAL_TEMPLATE.node
-  const archive = `node-v${version}-linux-x64.tar.xz`
-  const home = `/opt/node-v${version}`
+  const home = `/opt/node-v${EVAL_TEMPLATE.node.version}`
   return [
-    `curl -fsSL -o /tmp/${archive} https://nodejs.org/dist/v${version}/${archive}`,
-    `echo "${sha256}  /tmp/${archive}" | sha256sum -c -`,
-    `mkdir -p ${home} && tar -xJf /tmp/${archive} -C ${home} --strip-components=1 --no-same-owner`,
-    `rm -f /tmp/${archive}`,
-    `for bin in node npm npx corepack; do ln -sf ${home}/bin/$bin /usr/local/bin/$bin; done`,
+    ...nodeInstallCommands(EVAL_TEMPLATE.node),
     `${home}/bin/npm install -g --prefix ${home} pnpm@${EVAL_TEMPLATE.pnpm}`,
     `ln -sf ${home}/bin/pnpm /usr/local/bin/pnpm && ln -sf ${home}/bin/pnpx /usr/local/bin/pnpx`,
     'node --version && pnpm --version',

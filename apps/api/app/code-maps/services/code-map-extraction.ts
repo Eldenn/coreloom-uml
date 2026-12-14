@@ -1,18 +1,24 @@
 import app from '@adonisjs/core/services/app'
-import { GRAPHIFY_TESTED_VERSION } from '@coreloom-uml/codemap'
-import { REPOSITORY_SANDBOX } from '#app/assistant/constants/repository'
+import { GRAPHIFY_TESTED_VERSION, parseCodeMap } from '@coreloom-uml/codemap'
+import { REPOSITORY_SANDBOX, REPOSITORY_TEMPLATE } from '#app/assistant/constants/repository'
 import {
   CLONE,
   cloneKillSeconds,
+  EXTRACT,
+  extractFile,
+  extractKillSeconds,
   MAP,
   MAP_EXIT,
   mapFile,
   writeCloneCredential,
 } from '#app/assistant/services/repository-commands'
-import RepositorySandbox from '#app/assistant/services/repository-sandbox'
+import RepositorySandbox, {
+  type OpenRepositorySandbox,
+} from '#app/assistant/services/repository-sandbox'
 import {
   CODE_MAP_LIMITS,
   ExtractionError,
+  GITHUB_IMPORT_FAILURES,
   GITHUB_IMPORT_LIMITS,
 } from '#app/code-maps/constants/code-map'
 import { inflate } from '#app/code-maps/services/code-map-storage'
@@ -22,19 +28,25 @@ import { researchConfig } from '#app/research/services/research-config'
 
 /**
  * Maps a GitHub repository in a sandbox of its own (`RepositorySandbox`, the assistant's): the
- * sandbox clones it (one commit) and runs graphify on the clone, with the two fixed command
- * lines `CLONE` and `MAP`, and only graphify's `graph.json` leaves it, gzipped. The code never
- * reaches this server. A private repository comes with an installation token of the GitHub App,
- * made for that one clone (one repository, read only): written to a file the clone reads and
- * removes at once (`writeCloneCredential`), never graphify's, and revoked as soon as the clone
- * answered (`credential.revoke`; the worker revokes it again on its way out). The sandbox is killed
- * whatever happens.
+ * sandbox clones it (one commit), is cut off the network (`isolate`), runs graphify on the clone
+ * and, when asked (`code-graph` on for the map's owner), our extractor on the clone and
+ * graphify's graph: the fixed command lines `CLONE`, `MAP` and `EXTRACT`. Only one gzipped map
+ * leaves it: the extractor's, else graphify's `graph.json`. The code never reaches this server. A
+ * private repository comes with an installation token of the GitHub App, made for that one clone
+ * (one repository, read only): written to a file the clone reads and removes at once
+ * (`writeCloneCredential`), never graphify's nor the extractor's, and revoked as soon as the
+ * clone answered (`credential.revoke`; the worker revokes it again on its way out). The sandbox is
+ * killed whatever happens.
  */
 
 export type ExtractionResult =
   | {
       ok: true
+      /** graphify's `graph.json`, or, when `extracted`, the extractor's map (format version 2). */
       graph: unknown
+      extracted: boolean
+      /** Why the extractor's map is missing although it was asked for (`GITHUB_IMPORT_FAILURES`). */
+      note?: string
       commit: string
       branch: string | null
       version: string
@@ -61,6 +73,8 @@ export async function mapRepository(request: {
    * revokes it, called as soon as the clone answered (or could not start), before graphify runs.
    */
   credential?: { token: string; revoke: () => Promise<void> }
+  /** Runs our extractor after graphify (`code-graph` on for the map's owner). */
+  extract?: boolean
 }): Promise<ExtractionResult> {
   const parsed = parseGithubRepository(request.repository)
   if (!parsed) return refused(ExtractionError.NotFound)
@@ -93,6 +107,9 @@ export async function mapRepository(request: {
     // A private or missing repository asks for credentials, which are refused: not found.
     if (cloned.exitCode !== 0 || !isCommitId(commit)) return refused(ExtractionError.NotFound)
 
+    // graphify and the extractor read code that may be hostile: never with a network.
+    if (!(await sandbox.isolate())) return again('the sandbox could not be cut off the network')
+
     const mapped = await sandbox.run(
       MAP,
       { REPO_ROOT: root, MAP_IGNORE: request.ignore },
@@ -102,33 +119,86 @@ export async function mapRepository(request: {
     if (mapFailure) return mapFailure
     if (mapped.exitCode === MAP_EXIT.tooManyFiles) return refused(ExtractionError.TooManyFiles)
     if (mapped.exitCode !== 0) return refused(ExtractionError.ExtractionFailed)
+    const branchLine = mapped.output.trim()
+    const branch =
+      branchLine.length <= CODE_MAP_LIMITS.branch && /^[A-Za-z0-9._/-]+$/.test(branchLine)
+        ? branchLine
+        : null
+    // The template pins it (`REPOSITORY_TEMPLATE`).
+    const version = GRAPHIFY_TESTED_VERSION
+
+    let note: string | undefined
+    if (request.extract) {
+      const extracted = await extractMap(sandbox, root)
+      if ('gone' in extracted) return again('the sandbox stopped answering')
+      if ('map' in extracted) {
+        return { ok: true, graph: extracted.map, extracted: true, commit, branch, version }
+      }
+      note = extracted.note
+    }
 
     const bytes = await sandbox.readFile(mapFile(root))
     if (!bytes) return again('the map could not be read from the sandbox')
     if (bytes.byteLength > GITHUB_IMPORT_LIMITS.graphBytes) return refused(ExtractionError.TooLarge)
-    const inflated = await inflate(bytes)
-    if (!inflated) return refused(ExtractionError.TooLarge)
-    let graph: unknown
-    try {
-      graph = JSON.parse(inflated.toString('utf8'))
-    } catch {
-      return refused(ExtractionError.ExtractionFailed)
+    const graph = await readGzippedJson(bytes)
+    if (!graph.ok) {
+      return refused(graph.tooLarge ? ExtractionError.TooLarge : ExtractionError.ExtractionFailed)
     }
-    const branch = mapped.output.trim()
     return {
       ok: true,
-      graph,
+      graph: graph.value,
+      extracted: false,
+      ...(note ? { note } : {}),
       commit,
-      branch:
-        branch.length <= CODE_MAP_LIMITS.branch && /^[A-Za-z0-9._/-]+$/.test(branch)
-          ? branch
-          : null,
-      // The template pins it (`REPOSITORY_TEMPLATE`).
-      version: GRAPHIFY_TESTED_VERSION,
+      branch,
+      version,
     }
   } finally {
     await sandboxes.kill(sandbox.sandboxId)
   }
+}
+
+async function readGzippedJson(
+  bytes: Uint8Array,
+): Promise<{ ok: true; value: unknown } | { ok: false; tooLarge: boolean }> {
+  const inflated = await inflate(bytes)
+  if (!inflated) return { ok: false, tooLarge: true }
+  try {
+    return { ok: true, value: JSON.parse(inflated.toString('utf8')) as unknown }
+  } catch {
+    return { ok: false, tooLarge: false }
+  }
+}
+
+/**
+ * Runs `EXTRACT` and reads back its map, checked by `parseCodeMap`: the map; `gone` when the
+ * sandbox stopped answering; or the note saying why there is none, and the import goes on with
+ * graphify's graph.
+ */
+async function extractMap(
+  sandbox: OpenRepositorySandbox,
+  root: string,
+): Promise<{ map: unknown } | { gone: true } | { note: string }> {
+  const extracted = await sandbox.run(
+    EXTRACT,
+    {
+      REPO_ROOT: root,
+      EXTRACTOR_BUNDLE: REPOSITORY_TEMPLATE.extractorPath,
+      ...extractKillSeconds(GITHUB_IMPORT_LIMITS.extractTimeoutMs),
+    },
+    GITHUB_IMPORT_LIMITS.extractTimeoutMs,
+  )
+  if (extracted.exitCode === REPOSITORY_SANDBOX.goneExitCode) return { gone: true }
+  if (extracted.exitCode === MAP_EXIT.extractTimeout || extracted.exitCode === 124) {
+    return { note: GITHUB_IMPORT_FAILURES.extractTimeout }
+  }
+  const failed = { note: GITHUB_IMPORT_FAILURES.extractFailed }
+  if (extracted.exitCode !== 0) return failed
+  const bytes = await sandbox.readFile(extractFile(root))
+  if (!bytes || bytes.byteLength > GITHUB_IMPORT_LIMITS.graphBytes) return failed
+  const map = await readGzippedJson(bytes)
+  if (!map.ok || !parseCodeMap(map.value).ok) return failed
+  return { map: map.value }
 }
 
 /** What an exit code says whichever command line answered it; null for the others. */
