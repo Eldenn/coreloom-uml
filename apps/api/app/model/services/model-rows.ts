@@ -41,7 +41,9 @@ export function readProjectModel(
 
 /**
  * The revision of a project's model: the highest revision of its elements, `null` for a model
- * with none. Only element inserts and updates move it; a relation write or a deletion does not.
+ * with none. Element inserts and updates move it, and so does deleting an element that has
+ * children (they lose their parent and get a new revision); a relation write does not, nor does
+ * deleting an element without children.
  */
 export async function projectModelRevision(
   projectId: number,
