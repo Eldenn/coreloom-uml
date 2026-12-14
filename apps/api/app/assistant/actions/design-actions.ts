@@ -121,7 +121,7 @@ export const DESIGN_ACTIONS: readonly AssistantAction[] = [
   readAction({
     name: 'read_project_design',
     description:
-      "Reads the requirements of one of the owner's projects (id, category, must or should, the sentence, its measure) and its decisions (id, question, status, the options' names, the one chosen, the decision that replaced it, the ids of the requirements and views it names, the parts of views it names). Read it before proposing a requirement or a decision, so none is proposed twice.",
+      "Reads the requirements of one of the owner's projects (id, category, must or should, the sentence, its measure) and its decisions (id, question, status, the options' names, the one chosen, the decision that replaced it, the ids of the requirements and views it names, the parts of views it names, the elements of the architecture model it names (id, key, label, kind)). Read it before proposing a requirement or a decision, so none is proposed twice.",
     input: z.object({ projectId: idInput() }),
     kind: AssistantToolKind.Read,
     available,
@@ -162,7 +162,7 @@ export const DESIGN_ACTIONS: readonly AssistantAction[] = [
   readAction({
     name: 'read_design_review',
     description:
-      "Reads what the requirements and decisions of one of the owner's projects say against themselves: a requirement that must hold and that no accepted decision serves, an accepted decision that names no view, a superseded decision still named on views, a decision still standing that names a part its view no longer has. Each finding names the requirement or the decision it is about.",
+      "Reads what the requirements and decisions of one of the owner's projects say against themselves: a requirement that must hold and that no accepted decision serves, an accepted decision that names no view, a superseded decision still named on views, a decision still standing that names a part its view no longer has. A finding of these kinds names the requirement or the decision it is about. When the project has an architecture model, its signals follow (an element or a relation no view draws, a container without a technology or a system, a component without a container, a relation without a label, a deprecated element still called): each names the element it is about (elementId, elementKey; for a relation, its source), never a requirement or a decision.",
     input: z.object({ projectId: idInput() }),
     kind: AssistantToolKind.Read,
     available,

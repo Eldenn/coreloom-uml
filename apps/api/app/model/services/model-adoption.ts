@@ -552,7 +552,7 @@ export async function linkArchitecture(owned: Architecture): Promise<Architectur
       await architecture.save()
       await indexViews(project.id, linked, trx)
       await relabelHydratedParts(linked, modelAfter, trx)
-      // A part that now names exactly one linked element becomes that element (PR 6).
+      // A part that now names exactly one linked element becomes that element.
       await convertArchitectureParts(architecture, trx)
       return { ok: true, problems }
     })
