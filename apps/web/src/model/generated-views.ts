@@ -5,6 +5,7 @@
 import {
   type ArchitectureModel,
   type C4Diagram,
+  formatDiagramText,
   generatedView,
   lowerLevelOf,
   type ModelElementKind,
@@ -100,6 +101,18 @@ export function generatedOf(
     system: { key: systemKey, label: system?.label ?? systemKey },
     diagram: generatedView(toArchitectureModel(model), { kind, system: systemKey }),
   }
+}
+
+/**
+ * What "Save as a view" sends: the generated view as Mermaid text, like the project's other C4
+ * views, so the editor opens it on its Mermaid tab. The content's own title is the generator's
+ * English one: the title typed wins.
+ */
+export function savedViewSource(
+  diagram: C4Diagram,
+  title: string,
+): { source: string; format: 'mermaid' } {
+  return { source: formatDiagramText({ ...diagram, title }, 'mermaid'), format: 'mermaid' }
 }
 
 /** A view an element's sheet lists, with its C4 level (`appearances`). */

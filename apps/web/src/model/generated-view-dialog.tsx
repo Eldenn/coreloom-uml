@@ -25,6 +25,7 @@ import {
   generatedOf,
   generatedTitle,
   type GeneratedView,
+  savedViewSource,
 } from '@/model/generated-views'
 import { modelErrorMessage } from '@/model/model-errors'
 
@@ -116,8 +117,7 @@ function SaveGeneratedForm({
         const { diagram } = await save.mutateAsync({
           architectureId,
           title,
-          // The content's own title is the generator's English one: the title typed wins.
-          diagram: { ...view.diagram, title },
+          source: savedViewSource(view.diagram, title),
         })
         toast.success(t.saved(diagram.title), {
           action: {

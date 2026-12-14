@@ -1,3 +1,4 @@
+import { parseDiagramText } from '@coreloom-uml/uml'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -8,6 +9,7 @@ import {
   generatedOf,
   generatedTitle,
   type ProjectModelRead,
+  savedViewSource,
   toArchitectureModel,
   TRAIL_LIMIT,
   trailAfter,
@@ -80,6 +82,26 @@ describe('generatedOf', () => {
     expect(containers.diagram?.level).toBe('container')
     expect(containers.diagram?.elements.map((e) => e.id)).toContain('api')
     expect(generatedOf(MODEL, 'context', 'api').diagram).toBeNull()
+  })
+})
+
+describe('savedViewSource', () => {
+  it('writes the generated view as Mermaid under the title typed, read back unchanged', () => {
+    const generated = generatedOf(MODEL, 'container', 'shop').diagram
+    if (!generated) throw new Error('expected a generated view')
+    const saved = savedViewSource(generated, 'Shop, inside')
+    expect(saved.format).toBe('mermaid')
+    expect(saved.source.startsWith('C4Container')).toBe(true)
+    const read = parseDiagramText(saved.source, 'mermaid')
+    expect(read.problems).toEqual([])
+    // Mermaid writes the elements outside any boundary first: only their order may change.
+    const byId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id)
+    const back = read.diagram?.kind === 'c4' ? read.diagram : null
+    expect(back && { ...back, elements: back.elements.toSorted(byId) }).toEqual({
+      ...generated,
+      title: 'Shop, inside',
+      elements: generated.elements.toSorted(byId),
+    })
   })
 })
 

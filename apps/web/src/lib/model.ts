@@ -3,7 +3,6 @@
 // writes. A write can rewrite the views of the project's linked architectures (a deletion, a key
 // change, a relation's new label) and always changes what they show once hydrated, so every write
 // reads the architectures again too.
-import { type C4Diagram, toUmlJson } from '@coreloom-uml/uml'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { architectureKeys } from '@/lib/architectures'
@@ -168,15 +167,16 @@ export function useSaveGeneratedView(projectId: number) {
     mutationFn: ({
       architectureId,
       title,
-      diagram,
+      source,
     }: {
       architectureId: number
       title: string
-      diagram: C4Diagram
+      /** The view's text and its format (`savedViewSource`). */
+      source: { source: string; format: 'mermaid' }
     }) =>
       client.api.architectures.diagrams.store({
         params: { id: architectureId },
-        body: { title, source: toUmlJson(diagram), format: 'json' },
+        body: { title, ...source },
       }),
     onSuccess: invalidate,
   })
