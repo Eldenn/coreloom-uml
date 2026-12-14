@@ -52,6 +52,11 @@ export type ModelSignalFinding = {
   /** The element it is about: the element, a relation's source, or the deprecated one. */
   elementId: number
   elementKey: string
+  /**
+   * The keys the signal names: the element's, or a relation's source then target. Only these tell
+   * apart two relations of one source to targets that share a label.
+   */
+  keys: string[]
 }
 
 /** The model's signals of a project as findings; empty while `architecture-model` is off. */
@@ -68,6 +73,7 @@ export async function modelSignalFindings(projectId: number): Promise<ModelSigna
         subject: signalSubject(signal, elements),
         elementId: element.id,
         elementKey: element.key,
+        keys: [...signal.keys],
       },
     ]
   })

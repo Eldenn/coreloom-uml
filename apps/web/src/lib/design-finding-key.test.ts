@@ -11,8 +11,22 @@ describe('designFindingKey', () => {
       decisionId: null,
     } as const
     const keys = [
-      designFindingKey({ ...finding, elementKey: 'billing-api' }),
-      designFindingKey({ ...finding, elementKey: 'orders-api' }),
+      designFindingKey({ ...finding, keys: ['billing-api'] }),
+      designFindingKey({ ...finding, keys: ['orders-api'] }),
+    ]
+    expect(new Set(keys).size).toBe(2)
+  })
+
+  it('tells apart two relations of one source to targets that share a label', () => {
+    const finding = {
+      kind: 'relation_without_label',
+      subject: 'API → DB',
+      requirementId: null,
+      decisionId: null,
+    } as const
+    const keys = [
+      designFindingKey({ ...finding, keys: ['api', 'billing-db'] }),
+      designFindingKey({ ...finding, keys: ['api', 'orders-db'] }),
     ]
     expect(new Set(keys).size).toBe(2)
   })
@@ -47,7 +61,7 @@ describe('designFindingKey', () => {
       subject: 'X',
       requirementId: null,
       decisionId: null,
-      elementKey: '4',
+      keys: ['4'],
     })
     const record = designFindingKey({
       kind: 'element_in_no_view',

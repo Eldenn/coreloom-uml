@@ -64,7 +64,13 @@ async function setup(client: Client, email: string) {
   return { user, project, legacy: legacy.value, api, review, sheet }
 }
 
-type Finding = { kind: string; elementKey?: string; elementId?: number; subject: string }
+type Finding = {
+  kind: string
+  elementKey?: string
+  elementId?: number
+  keys?: string[]
+  subject: string
+}
 
 const modelFindings = (body: { findings: Finding[] }) =>
   body.findings.filter((finding) => MODEL_KINDS.includes(finding.kind))
@@ -99,13 +105,16 @@ test.group('Design review - the architecture model signals', (group) => {
     assert.deepInclude(about('relation_without_label'), {
       subject: 'API → Worker',
       elementId: api.id,
+      keys: ['api', 'worker'],
       requirementId: null,
       decisionId: null,
     })
     assert.equal(about('relation_in_no_view')?.subject, 'API → Legacy: Calls')
+    assert.deepEqual(about('relation_in_no_view')?.keys, ['api', 'legacy'])
     assert.deepInclude(about('container_without_technology'), {
       subject: 'Worker',
       elementId: worker.id,
+      keys: ['worker'],
     })
     assert.equal(about('deprecated_still_called')?.elementId, legacy.id)
   })
