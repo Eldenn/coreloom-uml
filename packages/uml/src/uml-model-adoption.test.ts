@@ -464,6 +464,47 @@ describe('adoptionPlan', () => {
     expect(plan.elements.find((e) => e.key === 'db')?.technology).toBe('PostgreSQL')
   })
 
+  it('lists a view that draws an external model element as internal, a box being internal by default', () => {
+    const model: ArchitectureModel = {
+      elements: [
+        element('stripe', 'system', { label: 'Stripe', external: true }),
+        element('api', 'system', { label: 'API' }),
+      ],
+      relations: [],
+    }
+    const plan = adoptionPlan({
+      model,
+      architectures: [
+        architecture('a', [
+          [
+            'a1',
+            c4([
+              { id: 'stripe', kind: 'system', label: 'Stripe', external: true },
+              { id: 'api', kind: 'system', label: 'API' },
+            ]),
+          ],
+          [
+            'a2',
+            c4([
+              { id: 'stripe', kind: 'system', label: 'Stripe' },
+              { id: 'api', kind: 'system', label: 'API', external: false },
+            ]),
+          ],
+        ]),
+      ],
+    })
+    expect(plan.differences).toEqual([
+      {
+        key: 'stripe',
+        field: 'external',
+        values: [
+          { value: true, inModel: true, views: [ref('a', 'a1')] },
+          { value: false, inModel: false, views: [ref('a', 'a2')] },
+        ],
+      },
+    ])
+  })
+
   it('compares no attribute of a colliding id, nor a participant of it', () => {
     const plan = adoptionPlan({
       model: EMPTY,

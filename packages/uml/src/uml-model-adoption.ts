@@ -388,6 +388,21 @@ const modelValue = (value: string | boolean | undefined): AdoptionDifferenceValu
 })
 
 /**
+ * The external flag of a box the model holds: every view states one, since a box that doesn't say
+ * it is external is internal (`sharedValue` in `uml-model-views.ts`), and once linked every view
+ * shows the model's flag. So a view that draws the model's external element as internal differs.
+ */
+function externalDifference(
+  key: string,
+  sightings: readonly Sighting[],
+  element: ModelElement,
+): AdoptionDifference | null {
+  const drawn = sightings.map((s) => ({ value: s.node.attributes.external === true, view: s.view }))
+  const reference = { value: element.external === true, inModel: true, views: [] }
+  return difference(key, 'external', drawn, reference)
+}
+
+/**
  * The attributes of the settled boxes and the participant labels that differ. A participant is
  * compared to the label its element will show: the model's, or the new element's (first view).
  */
@@ -402,8 +417,15 @@ function differences(
   for (const [key, sightings] of settled) {
     const element = byKey.get(key)
     for (const field of BOX_FIELDS) {
-      const drawn = stated(sightings, (s) => s.node.attributes[field])
-      const found = difference(key, field, drawn, element && modelValue(element[field]))
+      const found =
+        field === 'external' && element
+          ? externalDifference(key, sightings, element)
+          : difference(
+              key,
+              field,
+              stated(sightings, (s) => s.node.attributes[field]),
+              element && modelValue(element[field]),
+            )
       if (found) out.push(found)
     }
   }
@@ -456,7 +478,10 @@ function proposedRelation(
  *   other than the model's value or, for a new element, two ways across views; and the labels of
  *   sequence participants other than the label their element will show. They block nothing: once
  *   linked, the model's value wins (the model is the authority), and a new element takes its first
- *   view's value, as `elements` says. They are listed so the owner sees them first.
+ *   view's value, as `elements` says. They are listed so the owner sees them first. A box that
+ *   doesn't say it is external is internal, so for an element the model holds every view states
+ *   its `external` flag (the model's external element drawn internal differs); for a new element
+ *   only a box drawn external states it, since the element is external when one view says so.
  * - `participants`: the sequence participants whose id is the key of a model element, of an
  *   element of the plan, or of a colliding id: those link once their architecture is linked.
  * - `unreadableViews`: views given without content.
