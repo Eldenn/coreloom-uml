@@ -116,10 +116,13 @@ const SYSTEM_COMPONENTS = {
 type SystemComponentId = keyof typeof SYSTEM_COMPONENTS
 
 /**
- * Column types only Postgres has: a SQL database (`database` above) whose tables use one is
- * Postgres. The map holds the types the migrations declare.
+ * Column types a SQL database has only when it is Postgres: a database (`database` above) whose
+ * tables declare one is Postgres. Only types a migration writes through `specificType` (which the
+ * map keeps as written) and that no other engine has; never a builder method such as `uuid`,
+ * `inet` or `jsonb`, which Knex offers on every dialect. A type ending in `[]` (an array) counts
+ * too.
  */
-export const POSTGRES_COLUMN_TYPES = ['jsonb', 'citext', 'tsvector', 'inet', 'uuid'] as const
+export const POSTGRES_COLUMN_TYPES = ['citext', 'tsvector', 'tsquery', 'hstore', 'ltree'] as const
 
 /**
  * Which calls a process leaves out: the helpers, so that the tree reads as the steps of the
@@ -128,9 +131,9 @@ export const POSTGRES_COLUMN_TYPES = ['jsonb', 'citext', 'tsvector', 'inet', 'uu
  * - at least `minCallers` different functions call it (an all-purpose utility, an ownership or
  *   flag check), or
  * - it is in its caller's file and calls nothing (a private helper of that file).
- * Only functions and methods are steps; a helper is left out with everything below it, and a call
- * into another package of the repository (a library) is a step that is not unrolled further.
- * Children follow in the order of their keys: the map does not hold the order of the calls.
+ * Only functions and methods are steps, and calls from test files are not counted; a helper is
+ * left out with everything below it, and a call into another package of the repository (a
+ * library) is a step that is not unrolled further.
  */
 export const PROCESS_HELPER_RULE = {
   folders: ['shared', 'utils', 'util', 'helpers', 'helper', 'common', 'constants', 'serializers'],
@@ -161,6 +164,9 @@ export type GraphEdgeKind = (typeof GRAPH_EDGE_KINDS)[number]
 
 /** `framework` when the map names what the application declares (domains, routes, tables). */
 export const GRAPH_LEVELS = ['framework', 'generic'] as const
+
+/** How the steps of a process are ordered among siblings: by key (the map holds no call order). */
+export const STEP_ORDER = 'key'
 
 const key = z.string().min(1).max(CODE_MAP_LIMITS.key)
 const name = z.string().min(1).max(CODE_MAP_LIMITS.name)
@@ -205,7 +211,11 @@ export const graphEdgeSchema = z.object({
 })
 export type GraphEdge = z.infer<typeof graphEdgeSchema>
 
-/** One step of a process: `depth` 0 is the entry, a step's children follow it, deeper by one. */
+/**
+ * One step of a process: `depth` 0 is the entry, a step's children follow it, deeper by one.
+ * Siblings are in the order of their keys, NOT the order of the calls: the map does not hold where
+ * in its caller a call is (see `GraphProcess.stepOrder`).
+ */
 export const processStepSchema = z.object({
   key,
   name,
@@ -230,8 +240,16 @@ export const graphProcessSchema = z.object({
       path: z.string().min(1).max(CODE_MAP_LIMITS.routePath),
     })
     .optional(),
-  /** The ordered tree of calls, in pre-order (a step, then its children). */
+  /**
+   * The tree of calls, in pre-order (a step, then its children), deterministic. The calls a step
+   * makes are siblings sorted by key, not by the order the code makes them in.
+   */
   steps: z.array(processStepSchema).min(1).max(ARCHITECTURE_GRAPH_LIMITS.steps),
+  /**
+   * How siblings are ordered: `key` (the only value today) says by key, not by call order, so that
+   * a reader never takes the steps for a sequence. A later format may add the call order.
+   */
+  stepOrder: z.literal(STEP_ORDER),
   /** Calls were left out past `ARCHITECTURE_GRAPH_LIMITS.steps` or `.depth`. */
   truncated: z.boolean().optional(),
 })
@@ -277,13 +295,16 @@ export function parseArchitectureGraph(value: unknown): ArchitectureGraph | null
 
 /**
  * Whether a package of the repository is an application or a library, from what the map shows:
- * an application runs (it declares a route, a job, a command or another entry point) or nothing
- * else of the repository imports it; anything else is a library, imported by the applications.
+ * an application holds code (a file outside tests) and runs (it declares a route, a job, a command
+ * or another entry point) or nothing else of the repository imports it; anything else is a
+ * library: imported by the applications, or a package of presets and settings with no code.
  */
 export function appRole(facts: {
+  hasCode: boolean
   hasEntryPoint: boolean
   importedByOtherApps: boolean
 }): 'application' | 'library' {
+  if (!facts.hasCode) return 'library'
   return facts.hasEntryPoint || !facts.importedByOtherApps ? 'application' : 'library'
 }
 
@@ -366,20 +387,30 @@ function knownPackage(moduleName: string): SystemComponentId | undefined {
   return undefined
 }
 
+/**
+ * A name the graph's schema takes: one built from a folder (a module's, an application's) is
+ * only bounded by the path's length, so a folder name past `CODE_MAP_LIMITS.name` is cut.
+ */
+function cutName(value: string): string {
+  return value.slice(0, CODE_MAP_LIMITS.name)
+}
+
 function indexMap(map: CodeMap): Index {
+  const byKey = new Map(map.nodes.map((node) => [node.key, node]))
   const outgoing = new Map<string, CodeEdge[]>()
   const incoming = new Map<string, CodeEdge[]>()
   const callers = new Map<string, Set<string>>()
   for (const edge of map.edges) {
     push(outgoing, edge.from, edge)
     push(incoming, edge.to, edge)
-    if (edge.kind === 'calls') {
+    // A call from a test never makes a function a helper (`PROCESS_HELPER_RULE.minCallers`).
+    if (edge.kind === 'calls' && !inTests(byKey.get(edge.from))) {
       const set = callers.get(edge.to) ?? new Set<string>()
       set.add(edge.from)
       callers.set(edge.to, set)
     }
   }
-  return { byKey: new Map(map.nodes.map((node) => [node.key, node])), outgoing, incoming, callers }
+  return { byKey, outgoing, incoming, callers }
 }
 
 function edgesOut(index: Index, from: string, kind: CodeEdge['kind']): CodeEdge[] {
@@ -411,7 +442,7 @@ function findApps(map: CodeMap): App[] {
   }
   const apps: App[] = [...folders].map((folder) => ({
     key: appKey(folder),
-    name: folder,
+    name: cutName(folder),
     folder,
     declared: false,
   }))
@@ -475,7 +506,7 @@ function placeAll(map: CodeMap): Places {
     const moduleKey = folderKey(folder)
     let unit = units.get(moduleKey)
     if (!unit) {
-      const moduleName = folder.slice(folder.lastIndexOf('/') + 1)
+      const moduleName = cutName(folder.slice(folder.lastIndexOf('/') + 1))
       unit = { key: moduleKey, kind: 'module', name: moduleName, folder, app }
       units.set(moduleKey, unit)
     }
@@ -557,7 +588,7 @@ function makeComponents(map: CodeMap, places: Places): Components {
   }
 }
 
-/** Unrolls processes from their entry: the ordered tree of calls, `PROCESS_HELPER_RULE` applied. */
+/** Unrolls processes from their entry: the tree of calls (siblings by key), `PROCESS_HELPER_RULE` applied. */
 function makeUnroller(index: Index, places: Places) {
   const isStep = (node: CodeNode | undefined): node is CodeNode =>
     (node?.kind === 'function' || node?.kind === 'method') && !inTests(node)
@@ -645,6 +676,7 @@ function findProcesses(map: CodeMap, index: Index, places: Places) {
       ...(parent !== undefined ? { parent } : {}),
       route: node.route,
       steps: unrolled.steps,
+      stepOrder: STEP_ORDER,
       ...(unrolled.truncated ? { truncated: true } : {}),
     })
   }
@@ -661,6 +693,7 @@ function findProcesses(map: CodeMap, index: Index, places: Places) {
       name: node.name,
       ...(parent !== undefined ? { parent } : {}),
       steps: unrolled.steps,
+      stepOrder: STEP_ORDER,
       ...(unrolled.truncated ? { truncated: true } : {}),
     })
   }
@@ -785,6 +818,7 @@ function findEntities(
  * edges to the other applications they import.
  */
 function appNodes(
+  map: CodeMap,
   places: Places,
   index: Index,
   processes: readonly GraphProcess[],
@@ -798,12 +832,22 @@ function appNodes(
     const app = entry?.path === undefined ? undefined : places.appOf(entry.path)
     if (app) running.add(app.key)
   }
+  const withCode = new Set<string>()
+  for (const node of map.nodes) {
+    const app =
+      node.kind === 'file' && !inTests(node) ? places.appOf(node.path as string) : undefined
+    if (app) withCode.add(app.key)
+  }
   const imported = new Set<string>()
   for (const targets of appImports.values()) for (const to of targets.keys()) imported.add(to)
   const roles = new Map(
     places.apps.map((app) => [
       app.key,
-      appRole({ hasEntryPoint: running.has(app.key), importedByOtherApps: imported.has(app.key) }),
+      appRole({
+        hasCode: withCode.has(app.key),
+        hasEntryPoint: running.has(app.key),
+        importedByOtherApps: imported.has(app.key),
+      }),
     ]),
   )
   for (const [from, targets] of appImports) {
@@ -822,8 +866,9 @@ function appNodes(
 
 /**
  * The workers: an application with jobs runs them in a worker process, which reaches the stores
- * and services its jobs call, and the store its queue lives in (a queue package of
- * `KNOWN_PACKAGES` the application imports).
+ * and services its jobs call, the stores the modules its jobs go through read and write, and the
+ * store its queue lives in (a queue package of `KNOWN_PACKAGES` the application imports). Runs
+ * after the module edges are linked.
  */
 function workerNodes(
   map: CodeMap,
@@ -849,6 +894,9 @@ function workerNodes(
     if (app && QUEUE_PACKAGES.some((pkg) => isPackage(to.name, pkg))) push(queuesByApp, app, to)
   }
   const workers: GraphNode[] = []
+  const storesOfUnits = edges
+    .list()
+    .filter((edge) => edge.kind === 'stores' && places.units.has(edge.from))
   for (const [app, jobs] of jobsByApp) {
     const worker = systemKey('worker', app.folder === '' ? '.' : app.folder)
     workers.push({
@@ -872,6 +920,13 @@ function workerNodes(
     for (const queue of queuesByApp.get(app) ?? []) {
       const id = knownPackage(queue.name)
       if (id) edges.link(worker, components.reach(id, app, queue.key).key, 'stores')
+    }
+    // The stores the modules its jobs go through read and write (a job's services' tables).
+    const units = new Set(
+      jobs.flatMap((job) => job.steps.map((step) => places.unitOf(step.path)?.key ?? '')),
+    )
+    for (const edge of storesOfUnits) {
+      if (units.has(edge.from)) edges.link(worker, edge.to, 'stores')
     }
   }
   return workers
@@ -929,7 +984,7 @@ export function buildArchitectureGraph(input: CodeMap): ArchitectureGraph {
   const appImports = linkMapEdges(map, index, places, edges, components)
   const entities = findEntities(map, index, places, edges, components)
   const nodes = [
-    ...appNodes(places, index, processes, appsWithRoutes, appImports, edges),
+    ...appNodes(map, places, index, processes, appsWithRoutes, appImports, edges),
     ...workerNodes(map, index, places, processes, edges, components),
     ...unitNodes(places, map, processes, entities),
     ...entities,
@@ -947,11 +1002,16 @@ function bounded(
   let truncated = false
   const unique = new Map<string, GraphNode>()
   for (const node of allNodes) if (!unique.has(node.key)) unique.set(node.key, node)
-  let nodes = [...unique.values()].sort(byNodeKey)
+  let nodes = [...unique.values()]
   if (nodes.length > ARCHITECTURE_GRAPH_LIMITS.nodes) {
+    // The system level first, then applications' modules, entities last (`GRAPH_NODE_KINDS`).
+    const rank = (node: GraphNode) => GRAPH_NODE_KINDS.indexOf(node.kind)
     truncated = true
-    nodes = nodes.slice(0, ARCHITECTURE_GRAPH_LIMITS.nodes)
+    nodes = nodes
+      .sort((a, b) => rank(a) - rank(b) || byNodeKey(a, b))
+      .slice(0, ARCHITECTURE_GRAPH_LIMITS.nodes)
   }
+  nodes.sort(byNodeKey)
   let keys = new Set(nodes.map((node) => node.key))
   // A node whose parent was cut goes too, until none is left.
   for (;;) {

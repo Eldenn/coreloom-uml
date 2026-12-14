@@ -19,6 +19,7 @@ export {
   PROCESS_HELPER_RULE,
   type ProcessStep,
   parseArchitectureGraph,
+  STEP_ORDER,
   SYSTEM_KEY_PREFIX,
 } from './code-graph-levels.ts'
 export {

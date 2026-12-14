@@ -6,10 +6,11 @@ import {
   appRole,
   buildArchitectureGraph,
   type GraphProcess,
+  PROCESS_HELPER_RULE,
   parseArchitectureGraph,
   SYSTEM_KEY_PREFIX,
 } from './code-graph-levels.ts'
-import type { CodeMap } from './code-map.ts'
+import { CODE_MAP_LIMITS, type CodeMap } from './code-map.ts'
 import { coreloomMap, fixtureMap, syntheticMap } from './test-fixtures.ts'
 
 const coreloom = buildArchitectureGraph(coreloomMap())
@@ -53,10 +54,14 @@ describe('buildArchitectureGraph: the system level', () => {
 
   it('shows the packages the applications import as libraries, with uses edges', () => {
     expect(kindsOf(coreloom, 'library')).toEqual([
+      // Packages with no code file (presets, settings, a Dockerfile): never an application.
+      'app:infra/evals/templates/claude-code',
+      'app:infra/evals/templates/codex',
       'app:packages/auth-policy',
       'app:packages/catalog',
       'app:packages/code-extract',
       'app:packages/codemap',
+      'app:packages/config',
       'app:packages/feature-flags',
       'app:packages/llm',
       'app:packages/uml',
@@ -79,6 +84,8 @@ describe('buildArchitectureGraph: the system level', () => {
     expect(edge(coreloom, 'app:apps/api', 'system:service:e2b')?.kind).toBe('calls')
     expect(edge(coreloom, 'app:apps/api', 'system:worker:apps/api')?.kind).toBe('runs')
     expect(edge(coreloom, 'system:worker:apps/api', 'system:store:redis')?.kind).toBe('stores')
+    // Its jobs' services write tables (ImportGithubCodeMapJob writes code_maps).
+    expect(edge(coreloom, 'system:worker:apps/api', 'system:store:postgres')?.kind).toBe('stores')
   })
 
   it('keys what the map has no node for under its own prefix, and nothing else', () => {
@@ -141,15 +148,18 @@ describe('buildArchitectureGraph: the application level', () => {
 })
 
 describe('buildArchitectureGraph: the module level', () => {
-  it('unrolls POST /projects/:id/code-maps from the controller through the services', () => {
+  it('unrolls POST /projects/:id/code-maps from the controller through the services, siblings by key', () => {
     const process = coreloom.processes.find(
       (item) => item.key === 'route:apps/api POST /projects/:id/code-maps',
     ) as GraphProcess
     expect(process.route).toEqual({ method: 'POST', path: '/projects/:id/code-maps' })
+    expect(process.stepOrder).toBe('key')
     expect(process.steps[0]).toMatchObject({
       key: 'apps/api/app/code-maps/controllers/code-maps-controller.ts#CodeMapsController.store',
       depth: 0,
     })
+    // A deterministic tree, NOT the call order: the controller reads, stores, prunes, then
+    // deletes, but the map holds no call order, so siblings come by key.
     expect(tree(process)).toEqual([
       'CodeMapsController.store',
       '  pruneCodeMaps',
@@ -229,11 +239,116 @@ describe('buildArchitectureGraph: the generic level', () => {
 })
 
 describe('appRole', () => {
-  it('is an application when it runs or nothing imports it, a library otherwise', () => {
-    expect(appRole({ hasEntryPoint: true, importedByOtherApps: true })).toBe('application')
-    expect(appRole({ hasEntryPoint: false, importedByOtherApps: false })).toBe('application')
-    expect(appRole({ hasEntryPoint: true, importedByOtherApps: false })).toBe('application')
-    expect(appRole({ hasEntryPoint: false, importedByOtherApps: true })).toBe('library')
+  it('is an application when it holds code and runs or nothing imports it, a library otherwise', () => {
+    const role = (hasCode: boolean, hasEntryPoint: boolean, importedByOtherApps: boolean) =>
+      appRole({ hasCode, hasEntryPoint, importedByOtherApps })
+    expect(role(true, true, true)).toBe('application')
+    expect(role(true, false, false)).toBe('application')
+    expect(role(true, true, false)).toBe('application')
+    expect(role(true, false, true)).toBe('library')
+    expect(role(false, false, false)).toBe('library')
+  })
+})
+
+/** A version 2 map of these nodes and links. */
+function tinyMap(nodes: CodeMap['nodes'], edges: CodeMap['edges'] = []): CodeMap {
+  return {
+    header: {
+      version: 2,
+      extractor: { name: 'test', version: '1' },
+      nodeCount: nodes.length,
+      edgeCount: edges.length,
+    },
+    nodes,
+    edges,
+  }
+}
+
+function link(from: string, to: string, kind: CodeMap['edges'][number]['kind']) {
+  return { from, to, kind, confidence: 'extracted' as const }
+}
+
+describe('the helper rule', () => {
+  it('counts no call from a test file: a service many tests call stays a step', () => {
+    const controller = 'src/orders/controller.ts#OrdersController.store'
+    const service = 'src/orders/service.ts#createOrder'
+    const nodes: CodeMap['nodes'] = [
+      {
+        key: 'route:POST /orders',
+        name: 'POST /orders',
+        path: 'src/routes.ts',
+        kind: 'route',
+        route: { method: 'POST', path: '/orders' },
+      },
+      {
+        key: controller,
+        name: 'OrdersController.store',
+        path: 'src/orders/controller.ts',
+        kind: 'method',
+      },
+      { key: service, name: 'createOrder', path: 'src/orders/service.ts', kind: 'function' },
+      {
+        key: 'src/orders/repo.ts#save',
+        name: 'save',
+        path: 'src/orders/repo.ts',
+        kind: 'function',
+      },
+    ]
+    const edges = [
+      link(controller, 'route:POST /orders', 'serves'),
+      link(controller, service, 'calls'),
+      link(service, 'src/orders/repo.ts#save', 'calls'),
+    ]
+    for (let index = 0; index < PROCESS_HELPER_RULE.minCallers + 2; index += 1) {
+      const test = `tests/orders-${index}.spec.ts#case${index}`
+      nodes.push({
+        key: test,
+        name: `case${index}`,
+        path: `tests/orders-${index}.spec.ts`,
+        kind: 'function',
+      })
+      edges.push(link(test, service, 'calls'))
+    }
+    const process = buildArchitectureGraph(tinyMap(nodes, edges)).processes.find(
+      (item) => item.key === 'route:POST /orders',
+    ) as GraphProcess
+    expect(process.steps.map((step) => step.name)).toEqual([
+      'OrdersController.store',
+      'createOrder',
+      'save',
+    ])
+  })
+})
+
+describe('names and bounds the schema holds', () => {
+  it('cuts a module name built from a folder past the name limit, and reads back', () => {
+    const folder = 'x'.repeat(230)
+    const path = `src/${folder}/a.ts`
+    const graph = buildArchitectureGraph(tinyMap([{ key: path, name: 'a.ts', path, kind: 'file' }]))
+    const module = node(graph, `src/${folder}/`)
+    expect(module?.name).toHaveLength(CODE_MAP_LIMITS.name)
+    expect(parseArchitectureGraph(graph)).not.toBeNull()
+  })
+
+  it('cuts past the node limit by kind, the system level first', () => {
+    const nodes: CodeMap['nodes'] = []
+    for (let index = 0; index <= ARCHITECTURE_GRAPH_LIMITS.nodes; index += 1) {
+      const path = `apps/api/m${String(index).padStart(5, '0')}/a.ts`
+      nodes.push({ key: path, name: 'a.ts', path, kind: 'file' })
+    }
+    nodes.push({ key: 'module:pg', name: 'pg', kind: 'module' })
+    const graph = buildArchitectureGraph(
+      tinyMap(nodes, [link('apps/api/m00000/a.ts', 'module:pg', 'imports')]),
+    )
+    expect(graph.truncated).toBe(true)
+    expect(graph.nodes).toHaveLength(ARCHITECTURE_GRAPH_LIMITS.nodes)
+    // Sorted by key, `system:` comes after every `apps/...` folder: it is kept all the same.
+    expect(kindsOf(graph, 'store')).toEqual(['system:store:postgres'])
+    expect(kindsOf(graph, 'application')).toEqual(['app:apps/api'])
+    expect(graph.nodes.map((item) => item.key)).toEqual(
+      [...graph.nodes.map((item) => item.key)].sort(),
+    )
+    expect(parseArchitectureGraph(graph)).not.toBeNull()
   })
 })
 
@@ -271,16 +386,18 @@ describe('the stores', () => {
     }
   }
 
-  it('reads a SQL database as Postgres only from a column type Postgres alone has', () => {
-    expect(kindsOf(buildArchitectureGraph(tableMap('jsonb')), 'store')).toEqual([
-      'system:store:postgres',
-    ])
-    expect(kindsOf(buildArchitectureGraph(tableMap('real[]')), 'store')).toEqual([
-      'system:store:postgres',
-    ])
-    expect(kindsOf(buildArchitectureGraph(tableMap('string')), 'store')).toEqual([
-      'system:store:database',
-    ])
+  it('reads a SQL database as Postgres only from a type no other engine has', () => {
+    for (const type of ['citext', 'tsvector', 'real[]', 'varchar(255)[]']) {
+      expect(kindsOf(buildArchitectureGraph(tableMap(type)), 'store'), type).toEqual([
+        'system:store:postgres',
+      ])
+    }
+    // Builder methods Knex offers on every dialect tell no engine.
+    for (const type of ['uuid', 'inet', 'jsonb', 'string']) {
+      expect(kindsOf(buildArchitectureGraph(tableMap(type)), 'store'), type).toEqual([
+        'system:store:database',
+      ])
+    }
   })
 })
 
