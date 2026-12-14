@@ -64,6 +64,14 @@ export async function readDetectedCodeMap(key: string): Promise<CodeMap> {
   return detectEntryPoints(await readCodeMapFile(key))
 }
 
+/** Every file of a map in Drive: the map, and its code graph once computed. */
+export function codeMapFileKeys(codeMap: {
+  storageKey: string | null
+  graphKey: string | null
+}): (string | null)[] {
+  return [codeMap.storageKey, codeMap.graphKey]
+}
+
 /** Deletes stored maps; one already gone is not an error (the row is the source of truth). */
 export async function deleteCodeMapFiles(keys: readonly (string | null)[]): Promise<void> {
   const disk = drive.use()

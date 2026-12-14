@@ -1,6 +1,6 @@
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import CodeMap from '#app/code-maps/models/code-map'
-import { deleteCodeMapFiles } from '#app/code-maps/services/code-map-storage'
+import { codeMapFileKeys, deleteCodeMapFiles } from '#app/code-maps/services/code-map-storage'
 import Project from '#app/projects/models/project'
 import type User from '#app/users/models/user'
 
@@ -45,8 +45,8 @@ export async function deleteProject(
 ): Promise<() => Promise<void>> {
   const codeMaps = await CodeMap.query({ client })
     .where('projectId', project.id)
-    .select('storageKey')
+    .select('storageKey', 'graphKey')
   if (client) project.useTransaction(client)
   await project.delete()
-  return () => deleteCodeMapFiles(codeMaps.map((codeMap) => codeMap.storageKey))
+  return () => deleteCodeMapFiles(codeMaps.flatMap(codeMapFileKeys))
 }

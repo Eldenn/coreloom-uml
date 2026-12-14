@@ -54,6 +54,13 @@ export default class CodeMap extends BaseModel {
   @column({ serializeAs: null })
   declare storageKey: string | null
 
+  /**
+   * The map's code graph, a second gzipped file in Drive (`code-graphs/<projectId>/<uuid>.json.gz`);
+   * null until it is computed (`computeCodeGraph`).
+   */
+  @column({ serializeAs: null })
+  declare graphKey: string | null
+
   /** When the owner's model last proposed diagrams for it; null until it did. */
   @column.dateTime()
   declare suggestedAt: DateTime | null
