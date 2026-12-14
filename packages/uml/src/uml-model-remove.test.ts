@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   type C4Diagram,
   drawsKey,
+  type LinkedRelationRef,
   type ModelElementKind,
   ModelRemoveError,
   relabelRelationInView,
@@ -162,13 +163,44 @@ describe('removeElementFromView', () => {
   })
 })
 
+/** The model's kinds of the boxes of `C4`, for the relations' ends. */
+const KINDS: Record<string, ModelElementKind> = {
+  orders: 'component',
+  customer: 'person',
+  db: 'container',
+  api: 'container',
+  shop: 'system',
+}
+
+const rel = (fromKey: string, toKey: string, label: string): LinkedRelationRef => ({
+  fromKey,
+  toKey,
+  label,
+  fromKind: KINDS[fromKey] ?? 'system',
+  toKind: KINDS[toKey] ?? 'system',
+})
+
+/** `web` (a container) reads `db`, drawn here as a system while the model's `db` is a container. */
+const OTHER_KIND: C4Diagram = {
+  kind: 'c4',
+  level: 'container',
+  elements: [
+    { id: 'web', kind: 'container', label: 'Web' },
+    { id: 'db', kind: 'system', label: 'Billing' },
+  ],
+  relations: [{ from: 'web', to: 'db', label: 'Reads' }],
+}
+const webReadsDb: LinkedRelationRef = {
+  fromKey: 'web',
+  toKey: 'db',
+  label: 'Reads',
+  fromKind: 'container',
+  toKind: 'container',
+}
+
 describe('removeRelationFromView', () => {
   it('removes the relation with those ends and label only', () => {
-    const view = removeRelationFromView(C4, {
-      fromKey: 'orders',
-      toKey: 'db',
-      label: 'Reads',
-    }) as C4Diagram
+    const view = removeRelationFromView(C4, rel('orders', 'db', 'Reads')) as C4Diagram
     expect(view.relations).toEqual([
       { from: 'customer', to: 'api', label: 'Uses' },
       { from: 'api', to: 'orders' },
@@ -176,21 +208,28 @@ describe('removeRelationFromView', () => {
     ])
   })
 
-  it('reads a missing label as the empty label', () => {
-    const view = removeRelationFromView(C4, { fromKey: 'api', toKey: 'orders', label: '' })
+  it('reads a missing label as the empty label, and links a boundary end', () => {
+    const view = removeRelationFromView(C4, rel('api', 'orders', ''))
     expect((view as C4Diagram).relations).toHaveLength(3)
   })
 
   it('returns the same view when it draws no such relation', () => {
-    expect(removeRelationFromView(C4, { fromKey: 'db', toKey: 'orders', label: 'Reads' })).toBe(C4)
-    expect(removeRelationFromView(SEQUENCE, { fromKey: 'customer', toKey: 'api', label: '' })).toBe(
-      SEQUENCE,
-    )
+    expect(removeRelationFromView(C4, rel('db', 'orders', 'Reads'))).toBe(C4)
+    expect(removeRelationFromView(SEQUENCE, rel('customer', 'api', ''))).toBe(SEQUENCE)
+  })
+
+  it('returns the same view when an end of that id is drawn as another kind', () => {
+    expect(removeRelationFromView(OTHER_KIND, webReadsDb)).toBe(OTHER_KIND)
+    // A boundary end of another kind is not linked either.
+    expect(removeRelationFromView(C4, { ...rel('api', 'orders', ''), fromKind: 'system' })).toBe(C4)
+    // With the kind the view draws, the relation is the model's.
+    const removed = removeRelationFromView(OTHER_KIND, { ...webReadsDb, toKind: 'system' })
+    expect((removed as C4Diagram).relations).toEqual([])
   })
 })
 
 describe('relabelRelationInView', () => {
-  const reads = { fromKey: 'orders', toKey: 'db', label: 'Reads' }
+  const reads = rel('orders', 'db', 'Reads')
 
   it('relabels the relation and keeps its technology', () => {
     const view = relabelRelationInView(C4, reads, 'Queries') as C4Diagram
@@ -206,11 +245,7 @@ describe('relabelRelationInView', () => {
   it('removes the label for an empty one, and labels an unlabelled relation', () => {
     const cleared = relabelRelationInView(C4, reads, '') as C4Diagram
     expect(cleared.relations[2]).toEqual({ from: 'orders', to: 'db', technology: 'SQL' })
-    const labelled = relabelRelationInView(
-      C4,
-      { fromKey: 'api', toKey: 'orders', label: '' },
-      'Calls',
-    ) as C4Diagram
+    const labelled = relabelRelationInView(C4, rel('api', 'orders', ''), 'Calls') as C4Diagram
     expect(labelled.relations[1]).toEqual({ from: 'api', to: 'orders', label: 'Calls' })
   })
 
@@ -225,5 +260,10 @@ describe('relabelRelationInView', () => {
     expect(relabelRelationInView(C4, reads, 'Reads')).toBe(C4)
     expect(relabelRelationInView(C4, { ...reads, label: 'Deletes' }, 'X')).toBe(C4)
     expect(relabelRelationInView(SEQUENCE, reads, 'X')).toBe(SEQUENCE)
+  })
+
+  it('returns the same view when an end of that id is drawn as another kind', () => {
+    expect(relabelRelationInView(OTHER_KIND, webReadsDb, 'Queries')).toBe(OTHER_KIND)
+    expect(relabelRelationInView(C4, { ...reads, fromKind: 'container' }, 'Queries')).toBe(C4)
   })
 })

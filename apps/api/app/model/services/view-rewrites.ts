@@ -3,8 +3,8 @@ import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import {
   drawsKey,
+  type LinkedRelationRef,
   type ModelProblem,
-  type ModelRelationRef,
   ModelRemoveError,
   relabelRelationInView,
   removeElementFromView,
@@ -189,16 +189,27 @@ async function rewritingWrite<T>(
 const isRefusal = <T>(value: T | ViewRewriteRefusal): value is ViewRewriteRefusal =>
   typeof value === 'object' && value !== null && 'ok' in value && value.ok === false
 
-/** The ends and label of a relation, as the views draw it. */
+/**
+ * The ends and label of a relation, as the views draw it, with each end's kind: a view rewrites
+ * the relation only where it links both ends (same key and kind, `linkedKeys`).
+ */
 async function relationRef(
   relation: ModelRelation,
   client?: TransactionClientContract,
-): Promise<ModelRelationRef | null> {
+): Promise<LinkedRelationRef | null> {
   const ends = await ModelElement.query({ client }).whereIn('id', [relation.fromId, relation.toId])
-  const keyOf = new Map(ends.map((element) => [element.id, element.key]))
-  const fromKey = keyOf.get(relation.fromId)
-  const toKey = keyOf.get(relation.toId)
-  return fromKey && toKey ? { fromKey, toKey, label: relation.label } : null
+  const byId = new Map(ends.map((element) => [element.id, element]))
+  const from = byId.get(relation.fromId)
+  const to = byId.get(relation.toId)
+  return from && to
+    ? {
+        fromKey: from.key,
+        toKey: to.key,
+        label: relation.label,
+        fromKind: from.kind,
+        toKind: to.kind,
+      }
+    : null
 }
 
 /**

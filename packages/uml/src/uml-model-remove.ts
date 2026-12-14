@@ -3,8 +3,8 @@
 // again at its next save. These are the pure rewrites of one view; the API runs them over every
 // linked view of the project, in the transaction of the model's write.
 import type { C4Diagram, C4Relation, SequenceDiagram, SequenceStep, UmlSpec } from './uml.ts'
-import type { ModelElement, ModelRelationRef } from './uml-model.ts'
-import { isModelBoundaryKind } from './uml-model-views.ts'
+import type { ModelElement, ModelElementKind, ModelRelationRef } from './uml-model.ts'
+import { isModelBoundaryKind, linkedKeys } from './uml-model-views.ts'
 
 const MODEL_REMOVE_ERROR_CODES = ['participant_in_use'] as const
 type ModelRemoveErrorCode = (typeof MODEL_REMOVE_ERROR_CODES)[number]
@@ -119,17 +119,46 @@ function removeElementFromView(view: UmlSpec, element: RemovedElement): UmlSpec 
   return view
 }
 
-/** Whether a C4 relation of a view is the model's relation `ref` (no label is the empty label). */
+/**
+ * A relation of the model as the views draw it: its ends' keys and its label, plus the kind of
+ * each end in the model, since a view links an end only where it draws it with that kind.
+ */
+type LinkedRelationRef = ModelRelationRef & {
+  fromKind: ModelElementKind
+  toKind: ModelElementKind
+}
+
+/**
+ * Whether the view links both ends of `ref` (`linkedKeys`): a box of each end's key and kind. A
+ * relation drawn between boxes of the same ids but another kind is not the model's relation.
+ */
+function linksEnds(view: C4Diagram, ref: LinkedRelationRef): boolean {
+  const linked = linkedKeys(view, {
+    elements: [
+      { key: ref.fromKey, kind: ref.fromKind },
+      { key: ref.toKey, kind: ref.toKind },
+    ],
+  })
+  return linked.has(ref.fromKey) && linked.has(ref.toKey)
+}
+
+/** Whether a C4 relation of a view is drawn as `ref` (no label is the empty label). */
 const isRelation = (r: C4Relation, ref: ModelRelationRef) =>
   r.from === ref.fromKey && r.to === ref.toKey && (r.label ?? '') === ref.label
 
+/** Whether the C4 view draws the model's relation `ref`: both ends linked, and a relation as `ref`. */
+const drawsRelation = (view: C4Diagram, ref: LinkedRelationRef) =>
+  view.relations.some((r) => isRelation(r, ref)) && linksEnds(view, ref)
+
 /**
  * The view without the relation `ref` (its ends and label, an absent label being the empty one):
- * every C4 relation drawn with those ends and that label. Unchanged (the same object) when the
- * view draws none, and for every other kind (a sequence message is not a relation of the model).
+ * every C4 relation drawn with those ends and that label, when the view links both ends (a box of
+ * each end's key and kind). Unchanged (the same object) when the view draws none, when an end is
+ * drawn as another kind (that relation is not the model's), and for every other kind (a sequence
+ * message is not a relation of the model).
  */
-function removeRelationFromView(view: UmlSpec, ref: ModelRelationRef): UmlSpec {
-  if (view.kind !== 'c4' || !view.relations.some((r) => isRelation(r, ref))) return view
+function removeRelationFromView(view: UmlSpec, ref: LinkedRelationRef): UmlSpec {
+  if (view.kind !== 'c4' || !drawsRelation(view, ref)) return view
   const copy = structuredClone(view)
   return { ...copy, relations: copy.relations.filter((r) => !isRelation(r, ref)) }
 }
@@ -138,11 +167,12 @@ function removeRelationFromView(view: UmlSpec, ref: ModelRelationRef): UmlSpec {
  * The view with the relation `ref` drawn under its new `label` (`''` removes the label): its
  * technology and direction stay. When the view already draws a relation with the same ends and
  * the new label, the relabelled one is dropped instead of drawn twice. Unchanged (the same object)
- * when the view draws no such relation or the label is the same, and for every other kind.
+ * when the view draws no such relation, links an end as another kind, or the label is the same,
+ * and for every other kind.
  */
-function relabelRelationInView(view: UmlSpec, ref: ModelRelationRef, label: string): UmlSpec {
+function relabelRelationInView(view: UmlSpec, ref: LinkedRelationRef, label: string): UmlSpec {
   if (view.kind !== 'c4' || label === ref.label) return view
-  if (!view.relations.some((r) => isRelation(r, ref))) return view
+  if (!drawsRelation(view, ref)) return view
   const target: ModelRelationRef = { ...ref, label }
   const copy = structuredClone(view)
   if (copy.relations.some((r) => isRelation(r, target)))
@@ -159,6 +189,7 @@ function relabelRelationInView(view: UmlSpec, ref: ModelRelationRef, label: stri
 
 export {
   drawsKey,
+  type LinkedRelationRef,
   MODEL_REMOVE_ERROR_CODES,
   ModelRemoveError,
   type ModelRemoveErrorCode,

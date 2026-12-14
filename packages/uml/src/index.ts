@@ -170,6 +170,7 @@ export {
 export { type ImpliedRelation, impliedRelations } from './uml-model-implied.ts'
 export {
   drawsKey,
+  type LinkedRelationRef,
   MODEL_REMOVE_ERROR_CODES,
   ModelRemoveError,
   type ModelRemoveErrorCode,

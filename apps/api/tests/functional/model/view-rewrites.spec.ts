@@ -99,6 +99,29 @@ const c4Of = async (id: number) => (await storedView(id)).content as C4Diagram
 const versionOf = async (id: number) => (await storedView(id)).version
 const relationsOf = (view: C4Diagram) => view.relations.map((r) => [r.from, r.to, r.label ?? ''])
 
+/**
+ * `setup`, plus a linked view of D that draws the linked container `api` reading `db` drawn as a
+ * system: the model's `db` is a container, so that `Reads` is not the model's relation `reads`.
+ */
+async function withOtherKind(client: Client, email: string) {
+  const context = await setup(client, email)
+  const other = (
+    await addView(
+      client,
+      context.user,
+      context.d.id,
+      c4(
+        [
+          { id: 'api', label: 'API' },
+          { id: 'db', kind: 'system', label: 'Billing' },
+        ],
+        [{ from: 'api', to: 'db', label: 'Reads' }],
+      ),
+    )
+  ).diagram
+  return { ...context, other, reads: await context.relationOf('api', 'db', 'Reads') }
+}
+
 test.group('Model deletion rewrites views', (group) => {
   group.each.setup(() => withDefaultFlags())
 
@@ -388,6 +411,60 @@ test.group('Model relation writes rewrite views', (group) => {
     technology.assertStatus(200)
     assert.deepEqual(technology.body().views, [])
     assert.equal(await versionOf(shopView.id), fresh.version + 1)
+  })
+
+  test('deleting a relation leaves one drawn to a box of another kind, and the impact does not list it', async ({
+    client,
+    assert,
+  }) => {
+    const { user, shopView, dataView, base, remove, other, reads } = await withOtherKind(
+      client,
+      'relation-kind-delete@example.com',
+    )
+
+    const impact = await client
+      .get(`${base}/relations/${reads.id}/impact`)
+      .headers(json)
+      .loginAs(user)
+    impact.assertStatus(200)
+    assert.sameMembers(
+      impact.body().views.map((view: { diagramId: number }) => view.diagramId),
+      [shopView.id, dataView.id],
+    )
+
+    const removed = await remove(`relations/${reads.id}`)
+
+    removed.assertStatus(200)
+    assert.sameDeepMembers(removed.body().views, [
+      { id: shopView.id, version: shopView.version + 1 },
+      { id: dataView.id, version: dataView.version + 1 },
+    ])
+    assert.deepEqual(relationsOf(await c4Of(other.id)), [['api', 'db', 'Reads']])
+    assert.equal(await versionOf(other.id), other.version)
+  })
+
+  test('relabelling a relation leaves one drawn to a box of another kind', async ({
+    client,
+    assert,
+  }) => {
+    const { user, shopView, dataView, base, other, reads } = await withOtherKind(
+      client,
+      'relation-kind-relabel@example.com',
+    )
+
+    const relabelled = await client
+      .patch(`${base}/relations/${reads.id}`)
+      .headers(json)
+      .loginAs(user)
+      .json({ label: 'Queries' })
+
+    relabelled.assertStatus(200)
+    assert.sameDeepMembers(relabelled.body().views, [
+      { id: shopView.id, version: shopView.version + 1 },
+      { id: dataView.id, version: dataView.version + 1 },
+    ])
+    assert.deepEqual(relationsOf(await c4Of(other.id)), [['api', 'db', 'Reads']])
+    assert.equal(await versionOf(other.id), other.version)
   })
 
   test('a label already taken by another relation is refused, writing nothing', async ({
