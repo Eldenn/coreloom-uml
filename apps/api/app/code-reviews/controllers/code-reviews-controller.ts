@@ -80,10 +80,16 @@ export default class CodeReviewsController {
       return response.conflict({ error: { message: 'This code map is not ready' } })
     }
 
+    // The architecture generated from the code is not reviewed against the code it is drawn from.
     const architectures = await Architecture.query()
       .where('projectId', codeMap.projectId)
       .where('userId', user.id)
       .preload('diagrams')
+    const generated = new Set(
+      architectures
+        .filter((architecture) => architecture.generatedFrom !== null)
+        .flatMap((architecture) => architecture.diagrams.map((diagram) => diagram.id)),
+    )
     const diagrams = new Map(
       architectures.flatMap((architecture) =>
         architecture.diagrams.map((diagram) => [diagram.id, diagram] as const),
@@ -93,6 +99,13 @@ export default class CodeReviewsController {
     for (const id of diagramIds) {
       const diagram = diagrams.get(id)
       if (!diagram) return response.notFound({ error: { message: 'Diagram not found' } })
+      if (generated.has(id)) {
+        return response.unprocessableEntity({
+          error: {
+            message: `The diagram "${diagram.title}" is generated from the code: it is not reviewed against it.`,
+          },
+        })
+      }
       if (!diagram.content || !reviewable(diagram.kind)) {
         return response.unprocessableEntity({
           error: {

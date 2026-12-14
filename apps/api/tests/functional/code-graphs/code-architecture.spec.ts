@@ -1,13 +1,26 @@
 import { readFileSync } from 'node:fs'
 import app from '@adonisjs/core/services/app'
 import drive from '@adonisjs/drive/services/main'
+import {
+  ARCHITECTURE_GRAPH_VERSION,
+  type ArchitectureGraph,
+  type GraphNode,
+} from '@coreloom-uml/codemap'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
+import {
+  type C4Diagram,
+  formatDiagramText,
+  parseDiagramText,
+  type UmlSpec,
+} from '@coreloom-uml/uml'
 import { test } from '@japa/runner'
 import type { TestContext } from '@japa/runner/core'
 import { ArchitectureOrigin } from '#app/architectures/constants/origin'
 import Architecture from '#app/architectures/models/architecture'
 import type { ArchitectureDetailOutput } from '#app/architectures/validators/architectures-output'
+import { syncCodeArchitecture } from '#app/code-graphs/services/code-architecture'
 import { CODE_ARCHITECTURE_LIMITS } from '#app/code-graphs/services/code-architecture-views'
+import CodeMap from '#app/code-maps/models/code-map'
 import Diagram from '#app/diagrams/models/diagram'
 import { checkDiagramValue } from '#app/diagrams/services/diagram-content'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
@@ -144,5 +157,144 @@ test.group('Code graph - the generated Code architecture', (group) => {
     await upload(client, user, project.id)
 
     assert.isNull(await generated(project.id))
+  })
+
+  test('keeps the layout and the direction the owner gave a view', async ({ client, assert }) => {
+    const { user, project } = await setup()
+    await upload(client, user, project.id)
+    const architecture = (await generated(project.id)) as Architecture
+    const containers = (await viewsOf(architecture)).find(
+      (view) => view.title === 'Containers',
+    ) as Diagram
+    const content = containers.content as C4Diagram
+    const [first] = content.elements
+    containers.merge({
+      content: {
+        ...content,
+        direction: 'LR',
+        layout: { [first?.id as string]: { x: 120, y: 340 }, gone: { x: 1, y: 2 } },
+      },
+    })
+    await containers.save()
+
+    await upload(client, user, project.id)
+
+    const after = (await Diagram.findOrFail(containers.id)).content as {
+      direction?: string
+      layout?: Record<string, { x: number; y: number }>
+    }
+    assert.equal(after.direction, 'LR')
+    assert.deepEqual(after.layout, { [first?.id as string]: { x: 120, y: 340 } })
+  })
+
+  test('is left out of the conformance and the reviews against the code', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await setup()
+    await upload(client, user, project.id)
+    const architecture = (await generated(project.id)) as Architecture
+    const ids = (await viewsOf(architecture)).map((view) => view.id)
+
+    const conformance = await client
+      .get(`/projects/${project.id}/code-maps/conformance`)
+      .headers(json)
+      .loginAs(user)
+    conformance.assertStatus(200)
+    const listed = (conformance.body() as { diagrams: { diagramId: number }[] }).diagrams
+    assert.isTrue(listed.every((entry) => !ids.includes(entry.diagramId)))
+
+    const codeMap = await CodeMap.query().where('projectId', project.id).firstOrFail()
+    const review = await client
+      .post('/code-reviews')
+      .headers(json)
+      .loginAs(user)
+      .json({ codeMapId: codeMap.id, diagramIds: [ids[0]] })
+    review.assertStatus(422)
+  })
+
+  test('drops the component view of an application gone, and keeps titles unique', async ({
+    assert,
+  }) => {
+    const { project } = await setup()
+    const codeMap = new CodeMap()
+    codeMap.merge({ id: 0, projectId: project.id })
+    const app = (key: string, name: string, path: string): GraphNode => ({
+      key,
+      name,
+      path,
+      kind: 'application',
+    })
+    const graph = (nodes: GraphNode[]): ArchitectureGraph => ({
+      version: ARCHITECTURE_GRAPH_VERSION,
+
+      nodes,
+      edges: [],
+      processes: [],
+    })
+
+    await syncCodeArchitecture(
+      codeMap,
+      graph([
+        app('app:apps/a', 'web', 'apps/a'),
+        app('app:apps/b', 'web', 'apps/b'),
+        app('app:apps/old', 'old', 'apps/old'),
+      ]),
+    )
+    const architecture = (await generated(project.id)) as Architecture
+    const titles = async () => (await viewsOf(architecture)).map((view) => view.title).sort()
+    assert.deepEqual(await titles(), [
+      'Components: old',
+      'Components: web (apps/a)',
+      'Components: web (apps/b)',
+      'Containers',
+      'System context',
+    ])
+
+    await syncCodeArchitecture(codeMap, graph([app('app:apps/a', 'web', 'apps/a')]))
+    assert.deepEqual(await titles(), ['Components: web', 'Containers', 'System context'])
+  })
+
+  test('keeps a hostile folder name a label in Mermaid and PlantUML, adding no directive', async ({
+    assert,
+  }) => {
+    const { project } = await setup()
+    const codeMap = new CodeMap()
+    codeMap.merge({ id: 0, projectId: project.id })
+    const hostile = 'x", "y") !include %getenv("APP_KEY")'
+    await syncCodeArchitecture(codeMap, {
+      version: ARCHITECTURE_GRAPH_VERSION,
+
+      nodes: [
+        { key: 'app:apps/api', name: 'api', path: 'apps/api', kind: 'application' },
+        {
+          key: `apps/api/${hostile}/`,
+          name: hostile,
+          path: `apps/api/${hostile}`,
+          kind: 'module',
+          parent: 'app:apps/api',
+        },
+      ],
+      edges: [],
+      processes: [],
+    })
+    const architecture = (await generated(project.id)) as Architecture
+    const view = (await viewsOf(architecture)).find(
+      (item) => item.title === 'Components: api',
+    ) as Diagram
+    for (const format of ['mermaid', 'plantuml'] as const) {
+      const text = formatDiagramText(view.content as UmlSpec, format)
+      // No line of the text is a directive but the C4 library PlantUML needs.
+      const directives = text
+        .split('\n')
+        .filter((line) => /^\s*!/.test(line) && !line.includes('<C4/'))
+      assert.deepEqual(directives, [], format)
+      const back = parseDiagramText(text, format)
+      assert.deepEqual(back.problems, [], format)
+      const labels = (back.diagram as { elements: { label: string }[] }).elements.map(
+        (element) => element.label,
+      )
+      assert.include(labels, hostile, format)
+    }
   })
 })

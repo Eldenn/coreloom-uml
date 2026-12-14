@@ -17,12 +17,43 @@ export const CODE_ARCHITECTURE_LIMITS = {
 /** One generated view: its title, which is how the next map finds it again, and its content. */
 export type GeneratedView = { title: string; content: C4Diagram }
 
+/** The title of a component view starts with this: how the next map tells the views it made. */
+export const COMPONENT_VIEW_PREFIX = 'Components: '
+
 export const CODE_VIEW_TITLES = {
   context: 'System context',
   containers: 'Containers',
   components: (application: string) =>
-    `Components: ${application}`.slice(0, DIAGRAM_TITLE_MAX_LENGTH),
+    `${COMPONENT_VIEW_PREFIX}${application}`.slice(0, DIAGRAM_TITLE_MAX_LENGTH),
 } as const
+
+/**
+ * Component view titles unique within one map: two applications of the same name (or whose
+ * titles are cut to the same) are told apart by their folder, then by a number.
+ */
+function uniqueTitles(applications: readonly GraphNode[]): Map<string, string> {
+  const count = new Map<string, number>()
+  for (const application of applications) {
+    const title = CODE_VIEW_TITLES.components(application.name)
+    count.set(title, (count.get(title) ?? 0) + 1)
+  }
+  const titles = new Map<string, string>()
+  const taken = new Set<string>()
+  for (const application of applications) {
+    let title = CODE_VIEW_TITLES.components(application.name)
+    if ((count.get(title) ?? 0) > 1) {
+      title = CODE_VIEW_TITLES.components(`${application.name} (${application.path ?? '.'})`)
+    }
+    const base = title
+    for (let suffix = 2; taken.has(title); suffix += 1) {
+      const tail = ` #${suffix}`
+      title = `${base.slice(0, DIAGRAM_TITLE_MAX_LENGTH - tail.length)}${tail}`
+    }
+    taken.add(title)
+    titles.set(application.key, title)
+  }
+  return titles
+}
 
 const SYSTEM_ID = 'system'
 
@@ -164,27 +195,21 @@ export function codeArchitectureViews(
     { boundary, inside: (node) => node.kind !== 'service' },
   )
 
-  const components = of('application')
-    .slice(0, CODE_ARCHITECTURE_LIMITS.componentViews)
-    .map((application) => {
-      const units = graph.nodes
-        .filter((node) => node.parent === application.key)
-        .filter((node) => node.kind === 'domain' || node.kind === 'module')
-        .sort((a, b) => weight(b) - weight(a) || (a.key < b.key ? -1 : 1))
-      const around = reached(new Set(units.map((unit) => unit.key)))
-      const outside = graph.nodes.filter(
-        (node) => (node.kind === 'store' || node.kind === 'service') && around.has(node.key),
-      )
-      return view(
-        graph,
-        'component',
-        CODE_VIEW_TITLES.components(application.name),
-        [...units, ...outside],
-        {
-          boundary: { id: SYSTEM_ID, label: application.name, kind: 'container' },
-          inside: (node) => node.kind === 'domain' || node.kind === 'module',
-        },
-      )
+  const applications = of('application').slice(0, CODE_ARCHITECTURE_LIMITS.componentViews)
+  const titles = uniqueTitles(applications)
+  const components = applications.map((application) => {
+    const units = graph.nodes
+      .filter((node) => node.parent === application.key)
+      .filter((node) => node.kind === 'domain' || node.kind === 'module')
+      .sort((a, b) => weight(b) - weight(a) || (a.key < b.key ? -1 : 1))
+    const around = reached(new Set(units.map((unit) => unit.key)))
+    const outside = graph.nodes.filter(
+      (node) => (node.kind === 'store' || node.kind === 'service') && around.has(node.key),
+    )
+    return view(graph, 'component', titles.get(application.key) as string, [...units, ...outside], {
+      boundary: { id: SYSTEM_ID, label: application.name, kind: 'container' },
+      inside: (node) => node.kind === 'domain' || node.kind === 'module',
     })
+  })
   return [context, containers, ...components]
 }
