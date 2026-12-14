@@ -22,12 +22,15 @@ export {
   EDGE_KINDS,
   ENTRY_KINDS,
   type EntryKind,
+  edgeEndsProblem,
   externalKey,
   folderKey,
   HASHED_KINDS,
   HTTP_METHODS,
   type HttpMethod,
+  isControlCharacter,
   isFolderKey,
+  isRepoPath,
   NODE_KINDS,
   parseCodeMap,
   READABLE_CODE_MAP_VERSIONS,
@@ -70,7 +73,6 @@ export {
 } from './flows.ts'
 export {
   cleanName,
-  DEFAULT_IGNORED_FOLDERS,
   defaultGraphifyIgnore,
   GRAPHIFY_SCHEMA_VERSION,
   GRAPHIFY_TESTED_VERSION,

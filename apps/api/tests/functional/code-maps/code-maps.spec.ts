@@ -18,6 +18,7 @@ import { CODE_MAP_LIMITS } from '#app/code-maps/constants/code-map'
 import CodeMap from '#app/code-maps/models/code-map'
 import DiagramCodeLink from '#app/code-maps/models/diagram-code-link'
 import { readCodeMapFile } from '#app/code-maps/services/code-map-storage'
+import { keyContentHashes } from '#app/code-maps/services/content-hash-key'
 import type {
   CodeMapDetailOutput,
   CodeMapLinksOutput,
@@ -248,11 +249,45 @@ test.group('Code maps', (group) => {
     assert.equal(codeMap.nodeCount, 4)
     assert.equal(codeMap.extractor, 'coreloom-extract')
     const stored = await readCodeMapFile(await storageKey(codeMap.id))
-    assert.deepEqual(stored.nodes, nodes)
+    // Whole, but for the content hash, keyed for the project (`keyContentHashes`).
+    assert.deepEqual(stored.nodes, keyContentHashes(project.id, sent).nodes)
     assert.deepEqual(stored.edges, edges)
     assert.equal(stored.header.version, 2)
     const detail = await client.get(`/code-maps/${codeMap.id}`).headers(json).loginAs(user)
     detail.assertStatus(200)
+  })
+
+  test('stores content hashes keyed per project, never as they were sent', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await setup()
+    const other = await Project.create({ userId: user.id, name: 'Other', description: null })
+    const file = 'apps/api/app/x.ts'
+    const sentHash = 'c'.repeat(64)
+    const sent: CodeMapValue = {
+      header: {
+        version: 2,
+        extractor: { name: 'coreloom-extract', version: '0.0.0' },
+        nodeCount: 1,
+        edgeCount: 0,
+      },
+      nodes: [{ key: file, name: 'x.ts', kind: 'file', path: file, contentHash: sentHash }],
+      edges: [],
+    }
+    const body = () => Buffer.from(JSON.stringify(sent))
+    const hashOf = async (id: number) =>
+      (await readCodeMapFile(await storageKey(id))).nodes[0]?.contentHash
+
+    const first = await hashOf((await uploaded(client, user, project.id, body())).id)
+    const again = await hashOf((await uploaded(client, user, project.id, body())).id)
+    const elsewhere = await hashOf((await uploaded(client, user, other.id, body())).id)
+
+    assert.match(first ?? '', /^[0-9a-f]{64}$/)
+    assert.notEqual(first, sentHash)
+    // Maps of one project compare; the same file in another project does not show.
+    assert.equal(again, first)
+    assert.notEqual(elsewhere, first)
   })
 
   test('reads a map stored as version 1 back as version 2, without rewriting it', async ({

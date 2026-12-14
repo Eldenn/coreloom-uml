@@ -271,10 +271,15 @@ or read by the server from GitHub) and needs only `read`.
 Sends a **map of the repository's code** to a project, so that the app can match its diagrams
 against the code. Run it at the repository root. The map is read on your machine by
 [graphify](https://github.com/Graphify-Labs/graphify), which parses the code with tree-sitter;
-the CLI then turns graphify's graph into a Coreloom UML code map and sends that, gzipped. **The
-code itself never leaves the machine**: a map holds file paths, the names of classes, functions
-and methods, their line numbers and the links between them (imports, calls, inheritance), never
-a line of source.
+the CLI then turns graphify's graph into a Coreloom UML code map, adds what its own readers find
+in the code (for AdonisJS: the routes with their controller methods and middleware, the tables
+and columns the migrations leave, the Lucid models and their relations, the VineJS validators,
+the jobs and the outside services the code calls), and sends that, gzipped. The readers parse
+the files and never run them. **The code itself never leaves the machine**: a map holds file
+paths, the names of classes, functions and methods, their line numbers and the links between
+them (imports, calls, inheritance), never a line of source; a part of the code long enough (128
+bytes or more) also gets the sha256 of its text, so that the app can tell what changed between
+two maps.
 
 ```sh
 uv tool install graphifyy==0.9.108     # once (or pipx install graphifyy==0.9.108); Python 3.10+
@@ -287,7 +292,8 @@ ability, and code maps must be turned on for your account.
 - graphify runs with `GRAPHIFY_BACKEND=none` and its query log off, so no model is called and
   no key is needed; no variable whose name ends in `API_KEY`, `_TOKEN` or `_SECRET` is passed to
   it. It writes `graphify-out/` (add it to `.gitignore`) and reads `.gitignore`. When there is no
-  `.graphifyignore`, the CLI writes one that leaves out dependencies and build output.
+  `.graphifyignore`, the CLI writes one that leaves out dependencies, generated code and, at the
+  root of each package, its build output (`/dist/`, `/apps/api/build/`...).
 - Without graphify, the CLI sends the `graphify-out/graph.json` an earlier run left, and warns
   that it may be older than the code. `--graph <path>` sends a given `graph.json` and does not run
   graphify. Only graphify 0.9.108's format is read (`schema_version` 1); another version is

@@ -1,3 +1,4 @@
+import { dirname } from 'node:path'
 import {
   ALL_TRAFFIC,
   CommandExitError,
@@ -6,14 +7,12 @@ import {
   Template,
   TimeoutError,
 } from 'e2b'
-import {
-  REPOSITORY_SANDBOX,
-  REPOSITORY_TEMPLATE,
-  REPOSITORY_TEMPLATE_NAME,
-} from '#app/assistant/constants/repository'
+import { REPOSITORY_SANDBOX, REPOSITORY_TEMPLATE } from '#app/assistant/constants/repository'
+import { codeExtractBundle, MISSING_BUNDLE } from '#app/assistant/services/code-extract-bundle'
 import { CLONE, CLONE_AT } from '#app/assistant/services/repository-commands'
 import { RESEARCH_DENIED_RANGES } from '#app/research/constants/research'
 import { type ResearchConfig, researchConfig } from '#app/research/services/research-config'
+import { nodeInstallCommands } from '#app/shared/sandbox/node-install'
 
 /** One run of a fixed command line: its exit code and its output, already capped. */
 export type RepositoryRun = (
@@ -55,8 +54,9 @@ export type OpenRepositorySandbox = {
 /**
  * The E2B sandbox holding a repository, for the workspace assistant and for a GitHub code map
  * import: with `ResearchSandbox`, the only files that import `e2b`. Resolved from the container,
- * so tests swap it and never reach E2B. It starts from the template of
- * `REPOSITORY_TEMPLATE` (E2B's base and graphify, nothing of ours) and gets no file of ours and no key:
+ * so tests swap it and never reach E2B. It starts from the template of `REPOSITORY_TEMPLATE`
+ * (E2B's base, graphify, Node and our extractor's bundle: code of ours, no secret) and gets no
+ * file of ours and no key at run time:
  * the only secret it ever sees is an installation token for its one repository, written to a
  * file the clone's fixed line reads and removes at once (`writeSecret`, never a command line, an
  * environment or a standard input, which E2B keeps), and revoked as soon as the clone answered.
@@ -73,17 +73,31 @@ export default class RepositorySandbox {
   }
 
   /**
-   * Builds the template on this E2B install unless it holds it already (`assistant:setup`).
-   * Throws when E2B cannot build it; null without `E2B_API_KEY`.
+   * Builds the template on this E2B install unless it holds it already (`assistant:setup`):
+   * `base`, graphify, Node (`nodeInstallCommands`) and the extractor's bundle, copied from this
+   * server's build (`codeExtractBundle`) and readable by the sandbox's `user`. Throws when E2B
+   * cannot build it or the bundle was not built; null without `E2B_API_KEY`.
    */
   async ensureTemplate(): Promise<'ready' | 'built' | null> {
     const config = researchConfig()
     if (!config) return null
-    if (await Template.exists(REPOSITORY_TEMPLATE_NAME, connection(config))) return 'ready'
-    const template = Template()
+    const bundle = codeExtractBundle()
+    if (!bundle) throw new Error(MISSING_BUNDLE)
+    if (await Template.exists(bundle.templateName, connection(config))) return 'ready'
+    const folder = dirname(REPOSITORY_TEMPLATE.extractorPath)
+    // The file context is given, not inferred from the caller's stack (fragile once compiled).
+    const template = Template({ fileContextPath: bundle.folder })
       .fromTemplate(REPOSITORY_TEMPLATE.from)
       .pipInstall([REPOSITORY_TEMPLATE.graphify])
-    await Template.build(template, REPOSITORY_TEMPLATE_NAME, {
+      .runCmd([...nodeInstallCommands(REPOSITORY_TEMPLATE.node), `mkdir -p ${folder}`], {
+        user: 'root',
+      })
+      .copy(bundle.file, REPOSITORY_TEMPLATE.extractorPath, {
+        user: 'root',
+        mode: REPOSITORY_TEMPLATE.extractorMode,
+      })
+      .runCmd(`node --version && test -r ${REPOSITORY_TEMPLATE.extractorPath}`, { user: 'user' })
+    await Template.build(template, bundle.templateName, {
       ...connection(config),
       cpuCount: REPOSITORY_TEMPLATE.cpuCount,
       memoryMB: REPOSITORY_TEMPLATE.memoryMB,
@@ -105,8 +119,11 @@ export default class RepositorySandbox {
   ): Promise<OpenRepositorySandbox | null> {
     const config = researchConfig()
     if (!config) return null
+    // The template of this server's bundle: none until it is built (`assistant:setup`).
+    const bundle = codeExtractBundle()
+    if (!bundle) return null
     try {
-      const sandbox = await Sandbox.create(REPOSITORY_TEMPLATE_NAME, {
+      const sandbox = await Sandbox.create(bundle.templateName, {
         ...connection(config),
         timeoutMs,
         requestTimeoutMs: REPOSITORY_SANDBOX.startTimeoutMs,
