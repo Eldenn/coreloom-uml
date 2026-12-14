@@ -191,6 +191,36 @@ describe('pathological decorators', () => {
   })
 })
 
+describe('re-exports', () => {
+  it('walks a web of barrels once per name, cycles included, in bounded time', () => {
+    // 300 barrels each passing on 32 others: without the memo, 32^4 walks per reference.
+    const files = [{ path: 'package.json', text: NEST_MANIFEST }]
+    for (let i = 0; i < 300; i += 1) {
+      const stars = Array.from(
+        { length: 32 },
+        (_, j) => `export * from './b${(i * 7 + j + 1) % 300}'`,
+      )
+      files.push({ path: `src/b${i}.ts`, text: stars.join('\n') })
+    }
+    // 2 000 routes, each taking a DTO no file declares, imported through the first barrel.
+    const names = Array.from({ length: 50 }, (_, i) => `Missing${i}`)
+    const methods = Array.from(
+      { length: 2000 },
+      (_, i) => `  @Post('r${i}')\n  m${i}(@Body() input: Missing${i % 50}) {}`,
+    ).join('\n')
+    files.push({
+      path: 'src/c.controller.ts',
+      text: `${NEST}import { Body } from '@nestjs/common'\nimport { ${names.join(', ')} } from './b0'\n@Controller('c')\nexport class C {\n${methods}\n}\n`,
+    })
+    const result = bounded(
+      () => extractFromRepository({ files, skipped: emptySkipCounts(), bytes: 0 }),
+      { ms: 8000, mb: 500 },
+    )
+    expect(result.ok && result.stats.found.routes).toBe(2000)
+    expect(result.ok && result.stats.found.validates).toBe(0)
+  }, 30_000)
+})
+
 describe('a hostile schema.prisma', () => {
   it('reads 10 MB of models in bounded time', () => {
     const model = (i: number) => `model M${i} {\n  id Int @id\n  name String? @map("n")\n}\n`
