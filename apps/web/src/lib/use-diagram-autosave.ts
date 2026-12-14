@@ -3,7 +3,7 @@
 // based on so a save from another tab is never overwritten silently (RM-16). A view linked to the
 // project's architecture model also sends the model revision its text was read at, so that a name
 // changed in the model since is not written back over (`model-revision.ts`).
-import { isPlantUml, type UmlParseResult, type UmlSpec } from '@coreloom-uml/uml'
+import type { UmlParseResult, UmlSpec } from '@coreloom-uml/uml'
 import { useQueryClient } from '@tanstack/react-query'
 import * as React from 'react'
 
@@ -22,6 +22,7 @@ import {
 } from '@/lib/architectures'
 import type { FlushResult } from '@/lib/assistant-changes'
 import { TuyauError } from '@/lib/client'
+import { startingText } from '@/lib/diagram-start'
 import { afterLinkedSave } from '@/lib/model-revision'
 
 /** Quiet time after the last change before the changes are saved. */
@@ -37,15 +38,20 @@ interface Pending {
   format: DiagramFormat
 }
 
-/** The text a diagram opens with: its saved content, or the template for its kind. */
-function initialDraft(diagram: Diagram): Draft {
+/**
+ * The text a diagram opens with: its saved content, else its starting text (the template for its
+ * kind, or an empty view in an architecture linked to the model: `startingText`).
+ */
+function initialDraft(
+  diagram: Diagram,
+  { modelLinked }: Pick<ArchitectureDetail, 'modelLinked'>,
+): Draft {
   if (diagram.content) {
     const spec = diagram.content
     const format: DiagramFormat = canWrite(spec.kind, diagram.format) ? diagram.format : 'json'
     return { value: writeDiagram(spec, format), format }
   }
-  const template = DIAGRAM_TEMPLATES.find((tpl) => tpl.kind === diagram.kind)?.text ?? ''
-  return { value: template, format: isPlantUml(template) ? 'plantuml' : 'mermaid' }
+  return startingText(diagram.kind, modelLinked, DIAGRAM_TEMPLATES)
 }
 
 function isConflict(error: unknown) {
@@ -88,6 +94,24 @@ const withoutDrafts =
   <D>(all: Record<number, D>): Record<number, D> =>
     Object.fromEntries(Object.entries(all).filter(([id]) => !ids.includes(Number(id))))
 
+/**
+ * The architecture in the query cache: a view's cached copy (its `version` moves with every save),
+ * and a new read of it, joining the read a write's own invalidation started if one is on its way.
+ */
+function useCachedArchitecture(architectureId: number) {
+  const queryClient = useQueryClient()
+  return React.useMemo(() => {
+    const queryKey = architectureKeys.detail(architectureId)
+    return {
+      diagram: (diagramId: number) =>
+        queryClient
+          .getQueryData<ArchitectureDetail>(queryKey)
+          ?.diagrams.find((d) => d.id === diagramId),
+      reread: () => queryClient.refetchQueries({ queryKey }, { cancelRefetch: false }),
+    }
+  }, [queryClient, architectureId])
+}
+
 export function useDiagramAutosave(architecture: ArchitectureDetail) {
   const save = useSaveDiagram(architecture.id)
   const [drafts, setDrafts] = React.useState<Record<number, Draft>>({})
@@ -102,20 +126,16 @@ export function useDiagramAutosave(architecture: ArchitectureDetail) {
   const basedOn = React.useRef(new Map<number, number | null>())
   /** Views whose text does not read as a diagram: kept as a draft, never saved. */
   const unreadable = React.useRef(new Set<number>())
-  const queryClient = useQueryClient()
-  const architectureId = architecture.id
+  const cached = useCachedArchitecture(architecture.id)
 
-  const draftOf = (diagram: Diagram) => drafts[diagram.id] ?? initialDraft(diagram)
+  const draftOf = (diagram: Diagram) => drafts[diagram.id] ?? initialDraft(diagram, architecture)
   const enqueue = useSaveQueue()
 
   /** Saves one view's pending change; a change dropped meanwhile (`reset`) is never sent. */
   const saveChange = React.useCallback(
     async (diagramId: number, change: Pending, force: boolean) => {
       if (pending.current.get(diagramId) !== change) return
-      // The cached copy: its `version` moves with every save.
-      const current = queryClient
-        .getQueryData<ArchitectureDetail>(architectureKeys.detail(architectureId))
-        ?.diagrams.find((d) => d.id === diagramId)
+      const current = cached.diagram(diagramId)
       if (!current) {
         pending.current.delete(diagramId)
         return
@@ -142,7 +162,7 @@ export function useDiagramAutosave(architecture: ArchitectureDetail) {
         setDrafts(({ [diagramId]: _dropped, ...rest }) => rest)
       }
     },
-    [save, queryClient, architectureId],
+    [save, cached],
   )
 
   const saved = React.useCallback(() => {
@@ -176,15 +196,15 @@ export function useDiagramAutosave(architecture: ArchitectureDetail) {
   )
 
   /**
-   * Saves every pending change, then runs `task` (a write of the model that rewrites views) with
-   * every save held back until it settles; rejects with `UnsavedViewsError`, running nothing, when
-   * a save failed. The views it answers it rewrote then show the server's copy again (unless they
-   * were edited meanwhile), so the editor never keeps, nor saves back, the text it rewrote.
+   * Saves every pending change, then runs `task` (a model write that rewrites views), every save
+   * held back until it settles (`UnsavedViewsError`, nothing run, when a save failed); once the
+   * architecture is read again, the views it rewrote show the server's copy unless edited since.
    */
   const afterSaving = <T extends { views: readonly { id: number }[] }>(task: () => Promise<T>) =>
     enqueue(async () => {
       if (!(await saveAll(false))) throw new UnsavedViewsError()
       const result = await task()
+      if (result.views.length > 0) await cached.reread()
       const rewritten = result.views.map((view) => view.id).filter((id) => !pending.current.has(id))
       for (const diagramId of rewritten) basedOn.current.delete(diagramId)
       setDrafts(withoutDrafts(rewritten))
