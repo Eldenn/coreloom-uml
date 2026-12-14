@@ -27,9 +27,11 @@ When `routes.ts` is copied again, print the list again from the same commit.
 - `prisma/`: a package with a `prisma/schema.prisma` written for these tests: models, `@map` and
   `@@map`, native types, an enum, one-to-one, one-to-many and an implicit many-to-many relation,
   a view, an `Unsupported` type and comments.
-- `monorepo/`: an AdonisJS app (`apps/admin`), a NestJS app (`apps/shop`) and a library that
-  declares neither (`packages/shared`), each holding a decoy of the other framework's code that
-  its own reader must not read.
+- `monorepo/`: an AdonisJS app (`apps/admin`) and a NestJS app (`apps/shop`), each holding a
+  decoy of the other framework's code that its own reader must not read; a library of DTOs that
+  declares `class-validator` only (`packages/dto`, imported by the shop through its tsconfig
+  `paths` and the library's barrel: a workspace dependency on it would make the import read as a
+  package's); and a library that needs no framework (`packages/shared`).
 - `express/`: an Express app, a framework no reader knows: it gets the generic level only.
 
 None of them is compiled, linted or installed.

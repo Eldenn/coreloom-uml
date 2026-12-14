@@ -24,8 +24,10 @@ const LINES_PER_CLOCK_CHECK = 1024
 
 const IDENTIFIER = '[A-Za-z][A-Za-z0-9_]*'
 const BLOCK = new RegExp(`^(model|enum|view|type|datasource|generator)\\s+(${IDENTIFIER})\\s*\\{$`)
+// After the type, one run of spaces then a character that is not one: a single way to split the
+// line, so a line of spaces never makes the pattern try each split (`.` would also stop at `\r`).
 const FIELD = new RegExp(
-  `^(${IDENTIFIER})\\s+(${IDENTIFIER}|Unsupported\\("[^"]*"\\))(\\[\\])?(\\?)?(?:\\s+(.*))?$`,
+  `^(${IDENTIFIER})\\s+(${IDENTIFIER}|Unsupported\\("[^"]*"\\))(\\[\\])?(\\?)?(?:\\s+(\\S[^]*))?$`,
 )
 const ENUM_VALUE = new RegExp(`^${IDENTIFIER}(?:\\s+@.*)?$`)
 const MAP = /^@@?map\(\s*(?:name\s*:\s*)?"([^"]*)"\s*\)/

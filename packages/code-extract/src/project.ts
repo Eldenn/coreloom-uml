@@ -201,9 +201,23 @@ export function readLayout(
   const byDepth = (list: string[]) => [...list].sort((a, b) => b.length - a.length || compare(a, b))
   const packagesByDepth = byDepth(packages)
   const appsByDepth = byDepth(apps)
-  const frameworks = new Map(manifests.map((entry) => [entry.folder, frameworksOf(entry.manifest)]))
+  const declared = new Map(manifests.map((entry) => [entry.folder, frameworksOf(entry.manifest)]))
   const none: ReadonlySet<Framework> = new Set()
   const packageOf = (path: string) => packagesByDepth.find((folder) => within(path, folder)) ?? ''
+  // A package that declares none inherits its nearest ancestor's that declares one: the root
+  // manifest of a workspace whose dependencies are hoisted, or an app around a nested manifest.
+  // Found by walking up the folders (at most `folderDepth`), never by comparing every pair.
+  const frameworks = new Map<string, ReadonlySet<Framework>>()
+  for (const folder of packages) {
+    let found = declared.get(folder) ?? none
+    let parent = folder
+    while (found.size === 0 && parent !== '') {
+      const slash = parent.lastIndexOf('/')
+      parent = slash === -1 ? '' : parent.slice(0, slash)
+      found = declared.get(parent) ?? none
+    }
+    frameworks.set(folder, found)
+  }
 
   return {
     packages,

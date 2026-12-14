@@ -6,6 +6,7 @@ import {
   codeKey,
   declarationOf,
   isSqlName,
+  late,
   type ReadFile,
   resolveRef,
   spanHash,
@@ -148,16 +149,27 @@ export function linkPrisma(context: Context, files: readonly ReadFile[]) {
     for (const item of prisma.enums)
       if (!schema.enums.has(item.name)) schema.enums.set(item.name, item.values)
   }
+  let step = 0
   for (const [scope, { models, enums }] of byScope) {
     const keys = new Map<string, string>()
+    // Per model, the models its list fields without a key point at: an implicit many-to-many is
+    // a list on each side, found in constant time instead of a scan of the other model's fields.
+    const backLists = new Map<string, Set<string>>()
     for (const model of models.values()) {
+      step += 1
+      if (late(context, step)) return
       if (!isSqlName(model.table)) continue
       keys.set(model.name, addTable(context, model.table, scope, { path: model.path, span: model }))
+      const lists = new Set<string>()
+      for (const field of model.fields) if (field.list && !field.holdsKey) lists.add(field.type)
+      backLists.set(model.name, lists)
     }
     for (const model of models.values()) {
       const key = keys.get(model.name)
       if (key === undefined) continue
       for (const field of model.fields) {
+        step += 1
+        if (late(context, step)) return
         const related = models.get(field.type)
         if (!related) {
           const type = prismaType(field, enums)
@@ -174,9 +186,7 @@ export function linkPrisma(context: Context, files: readonly ReadFile[]) {
           continue
         }
         // The side that holds the key, or each side of an implicit many-to-many (two lists).
-        const implicit =
-          field.list &&
-          related.fields.some((other) => other.type === model.name && other.list && !other.holdsKey)
+        const implicit = field.list && backLists.get(related.name)?.has(model.name) === true
         const target = keys.get(related.name)
         if (target === undefined || !(field.holdsKey || implicit)) continue
         context.builder.edge(key, target, 'references', 'extracted')

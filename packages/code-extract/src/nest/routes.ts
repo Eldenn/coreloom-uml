@@ -17,7 +17,7 @@ import { child, children, is, lineOf, propertyName, type SyntaxNode } from '../s
  * with `@Controller(prefix)` (a string, an array of them, or `{ path }`), and its methods
  * decorated with `@Get(path)`, `@Post`, `@Put`, `@Patch`, `@Delete`, `@Options`, `@Head` and
  * `@All` (a string or an array), every prefix joined with every path. The application's global
- * prefix (`main.ts`) is added when the routes are linked (`globalPrefix`). Each route carries the
+ * prefix (`main.ts`) is added when the routes are linked (`nestRoutePath`). Each route carries the
  * guards of `@UseGuards` (the class's, then the method's) and the classes its handler takes with
  * `@Body()`, `@Query()` or `@Param()`. Only literal paths are read: a controller or a method
  * whose path is computed is left out, and counted.
@@ -58,15 +58,29 @@ function controllerPaths(call: DecoratorCall): string[] | undefined {
   return literalStrings(argument)
 }
 
-/** The guards `@UseGuards(A, B)` names: classes, imported or of the file (`new A()` too). */
-function guardsOf(calls: readonly DecoratorCall[], symbols: FileSymbols): SymbolRef[] {
-  const guards: SymbolRef[] = []
+/**
+ * The guards `@UseGuards(A, B)` names: classes, imported or of the file (`new A()` too), each
+ * once, at most `max`: an argument list of a thousand copies of one guard stops reading at once.
+ */
+function guardsOf(
+  calls: readonly DecoratorCall[],
+  symbols: FileSymbols,
+  max: number,
+  start: readonly SymbolRef[] = [],
+): SymbolRef[] {
+  const guards = [...start]
+  const seen = new Set(guards.map((ref) => JSON.stringify(ref)))
   for (const call of calls) {
     if (call.name !== 'UseGuards') continue
     for (const argument of call.args) {
+      if (guards.length >= max) return guards
       const value = is(argument, 'NewExpression') ? child(argument, 'callee') : argument
       const ref = symbolRef(value, symbols)
-      if (ref) guards.push(ref)
+      if (!ref) continue
+      const id = JSON.stringify(ref)
+      if (seen.has(id)) continue
+      seen.add(id)
+      guards.push(ref)
     }
   }
   return guards
@@ -114,7 +128,8 @@ export function readNestRoutes(
     const controller = classDecorators.find((call) => call.name === 'Controller')
     if (!controller) continue
     const prefixes = controllerPaths(controller)
-    const classGuards = guardsOf(classDecorators, symbols)
+    // Read once per class, capped: every route of the class starts from this list.
+    const classGuards = guardsOf(classDecorators, symbols, limits.middlewarePerRoute)
     for (const member of children(child(node, 'body'), 'body')) {
       if (!is(member, 'MethodDefinition') || member.kind !== 'method') continue
       const name = propertyName(child(member, 'key'), member.computed === true)
@@ -122,10 +137,7 @@ export function readNestRoutes(
       const decorators = decoratorsFrom(member, symbols, NEST_COMMON)
       const verbs = decorators.filter((call) => VERBS[call.name] !== undefined)
       if (verbs.length === 0) continue
-      const guards = capped(
-        [...classGuards, ...guardsOf(decorators, symbols)],
-        limits.middlewarePerRoute,
-      )
+      const guards = guardsOf(decorators, symbols, limits.middlewarePerRoute, classGuards)
       const inputs = capped(inputsOf(member, symbols), limits.middlewarePerRoute)
       for (const verb of verbs) {
         const paths = literalStrings(verb.args[0])
@@ -152,7 +164,7 @@ export function readNestRoutes(
               path: joinNestPath([prefix, path]),
               handler: { controller: { local: declaration.name }, method: name },
               middleware: [],
-              globalPrefix: true,
+              nest: true,
               guards,
               inputs,
               line: lineOf(member),

@@ -24,8 +24,11 @@ export type RouteFact = Span & {
   handler?: { controller: SymbolRef; method: string }
   /** Names of the router's named middleware the route goes through (`middleware.auth()`). */
   middleware: string[]
-  /** A NestJS route: its application's global prefix (`setGlobalPrefix`) goes before its path. */
-  globalPrefix?: boolean
+  /**
+   * A NestJS route: its application's global prefix (`setGlobalPrefix`) goes before its path and
+   * its application's global guards guard it.
+   */
+  nest?: boolean
   /** Guards the route goes through (NestJS `@UseGuards`, its class's then its method's). */
   guards?: SymbolRef[]
   /** Classes its handler takes as input (NestJS `@Body()`, `@Query()`, `@Param()`). */
@@ -107,17 +110,18 @@ export type PrismaFacts = { models: PrismaModel[]; enums: { name: string; values
 
 /** NestJS facts of a file that are not routes. */
 export type NestFacts = {
-  /** `app.setGlobalPrefix('api')`, when its argument is a literal. */
+  /** `app.setGlobalPrefix('api')`, when its argument is a literal a route path can hold. */
   globalPrefix: string | undefined
   /** Guards on every route of the application (`APP_GUARD` providers, `useGlobalGuards`). */
   globalGuards: SymbolRef[]
   /** `@Module` classes: their folder is a domain. */
   modules: string[]
-  /** Validator classes and the enum each `@IsEnum` checks against. */
-  enumRefs: { from: string; target: SymbolRef }[]
   /** Queue processors (`@Processor('name')` of `@nestjs/bull`, `@nestjs/bullmq`). */
   processors: { className: string; queue: string }[]
 }
+
+/** A class-validator DTO and the enum one of its `@IsEnum` checks against. */
+export type EnumRefFact = { from: string; target: SymbolRef }
 
 /** Everything one file holds for the readers. */
 export type FileFacts = {
@@ -133,6 +137,8 @@ export type FileFacts = {
   models: ModelFact[]
   /** Names of the file's top-level validators (`vine.create`, class-validator DTOs). */
   validators: string[]
+  /** The enums the file's DTOs check against (`@IsEnum`). */
+  enumRefs: EnumRefFact[]
   usages: UsageFact[]
   /** Set for a file of a NestJS package. */
   nest: NestFacts | undefined
@@ -149,6 +155,7 @@ export function emptyFacts(): FileFacts {
     migration: undefined,
     models: [],
     validators: [],
+    enumRefs: [],
     usages: [],
     nest: undefined,
     entities: [],

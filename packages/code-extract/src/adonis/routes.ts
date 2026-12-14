@@ -127,9 +127,7 @@ export function controllerRef(
   if (lazyConst !== undefined) return { specifier: lazyConst, imported: 'default' }
   const imported = symbols.imports.get(name)
   if (imported !== undefined) return imported
-  return symbols.declarations.some((item) => item.name === name && item.kind === 'class')
-    ? { local: name }
-    : undefined
+  return symbols.classes.has(name) ? { local: name } : undefined
 }
 
 function handlerOf(node: SyntaxNode | undefined, symbols: FileSymbols): RouteFact['handler'] {

@@ -59,9 +59,13 @@ const STAR_EXPORTS_TRIED = 32
 
 /**
  * Each extraction's resolution memos, so a barrel is walked once per name however many
- * references go through it: `exports` (`file\0name` → where the name is declared) and `paths`
- * (`importer\0specifier` → the file it names, `null` for none). `steps` counts the walks, so the
- * clock is looked at every `STEPS_PER_CLOCK_CHECK` of them.
+ * references go through it: `exports` (`file\0name\0hops` → where the name is declared, as seen
+ * with that many hops left) and `paths` (`importer\0specifier` → the file it names, `null` for
+ * none). The hops are part of the key: a walk cut short at the end of a long chain is never
+ * served to a reference that reaches the same barrel with more hops left, and since every step
+ * spends a hop, a cycle of re-exports ends without a mark of its own, whatever order the files
+ * are linked in. `steps` counts the walks, so the clock is looked at every
+ * `STEPS_PER_CLOCK_CHECK` of them.
  */
 type ResolutionState = {
   exports: Map<string, { file: string; name: string }>
@@ -70,19 +74,6 @@ type ResolutionState = {
 }
 const resolutions = new WeakMap<Context, ResolutionState>()
 
-/** A file's declarations by name (the first of each name), indexed once per file. */
-const declarationIndex = new WeakMap<FileSymbols, Map<string, Declaration>>()
-
-function declarationNamed(symbols: FileSymbols, name: string): Declaration | undefined {
-  let index = declarationIndex.get(symbols)
-  if (!index) {
-    index = new Map()
-    for (const item of symbols.declarations) if (!index.has(item.name)) index.set(item.name, item)
-    declarationIndex.set(symbols, index)
-  }
-  return index.get(name)
-}
-
 function stateOf(context: Context): ResolutionState {
   let state = resolutions.get(context)
   if (!state) {
@@ -90,10 +81,6 @@ function stateOf(context: Context): ResolutionState {
     resolutions.set(context, state)
   }
   return state
-}
-
-function declares(symbols: FileSymbols, name: string): boolean {
-  return declarationNamed(symbols, name) !== undefined
 }
 
 /** `ProjectLayout.resolve`, remembered for the extraction. */
@@ -135,24 +122,21 @@ function resolveExport(
         : ref.imported
   if (name === undefined) return undefined
   const found = { file, name }
-  if (!symbols || hops <= 0 || declares(symbols, name)) return found
+  if (!symbols || hops <= 0 || symbols.declared.has(name)) return found
   const state = stateOf(context)
-  const id = `${file}\u0000${name}`
+  const id = `${file}\u0000${name}\u0000${hops}`
   const known = state.exports.get(id)
   if (known) return known
   // Past the deadline, a name stays where it was found (and is not remembered).
   state.steps += 1
   if (late(context, state.steps)) return found
-  // Set before the walk: a cycle of re-exports ends here.
-  state.exports.set(id, found)
   const next = symbols.reexports.get(name) ?? symbols.imports.get(name)
   let result = found
   if (next) result = resolveExport(context, file, next, hops - 1) ?? found
   else {
     for (const specifier of symbols.starExports.slice(0, STAR_EXPORTS_TRIED)) {
       const target = resolveExport(context, file, { specifier, imported: name }, hops - 1)
-      const targetSymbols = target && context.files.get(target.file)?.symbols
-      if (target && targetSymbols && declares(targetSymbols, target.name)) {
+      if (target && declarationOf(context, target.file, target.name)) {
         result = target
         break
       }
@@ -167,8 +151,22 @@ export function declarationOf(
   file: string,
   name: string,
 ): Declaration | undefined {
-  const symbols = context.files.get(file)?.symbols
-  return symbols ? declarationNamed(symbols, name) : undefined
+  return context.files.get(file)?.symbols?.declared.get(name)
+}
+
+/** Each file's validators as a set, built once per file (a route looks its inputs up in it). */
+const validatorSets = new WeakMap<FileFacts, Set<string>>()
+
+/** Whether `name` is a validator `file` declares (`vine.create`, a class-validator DTO). */
+export function isValidator(context: Context, file: string, name: string): boolean {
+  const facts = context.files.get(file)?.facts
+  if (!facts) return false
+  let set = validatorSets.get(facts)
+  if (!set) {
+    set = new Set(facts.validators)
+    validatorSets.set(facts, set)
+  }
+  return set.has(name)
 }
 
 /** The node of a declaration of `file`, or of the file itself when `name` is undefined. */

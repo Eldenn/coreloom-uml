@@ -1,14 +1,17 @@
 import { field, isRecord } from './jsonc.ts'
 
 /**
- * The frameworks and libraries a reader is written for, recognised from the packages a
- * `package.json` declares (`dependencies`, `devDependencies`, `peerDependencies`), never from
- * the code: each package of a repository gets the readers of what its own manifest declares, so
- * an AdonisJS app and a NestJS app of one monorepo are each read by their own reader, and a
- * package that declares none of them gets the generic level only (files, symbols, outside
- * services, apps and domains from folders).
+ * The frameworks a structural reader is written for (routes, migrations, models, an
+ * application's own facts, Prisma schemas), recognised from the packages a `package.json`
+ * declares (`dependencies`, `devDependencies`, `peerDependencies`), never from the code. Each
+ * package gets the readers of what its own manifest declares, else of what its nearest ancestor
+ * package declares (`ProjectLayout.frameworksOf`): an AdonisJS app and a NestJS app of one
+ * monorepo are each read by their own reader, an app of a workspace whose dependencies are
+ * hoisted to the root manifest still gets its reader, and a package under none gets the generic
+ * level only. The readers that recognise what they read by its import alone (VineJS validators,
+ * class-validator DTOs, TypeORM entities) run on every package.
  */
-export const FRAMEWORKS = ['adonis', 'nestjs', 'typeorm', 'prisma'] as const
+export const FRAMEWORKS = ['adonis', 'nestjs', 'prisma'] as const
 export type Framework = (typeof FRAMEWORKS)[number]
 
 /** Every reader: what `readFileFacts` runs when it is not told which ones a file's package has. */
@@ -19,7 +22,6 @@ export const FRAMEWORK_PACKAGES: Record<Framework, readonly string[]> = {
   adonis: ['@adonisjs/core'],
   // `@nestjs/common` alone: a library of a NestJS monorepo, whose controllers are still served.
   nestjs: ['@nestjs/core', '@nestjs/common'],
-  typeorm: ['typeorm', '@nestjs/typeorm'],
   prisma: ['prisma', '@prisma/client'],
 }
 

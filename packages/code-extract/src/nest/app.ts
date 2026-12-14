@@ -1,3 +1,4 @@
+import { CODE_MAP_LIMITS } from '@coreloom-uml/codemap'
 import {
   decoratorsFrom,
   importedName,
@@ -69,7 +70,7 @@ export function readNestApp(
   symbols: FileSymbols,
   bounds: WalkBounds,
   limits: ExtractLimits = EXTRACT_LIMITS,
-): { facts: Omit<NestFacts, 'enumRefs'>; enqueues: UsageFact[] } {
+): { facts: NestFacts; enqueues: UsageFact[] } {
   const modules: string[] = []
   const processors: NestFacts['processors'] = []
   for (const declaration of symbols.declarations) {
@@ -85,14 +86,23 @@ export function readNestApp(
 
   let globalPrefix: string | undefined
   const globalGuards: SymbolRef[] = []
+  const guardIds = new Set<string>()
+  const full = () => globalGuards.length >= limits.middlewarePerRoute
+  // Each guard once; the count is tested before anything is read, so a list of a thousand
+  // copies of one guard costs a thousand checks of a number.
   const addGuard = (ref: SymbolRef | undefined) => {
-    if (ref && globalGuards.length < limits.middlewarePerRoute) globalGuards.push(ref)
+    if (!ref) return
+    const id = JSON.stringify(ref)
+    if (guardIds.has(id)) return
+    guardIds.add(id)
+    globalGuards.push(ref)
   }
   const queues = injectedQueues(symbols)
   const enqueues: UsageFact[] = []
   const seen = new Set<string>()
   walk(program, bounds, (node) => {
     if (is(node, 'ObjectExpression')) {
+      if (full()) return undefined
       const provide = objectProperty(node, 'provide')
       if (provide && importedName(provide, symbols, NEST_CORE) === 'APP_GUARD') {
         addGuard(symbolRef(objectProperty(node, 'useClass'), symbols))
@@ -104,9 +114,12 @@ export function readNestApp(
     const method = path?.at(-1)
     const args = children(node, 'arguments')
     if (method === 'setGlobalPrefix' && globalPrefix === undefined) {
-      globalPrefix = literalStrings(args[0], [])?.[0]
+      const prefix = literalStrings(args[0], [])?.[0]
+      // A prefix no route path could hold is left out before it is joined to any route.
+      if (prefix !== undefined && prefix.length <= CODE_MAP_LIMITS.routePath) globalPrefix = prefix
     } else if (method === 'useGlobalGuards') {
       for (const argument of args) {
+        if (full()) break
         const value = unwrap(argument)
         addGuard(symbolRef(is(value, 'NewExpression') ? child(value, 'callee') : value, symbols))
       }

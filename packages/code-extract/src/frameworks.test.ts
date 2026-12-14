@@ -1,9 +1,10 @@
 import { join } from 'node:path'
 import { type CodeMap, parseCodeMap, routeKey, tableKey } from '@coreloom-uml/codemap'
 import { describe, expect, it } from 'vitest'
-import { extractCodeMap } from './extract.ts'
+import { extractCodeMap, extractFromRepository } from './extract.ts'
 import { frameworksOf } from './frameworks.ts'
 import { readPrismaSchema } from './prisma/schema.ts'
+import { emptySkipCounts } from './repository.ts'
 
 /**
  * Which reader runs where: a Prisma schema, a repository of a framework no reader knows
@@ -38,7 +39,7 @@ describe('frameworks', () => {
   it('are read from the dependencies a manifest declares', () => {
     expect([
       ...frameworksOf({ dependencies: { '@nestjs/core': '11.0.0', typeorm: '0.3.0' } }),
-    ]).toEqual(['nestjs', 'typeorm'])
+    ]).toEqual(['nestjs'])
     expect([...frameworksOf({ devDependencies: { prisma: '6.0.0' } })]).toEqual(['prisma'])
     expect([...frameworksOf({ dependencies: { express: '5.0.0' } })]).toEqual([])
     expect([...frameworksOf(null)]).toEqual([])
@@ -149,6 +150,84 @@ describe('a monorepo of an AdonisJS app and a NestJS app', () => {
       'domain:apps/admin/app/reports',
       'domain:apps/shop/src/carts',
     ])
-    expect(keysOf(map, 'app')).toEqual(['app:apps/admin', 'app:apps/shop', 'app:packages/shared'])
+    expect(keysOf(map, 'app')).toEqual([
+      'app:apps/admin',
+      'app:apps/shop',
+      'app:packages/dto',
+      'app:packages/shared',
+    ])
+  })
+
+  it('reads the DTOs of a library that declares class-validator only', async () => {
+    const { map } = await mapOf('monorepo')
+    const dto = 'packages/dto/src/create-cart.dto.ts#CreateCartDto'
+    expect(keysOf(map, 'validator')).toEqual([dto])
+    // Imported through the app's tsconfig path and the library's barrel.
+    expect(edgesOf(map, 'validates')).toEqual([
+      `${dto} -> apps/shop/src/carts/carts.controller.ts#CartsController.create`,
+    ])
+  })
+})
+
+/** An in-memory repository, extracted. */
+function extracted(files: Record<string, string>) {
+  const result = extractFromRepository({
+    files: Object.entries(files).map(([path, text]) => ({ path, text })),
+    skipped: emptySkipCounts(),
+    bytes: 0,
+  })
+  if (!result.ok) throw new Error(result.problems.join('\n'))
+  return result.map
+}
+
+describe('frameworks declared above a package', () => {
+  it('reach an app whose dependencies are hoisted to the root manifest', () => {
+    const map = extracted({
+      'package.json': JSON.stringify({
+        name: 'root',
+        workspaces: ['apps/*'],
+        dependencies: { '@adonisjs/core': '7.0.0', '@vinejs/vine': '4.0.0' },
+      }),
+      'apps/api/package.json': JSON.stringify({ name: 'api', imports: { '#app/*': './app/*.js' } }),
+      'apps/api/start/routes.ts': `import router from '@adonisjs/core/services/router'
+const Ping = () => import('#app/ping/ping-controller')
+router.get('/ping', [Ping, 'show'])`,
+      'apps/api/app/ping/ping-controller.ts': 'export default class PingController { show() {} }',
+      // A nested manifest declaring nothing (a fixture folder) does not hide the app's reader.
+      'apps/api/app/ping/samples/package.json': '{"name":"samples"}',
+      'apps/api/app/ping/samples/routes.ts': `import router from '@adonisjs/core/services/router'
+router.get('/sample', () => 'ok')`,
+    })
+    expect(keysOf(map, 'route')).toEqual([
+      routeKey('GET', '/ping', 'apps/api'),
+      routeKey('GET', '/sample', 'apps/api/app/ping/samples'),
+    ])
+  })
+})
+
+describe('a Nest CLI monorepo: two applications in one package', () => {
+  it("never applies one application's global prefix or APP_GUARD to the other's routes", () => {
+    const nest = `import { Controller, Get, Module } from '@nestjs/common'\n`
+    const map = extracted({
+      'package.json': JSON.stringify({ name: 'mono', dependencies: { '@nestjs/core': '11.1.6' } }),
+      'apps/admin/src/main.ts': `const app = await NestFactory.create(AppModule)
+app.setGlobalPrefix('admin')`,
+      'apps/admin/src/app.module.ts': `${nest}import { APP_GUARD } from '@nestjs/core'
+import { AdminGuard } from './admin.guard'
+@Module({ providers: [{ provide: APP_GUARD, useClass: AdminGuard }] })
+export class AppModule {}`,
+      'apps/admin/src/admin.guard.ts': 'export class AdminGuard { canActivate() { return true } }',
+      'apps/admin/src/stats.controller.ts': `${nest}@Controller('stats')
+export class StatsController { @Get() list() {} }`,
+      'apps/shop/src/health.controller.ts': `${nest}@Controller('health')
+export class HealthController { @Get() check() {} }`,
+    })
+    expect(keysOf(map, 'route')).toEqual([
+      routeKey('GET', '/admin/stats'),
+      routeKey('GET', '/health'),
+    ])
+    expect(edgesOf(map, 'guards')).toEqual([
+      `apps/admin/src/admin.guard.ts#AdminGuard -> ${routeKey('GET', '/admin/stats')}`,
+    ])
   })
 })

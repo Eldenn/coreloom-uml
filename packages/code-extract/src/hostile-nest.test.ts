@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { extractCodeMap, extractFromRepository, readFileFacts } from './extract.ts'
-import { EXTRACT_LIMITS } from './limits.ts'
+import { EXTRACT_LIMITS, type ExtractLimits } from './limits.ts'
 import { readPrismaSchema } from './prisma/schema.ts'
 import { emptySkipCounts, readRepository } from './repository.ts'
 
@@ -269,4 +269,130 @@ describe('a hostile schema.prisma', () => {
     expect(read.failure).toBe('time')
     expect(read.file.facts).toBeUndefined()
   })
+})
+
+/** An in-memory repository of one NestJS package, extracted. */
+function extractNest(files: Record<string, string>, limits: ExtractLimits = EXTRACT_LIMITS) {
+  const result = extractFromRepository(
+    {
+      files: [
+        { path: 'package.json', text: NEST_MANIFEST },
+        ...Object.entries(files).map(([path, text]) => ({ path, text })),
+      ],
+      skipped: emptySkipCounts(),
+      bytes: 0,
+    },
+    { limits },
+  )
+  if (!result.ok) throw new Error(result.problems.join('\n'))
+  return result
+}
+
+describe('review round: inputs written to defeat a bound', () => {
+  it('reads one guard named 250 000 times on a class of 32 000 methods in bounded time', () => {
+    const guards = Array.from({ length: 250_000 }, () => 'A').join(', ')
+    const methods = Array.from({ length: 32_000 }, (_, i) => `  @Get() m${i}() {}`).join('\n')
+    const text = `${NEST}import { A } from './a.guard'\n@Controller('c')\n@UseGuards(${guards})\nexport class C {\n${methods}\n}\n`
+    const { file } = bounded(() => readFileFacts('src/c.controller.ts', text), {
+      ms: 30_000,
+      mb: 900,
+    })
+    const routes = file.facts?.routes ?? []
+    expect(routes).toHaveLength(EXTRACT_LIMITS.routesPerFile)
+    expect(routes[0]?.guards).toEqual([{ specifier: './a.guard', imported: 'A' }])
+    // The same guard as a global one, a quarter of a million times.
+    const app = `import { APP_GUARD } from '@nestjs/core'\nimport { A } from './a.guard'\napp.useGlobalGuards(${Array.from({ length: 250_000 }, () => 'new A()').join(', ')})\n`
+    const global = bounded(() => readFileFacts('src/main.ts', app), { ms: 30_000, mb: 900 })
+    expect(global.file.facts?.nest?.globalGuards).toHaveLength(1)
+  }, 120_000)
+
+  it('links 60 schema files of list fields against one model of 90 000 fields in bounded time', () => {
+    const PRISMA = JSON.stringify({ name: 'db', dependencies: { '@prisma/client': '6.16.2' } })
+    const big = Array.from({ length: 90_000 }, (_, i) => `  f${i} Int`).join('\n')
+    const files = [
+      { path: 'package.json', text: PRISMA },
+      { path: 'prisma/schema/b.prisma', text: `model B {\n  id Int @id\n${big}\n}\n` },
+    ]
+    for (let file = 0; file < 60; file += 1) {
+      const lists = Array.from({ length: 20_000 }, (_, i) => `  a${i} B[]`).join('\n')
+      files.push({ path: `prisma/schema/a${file}.prisma`, text: `model A${file} {\n${lists}\n}\n` })
+    }
+    const result = bounded(
+      () => extractFromRepository({ files, skipped: emptySkipCounts(), bytes: 0 }),
+      { ms: 30_000, mb: 1500 },
+    )
+    // B lists none of the A models back: no implicit many-to-many, and A holds no key.
+    expect(result.ok && result.stats.found.tables).toBe(61)
+    expect(result.ok && result.map.edges.filter((edge) => edge.kind === 'references')).toEqual([])
+  }, 120_000)
+
+  it('drops a global prefix no route path could hold, before it is joined to any route', () => {
+    const methods = Array.from({ length: 5000 }, (_, i) => `  @Get('r${i}') m${i}() {}`).join('\n')
+    const result = bounded(
+      () =>
+        extractNest({
+          'src/main.ts': `app.setGlobalPrefix('${'/'.repeat(MB)}')\n`,
+          'src/c.controller.ts': `${NEST}@Controller('c')\nexport class C {\n${methods}\n}\n`,
+        }),
+      { ms: 8000, mb: 500 },
+    )
+    const routes = result.map.nodes.filter((node) => node.kind === 'route')
+    expect(routes).toHaveLength(5000)
+    expect(routes.every((node) => node.route?.path.startsWith('/c/r'))).toBe(true)
+  }, 30_000)
+
+  it('reads a field line of spaces ending in a carriage return in linear time', () => {
+    const line = `a b${' '.repeat(1990)}c\rd`
+    const text = `model A {\n${Array.from({ length: 5000 }, () => line).join('\n')}\n}\n`
+    const schema = bounded(() => readPrismaSchema(text), { ms: 2000, mb: 200 })
+    expect(schema !== 'time' && schema.models[0]?.fields).toHaveLength(5000)
+  }, 30_000)
+
+  it('looks up names among the declarations of a file in time linear in their number', () => {
+    const time = (count: number) => {
+      // `@IsEnum` of a name the file does not declare, among as many enums: each one used to
+      // scan every declaration of the file. And routes taking a class that is no validator,
+      // among as many that are: each one used to scan the file's validators.
+      const enums = Array.from({ length: count }, (_, i) => `enum E${i} { A }`).join('\n')
+      const properties = Array.from({ length: count }, (_, i) => `  @IsEnum(Missing) p${i}: string`)
+      const dtos = Array.from(
+        { length: count },
+        (_, i) => `export class D${i} { @IsString() v: string }`,
+      ).join('\n')
+      const methods = Array.from(
+        { length: count },
+        (_, i) => `  @Post('r${i}') m${i}(@Body() input: Plain) {}`,
+      ).join('\n')
+      const text = `${NEST}import { Body } from '@nestjs/common'\nimport { IsEnum, IsString } from 'class-validator'\n${enums}\nexport class Plain {}\nexport class Big {\n${properties.join('\n')}\n}\n${dtos}\n@Controller('c')\nexport class C {\n${methods}\n}\n`
+      const limits = { ...EXTRACT_LIMITS, routesPerFile: count }
+      const started = performance.now()
+      const result = extractNest({ 'src/c.controller.ts': text }, limits)
+      expect(result.stats.found.routes).toBe(count)
+      expect(result.stats.found.validates).toBe(0)
+      return performance.now() - started
+    }
+    time(2000)
+    // Four times the declarations: about four times the time when linear, sixteen when each
+    // lookup scans them all.
+    const ratio = time(30_000) / time(7500)
+    expect(ratio).toBeLessThan(8)
+  }, 120_000)
+
+  it('hashes methods whose names a map cuts to one in time linear in their number', () => {
+    const time = (count: number) => {
+      const name = `C${'x'.repeat(199)}`
+      const methods = Array.from({ length: count }, (_, i) => `  @Get('r${i}') m${i}() {}`)
+      const text = `${NEST}@Controller('c')\nexport class ${name} {\n${methods.join('\n')}\n}\n`
+      const limits = { ...EXTRACT_LIMITS, routesPerFile: count }
+      const started = performance.now()
+      const result = extractNest({ 'src/c.controller.ts': text }, limits)
+      expect(result.stats.found.routes).toBe(count)
+      return performance.now() - started
+    }
+    time(2000)
+    // Six times the methods: about six times the time when linear, 36 when quadratic (it was 21
+    // before the index: every node searched every declaration of the same cut name).
+    const ratio = time(60_000) / time(10_000)
+    expect(ratio).toBeLessThan(12)
+  }, 120_000)
 })

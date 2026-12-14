@@ -18,6 +18,7 @@ import {
   declarationOf,
   isRoutePath,
   isSqlName,
+  isValidator,
   type LinkCounts,
   late,
   type ReadFile,
@@ -57,8 +58,8 @@ function linkRoutes(
   const scope = context.layout.packageOf(file.path)
   const named = middleware.get(context.layout.appOf(file.path) ?? '') ?? new Map()
   for (const route of file.facts?.routes ?? []) {
-    const path = nestRoutePath(nest, scope, route)
-    if (!isRoutePath(path)) continue
+    const path = nestRoutePath(context.layout, nest, file, route)
+    if (path === undefined || !isRoutePath(path)) continue
     const key = routeKey(route.method, path, scope)
     if (!context.builder.get(key)) context.counts.routes += 1
     context.builder.add(
@@ -74,13 +75,13 @@ function linkRoutes(
         spanHash(context, file.path, route),
       ),
     )
+    let handler: string | undefined
     if (route.handler) {
       const target = resolveRef(context, file.path, route.handler.controller)
-      const handler =
-        target && codeKey(context, target.file, `${target.name}.${route.handler.method}`)
+      handler = target && codeKey(context, target.file, `${target.name}.${route.handler.method}`)
       if (handler) context.builder.edge(handler, key, 'serves', 'extracted')
     }
-    linkNestRoute(context, nest, file, route, key)
+    linkNestRoute(context, nest, file, route, key, handler)
     for (const name of route.middleware) {
       const ref = named.get(name)
       const target = ref && resolveRef(context, ref.from, ref)
@@ -243,8 +244,7 @@ function linkCode(context: Context, file: ReadFile) {
       context.builder.edge(from, job, 'dispatches', 'extracted')
       context.counts.dispatches += 1
     } else {
-      const targetFile = context.files.get(target.file)
-      if (!targetFile?.facts?.validators.includes(target.name)) continue
+      if (!isValidator(context, target.file, target.name)) continue
       if (!fromDeclaration || fromDeclaration.kind === 'variable') continue
       const validator = codeKey(context, target.file, target.name)
       if (!validator) continue
@@ -313,7 +313,7 @@ function linkContainers(context: Context, nestFolders: ReadonlyMap<string, strin
 
 /** Files get the hash of their text; declarations the readers parsed, of their span. */
 function hashCode(context: Context) {
-  const byName = new Map<string, Map<string, Declaration[]>>()
+  const indexes = new Map<string, DeclarationIndex>()
   const fileHashes = new Map<string, string | undefined>()
   let step = 0
   for (const node of context.builder.allNodes()) {
@@ -329,10 +329,11 @@ function hashCode(context: Context) {
     }
     if (!['class', 'function', 'method', 'variable', 'validator', 'guard'].includes(node.kind))
       continue
-    const candidates = declarationsNamed(byName, file).get(node.name) ?? []
+    const index = declarationIndex(indexes, file)
+    const sameName = index.count.get(node.name) ?? 0
     const declaration =
-      candidates.find((item) => item.line === node.line) ??
-      (candidates.length === 1 ? candidates[0] : undefined)
+      index.byLine.get(`${node.name}\u0000${node.line}`) ??
+      (sameName === 1 ? index.first.get(node.name) : undefined)
     const hash = declaration
       ? contentHash(file.text.slice(declaration.start, declaration.end), context.hashMinBytes)
       : fileHash(fileHashes, file, context.hashMinBytes)
@@ -341,21 +342,31 @@ function hashCode(context: Context) {
 }
 
 /**
- * A file's declarations by their name in the map, indexed once per file: looked up for every
- * node, a filter over them would be quadratic in a file of many methods.
+ * A file's declarations by their name in the map: the first on each line, the first of each
+ * name, and how many hold it. Built once per file, so a node is matched in constant time even
+ * when thousands of declarations share a name (`cleanName` cuts a long one).
  */
-function declarationsNamed(
-  byName: Map<string, Map<string, Declaration[]>>,
+type DeclarationIndex = {
+  byLine: Map<string, Declaration>
+  first: Map<string, Declaration>
+  count: Map<string, number>
+}
+
+function declarationIndex(
+  indexes: Map<string, DeclarationIndex>,
   file: ReadFile,
-): Map<string, Declaration[]> {
-  const known = byName.get(file.path)
+): DeclarationIndex {
+  const known = indexes.get(file.path)
   if (known) return known
-  const index = new Map<string, Declaration[]>()
+  const index: DeclarationIndex = { byLine: new Map(), first: new Map(), count: new Map() }
   for (const item of file.symbols?.declarations ?? []) {
     const name = cleanName(item.name)
-    index.set(name, [...(index.get(name) ?? []), item])
+    const onLine = `${name}\u0000${item.line}`
+    if (!index.byLine.has(onLine)) index.byLine.set(onLine, item)
+    if (!index.first.has(name)) index.first.set(name, item)
+    index.count.set(name, (index.count.get(name) ?? 0) + 1)
   }
-  byName.set(file.path, index)
+  indexes.set(file.path, index)
   return index
 }
 

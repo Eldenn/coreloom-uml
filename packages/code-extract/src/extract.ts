@@ -115,6 +115,16 @@ export function readFileFacts(
   if (expired) return { file: { path, text }, failure: 'time', truncated }
   const symbols = readSymbols(program)
   const facts: FileFacts = emptyFacts()
+  // What these readers find is recognised by its import (`@vinejs/vine`, `class-validator`,
+  // `typeorm`), never by its name alone: they run on every package, so the validators and the
+  // entities of a shared library are found whatever its manifest declares.
+  facts.validators = readValidators(symbols)
+  const dtos = readDtos(symbols, limits)
+  facts.validators.push(...dtos.validators)
+  facts.enumRefs = dtos.enumRefs
+  facts.entities = readEntities(symbols, limits)
+  // The structural readers (routes, migrations, models, an application's own facts) read
+  // conventions a decoy could imitate: only where the package declares their framework.
   const usages = readUsages(program, symbols, bounds)
   if (frameworks.has('adonis')) {
     const routes = readRoutes(program, symbols, limits)
@@ -123,7 +133,6 @@ export function readFileFacts(
     facts.namedMiddleware = readNamedMiddleware(program, symbols)
     if (isMigrationPath(path)) facts.migration = readMigration(program, bounds)
     if (!isGeneratedSchema(path)) facts.models = readModels(symbols, limits)
-    facts.validators = readValidators(symbols)
     facts.usages = usages
   } else {
     // Without AdonisJS, a job's `dispatch` and a `validateUsing` are not what they read as.
@@ -133,13 +142,10 @@ export function readFileFacts(
     const routes = readNestRoutes(symbols, limits)
     facts.routes.push(...routes.routes)
     facts.droppedRoutes += routes.dropped
-    const dtos = readDtos(symbols, limits)
-    facts.validators.push(...dtos.validators)
     const app = readNestApp(program, symbols, bounds, limits)
-    facts.nest = { ...app.facts, enumRefs: dtos.enumRefs }
+    facts.nest = app.facts
     facts.usages.push(...app.enqueues)
   }
-  if (frameworks.has('typeorm')) facts.entities = readEntities(symbols, limits)
   // A walk stopped at the deadline read part of the file: none of it is kept.
   if (Date.now() > deadline) return { file: { path, text }, failure: 'time', truncated }
   return { file: { path, text, symbols, facts }, truncated }

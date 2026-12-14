@@ -42,6 +42,10 @@ export type FileSymbols = {
   lazyImports: Map<string, string>
   /** Top-level classes (with their methods), functions and variables, in source order. */
   declarations: Declaration[]
+  /** `declarations` by name (the first of each name), for lookups in constant time. */
+  declared: Map<string, Declaration>
+  /** The names of the file's classes. */
+  classes: Set<string>
   /** The name of the class the file exports by default, when it is a named class. */
   defaultClass: string | undefined
 }
@@ -239,7 +243,22 @@ export function readSymbols(program: SyntaxNode): FileSymbols {
     const known = declarations.find((item) => item.name === defaultName && item.kind === 'class')
     if (known) defaultClass = known.name
   }
-  return { imports, reexports, starExports, lazyImports, declarations, defaultClass }
+  const declared = new Map<string, Declaration>()
+  const classes = new Set<string>()
+  for (const item of declarations) {
+    if (!declared.has(item.name)) declared.set(item.name, item)
+    if (item.kind === 'class') classes.add(item.name)
+  }
+  return {
+    imports,
+    reexports,
+    starExports,
+    lazyImports,
+    declarations,
+    declared,
+    classes,
+    defaultClass,
+  }
 }
 
 /** The innermost declaration whose span holds `offset` (a method rather than its class). */

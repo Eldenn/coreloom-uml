@@ -126,7 +126,7 @@ describe('the NestJS reader on a NestJS app', () => {
     )
   })
 
-  it('reads the class-validator DTOs as validators of the routes that take them', async () => {
+  it('reads the class-validator DTOs as validators of the handlers that take them', async () => {
     const { map } = await nestMap()
     expect(
       map.nodes
@@ -139,14 +139,13 @@ describe('the NestJS reader on a NestJS app', () => {
       'src/users/dto/create-user.dto.ts#CreateUserDto',
       'src/users/dto/update-user.dto.ts#UpdateUserDto',
     ])
+    // The handler that takes a DTO, as for a VineJS validator: `serves` links it to its routes.
     expect(edgesOf(map, 'validates')).toEqual(
       [
-        `src/articles/dto/create-article.dto.ts#CreateArticleDto -> ${route('POST', '/api/articles')}`,
-        `src/articles/dto/create-article.dto.ts#CreateArticleDto -> ${route('POST', '/api/posts')}`,
-        `src/articles/dto/list-articles.dto.ts#ListArticlesDto -> ${route('GET', '/api/articles')}`,
-        `src/articles/dto/list-articles.dto.ts#ListArticlesDto -> ${route('GET', '/api/posts')}`,
-        `src/users/dto/create-user.dto.ts#CreateUserDto -> ${route('POST', '/api/users')}`,
-        `src/users/dto/update-user.dto.ts#UpdateUserDto -> ${route('PATCH', '/api/users/:id')}`,
+        `src/articles/dto/create-article.dto.ts#CreateArticleDto -> ${ARTICLES}.create`,
+        `src/articles/dto/list-articles.dto.ts#ListArticlesDto -> ${ARTICLES}.list`,
+        `src/users/dto/create-user.dto.ts#CreateUserDto -> ${USERS}.create`,
+        `src/users/dto/update-user.dto.ts#UpdateUserDto -> ${USERS}.update`,
       ].sort(),
     )
     // The enum an `@IsEnum` checks against: its node, never its values.

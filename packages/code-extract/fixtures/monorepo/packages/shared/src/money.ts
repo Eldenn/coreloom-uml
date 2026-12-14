@@ -1,14 +1,4 @@
-import { Controller, Get } from '@nestjs/common'
-
+/** Amounts are kept in cents: a library that needs no framework. */
 export function cents(amount: number): number {
   return Math.round(amount * 100)
-}
-
-// A package that declares no framework: no reader beyond the generic level.
-@Controller('shared')
-export class SharedController {
-  @Get()
-  index() {
-    return cents(1)
-  }
 }

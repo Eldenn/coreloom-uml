@@ -1,79 +1,128 @@
+import { CODE_MAP_LIMITS } from '@coreloom-uml/codemap'
 import type { RouteFact, SymbolRef } from '../facts.ts'
-import { type Context, codeKey, type ReadFile, resolveRef } from '../link-context.ts'
+import {
+  type Context,
+  codeKey,
+  isRoutePath,
+  isValidator,
+  type ReadFile,
+  resolveRef,
+} from '../link-context.ts'
 import type { ProjectLayout } from '../project.ts'
 import { joinNestPath } from './routes.ts'
 
 /**
- * Links what the NestJS readers found: each route gets its application's global prefix, a
- * `guards` edge from every guard it goes through (its own, then the application's) and a
- * `validates` edge from every DTO its handler takes; a DTO `references` the enum its `@IsEnum`
- * names; a processor is a job (`entry: 'job'`), and a job added to its queue `dispatches` it.
- * The domains of a NestJS application are the folders of its `@Module` classes (`nestDomains`).
+ * Links what the NestJS readers found: each route gets its application's global prefix and a
+ * `guards` edge from every guard it goes through (its own, then the application's); every DTO a
+ * handler takes `validates` that handler (the controller method, which `serves` the routes), as
+ * a VineJS validator `validates` the AdonisJS method that applies it; a DTO `references` the enum
+ * its `@IsEnum` names; a processor is a job (`entry: 'job'`), and a job added to its queue
+ * `dispatches` it. The domains of a NestJS application are the folders of its `@Module` classes
+ * (`nestDomains`).
+ *
+ * What a NestJS application says of itself (its global prefix, its global guards, its queues) is
+ * kept per application root (`nestRoot`): the folder above its `src/`, else its package. A Nest
+ * CLI monorepo holds several applications in one package (`apps/a/src`, `apps/b/src`), and one
+ * application's `APP_GUARD` never guards another's routes.
  */
 
 type GlobalGuard = SymbolRef & { from: string }
 
 export type NestApps = {
-  /** Package folder → its global prefix; `null` when two files set different ones. */
+  /** Application root → its global prefix; `null` when two files set different ones. */
   prefixes: Map<string, string | null>
-  /** Package folder → guards on every route (each written in `from`). */
+  /** Application root → guards on every route (each written in `from`), each once. */
   guards: Map<string, GlobalGuard[]>
-  /** Package folder → queue name → the processor class of it. */
+  /** Application root → queue name → the processor class of it. */
   processors: Map<string, Map<string, { file: string; className: string }>>
 }
 
-/** What every file of each package says of the application as a whole. */
+/**
+ * The root of the NestJS application a file belongs to: its package's folder, and below it the
+ * folders before the first `src` folder (`apps/a/src/x.ts` → `apps/a`, `src/x.ts` → the package).
+ */
+export function nestRoot(layout: ProjectLayout, path: string): string {
+  const scope = layout.packageOf(path)
+  const inside = scope === '' ? path : path.slice(scope.length + 1)
+  const folders = inside.split('/').slice(0, -1)
+  const src = folders.indexOf('src')
+  if (src <= 0) return scope
+  const below = folders.slice(0, src).join('/')
+  return scope === '' ? below : `${scope}/${below}`
+}
+
+/** What every file of each NestJS application says of the application as a whole. */
 export function collectNestApps(
   layout: ProjectLayout,
   files: readonly ReadFile[],
   maxGuards: number,
 ): NestApps {
   const apps: NestApps = { prefixes: new Map(), guards: new Map(), processors: new Map() }
+  const guardIds = new Map<string, Set<string>>()
   for (const file of files) {
     const nest = file.facts?.nest
     if (!nest) continue
-    const scope = layout.packageOf(file.path)
+    const root = nestRoot(layout, file.path)
     if (nest.globalPrefix !== undefined) {
-      const known = apps.prefixes.get(scope)
+      const known = apps.prefixes.get(root)
       apps.prefixes.set(
-        scope,
+        root,
         known === undefined || known === nest.globalPrefix ? nest.globalPrefix : null,
       )
     }
-    const guards = apps.guards.get(scope) ?? []
+    const guards = apps.guards.get(root) ?? []
+    const ids = guardIds.get(root) ?? new Set<string>()
     for (const guard of nest.globalGuards) {
-      if (guards.length < maxGuards) guards.push({ ...guard, from: file.path })
+      if (guards.length >= maxGuards) break
+      const id = JSON.stringify(guard)
+      if (ids.has(id)) continue
+      ids.add(id)
+      guards.push({ ...guard, from: file.path })
     }
-    apps.guards.set(scope, guards)
-    const processors = apps.processors.get(scope) ?? new Map()
+    apps.guards.set(root, guards)
+    guardIds.set(root, ids)
+    const processors = apps.processors.get(root) ?? new Map()
     for (const processor of nest.processors) {
       if (!processors.has(processor.queue))
         processors.set(processor.queue, { file: file.path, className: processor.className })
     }
-    apps.processors.set(scope, processors)
+    apps.processors.set(root, processors)
   }
   return apps
 }
 
-/** The route's full path: its application's global prefix (when one is known) before its own. */
-export function nestRoutePath(apps: NestApps, scope: string, route: RouteFact): string {
-  if (!route.globalPrefix) return route.path
-  const prefix = apps.prefixes.get(scope)
-  return prefix ? joinNestPath([prefix, route.path]) : route.path
+/**
+ * The route's full path: its application's global prefix (when one is known) before its own;
+ * undefined when the two could not make a route path, measured before they are joined.
+ */
+export function nestRoutePath(
+  layout: ProjectLayout,
+  apps: NestApps,
+  file: ReadFile,
+  route: RouteFact,
+): string | undefined {
+  if (!route.nest) return route.path
+  const prefix = apps.prefixes.get(nestRoot(layout, file.path))
+  if (!prefix) return route.path
+  // Both are bounded already; measured together before they are joined all the same.
+  if (prefix.length + route.path.length + 1 > CODE_MAP_LIMITS.routePath) return undefined
+  const path = joinNestPath([prefix, route.path])
+  return isRoutePath(path) ? path : undefined
 }
 
-/** The guards and DTOs of one route, linked to its node. */
+/** The guards of one route, linked to its node, and the DTOs its handler takes, to the handler. */
 export function linkNestRoute(
   context: Context,
   apps: NestApps,
   file: ReadFile,
   route: RouteFact,
   routeKey: string,
+  handlerKey: string | undefined,
 ) {
-  const scope = context.layout.packageOf(file.path)
+  if (!route.nest) return
   const guards = [
     ...(route.guards ?? []).map((ref) => ({ ...ref, from: file.path })),
-    ...(route.globalPrefix ? (apps.guards.get(scope) ?? []) : []),
+    ...(apps.guards.get(nestRoot(context.layout, file.path)) ?? []),
   ]
   for (const ref of guards) {
     const target = resolveRef(context, ref.from, ref)
@@ -83,35 +132,34 @@ export function linkNestRoute(
     context.builder.edge(guard, routeKey, 'guards', 'extracted')
     context.counts.guards += 1
   }
+  if (handlerKey === undefined) return
   for (const ref of route.inputs ?? []) {
     const target = resolveRef(context, file.path, ref)
-    if (!target || !context.files.get(target.file)?.facts?.validators.includes(target.name)) {
-      continue
-    }
+    if (!target || !isValidator(context, target.file, target.name)) continue
     const validator = codeKey(context, target.file, target.name)
     if (!validator) continue
     context.builder.setKind(validator, 'validator')
-    context.builder.edge(validator, routeKey, 'validates', 'extracted')
+    context.builder.edge(validator, handlerKey, 'validates', 'extracted')
     context.counts.validates += 1
   }
 }
 
 /** A file's DTO enums and queues. */
 export function linkNestCode(context: Context, apps: NestApps, file: ReadFile) {
-  const nest = file.facts?.nest
-  if (!nest) return
-  for (const { from, target } of nest.enumRefs) {
+  for (const { from, target } of file.facts?.enumRefs ?? []) {
     const dto = codeKey(context, file.path, from)
     const resolved = resolveRef(context, file.path, target)
     const enumKey = resolved && codeKey(context, resolved.file, resolved.name)
     if (dto && enumKey) context.builder.edge(dto, enumKey, 'references', 'extracted')
   }
+  const nest = file.facts?.nest
+  if (!nest) return
   for (const processor of nest.processors) {
     const key = codeKey(context, file.path, processor.className)
     const node = key === undefined ? undefined : context.builder.get(key)
     if (node && node.entry === undefined) node.entry = 'job'
   }
-  const processors = apps.processors.get(context.layout.packageOf(file.path))
+  const processors = apps.processors.get(nestRoot(context.layout, file.path))
   for (const usage of file.facts?.usages ?? []) {
     if (usage.kind !== 'enqueue') continue
     const processor = processors?.get(usage.queue)

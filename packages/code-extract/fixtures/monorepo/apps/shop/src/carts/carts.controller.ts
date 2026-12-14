@@ -1,4 +1,5 @@
-import { Controller, Get, Post } from '@nestjs/common'
+import { CreateCartDto } from '@monorepo/dto'
+import { Body, Controller, Get, Post } from '@nestjs/common'
 
 @Controller('carts')
 export class CartsController {
@@ -8,7 +9,7 @@ export class CartsController {
   }
 
   @Post()
-  create() {
-    return {}
+  create(@Body() input: CreateCartDto) {
+    return input
   }
 }

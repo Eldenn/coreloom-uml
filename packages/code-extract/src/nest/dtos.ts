@@ -1,5 +1,5 @@
 import { decoratorsFrom, importedName, symbolRef } from '../decorators.ts'
-import type { NestFacts } from '../facts.ts'
+import type { EnumRefFact } from '../facts.ts'
 import { EXTRACT_LIMITS, type ExtractLimits } from '../limits.ts'
 import type { FileSymbols } from '../symbols.ts'
 import { child, children, is, unwrap } from '../syntax.ts'
@@ -19,9 +19,9 @@ const MAPPED_TYPES = new Set(['PartialType', 'PickType', 'OmitType', 'Intersecti
 export function readDtos(
   symbols: FileSymbols,
   limits: ExtractLimits = EXTRACT_LIMITS,
-): { validators: string[]; enumRefs: NestFacts['enumRefs'] } {
+): { validators: string[]; enumRefs: EnumRefFact[] } {
   const validators: string[] = []
-  const enumRefs: NestFacts['enumRefs'] = []
+  const enumRefs: EnumRefFact[] = []
   for (const declaration of symbols.declarations) {
     if (declaration.kind !== 'class' || declaration.name.length > limits.identifierLength) continue
     const node = declaration.node

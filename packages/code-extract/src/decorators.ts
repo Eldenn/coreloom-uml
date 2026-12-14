@@ -113,7 +113,7 @@ export function symbolRef(
   if (name === undefined) return undefined
   const imported = symbols.imports.get(name)
   if (imported !== undefined) return imported.imported === '*' ? undefined : imported
-  return symbols.declarations.some((item) => item.name === name) ? { local: name } : undefined
+  return symbols.declared.has(name) ? { local: name } : undefined
 }
 
 /** The class a parameter or a property is typed with: `dto: CreateDto`, `items: ItemDto[]`. */
