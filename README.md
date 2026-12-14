@@ -288,7 +288,8 @@ coreloom-uml/
 - **Third-party skills are read first.** Only a copy that was scanned and approved by the
   administrator is ever installed.
 
-Found a vulnerability? Please report it privately to the maintainer rather than in a public issue.
+Found a vulnerability? Report it privately, as [`SECURITY.md`](SECURITY.md) explains, rather than in a
+public issue.
 
 ## Not yet included
 
@@ -297,17 +298,9 @@ Found a vulnerability? Please report it privately to the maintainer rather than 
 
 ## Contributing
 
-Issues and pull requests are welcome.
-
-1. Fork the repository and create a branch off `main`.
-2. Follow the conventions in [`AGENTS.md`](AGENTS.md) (naming, folder layout, English-only code
-   and comments, pinned versions): they are the style guide of the project.
-3. Before opening a pull request, `pnpm lint`, `pnpm check-types` and `pnpm test` must pass
-   locally. CI runs the same checks.
-4. Add a changeset (`pnpm changeset`, or `pnpm changeset add --empty` for a change with no
-   user-facing effect). CI fails without one: see
-   [Releases and production](docs/deploying.md#releases-and-production).
-5. Open the pull request against `main`, saying what changes and why.
+Issues and pull requests are welcome: [`CONTRIBUTING.md`](CONTRIBUTING.md) says how to set up, what
+CI checks and how to write a changeset. Everyone taking part follows the
+[Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
