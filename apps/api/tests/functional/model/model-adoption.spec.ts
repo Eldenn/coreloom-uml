@@ -1,12 +1,13 @@
 import db from '@adonisjs/lucid/services/db'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
+import { MODEL_LIMITS } from '@coreloom-uml/uml'
 import { test } from '@japa/runner'
 import Architecture from '#app/architectures/models/architecture'
 import DiagramCodeLink from '#app/code-maps/models/diagram-code-link'
 import DecisionPart from '#app/decisions/models/decision-part'
 import { createDecision } from '#app/decisions/services/decision-writes'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
-import type Project from '#app/projects/models/project'
+import Project from '#app/projects/models/project'
 import type User from '#app/users/models/user'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
 import {
@@ -487,6 +488,80 @@ test.group('Model adoption', (group) => {
     const again = await link(linkedArchitecture.id)
     again.assertStatus(200)
     assert.deepEqual(again.body().problems, [])
+  })
+
+  test('answers 404 for a view of another project, of the same account or another', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await owner(client, 'adopt-other-project@example.com')
+    const { item } = routes(client, user, project)
+    const sibling = await Project.create({ userId: user.id, name: 'Other', description: null })
+    const siblingArchitecture = await unlinked(client, user, sibling)
+    const siblingView = (
+      await addView(client, user, siblingArchitecture.id, c4([{ id: 'api', label: 'API' }]))
+    ).diagram
+    const { user: stranger, project: strangerProject } = await owner(
+      client,
+      'adopt-other-account@example.com',
+    )
+    const strangerArchitecture = await unlinked(client, stranger, strangerProject)
+    const strangerView = (
+      await addView(client, stranger, strangerArchitecture.id, c4([{ id: 'api', label: 'API' }]))
+    ).diagram
+
+    for (const view of [siblingView, strangerView]) {
+      // Each view is of an unlinked architecture: only its project keeps it out.
+      const create = await item({ action: 'create', key: 'api', diagramId: view.id })
+      create.assertStatus(404)
+      const link = await item({ action: 'link', key: 'api', diagramId: view.id })
+      link.assertStatus(404)
+      const rename = await item({ action: 'rename', key: 'api', diagramId: view.id, to: 'x' })
+      rename.assertStatus(404)
+      assert.equal((await storedView(view.id)).version, view.version)
+    }
+    assert.lengthOf(await elementsOf(project.id), 0)
+  })
+
+  test('a link refused at its second view keeps nothing of the first', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await owner(client, 'adopt-rollback@example.com')
+    const { link } = routes(client, user, project)
+    const arch = await unlinked(client, user, project)
+    const first = (
+      await addView(
+        client,
+        user,
+        arch.id,
+        c4(
+          [
+            { id: 'api', label: 'API' },
+            { id: 'web', label: 'Web' },
+          ],
+          [{ from: 'web', to: 'api', label: 'Calls' }],
+        ),
+      )
+    ).diagram
+    // A view's label has no bound of its own; the model's refuses this one at the write.
+    const tooLong = 'x'.repeat(MODEL_LIMITS.labelLength + 1)
+    const second = (await addView(client, user, arch.id, c4([{ id: 'db', label: tooLong }])))
+      .diagram
+    assert.isBelow(first.id, second.id)
+    const before = await rowsOf(project.id)
+
+    const refused = await link(arch.id)
+
+    refused.assertStatus(422)
+    assert.deepEqual(
+      refused.body().error.problems.map((p: { code: string; key?: string }) => [p.code, p.key]),
+      [['invalid_value', 'db']],
+    )
+    // The first view's elements, relation and index were written, then rolled back.
+    assert.deepEqual(await rowsOf(project.id), before)
+    assert.lengthOf(await elementsOf(project.id), 0)
+    assert.isNull((await Architecture.findOrFail(arch.id)).modelLinkedAt)
   })
 
   test('a rename in one view carries its decision parts and leaves other views alone', async ({
