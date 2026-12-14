@@ -36,6 +36,7 @@ import {
   nestRoutePath,
 } from './nest/link.ts'
 import type { ProjectLayout } from './project.ts'
+import type { Declaration } from './symbols.ts'
 
 export type { LinkCounts, ReadFile } from './link-context.ts'
 
@@ -312,6 +313,8 @@ function linkContainers(context: Context, nestFolders: ReadonlyMap<string, strin
 
 /** Files get the hash of their text; declarations the readers parsed, of their span. */
 function hashCode(context: Context) {
+  const byName = new Map<string, Map<string, Declaration[]>>()
+  const fileHashes = new Map<string, string | undefined>()
   let step = 0
   for (const node of context.builder.allNodes()) {
     step += 1
@@ -326,16 +329,44 @@ function hashCode(context: Context) {
     }
     if (!['class', 'function', 'method', 'variable', 'validator', 'guard'].includes(node.kind))
       continue
-    const candidates =
-      file.symbols?.declarations.filter((item) => cleanName(item.name) === node.name) ?? []
+    const candidates = declarationsNamed(byName, file).get(node.name) ?? []
     const declaration =
       candidates.find((item) => item.line === node.line) ??
       (candidates.length === 1 ? candidates[0] : undefined)
     const hash = declaration
       ? contentHash(file.text.slice(declaration.start, declaration.end), context.hashMinBytes)
-      : contentHash(file.text, context.hashMinBytes)
+      : fileHash(fileHashes, file, context.hashMinBytes)
     if (hash) node.contentHash = hash
   }
+}
+
+/**
+ * A file's declarations by their name in the map, indexed once per file: looked up for every
+ * node, a filter over them would be quadratic in a file of many methods.
+ */
+function declarationsNamed(
+  byName: Map<string, Map<string, Declaration[]>>,
+  file: ReadFile,
+): Map<string, Declaration[]> {
+  const known = byName.get(file.path)
+  if (known) return known
+  const index = new Map<string, Declaration[]>()
+  for (const item of file.symbols?.declarations ?? []) {
+    const name = cleanName(item.name)
+    index.set(name, [...(index.get(name) ?? []), item])
+  }
+  byName.set(file.path, index)
+  return index
+}
+
+/** A file's own hash, computed once however many of its nodes fall back on it. */
+function fileHash(
+  hashes: Map<string, string | undefined>,
+  file: ReadFile,
+  minBytes: number,
+): string | undefined {
+  if (!hashes.has(file.path)) hashes.set(file.path, contentHash(file.text, minBytes))
+  return hashes.get(file.path)
 }
 
 export function emptyLinkCounts(): LinkCounts {

@@ -192,6 +192,20 @@ describe('pathological decorators', () => {
 })
 
 describe('re-exports', () => {
+  it('links a controller of 5 000 routes in time linear in its methods', () => {
+    // Each method's node looked up among all the file's declarations would be 25 million steps.
+    const methods = Array.from({ length: 5000 }, (_, i) => `  @Get('r${i}')\n  m${i}() {}`)
+    const text = `${NEST}@Controller('c')\nexport class C {\n${methods.join('\n')}\n}\n`
+    const files = [
+      { path: 'package.json', text: NEST_MANIFEST },
+      { path: 'src/c.controller.ts', text },
+    ]
+    const result = bounded(
+      () => extractFromRepository({ files, skipped: emptySkipCounts(), bytes: 0 }),
+      { ms: 4000, mb: 400 },
+    )
+    expect(result.ok && result.stats.found.routes).toBe(5000)
+  }, 30_000)
   it('walks a web of barrels once per name, cycles included, in bounded time', () => {
     // 300 barrels each passing on 32 others: without the memo, 32^4 walks per reference.
     const files = [{ path: 'package.json', text: NEST_MANIFEST }]

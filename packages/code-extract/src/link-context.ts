@@ -58,14 +58,54 @@ const REEXPORT_HOPS = 4
 const STAR_EXPORTS_TRIED = 32
 
 /**
- * Each extraction's resolved re-exports, `file\0name` → where the name is declared: a barrel is
- * walked once per name, however many references go through it. `steps` counts the walks, so the
+ * Each extraction's resolution memos, so a barrel is walked once per name however many
+ * references go through it: `exports` (`file\0name` → where the name is declared) and `paths`
+ * (`importer\0specifier` → the file it names, `null` for none). `steps` counts the walks, so the
  * clock is looked at every `STEPS_PER_CLOCK_CHECK` of them.
  */
-const resolvedExports = new WeakMap<
-  Context,
-  { cache: Map<string, { file: string; name: string }>; steps: number }
->()
+type ResolutionState = {
+  exports: Map<string, { file: string; name: string }>
+  paths: Map<string, string | null>
+  steps: number
+}
+const resolutions = new WeakMap<Context, ResolutionState>()
+
+/** A file's declarations by name (the first of each name), indexed once per file. */
+const declarationIndex = new WeakMap<FileSymbols, Map<string, Declaration>>()
+
+function declarationNamed(symbols: FileSymbols, name: string): Declaration | undefined {
+  let index = declarationIndex.get(symbols)
+  if (!index) {
+    index = new Map()
+    for (const item of symbols.declarations) if (!index.has(item.name)) index.set(item.name, item)
+    declarationIndex.set(symbols, index)
+  }
+  return index.get(name)
+}
+
+function stateOf(context: Context): ResolutionState {
+  let state = resolutions.get(context)
+  if (!state) {
+    state = { exports: new Map(), paths: new Map(), steps: 0 }
+    resolutions.set(context, state)
+  }
+  return state
+}
+
+function declares(symbols: FileSymbols, name: string): boolean {
+  return declarationNamed(symbols, name) !== undefined
+}
+
+/** `ProjectLayout.resolve`, remembered for the extraction. */
+function resolvePath(context: Context, from: string, specifier: string): string | undefined {
+  const { paths } = stateOf(context)
+  const id = `${from}\u0000${specifier}`
+  const known = paths.get(id)
+  if (known !== undefined) return known ?? undefined
+  const file = context.layout.resolve(from, specifier)
+  paths.set(id, file ?? null)
+  return file
+}
 
 /**
  * The file and declaration a reference names, resolved from the file it is written in. A name
@@ -84,7 +124,7 @@ function resolveExport(
   ref: { specifier: string; imported: string },
   hops: number,
 ): { file: string; name: string } | undefined {
-  const file = context.layout.resolve(from, ref.specifier)
+  const file = resolvePath(context, from, ref.specifier)
   if (file === undefined) return undefined
   const symbols = context.files.get(file)?.symbols
   const name =
@@ -95,36 +135,30 @@ function resolveExport(
         : ref.imported
   if (name === undefined) return undefined
   const found = { file, name }
-  if (!symbols || hops <= 0 || symbols.declarations.some((item) => item.name === name)) {
-    return found
-  }
-  let state = resolvedExports.get(context)
-  if (!state) {
-    state = { cache: new Map(), steps: 0 }
-    resolvedExports.set(context, state)
-  }
-  const { cache } = state
+  if (!symbols || hops <= 0 || declares(symbols, name)) return found
+  const state = stateOf(context)
   const id = `${file}\u0000${name}`
-  const known = cache.get(id)
+  const known = state.exports.get(id)
   if (known) return known
   // Past the deadline, a name stays where it was found (and is not remembered).
   state.steps += 1
   if (late(context, state.steps)) return found
   // Set before the walk: a cycle of re-exports ends here.
-  cache.set(id, found)
+  state.exports.set(id, found)
   const next = symbols.reexports.get(name) ?? symbols.imports.get(name)
   let result = found
   if (next) result = resolveExport(context, file, next, hops - 1) ?? found
   else {
     for (const specifier of symbols.starExports.slice(0, STAR_EXPORTS_TRIED)) {
       const target = resolveExport(context, file, { specifier, imported: name }, hops - 1)
-      if (target && declarationOf(context, target.file, target.name)) {
+      const targetSymbols = target && context.files.get(target.file)?.symbols
+      if (target && targetSymbols && declares(targetSymbols, target.name)) {
         result = target
         break
       }
     }
   }
-  cache.set(id, result)
+  state.exports.set(id, result)
   return result
 }
 
@@ -133,7 +167,8 @@ export function declarationOf(
   file: string,
   name: string,
 ): Declaration | undefined {
-  return context.files.get(file)?.symbols?.declarations.find((item) => item.name === name)
+  const symbols = context.files.get(file)?.symbols
+  return symbols ? declarationNamed(symbols, name) : undefined
 }
 
 /** The node of a declaration of `file`, or of the file itself when `name` is undefined. */
