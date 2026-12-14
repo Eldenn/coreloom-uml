@@ -14,6 +14,7 @@ export const FeatureFlagKey = {
   AssistantActions: 'assistant-actions',
   AssistantRepository: 'assistant-repository',
   DesignRecords: 'design-records',
+  ArchitectureModel: 'architecture-model',
   ConventionEvals: 'convention-evals',
   WebSearch: 'web-search',
   TechWatch: 'tech-watch',
@@ -113,6 +114,14 @@ export const FEATURE_FLAGS: readonly FeatureFlagDeclaration[] = [
     description:
       "Lets people record a project's requirements and architecture decisions, which the assistant reads before it draws.",
     tags: ['design', 'llm'],
+    defaultState: OFF,
+  },
+  {
+    key: FeatureFlagKey.ArchitectureModel,
+    name: 'Architecture model',
+    description:
+      "Lets people keep one model of a project's people, systems, containers and components, and the relations between them, shared by its views.",
+    tags: ['design'],
     defaultState: OFF,
   },
   {
