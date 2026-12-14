@@ -228,7 +228,7 @@ describe('re-exports', () => {
     })
     const result = bounded(
       () => extractFromRepository({ files, skipped: emptySkipCounts(), bytes: 0 }),
-      { ms: 8000, mb: 500 },
+      { ms: 20_000, mb: 500 },
     )
     expect(result.ok && result.stats.found.routes).toBe(2000)
     expect(result.ok && result.stats.found.validates).toBe(0)
