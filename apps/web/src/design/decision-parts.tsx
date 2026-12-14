@@ -15,8 +15,12 @@ export function DecisionElements({ elements }: { elements: Decision['elements'] 
     <p className="m-0 flex flex-wrap items-center gap-1.5 text-[13px]">
       <span className="text-muted-foreground">{t.design.modelElements}:</span>
       {elements.map((element) => (
-        <Badge key={element.id} variant="outline">
+        <Badge key={element.id} variant="outline" className="gap-1.5">
           {element.label}
+          {/* Two elements may share a label: their keys tell them apart. */}
+          <code className="font-mono text-[12px] font-normal text-muted-foreground">
+            {element.key}
+          </code>
         </Badge>
       ))}
     </p>

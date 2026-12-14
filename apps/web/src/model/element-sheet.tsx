@@ -28,6 +28,13 @@ const STATUS_VARIANT = {
   deprecated: 'warning',
 } as const
 
+// As on the Design tab.
+const DECISION_STATUS_VARIANT = {
+  proposed: 'warning',
+  accepted: 'success',
+  superseded: 'secondary',
+} as const
+
 interface ElementSheetProps {
   projectId: number
   elementId: number
@@ -197,6 +204,9 @@ function SheetBody({
         )}
       </SheetSection>
 
+      <SheetDecisions projectId={projectId} decisions={sheet.decisions ?? []} />
+      <SheetSignals signals={sheet.signals ?? []} />
+
       <NewRelationDialog
         projectId={projectId}
         element={element}
@@ -250,6 +260,86 @@ function SheetSection({
       </div>
       {children}
     </section>
+  )
+}
+
+/**
+ * The decisions that name the element (sent with `design-records` on only), each with the
+ * requirements it serves; a title opens the project's Design tab. Nothing when there is none.
+ */
+function SheetDecisions({
+  projectId,
+  decisions,
+}: {
+  projectId: number
+  decisions: NonNullable<Sheet['decisions']>
+}) {
+  const t = useT()
+  if (decisions.length === 0) return null
+  return (
+    <SheetSection title={t.model.decisions} description={t.model.decisionsHint}>
+      <ul className="m-0 flex list-none flex-col gap-2 p-0 text-[14px]">
+        {decisions.map((decision) => (
+          <li
+            key={decision.id}
+            className="flex flex-col gap-1 rounded-md border border-border px-2 py-1.5"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                to="/projects/$projectId"
+                params={{ projectId }}
+                search={{ tab: 'design' }}
+                aria-label={t.model.openDecision(decision.title)}
+                className="rounded-sm text-primary-text underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring"
+              >
+                {decision.title}
+              </Link>
+              <Badge variant={DECISION_STATUS_VARIANT[decision.status]}>
+                {t.design.statuses[decision.status]}
+              </Badge>
+            </div>
+            {decision.requirements.length > 0 && (
+              <div className="flex flex-col gap-1 text-[13px]">
+                <span className="text-muted-foreground">{t.model.serves}</span>
+                <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                  {decision.requirements.map((requirement) => (
+                    <li key={requirement.id} className="flex items-start gap-2">
+                      <Badge variant={requirement.priority === 'must' ? 'default' : 'secondary'}>
+                        {t.design.priorities[requirement.priority]}
+                      </Badge>
+                      <span className="min-w-0 text-foreground">{requirement.statement}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </SheetSection>
+  )
+}
+
+/** The design review's signals of the model about the element; nothing when there is none. */
+function SheetSignals({ signals }: { signals: NonNullable<Sheet['signals']> }) {
+  const t = useT()
+  if (signals.length === 0) return null
+  return (
+    <SheetSection title={t.model.signals} description={t.model.signalsHint}>
+      <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[14px]">
+        {signals.map((signal) => (
+          <li
+            key={`${signal.kind}-${signal.keys.join(',')}-${signal.subject}`}
+            className="flex flex-col rounded-md border border-border px-2 py-1"
+          >
+            <span className="text-foreground">{signal.subject}</span>
+            <span className="text-[13px] text-muted-foreground">
+              {t.design.findings[signal.kind]}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </SheetSection>
   )
 }
 

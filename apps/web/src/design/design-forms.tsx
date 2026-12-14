@@ -528,7 +528,8 @@ export function DecisionForm({
                 description={t.design.modelElementsHint}
                 options={(props.decision?.elements ?? []).map((element) => ({
                   value: String(element.id),
-                  label: element.label,
+                  // Two elements may share a label: the key tells which one is taken off.
+                  label: `${element.label} (${element.key})`,
                 }))}
               />
             )}
