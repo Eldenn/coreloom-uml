@@ -1399,6 +1399,9 @@ export const en = {
     failed: 'That didn’t work. Try again.',
     share: 'Share',
     sharingFailed: 'The sharing settings could not be loaded.',
+    generatedTitle: 'Generated from the code',
+    generatedDescription:
+      'Its views are rebuilt from each new code map: edits made by hand are replaced at the next map. Keep a milestone to keep a state.',
     conflictTitle: 'This diagram was changed somewhere else',
     conflictDescription: 'Reload it to see the other version, or keep yours and overwrite it.',
     reload: 'Reload',
@@ -4051,6 +4054,9 @@ export const fr: Messages = {
     failed: 'Cela n’a pas fonctionné. Réessayez.',
     share: 'Partager',
     sharingFailed: 'Les réglages de partage n’ont pas pu être chargés.',
+    generatedTitle: 'Générée à partir du code',
+    generatedDescription:
+      'Ses vues sont reconstruites à chaque nouvelle carte du code : les modifications faites à la main sont remplacées à la carte suivante. Gardez un jalon pour conserver un état.',
     conflictTitle: 'Ce diagramme a été modifié ailleurs',
     conflictDescription:
       'Rechargez-le pour voir l’autre version, ou gardez la vôtre et écrasez-la.',

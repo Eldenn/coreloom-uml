@@ -118,7 +118,12 @@ function ArchitecturePage() {
         </AlertDescription>
       </Alert>
     )
-  return <Workspace architecture={architecture} />
+  return (
+    <>
+      {architecture.generatedFrom === 'code' && <GeneratedNotice />}
+      <Workspace architecture={architecture} />
+    </>
+  )
 }
 
 /** The window minus AppShell's header and gutters: the editor reaches the bottom. */
@@ -409,6 +414,17 @@ function SidePanels({
       height={WORKSPACE_HEIGHT}
       onClose={side.stopReviewing}
     />
+  )
+}
+
+/** An architecture generated from the code: its views are replaced at the next map. */
+function GeneratedNotice() {
+  const t = useT()
+  return (
+    <Alert className="mb-3">
+      <AlertTitle>{t.editor.generatedTitle}</AlertTitle>
+      <AlertDescription>{t.editor.generatedDescription}</AlertDescription>
+    </Alert>
   )
 }
 
