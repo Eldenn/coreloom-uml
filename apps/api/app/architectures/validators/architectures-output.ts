@@ -1,3 +1,4 @@
+import type { ArchitectureOrigin } from '#app/architectures/constants/origin'
 import type { ArchitectureVisibility } from '#app/architectures/constants/visibility'
 import type { DiagramOutput } from '#app/diagrams/validators/diagrams-output'
 import type { Paginated } from '#app/shared/pagination/paginate'
@@ -10,6 +11,11 @@ export type ArchitectureOutput = {
   title: string
   description: string | null
   visibility: ArchitectureVisibility
+  /**
+   * `code` when the architecture is generated from the project's code map: its views are replaced
+   * at each new map, edits made by hand included.
+   */
+  generatedFrom: ArchitectureOrigin | null
   createdAt: string
   updatedAt: string
 }

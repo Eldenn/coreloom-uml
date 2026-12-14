@@ -1,6 +1,7 @@
 import { BaseModel, belongsTo, column, hasMany } from '@adonisjs/lucid/orm'
 import type { BelongsTo, HasMany } from '@adonisjs/lucid/types/relations'
 import type { DateTime } from 'luxon'
+import type { ArchitectureOrigin } from '#app/architectures/constants/origin'
 import type { ArchitectureVisibility } from '#app/architectures/constants/visibility'
 import Diagram from '#app/diagrams/models/diagram'
 import Project from '#app/projects/models/project'
@@ -39,6 +40,10 @@ export default class Architecture extends BaseModel {
 
   @column({ serializeAs: null })
   declare accessVersion: number
+
+  /** `code` for the architecture generated from the project's code map; null otherwise. */
+  @column()
+  declare generatedFrom: ArchitectureOrigin | null
 
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
