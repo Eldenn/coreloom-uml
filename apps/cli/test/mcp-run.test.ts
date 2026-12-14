@@ -295,12 +295,13 @@ async function bridge(root: string, slug: string, lines: unknown[]) {
   const chunks: string[] = []
   output.on('data', (chunk: Buffer) => chunks.push(chunk.toString('utf8')))
   const recorder = recordingIo()
-  // Lines arrive one by one, as a coding tool sends them, with a pause for the GET stream.
+  // Lines arrive one by one, as a coding tool sends them, with a pause for the GET stream: long
+  // enough for its notifications to arrive on a busy CI runner before the last line ends the run.
   const input = Readable.from(
     (async function* () {
       for (const line of lines) {
         yield `${JSON.stringify(line)}\n`
-        await new Promise((resolve) => setTimeout(resolve, 30))
+        await new Promise((resolve) => setTimeout(resolve, 150))
       }
     })(),
   )

@@ -9,6 +9,7 @@ import {
   upgradeCodeMap,
 } from '@coreloom-uml/codemap'
 import { CODE_MAP_LIMITS, CODE_MAP_STORAGE_FOLDER } from '#app/code-maps/constants/code-map'
+import { keyContentHashes } from '#app/code-maps/services/content-hash-key'
 
 const gzipAsync = promisify(gzip)
 const gunzipAsync = promisify(gunzip)
@@ -31,10 +32,14 @@ export async function inflate(bytes: Uint8Array): Promise<Buffer | null> {
   }
 }
 
-/** Stores a checked map, gzipped, under a new key in the project's folder. */
+/**
+ * Stores a checked map, gzipped, under a new key in the project's folder: the one way a map
+ * reaches storage (upload and GitHub import). Its content hashes are keyed for the project
+ * first (`keyContentHashes`), so none is stored as it was sent.
+ */
 export async function storeCodeMapFile(projectId: number, map: CodeMap): Promise<string> {
   const key = `${CODE_MAP_STORAGE_FOLDER}/${projectId}/${randomUUID()}.json.gz`
-  const bytes = await gzipAsync(JSON.stringify(map))
+  const bytes = await gzipAsync(JSON.stringify(keyContentHashes(projectId, map)))
   await drive.use().put(key, bytes, { contentType: 'application/gzip' })
   return key
 }

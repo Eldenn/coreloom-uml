@@ -34,6 +34,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.4.16",
     "@coreloom-uml/catalog": "workspace:*",
+    "@coreloom-uml/code-extract": "workspace:*",
     "@coreloom-uml/codemap": "workspace:*",
     "@coreloom-uml/config": "workspace:*",
     "@types/node": "25.9.3",

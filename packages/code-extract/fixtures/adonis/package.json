@@ -1,0 +1,19 @@
+{
+  "name": "coreloom-uml-workspace",
+  "private": true,
+  "packageManager": "pnpm@11.5.2",
+  "scripts": {
+    "changeset": "changeset",
+    "dev": "turbo dev",
+    "dev:all": "turbo run dev queue:work",
+    "build": "turbo build",
+    "lint": "turbo lint",
+    "test": "turbo test",
+    "check-types": "turbo check-types"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.4.16",
+    "@changesets/cli": "3.0.2",
+    "turbo": "2.9.18"
+  }
+}
