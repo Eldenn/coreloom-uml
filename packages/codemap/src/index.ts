@@ -1,5 +1,27 @@
 export { normalizeModule } from './code-graph.ts'
 export {
+  ARCHITECTURE_GRAPH_LIMITS,
+  ARCHITECTURE_GRAPH_VERSION,
+  type ArchitectureGraph,
+  appRole,
+  architectureGraphSchema,
+  buildArchitectureGraph,
+  GRAPH_EDGE_KINDS,
+  GRAPH_LEVELS,
+  GRAPH_NODE_KINDS,
+  type GraphEdge,
+  type GraphEdgeKind,
+  type GraphNode,
+  type GraphNodeKind,
+  type GraphProcess,
+  KNOWN_PACKAGES,
+  POSTGRES_COLUMN_TYPES,
+  PROCESS_HELPER_RULE,
+  type ProcessStep,
+  parseArchitectureGraph,
+  SYSTEM_KEY_PREFIX,
+} from './code-graph-levels.ts'
+export {
   appKey,
   CODE_MAP_LIMITS,
   CODE_MAP_VERSION,
