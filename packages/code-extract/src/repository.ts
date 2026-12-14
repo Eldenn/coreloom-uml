@@ -10,6 +10,7 @@ import {
 } from '@coreloom-uml/codemap'
 import { EXTRACT_LIMITS, type ExtractLimits } from './limits.ts'
 import { sourceLanguage } from './parse.ts'
+import { isPrismaSchema } from './prisma/schema.ts'
 
 /**
  * Reads, from a folder on disk, the files the extractor needs: sources and the manifests that
@@ -46,11 +47,11 @@ export function emptySkipCounts(): SkipCounts {
 
 const MANIFEST = /^(?:package\.json|jsconfig\.json|tsconfig(?:\.[\w.-]+)?\.json)$/
 
-/** Whether the extractor reads this file: a source the parser reads, or a manifest. */
+/** Whether the extractor reads this file: a source the parser reads, a Prisma schema, or a manifest. */
 export function isWanted(path: string, filter: PathFilter = {}): boolean {
   const name = path.slice(path.lastIndexOf('/') + 1)
   if (MANIFEST.test(name)) return true
-  return sourceLanguage(path) !== null && !isExcludedPath(path, filter)
+  return (sourceLanguage(path) !== null || isPrismaSchema(path)) && !isExcludedPath(path, filter)
 }
 
 /** Folders never walked, whatever `include` says: what no repository author wrote. */

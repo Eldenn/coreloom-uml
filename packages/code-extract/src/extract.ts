@@ -17,11 +17,16 @@ import { ALL_FRAMEWORKS, type Framework } from './frameworks.ts'
 import { EXTRACT_LIMITS, type ExtractLimits } from './limits.ts'
 import { type LinkCounts, linkFacts, type ReadFile } from './link.ts'
 import { MapBuilder } from './merge.ts'
+import { readNestApp } from './nest/app.ts'
+import { readDtos } from './nest/dtos.ts'
+import { readNestRoutes } from './nest/routes.ts'
 import { parseSource, sourceLanguage } from './parse.ts'
+import { isPrismaSchema, readPrismaSchema } from './prisma/schema.ts'
 import { type ProjectLayout, readLayout } from './project.ts'
 import { type Repository, readRepository, type SkipCounts } from './repository.ts'
 import { readSymbols } from './symbols.ts'
 import { walk } from './syntax.ts'
+import { readEntities } from './typeorm/entities.ts'
 
 /** This extractor, as it signs the maps it adds facts to. Raise `version` when its output changes. */
 export const EXTRACTOR = { name: 'code-extract', version: '2' } as const
@@ -94,6 +99,12 @@ export function readFileFacts(
   deadline: number = Number.POSITIVE_INFINITY,
   frameworks: ReadonlySet<Framework> = ALL_FRAMEWORKS,
 ): { file: ReadFile; failure?: 'syntax' | 'depth' | 'time'; truncated: boolean } {
+  if (isPrismaSchema(path)) {
+    if (!frameworks.has('prisma')) return { file: { path, text }, truncated: false }
+    const prisma = readPrismaSchema(text, limits, deadline)
+    if (prisma === 'time') return { file: { path, text }, failure: 'time', truncated: false }
+    return { file: { path, text, facts: { ...emptyFacts(), prisma } }, truncated: false }
+  }
   if (sourceLanguage(path) === null) return { file: { path, text }, truncated: false }
   const parsed = parseSource(path, text)
   if (!parsed.ok) return { file: { path, text }, failure: parsed.reason, truncated: false }
@@ -118,6 +129,17 @@ export function readFileFacts(
     // Without AdonisJS, a job's `dispatch` and a `validateUsing` are not what they read as.
     facts.usages = usages.filter((usage) => usage.kind === 'call')
   }
+  if (frameworks.has('nestjs')) {
+    const routes = readNestRoutes(symbols, limits)
+    facts.routes.push(...routes.routes)
+    facts.droppedRoutes += routes.dropped
+    const dtos = readDtos(symbols, limits)
+    facts.validators.push(...dtos.validators)
+    const app = readNestApp(program, symbols, bounds, limits)
+    facts.nest = { ...app.facts, enumRefs: dtos.enumRefs }
+    facts.usages.push(...app.enqueues)
+  }
+  if (frameworks.has('typeorm')) facts.entities = readEntities(symbols, limits)
   // A walk stopped at the deadline read part of the file: none of it is kept.
   if (Date.now() > deadline) return { file: { path, text }, failure: 'time', truncated }
   return { file: { path, text, symbols, facts }, truncated }
@@ -168,7 +190,7 @@ export function extractFromRepository(
   let droppedRoutes = 0
   const files: ReadFile[] = []
   for (const { path, text } of repository.files) {
-    const readable = sourceLanguage(path) !== null
+    const readable = sourceLanguage(path) !== null || isPrismaSchema(path)
     if (readable && Date.now() > deadline) {
       skipped.overLimit += 1
       files.push({ path, text })

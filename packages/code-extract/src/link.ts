@@ -11,6 +11,7 @@ import {
 import { lucidTableName } from './adonis/models.ts'
 import { contentHash } from './content-hash.ts'
 import type { ColumnFact, Span, SymbolRef, TableOperation } from './facts.ts'
+import { EXTRACT_LIMITS } from './limits.ts'
 import {
   type Context,
   codeKey,
@@ -24,7 +25,16 @@ import {
   spanHash,
   withHash,
 } from './link-context.ts'
+import { linkEntities, linkPrisma } from './link-orm.ts'
 import type { MapBuilder } from './merge.ts'
+import {
+  collectNestApps,
+  linkNestCode,
+  linkNestRoute,
+  type NestApps,
+  nestDomains,
+  nestRoutePath,
+} from './nest/link.ts'
 import type { ProjectLayout } from './project.ts'
 
 export type { LinkCounts, ReadFile } from './link-context.ts'
@@ -41,22 +51,24 @@ function linkRoutes(
   context: Context,
   file: ReadFile,
   middleware: ReadonlyMap<string, Map<string, SymbolRef & { from: string }>>,
+  nest: NestApps,
 ) {
   const scope = context.layout.packageOf(file.path)
   const named = middleware.get(context.layout.appOf(file.path) ?? '') ?? new Map()
   for (const route of file.facts?.routes ?? []) {
-    if (!isRoutePath(route.path)) continue
-    const key = routeKey(route.method, route.path, scope)
+    const path = nestRoutePath(nest, scope, route)
+    if (!isRoutePath(path)) continue
+    const key = routeKey(route.method, path, scope)
     if (!context.builder.get(key)) context.counts.routes += 1
     context.builder.add(
       withHash(
         {
           key,
-          name: cleanName(`${route.method} ${route.path}`),
+          name: cleanName(`${route.method} ${path}`),
           kind: 'route',
           path: file.path,
           line: route.line,
-          route: { method: route.method, path: route.path },
+          route: { method: route.method, path },
         },
         spanHash(context, file.path, route),
       ),
@@ -67,6 +79,7 @@ function linkRoutes(
         target && codeKey(context, target.file, `${target.name}.${route.handler.method}`)
       if (handler) context.builder.edge(handler, key, 'serves', 'extracted')
     }
+    linkNestRoute(context, nest, file, route, key)
     for (const name of route.middleware) {
       const ref = named.get(name)
       const target = ref && resolveRef(context, ref.from, ref)
@@ -216,6 +229,8 @@ function linkCode(context: Context, file: ReadFile) {
       context.builder.edge(from, key, 'calls', 'extracted')
       continue
     }
+    // Queues are linked by name, once every processor is known (`linkNestCode`).
+    if (usage.kind === 'enqueue') continue
     const target = resolveRef(context, file.path, usage.target)
     if (!target) continue
     if (usage.kind === 'dispatch') {
@@ -239,8 +254,24 @@ function linkCode(context: Context, file: ReadFile) {
   }
 }
 
-/** Applications hold their domains and the files in none; a domain (`<app>/app/<name>/`) its files. */
-function linkContainers(context: Context) {
+/** A domain's node, held by its application, added once. */
+function domainOf(context: Context, app: string, folder: string): string {
+  const key = domainKey(folder)
+  if (!context.builder.get(key)) {
+    const name = folder.slice(folder.lastIndexOf('/') + 1)
+    context.builder.add({ key, name: cleanName(name), kind: 'domain', path: folder })
+    context.builder.edge(appKey(app), key, 'contains', 'extracted')
+    context.counts.domains += 1
+  }
+  return key
+}
+
+/**
+ * Applications hold their domains and the files in none; a domain its files. A domain is
+ * `<app>/app/<name>/` (AdonisJS, and the generic level), or in a NestJS application the folder
+ * of a `@Module` class (`nestDomains`), the deepest one holding the file.
+ */
+function linkContainers(context: Context, nestFolders: ReadonlyMap<string, string[]>) {
   const { builder, layout } = context
   for (const folder of layout.apps) {
     builder.add({
@@ -261,21 +292,21 @@ function linkContainers(context: Context) {
     const path = file.path as string
     const app = layout.appOf(path)
     if (app === undefined) continue
-    const inApp = app === '' ? path : path.slice(app.length + 1)
-    const match = /^app\/([^/]+)\/./.exec(inApp)
-    const domainName = match?.[1]
-    if (domainName === undefined) {
+    let folder: string | undefined
+    if (layout.frameworksOf(path).has('nestjs')) {
+      folder = (nestFolders.get(app) ?? []).find((item) => path.startsWith(`${item}/`))
+    } else {
+      const inApp = app === '' ? path : path.slice(app.length + 1)
+      const domainName = /^app\/([^/]+)\/./.exec(inApp)?.[1]
+      if (domainName !== undefined) {
+        folder = app === '' ? `app/${domainName}` : `${app}/app/${domainName}`
+      }
+    }
+    if (folder === undefined) {
       builder.edge(appKey(app), file.key, 'contains', 'extracted')
       continue
     }
-    const folder = app === '' ? `app/${domainName}` : `${app}/app/${domainName}`
-    const key = domainKey(folder)
-    if (!builder.get(key)) {
-      builder.add({ key, name: cleanName(domainName), kind: 'domain', path: folder })
-      builder.edge(appKey(app), key, 'contains', 'extracted')
-      context.counts.domains += 1
-    }
-    builder.edge(key, file.key, 'contains', 'extracted')
+    builder.edge(domainOf(context, app, folder), file.key, 'contains', 'extracted')
   }
 }
 
@@ -354,18 +385,22 @@ export function linkFacts(
     }
   }
   const sorted = [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+  const nest = collectNestApps(layout, sorted, EXTRACT_LIMITS.middlewarePerRoute)
   linkTables(context, sorted)
+  linkPrisma(context, sorted)
   let unlinked = 0
   for (const file of sorted) {
     if (Date.now() > deadline) {
       if (file.facts) unlinked += 1
       continue
     }
-    linkRoutes(context, file, middleware)
+    linkRoutes(context, file, middleware, nest)
     linkModels(context, file)
+    linkEntities(context, file)
     linkCode(context, file)
+    linkNestCode(context, nest, file)
   }
-  linkContainers(context)
+  linkContainers(context, nestDomains(layout, sorted))
   hashCode(context)
   return { counts: context.counts, unlinked }
 }

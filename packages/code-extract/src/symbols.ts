@@ -121,6 +121,20 @@ function addDeclaration(node: SyntaxNode, declarations: Declaration[]): string[]
     })
     return [name]
   }
+  if (is(node, 'TSEnumDeclaration')) {
+    // An enum is a value with a name, like a variable: what `@IsEnum` and enum columns name.
+    const name = identifierName(child(node, 'id'))
+    if (name === undefined) return []
+    declarations.push({
+      name,
+      kind: 'variable',
+      line: lineOf(node),
+      start: node.start,
+      end: node.end,
+      node,
+    })
+    return [name]
+  }
   if (is(node, 'VariableDeclaration')) {
     const names: string[] = []
     for (const declarator of children(node, 'declarations')) {

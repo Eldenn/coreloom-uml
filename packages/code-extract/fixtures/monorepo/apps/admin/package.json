@@ -1,0 +1,7 @@
+{
+  "name": "admin",
+  "private": true,
+  "type": "module",
+  "imports": { "#app/*": "./app/*.js" },
+  "dependencies": { "@adonisjs/core": "7.0.0" }
+}
