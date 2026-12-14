@@ -14,7 +14,32 @@ import { MODEL_VIEW_ELEMENTS } from '#app/model/services/view-index'
  * past `DECISION_LIMITS.parts` parts, is left out.
  */
 
-type Drawn = { element_id: number; diagram_id: number; content: UmlSpec | null }
+type Drawn = { element_id: number; diagram_id: number }
+
+/** The views of `projectId` drawing each of `elementIds`, by architecture then position. */
+async function drawnIn(projectId: number, elementIds: number[]): Promise<Drawn[]> {
+  if (elementIds.length === 0) return []
+  return db
+    .from(MODEL_VIEW_ELEMENTS)
+    .join('diagrams', 'diagrams.id', `${MODEL_VIEW_ELEMENTS}.diagram_id`)
+    .join('architectures', 'architectures.id', 'diagrams.architecture_id')
+    .where('architectures.project_id', projectId)
+    .whereIn(`${MODEL_VIEW_ELEMENTS}.element_id`, elementIds)
+    .orderBy('architectures.id', 'asc')
+    .orderBy('diagrams.position', 'asc')
+    .orderBy('diagrams.id', 'asc')
+    .select(`${MODEL_VIEW_ELEMENTS}.element_id`, 'diagrams.id as diagram_id')
+}
+
+/** The stored content of each of `diagramIds`, read once per view. */
+async function contentsOf(diagramIds: number[]): Promise<Map<number, UmlSpec | null>> {
+  if (diagramIds.length === 0) return new Map()
+  const rows: { id: number; content: UmlSpec | null }[] = await db
+    .from('diagrams')
+    .whereIn('id', diagramIds)
+    .select('id', 'content')
+  return new Map(rows.map((row) => [row.id, row.content]))
+}
 
 /** The parts of each decision of `projectId` (by id), its elements written back as parts. */
 export async function partsWithElements(
@@ -22,30 +47,18 @@ export async function partsWithElements(
   decisions: readonly Decision[],
 ): Promise<Map<number, DecisionPartRef[]>> {
   const elementIds = [...new Set(decisions.flatMap((d) => d.elements.map((e) => e.id)))]
-  const drawn: Drawn[] = elementIds.length
-    ? await db
-        .from(MODEL_VIEW_ELEMENTS)
-        .join('diagrams', 'diagrams.id', `${MODEL_VIEW_ELEMENTS}.diagram_id`)
-        .join('architectures', 'architectures.id', 'diagrams.architecture_id')
-        .where('architectures.project_id', projectId)
-        .whereIn(`${MODEL_VIEW_ELEMENTS}.element_id`, elementIds)
-        .orderBy('architectures.id', 'asc')
-        .orderBy('diagrams.position', 'asc')
-        .orderBy('diagrams.id', 'asc')
-        .select(
-          `${MODEL_VIEW_ELEMENTS}.element_id`,
-          'diagrams.id as diagram_id',
-          'diagrams.content',
-        )
-    : []
+  const drawn = await drawnIn(projectId, elementIds)
+  const contents = await contentsOf([...new Set(drawn.map((row) => row.diagram_id))])
 
   const asPart = new Map<number, DecisionPartRef>()
   for (const decision of decisions)
     for (const element of decision.elements) {
       if (asPart.has(element.id)) continue
       for (const row of drawn) {
-        if (row.element_id !== element.id || row.content === null) continue
-        const label = elementPartLabel(row.content, element.key)
+        if (row.element_id !== element.id) continue
+        const content = contents.get(row.diagram_id)
+        if (!content) continue
+        const label = elementPartLabel(content, element.key)
         if (label === null) continue
         asPart.set(element.id, { diagramId: row.diagram_id, type: 'element', label })
         break
