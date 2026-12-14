@@ -2,6 +2,7 @@ import { parseDiagramText } from '@coreloom-uml/uml'
 import { describe, expect, it } from 'vitest'
 
 import {
+  numberedFrom,
   paletteElements,
   type PaletteSourceElement,
   reservedClashes,
@@ -127,5 +128,33 @@ describe('reservedClashes', () => {
   it('reads only C4 views', () => {
     const sequence = c4('sequenceDiagram\n  participant api2\n')
     expect(reservedClashes(null, sequence, ['api'])).toEqual([])
+  })
+
+  it('finds a key that itself ends with a digit', () => {
+    const after = c4(`C4Container\n  Container(db12, "Orders")`)
+    expect(reservedClashes(null, after, ['db', 'db1'])).toEqual([
+      { id: 'db12', label: 'Orders', key: 'db1' },
+    ])
+  })
+})
+
+describe('numberedFrom', () => {
+  const keys = new Set(['db', 'db1', 'payments'])
+
+  it('tries the prefixes left by removing the trailing digits one at a time, longest first', () => {
+    expect(numberedFrom('db12', keys)).toBe('db1')
+    expect(numberedFrom('db2', keys)).toBe('db')
+    expect(numberedFrom('payments23', keys)).toBe('payments')
+  })
+
+  it('finds nothing for an id without trailing digits, nor for one no key starts', () => {
+    expect(numberedFrom('payments', keys)).toBeUndefined()
+    expect(numberedFrom('orders2', keys)).toBeUndefined()
+    expect(numberedFrom('db1x2', keys)).toBeUndefined()
+  })
+
+  it('never strips an id down to nothing', () => {
+    expect(numberedFrom('12', new Set(['', '1']))).toBe('1')
+    expect(numberedFrom('1', new Set(['']))).toBeUndefined()
   })
 })

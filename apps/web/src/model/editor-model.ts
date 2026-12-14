@@ -86,7 +86,18 @@ export interface ReservedClash {
   key: string
 }
 
-const NUMBERED = /^(.+?)\d+$/
+/**
+ * The model key `id` was numbered from (`payments2` → `payments`), if any: the prefixes left by
+ * removing its trailing digits one at a time, longest first, so a key that ends with a digit is
+ * found too (`db12` → `db1`).
+ */
+export function numberedFrom(id: string, keys: ReadonlySet<string>): string | undefined {
+  for (let end = id.length; end > 1 && /\d/.test(id.charAt(end - 1)); end--) {
+    const prefix = id.slice(0, end - 1)
+    if (keys.has(prefix)) return prefix
+  }
+  return undefined
+}
 
 /**
  * The C4 elements of `after` that `before` did not have and whose id is a key of the model with a
@@ -103,9 +114,7 @@ export function reservedClashes(
   const modelKeys = new Set(keys)
   return after.elements.flatMap((element) => {
     if (known.has(element.id) || modelKeys.has(element.id)) return []
-    const key = NUMBERED.exec(element.id)?.[1]
-    return key !== undefined && modelKeys.has(key)
-      ? [{ id: element.id, label: element.label, key }]
-      : []
+    const key = numberedFrom(element.id, modelKeys)
+    return key === undefined ? [] : [{ id: element.id, label: element.label, key }]
   })
 }
