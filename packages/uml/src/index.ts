@@ -131,6 +131,51 @@ export type {
 export { keepLayout, withoutLayout } from './uml-layout-merge.ts'
 export { isMermaidSpec, type MermaidSpec, parseMermaid, toMermaid } from './uml-mermaid.ts'
 export {
+  type ArchitectureModel,
+  architectureModelSchema,
+  isModelKey,
+  MODEL_ELEMENT_KIND_LIST,
+  MODEL_ELEMENT_KINDS,
+  MODEL_ELEMENT_SHAPES,
+  MODEL_ELEMENT_STATUSES,
+  MODEL_KEY_PATTERN,
+  MODEL_LIMITS,
+  MODEL_PROBLEM_CODES,
+  MODEL_RELATION_INTERACTIONS,
+  MODEL_RESERVED_KEYS,
+  type ModelElement,
+  type ModelElementKind,
+  type ModelElementShape,
+  type ModelElementStatus,
+  type ModelKindRegistry,
+  type ModelKindRule,
+  type ModelLink,
+  type ModelProblem,
+  type ModelProblemCode,
+  type ModelRelation,
+  type ModelRelationInteraction,
+  type ModelRelationRef,
+  modelElementSchema,
+  modelLinkSchema,
+  modelRelationSchema,
+} from './uml-model.ts'
+export { checkModel } from './uml-model-check.ts'
+export {
+  extractFromView,
+  type ModelElementChanges,
+  type ModelExtraction,
+  type ModelExtractionOptions,
+  type ModelRelationChanges,
+} from './uml-model-extract.ts'
+export { type ImpliedRelation, impliedRelations } from './uml-model-implied.ts'
+export {
+  MODEL_RENAME_ERROR_CODES,
+  ModelRenameError,
+  type ModelRenameErrorCode,
+  renameKeyInView,
+} from './uml-model-rename.ts'
+export { hydrateView } from './uml-model-views.ts'
+export {
   hasUmlPart,
   UML_PART_ROLES,
   type UmlPart,
