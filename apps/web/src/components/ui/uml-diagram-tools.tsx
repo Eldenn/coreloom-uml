@@ -1,3 +1,9 @@
+'use client'
+
+// Coreloom UI — UmlDiagram tools. What sits on the canvas around the drawing: the zoom, fit,
+// select-an-area and arrange buttons; the bar that aligns and spaces the selected boxes; and the
+// field that renames an element in place (F2 or a double click); and full screen. UmlDiagram
+// places them.
 import {
   getViewportForBounds,
   Panel,

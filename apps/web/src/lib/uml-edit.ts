@@ -1,3 +1,7 @@
+// Coreloom UI — UML editing. Changes to a diagram as plain functions: add an element or a
+// relation, rename, delete. Each one takes a diagram and gives a new one (nothing is changed in
+// place), so the diagram editor's tools, an app's own form or an assistant's tool calls can all edit
+// the same model, and the text is written again from the result.
 import type {
   C4Diagram,
   C4Element,

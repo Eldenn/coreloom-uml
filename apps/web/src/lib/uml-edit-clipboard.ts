@@ -1,3 +1,7 @@
+// Coreloom UI — UML copy and paste. `copyItems` takes what's selected out of a diagram as a small
+// diagram of the same kind (with the lines between the copied elements, and what a copied frame
+// holds); `pasteItems` puts it back in under fresh ids, a little to the side. Duplicate is both
+// at once. Plain functions on the model, like the rest of uml-edit.
 import type {
   C4Diagram,
   ClassDiagram,

@@ -1,3 +1,15 @@
+'use client'
+
+// Coreloom UI — i18n. Every string the components and blocks show or announce (button labels,
+// placeholders, screen-reader text, validation messages) comes from here.
+//
+//   <CoreloomI18nProvider locale="fr" dateLocale={fr}>…</CoreloomI18nProvider>
+//
+// English and French ship built in; Spanish and German are in i18n-es.tsx and i18n-de.tsx (pass them as
+// `messages`); any other language is a `messages` object too (start from `en`).
+// `messages` also overrides single strings: { auth: { login: { title: "Connexion" } } }.
+// Without a provider everything is English. Props on a component (a `title`, a `placeholder`)
+// still win over the messages.
 import * as React from 'react'
 
 type Text = React.ReactNode

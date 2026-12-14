@@ -1,3 +1,6 @@
+// Coreloom UI — UmlDiagram flow. Turns the neutral graph of a diagram (uml-graph.ts) and its
+// laid-out boxes into React Flow's nodes and edges, with what a screen reader says for each, and
+// reads React Flow's changes back as positions and a selection. UmlDiagram uses them.
 import type { EdgeChange, NodeChange } from '@xyflow/react'
 
 import {

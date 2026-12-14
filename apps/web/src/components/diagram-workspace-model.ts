@@ -1,3 +1,7 @@
+// Coreloom UI — DiagramWorkspace's shared model. What the workspace hands its diagram editor
+// when the app shares a model between its views (a project's C4 model): the open view's linked
+// elements and breadcrumb, the model's elements for the palette, the keys new boxes must not take,
+// and the callbacks, told which view they come from. Without any of it, the editor gets nothing.
 import type * as React from 'react'
 
 import type {

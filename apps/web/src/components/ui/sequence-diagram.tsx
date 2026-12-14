@@ -1,3 +1,11 @@
+'use client'
+
+// Coreloom UI — SequenceDiagramView. A sequence diagram as an SVG: participants and actors at the
+// top and bottom, lifelines, messages with their arrows (and numbers with autonumber), activation
+// bars, notes, and loop / alt / opt / par / critical / break frames. Screen readers get the same
+// steps as an ordered list. With `onSelect`, a click picks a participant or a step (an editor
+// gives keyboard users another way to them). With `fit`, a still picture scaled to its box (a
+// thumbnail) with one accessible name. UmlDiagram uses it for `kind: 'sequence'`.
 import * as React from 'react'
 
 import {

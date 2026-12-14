@@ -1,3 +1,8 @@
+'use client'
+
+// Coreloom UI — Diagram file tools. The diagram editor's top bar (format, new diagram, import,
+// copy, download, the view switch, the app's actions and the status line) and the list of problems
+// under the text; and which format can hold which kind of diagram.
 import {
   CheckIcon,
   CodeIcon,

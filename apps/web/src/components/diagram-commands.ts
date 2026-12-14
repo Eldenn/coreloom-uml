@@ -1,3 +1,6 @@
+// Coreloom UI — Diagram commands. What the diagram editor's tools and shortcuts do to the model,
+// each one a call to the plain edit functions (uml-edit*.ts, uml-arrange.ts) handed to `apply`,
+// which writes the text again and keeps the change for Undo. useDiagramEditing builds them.
 import type { Messages } from '@/lib/i18n'
 import type { SequenceStep, UmlDirection, UmlLayout, UmlSpec } from '@/lib/uml'
 import { clearLayout, setDirection } from '@/lib/uml-arrange'

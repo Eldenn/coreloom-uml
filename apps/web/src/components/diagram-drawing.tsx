@@ -1,3 +1,10 @@
+'use client'
+
+// Coreloom UI — Diagram drawing. The right half of the diagram editor: the drawing tools, the
+// drawing itself, and the side panel (the properties of what's selected; for a sequence diagram,
+// its participants and steps too). Keyboard shortcuts on the drawing: Ctrl or ⌘ with Z / Y (undo,
+// redo), C, X, V and D (copy, cut, paste, duplicate). Read only, the tools and properties are
+// off and nothing can be dragged; selecting, zoom and full screen stay.
 import * as React from 'react'
 
 import { modelDrawing, type ModelWiring } from '@/components/diagram-model'

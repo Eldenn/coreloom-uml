@@ -1,3 +1,10 @@
+'use client'
+
+// Coreloom UI — UmlDiagram delta. What changed between two versions of a diagram, laid over one of
+// them (before and after a milestone, or a proposed change): a ring in the change's colour around
+// an element and a badge on its corner with an icon that says the change without colour, and a
+// line drawn in that colour with the same badge. The words go into each part's accessible name.
+// UmlDiagram and SequenceDiagramView draw them; the app only passes the list.
 import { DiffIcon, type LucideIcon, MinusIcon, MoveIcon, PlusIcon, RouteIcon } from 'lucide-react'
 import * as React from 'react'
 

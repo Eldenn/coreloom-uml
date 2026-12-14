@@ -1,3 +1,9 @@
+'use client'
+
+// Coreloom UI — DiagramContextMenu. The menu a right-click, a long press, or the context-menu key
+// (or Shift+F10) on a focused target opens in a drawing or a list of views: the component's own
+// actions for what's under the pointer, a separator, then the app's. Nothing to show for a
+// target: no menu opens, and the browser's own menu stays.
 import {
   CopyPlusIcon,
   PanelRightOpenIcon,

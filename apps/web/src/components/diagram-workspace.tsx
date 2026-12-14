@@ -1,3 +1,12 @@
+'use client'
+
+// Coreloom UI — DiagramWorkspace. Where a document of several diagrams is written: its name,
+// whether it's saved, the list of its views (add one of a chosen kind or from a file, picked or
+// dropped on the workspace; rename, reorder, delete) and the diagram editor for the view that's
+// open. On a phone the list moves into a side sheet.
+// The app keeps the document: every change comes back through a callback, and it saves. When it
+// shares a model between its views, the open view's editor gets the marks, the palette and the
+// shared model's callbacks too (`diagram-workspace-model.ts`).
 import { FileUpIcon, ListIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import * as React from 'react'
 

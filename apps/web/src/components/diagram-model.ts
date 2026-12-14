@@ -1,3 +1,9 @@
+// Coreloom UI — Diagram model elements. The elements of a model an app shares between its views (a
+// project's C4 model: people, systems, containers, components and the relations between them), as
+// the diagram editor's palette lists them, and what adding one to a C4 view does: the element,
+// placed where it was dropped (or laid out with the rest), and, when asked, its relations to the
+// elements the view already shows. Plain functions; the editor applies them as one undo step and
+// tells the app what was added. Nothing here fetches: the app hands the list in.
 import type { Messages } from '@/lib/i18n'
 import type { C4Diagram, C4Element, C4ElementKind, C4Relation, UmlPoint, UmlSpec } from '@/lib/uml'
 import { canDelete, deleteItems, takenIds, type UmlSelection } from '@/lib/uml-edit'
