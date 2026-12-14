@@ -61,6 +61,13 @@ export const CODE_MAP_UPLOAD_EXTENSIONS = ['json', 'gz'] as const
 export const CODE_MAP_STORAGE_FOLDER = 'code-maps'
 
 /**
+ * The HKDF `info` prefix of a project's content-hash key (`keyContentHashes`): the key is
+ * `HKDF-SHA256(APP_KEY, info = CONTENT_HASH_KEY_PURPOSE + projectId)`. Changing it changes every
+ * stored hash's meaning: maps stored before stop comparing with maps stored after.
+ */
+export const CONTENT_HASH_KEY_PURPOSE = 'code-map-hash:'
+
+/**
  * The queue of GitHub extractions (`config/queue.ts`): one at a time, each in its own sandbox.
  */
 export const CODE_MAPS_QUEUE = 'code-maps' as const
@@ -95,6 +102,11 @@ export const GITHUB_IMPORT_FAILURES = {
   unexpected: 'The map could not be stored. Try again later.',
   refused: 'The map graphify wrote was refused',
   stale: 'The repository was not read in time: no worker took the job. Try again.',
+  /** Notes on a ready map whose `EXTRACT` failed: it holds graphify's structure only. */
+  extractTimeout:
+    'Routes, tables and validators were not read: reading them took too long. The map holds the structure graphify read.',
+  extractFailed:
+    'Routes, tables and validators could not be read. The map holds the structure graphify read.',
 } as const
 
 /**
@@ -109,20 +121,37 @@ export const SOURCE_READ_LIMITS = {
 } as const
 
 export const GITHUB_IMPORT_LIMITS = {
-  /** The sandbox of one import ends by itself after this, should the worker die first. */
-  sandboxTimeoutMs: 8 * 60 * 1000,
+  /**
+   * The sandbox of one import ends by itself after this, should the worker die first: the
+   * clone, graphify and the extractor, one after the other.
+   */
+  sandboxTimeoutMs: 10 * 60 * 1000,
   cloneTimeoutMs: 2 * 60 * 1000,
   /** graphify on the clone. */
   mapTimeoutMs: 5 * 60 * 1000,
+  /**
+   * Our extractor on the clone (`EXTRACT`, with `code-graph` on): past it the map is graphify's
+   * alone. Longer than the extractor's own clock (`EXTRACT_LIMITS.totalMs` in
+   * `packages/code-extract`, two minutes), past which it stops reading and writes what it has.
+   */
+  extractTimeoutMs: 150_000,
+  /** The extractor's heap, in MB: under the template's memory (`REPOSITORY_TEMPLATE.memoryMB`). */
+  extractHeapMb: 768,
   /** Files in the clone, its history left out. */
   maxFiles: 20_000,
   /**
    * A map still `pending` or `running` after this long is failed when a new import starts: the
-   * job's attempts (5 minutes each, with retries) are long over, or no worker ever took it.
+   * job's attempts (10 minutes each, with retries) are long over, or no worker ever took it.
    */
-  staleMinutes: 30,
-  /** graphify's graph, gzipped. */
+  staleMinutes: 40,
+  /** graphify's graph, and the extractor's map, gzipped. */
   graphBytes: 50 * 1024 * 1024,
+  /**
+   * graphify's `graph.json` as written (not gzipped) that `EXTRACT` gives the extractor, which
+   * parses it whole within `extractHeapMb`: past it, the map is graphify's alone. The same as
+   * `EXTRACT_LIMITS.graphBytes` in `packages/code-extract`, which checks it too.
+   */
+  extractGraphBytes: 64 * 1024 * 1024,
 } as const
 
 /** What the owner did with a diagram the model proposed for the map. */

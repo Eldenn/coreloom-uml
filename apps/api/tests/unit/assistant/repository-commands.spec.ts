@@ -1,10 +1,21 @@
 import { execFile } from 'node:child_process'
-import { access, chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import {
+  access,
+  chmod,
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  truncate,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { gunzipSync } from 'node:zlib'
-import { GRAPHIFY_TESTED_VERSION, importGraphify } from '@coreloom-uml/codemap'
+import { GRAPHIFY_TESTED_VERSION, importGraphify, parseCodeMap } from '@coreloom-uml/codemap'
 import { test } from '@japa/runner'
 import { REPOSITORY_SANDBOX, REPOSITORY_TOOL_LIMITS } from '#app/assistant/constants/repository'
 import {
@@ -13,6 +24,10 @@ import {
   cloneCredential,
   cloneKillSeconds,
   cloneSecretFile,
+  EXTRACT,
+  EXTRACTOR_NODE,
+  extractFile,
+  extractKillSeconds,
   GIT_BLAME,
   GIT_LOG,
   GIT_SHOW,
@@ -438,6 +453,170 @@ test.group('repository sandbox command lines: MAP', (group) => {
     await writeFile(join(bin, 'graphify'), '#!/bin/sh\nexit 0\n')
     assert.equal((await sh(MAP, { MAP_IGNORE: '', PATH })).exitCode, MAP_EXIT.extraction)
     assert.isFalse(await exists(mapFile(root)))
+  })
+})
+
+/**
+ * `EXTRACT`, the line a GitHub code map import runs after `MAP` when `code-graph` is on, with
+ * this machine's bash and Node and the extractor's bundle built from `packages/code-extract`. The
+ * clone is a repository made of the extractor's fixture (part of this repository's `apps/api`),
+ * and graphify's graph is the one graphify wrote of those files (`packages/codemap/fixtures`),
+ * put where `MAP` leaves it.
+ */
+test.group('repository sandbox command lines: EXTRACT', (group) => {
+  const extractPackage = join(
+    import.meta.dirname,
+    '..',
+    '..',
+    '..',
+    '..',
+    '..',
+    'packages',
+    'code-extract',
+  )
+  const fixture = join(extractPackage, 'fixtures', 'adonis')
+  const graphFixture = join(extractPackage, '..', 'codemap', 'fixtures', 'adonis-graph.json')
+  let source = ''
+  let bundle = ''
+  const exists = (path: string) =>
+    access(path).then(
+      () => true,
+      () => false,
+    )
+  const run = (env: Record<string, string>) =>
+    // The template's Node (`EXTRACTOR_NODE`) is not on this machine: this one stands in for it.
+    sh(EXTRACT.replaceAll(EXTRACTOR_NODE, process.execPath), {
+      EXTRACTOR_BUNDLE: bundle,
+      ...extractKillSeconds(60_000),
+      ...env,
+    })
+
+  async function cloneWithGraph(name: string) {
+    root = join(base, name)
+    const cloned = await sh(CLONE, {
+      REPO_URL: `file://${source}`,
+      REPO_BRANCH: '',
+      REPO_DEPTH: '1',
+      ...allowFile,
+    })
+    if (cloned.exitCode !== 0) throw new Error(`CLONE failed (${String(cloned.exitCode)})`)
+    await mkdir(join(root, 'graphify-out'))
+    await writeFile(join(root, 'graphify-out', 'graph.json'), await readFile(graphFixture))
+  }
+
+  group.setup(async () => {
+    base = await mkdtemp(join(tmpdir(), 'repository-extract-'))
+    source = join(base, 'source')
+    await cp(fixture, source, { recursive: true })
+    await git(base, 'init', '--quiet', '--initial-branch=main', source)
+    await git(source, 'add', '.')
+    await git(source, 'commit', '--quiet', '-m', 'Api')
+    const out = join(base, 'bundle')
+    await promisify(execFile)(
+      join(extractPackage, 'node_modules', '.bin', 'tsup'),
+      ['--out-dir', out],
+      {
+        cwd: extractPackage,
+      },
+    )
+    bundle = join(out, 'code-extract.mjs')
+    return () => rm(base, { recursive: true, force: true })
+  })
+
+  test('writes the merged map of version 2 beside the clone, and prints nothing', async ({
+    assert,
+  }) => {
+    await cloneWithGraph('extracted')
+    const extracted = await run({})
+    assert.equal(extracted.exitCode, 0)
+    assert.equal(extracted.stdout, '')
+
+    const value: unknown = JSON.parse(
+      gunzipSync(await readFile(extractFile(root))).toString('utf8'),
+    )
+    const parsed = parseCodeMap(value)
+    assert.isTrue(parsed.ok)
+    if (!parsed.ok) return
+    assert.equal(parsed.map.header.version, 2)
+    assert.equal(parsed.map.header.extractor.name, 'graphify+code-extract')
+    const keys = parsed.map.nodes.map((node) => node.key)
+    assert.include(keys, 'route:apps/api GET /projects/:id')
+    assert.include(keys, 'table:apps/api users')
+    assert.isAbove(parsed.map.nodes.filter((node) => node.kind === 'route').length, 200)
+  })
+
+  test('answers extractFailed without a graph, or when the extractor fails', async ({ assert }) => {
+    await cloneWithGraph('no-graph')
+    await rm(join(root, 'graphify-out', 'graph.json'))
+    assert.equal((await run({})).exitCode, MAP_EXIT.extractFailed)
+
+    // A graph that is a link out of the clone is never read.
+    await symlink(graphFixture, join(root, 'graphify-out', 'graph.json'))
+    assert.equal((await run({})).exitCode, MAP_EXIT.extractFailed)
+    assert.isFalse(await exists(extractFile(root)))
+
+    await cloneWithGraph('broken-graph')
+    await writeFile(join(root, 'graphify-out', 'graph.json'), 'not json')
+    assert.equal((await run({})).exitCode, MAP_EXIT.extractFailed)
+
+    await cloneWithGraph('no-bundle')
+    assert.equal(
+      (await run({ EXTRACTOR_BUNDLE: join(base, 'missing.mjs') })).exitCode,
+      MAP_EXIT.extractFailed,
+    )
+  })
+
+  test('answers extractTimeout when killed, and runs nothing without a time', async ({
+    assert,
+  }) => {
+    await cloneWithGraph('slow')
+    const slow = join(base, 'slow.mjs')
+    await writeFile(slow, 'setTimeout(() => {}, 60_000)\n')
+    const started = Date.now()
+    const killed = await run({ EXTRACTOR_BUNDLE: slow, EXTRACT_TIMEOUT: '1' })
+    assert.equal(killed.exitCode, MAP_EXIT.extractTimeout)
+    assert.isBelow(Date.now() - started, 10_000)
+
+    for (const EXTRACT_TIMEOUT of ['', '1s', '-1']) {
+      assert.equal((await run({ EXTRACT_TIMEOUT })).exitCode, MAP_EXIT.extractFailed)
+    }
+    assert.isFalse(await exists(extractFile(root)))
+  })
+
+  test('runs the template Node by its absolute path, and never a graph past its size', async ({
+    assert,
+  }) => {
+    assert.equal(EXTRACTOR_NODE, '/opt/node-v26.3.0/bin/node')
+    assert.include(EXTRACT, `env -i PATH="$PATH" ${EXTRACTOR_NODE} --max-old-space-size=`)
+    assert.notInclude(EXTRACT, ' node --max-old-space-size=')
+
+    await cloneWithGraph('huge-graph')
+    // A sparse file one byte past the limit: the line refuses it before the extractor runs.
+    await truncate(
+      join(root, 'graphify-out', 'graph.json'),
+      GITHUB_IMPORT_LIMITS.extractGraphBytes + 1,
+    )
+    const spy = join(base, 'never.mjs')
+    const ran = join(base, 'never-ran')
+    await writeFile(
+      spy,
+      `import { writeFileSync } from 'node:fs'\nwriteFileSync(${JSON.stringify(ran)}, '')\n`,
+    )
+    assert.equal((await run({ EXTRACTOR_BUNDLE: spy })).exitCode, MAP_EXIT.extractFailed)
+    assert.isFalse(await exists(ran))
+  })
+
+  test('gives the extractor no environment but PATH', async ({ assert }) => {
+    await cloneWithGraph('env')
+    const spy = join(base, 'spy.mjs')
+    const seen = join(base, 'env.json')
+    await writeFile(
+      spy,
+      `import { writeFileSync } from 'node:fs'\nwriteFileSync(${JSON.stringify(seen)}, JSON.stringify(Object.keys(process.env).sort()))\nwriteFileSync(process.argv[4], '')\n`,
+    )
+    const done = await run({ EXTRACTOR_BUNDLE: spy, GITHUB_TOKEN: 'secret', HOME: base })
+    assert.equal(done.exitCode, 0)
+    assert.deepEqual(JSON.parse(await readFile(seen, 'utf8')), ['PATH'])
   })
 })
 

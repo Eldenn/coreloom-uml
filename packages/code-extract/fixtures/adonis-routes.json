@@ -1,0 +1,5665 @@
+[
+  {
+    "domain": "root",
+    "routes": [
+      {
+        "name": "health",
+        "pattern": "/health",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/health/controllers/health-controller",
+          "method": "handle"
+        },
+        "middleware": []
+      },
+      {
+        "name": "auth.register",
+        "pattern": "/auth/register",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/auth/controllers/register-controller",
+          "method": "handle"
+        },
+        "middleware": [
+          {
+            "type": "closure",
+            "name": "authThrottle"
+          }
+        ]
+      },
+      {
+        "name": "auth.options",
+        "pattern": "/auth/options",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/auth/controllers/auth-options-controller",
+          "method": "handle"
+        },
+        "middleware": [
+          {
+            "type": "closure",
+            "name": "authThrottle"
+          }
+        ]
+      },
+      {
+        "name": "auth.login",
+        "pattern": "/auth/login",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/auth/controllers/login-controller",
+          "method": "handle"
+        },
+        "middleware": [
+          {
+            "type": "closure",
+            "name": "authThrottle"
+          }
+        ]
+      },
+      {
+        "name": "auth.logout",
+        "pattern": "/auth/logout",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/auth/controllers/logout-controller",
+          "method": "handle"
+        },
+        "middleware": [
+          {
+            "type": "closure",
+            "name": "authThrottle"
+          },
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "auth.me",
+        "pattern": "/auth/me",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/auth/controllers/me-controller",
+          "method": "handle"
+        },
+        "middleware": [
+          {
+            "type": "closure",
+            "name": "authThrottle"
+          },
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "auth.forgot_password",
+        "pattern": "/auth/forgot-password",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/auth/controllers/forgot-password-controller",
+          "method": "handle"
+        },
+        "middleware": [
+          {
+            "type": "closure",
+            "name": "authThrottle"
+          }
+        ]
+      },
+      {
+        "name": "auth.reset_password",
+        "pattern": "/auth/reset-password",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/auth/controllers/reset-password-controller",
+          "method": "handle"
+        },
+        "middleware": [
+          {
+            "type": "closure",
+            "name": "authThrottle"
+          }
+        ]
+      },
+      {
+        "name": "auth.verify_email",
+        "pattern": "/auth/verify-email",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/auth/controllers/verify-email-controller",
+          "method": "handle"
+        },
+        "middleware": [
+          {
+            "type": "closure",
+            "name": "authThrottle"
+          }
+        ]
+      },
+      {
+        "name": "auth.resend_verification",
+        "pattern": "/auth/resend-verification",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/auth/controllers/resend-verification-controller",
+          "method": "handle"
+        },
+        "middleware": [
+          {
+            "type": "closure",
+            "name": "authThrottle"
+          },
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "cli_logins.start",
+        "pattern": "/cli/logins",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/cli-logins/controllers/cli-logins-controller",
+          "method": "start"
+        },
+        "middleware": [
+          {
+            "type": "closure",
+            "name": "cli_loginThrottle"
+          }
+        ]
+      },
+      {
+        "name": "cli_logins.collect",
+        "pattern": "/cli/logins/collect",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/cli-logins/controllers/cli-logins-controller",
+          "method": "collect"
+        },
+        "middleware": [
+          {
+            "type": "closure",
+            "name": "cli_loginThrottle"
+          }
+        ]
+      },
+      {
+        "name": "cli_logins.show",
+        "pattern": "/cli/logins/:userCode",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/cli-logins/controllers/cli-logins-controller",
+          "method": "show"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "authThrottle"
+          }
+        ]
+      },
+      {
+        "name": "cli_logins.answer",
+        "pattern": "/cli/logins/:userCode",
+        "methods": [
+          "PUT"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/cli-logins/controllers/cli-logins-controller",
+          "method": "answer"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "authThrottle"
+          }
+        ]
+      },
+      {
+        "name": "users.show",
+        "pattern": "/users/:id",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/users/controllers/users-controller",
+          "method": "show"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "projects.index",
+        "pattern": "/projects",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/projects/controllers/projects-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "projects.store",
+        "pattern": "/projects",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/projects/controllers/projects-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "projects.show",
+        "pattern": "/projects/:id",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/projects/controllers/projects-controller",
+          "method": "show"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "projects.update",
+        "pattern": "/projects/:id",
+        "methods": [
+          "PATCH"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/projects/controllers/projects-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "projects.destroy",
+        "pattern": "/projects/:id",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/projects/controllers/projects-controller",
+          "method": "destroy"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "projects.agent_config.generations.latest",
+        "pattern": "/projects/:id/agent-config/generations/latest",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-generations-controller",
+          "method": "latestOfProject"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "projects.code_maps.index",
+        "pattern": "/projects/:id/code-maps",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/code-maps/controllers/code-maps-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "projects.code_maps.conformance",
+        "pattern": "/projects/:id/code-maps/conformance",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/code-maps/controllers/code-map-conformance-controller",
+          "method": "show"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "projects.code_maps.store",
+        "pattern": "/projects/:id/code-maps",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/code-maps/controllers/code-maps-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "projects.code_maps.github",
+        "pattern": "/projects/:id/code-maps/github",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/code-maps/controllers/code-map-imports-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "projects.code_maps.follow.show",
+        "pattern": "/projects/:id/code-maps/github/follow",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/code-maps/controllers/code-map-imports-controller",
+          "method": "showFollow"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "projects.code_maps.follow.destroy",
+        "pattern": "/projects/:id/code-maps/github/follow",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/code-maps/controllers/code-map-imports-controller",
+          "method": "destroyFollow"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "code_maps.show",
+        "pattern": "/code-maps/:id",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/code-maps/controllers/code-maps-controller",
+          "method": "show"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "code_maps.destroy",
+        "pattern": "/code-maps/:id",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/code-maps/controllers/code-maps-controller",
+          "method": "destroy"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "code_maps.links.show",
+        "pattern": "/code-maps/:id/links",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/code-maps/controllers/code-map-links-controller",
+          "method": "show"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "code_maps.links.update",
+        "pattern": "/code-maps/:id/links",
+        "methods": [
+          "PUT"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/code-maps/controllers/code-map-links-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "code_maps.processes.index",
+        "pattern": "/code-maps/:id/processes",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/code-maps/controllers/code-map-processes-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "code_maps.suggestions.index",
+        "pattern": "/code-maps/:id/suggestions",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/code-maps/controllers/code-map-suggestions-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "code_map_suggestions.update",
+        "pattern": "/code-map-suggestions/:id",
+        "methods": [
+          "PATCH"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/code-maps/controllers/code-map-suggestions-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "github.connection.show",
+        "pattern": "/github/connection",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/github/controllers/github-connection-controller",
+          "method": "show"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "github.connection.start",
+        "pattern": "/github/connection/start",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/github/controllers/github-connection-controller",
+          "method": "start"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "github.connection.store",
+        "pattern": "/github/connection",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/github/controllers/github-connection-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "github.connection.destroy",
+        "pattern": "/github/connection",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/github/controllers/github-connection-controller",
+          "method": "destroy"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.github_app.show",
+        "pattern": "/admin/github-app",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/github/controllers/admin-github-app-controller",
+          "method": "show"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.github_app.start",
+        "pattern": "/admin/github-app/manifest",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/github/controllers/admin-github-app-controller",
+          "method": "start"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.github_app.store",
+        "pattern": "/admin/github-app",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/github/controllers/admin-github-app-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.github_app.destroy",
+        "pattern": "/admin/github-app",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/github/controllers/admin-github-app-controller",
+          "method": "destroy"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.web_search.show",
+        "pattern": "/admin/web-search",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/web-search/controllers/admin-web-search-controller",
+          "method": "show"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.web_search.update",
+        "pattern": "/admin/web-search",
+        "methods": [
+          "PUT"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/web-search/controllers/admin-web-search-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.web_search.destroy",
+        "pattern": "/admin/web-search",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/web-search/controllers/admin-web-search-controller",
+          "method": "destroy"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.convention_evals.show",
+        "pattern": "/admin/convention-evals",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/convention-evals/controllers/admin-convention-evals-controller",
+          "method": "show"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.convention_evals.update",
+        "pattern": "/admin/convention-evals",
+        "methods": [
+          "PUT"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/convention-evals/controllers/admin-convention-evals-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "github.webhook",
+        "pattern": "/github/webhook",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/github/controllers/github-webhook-controller",
+          "method": "handle"
+        },
+        "middleware": []
+      },
+      {
+        "name": "projects.requirements.index",
+        "pattern": "/projects/:id/requirements",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/requirements/controllers/requirements-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "projects.requirements.store",
+        "pattern": "/projects/:id/requirements",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/requirements/controllers/requirements-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "requirements.update",
+        "pattern": "/requirements/:id",
+        "methods": [
+          "PATCH"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/requirements/controllers/requirements-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "requirements.destroy",
+        "pattern": "/requirements/:id",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/requirements/controllers/requirements-controller",
+          "method": "destroy"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "projects.decisions.index",
+        "pattern": "/projects/:id/decisions",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/decisions/controllers/decisions-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "projects.decisions.store",
+        "pattern": "/projects/:id/decisions",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/decisions/controllers/decisions-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "decisions.update",
+        "pattern": "/decisions/:id",
+        "methods": [
+          "PATCH"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/decisions/controllers/decisions-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "decisions.destroy",
+        "pattern": "/decisions/:id",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/decisions/controllers/decisions-controller",
+          "method": "destroy"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "projects.design_review.show",
+        "pattern": "/projects/:id/design-review",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/decisions/controllers/design-review-controller",
+          "method": "show"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.design_review.store",
+        "pattern": "/architectures/:id/design-review",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/decisions/controllers/design-review-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "design_findings.update",
+        "pattern": "/design-findings/:id",
+        "methods": [
+          "PATCH"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/decisions/controllers/design-findings-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "projects.code_reviews.index",
+        "pattern": "/projects/:id/code-reviews",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/code-reviews/controllers/code-reviews-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "code_reviews.store",
+        "pattern": "/code-reviews",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/code-reviews/controllers/code-reviews-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "code_reviews.show",
+        "pattern": "/code-reviews/:id",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/code-reviews/controllers/code-reviews-controller",
+          "method": "show"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "code_reviews.destroy",
+        "pattern": "/code-reviews/:id",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/code-reviews/controllers/code-reviews-controller",
+          "method": "destroy"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "code_review_findings.update",
+        "pattern": "/code-review-findings/:id",
+        "methods": [
+          "PATCH"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/code-reviews/controllers/code-review-findings-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "code_reviews.diagrams.store",
+        "pattern": "/code-reviews/:id/diagrams/:diagramId",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/code-reviews/controllers/code-review-diagrams-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "llmThrottle"
+          }
+        ]
+      },
+      {
+        "name": "code_maps.processes.propose",
+        "pattern": "/code-maps/:id/processes/propose",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/code-maps/controllers/code-map-process-proposals-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "llmThrottle"
+          }
+        ]
+      },
+      {
+        "name": "code_maps.suggestions.store",
+        "pattern": "/code-maps/:id/suggestions",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/code-maps/controllers/code-map-suggestions-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "llmThrottle"
+          }
+        ]
+      },
+      {
+        "name": "code_map_suggestions.draft",
+        "pattern": "/code-map-suggestions/:id/draft",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/code-maps/controllers/code-map-suggestion-drafts-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "llmThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.index",
+        "pattern": "/agent-configs",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.store",
+        "pattern": "/agent-configs",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.merges.store",
+        "pattern": "/agent-configs/merge",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-merges-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.show",
+        "pattern": "/agent-configs/:id",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-controller",
+          "method": "show"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.update",
+        "pattern": "/agent-configs/:id",
+        "methods": [
+          "PATCH"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.destroy",
+        "pattern": "/agent-configs/:id",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-controller",
+          "method": "destroy"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.ready_rules.update",
+        "pattern": "/agent-configs/:id/ready-rules/:slot",
+        "methods": [
+          "PUT"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-ready-rules-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.skills.update",
+        "pattern": "/agent-configs/:id/skills",
+        "methods": [
+          "PUT"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-skills-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.rules.store",
+        "pattern": "/agent-configs/:id/rules",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-rules-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.rules.update",
+        "pattern": "/agent-configs/:id/rules/:ruleId",
+        "methods": [
+          "PATCH"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-rules-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.rules.destroy",
+        "pattern": "/agent-configs/:id/rules/:ruleId",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-rules-controller",
+          "method": "destroy"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.roles.suggestions",
+        "pattern": "/agent-configs/:id/roles/suggestions",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-roles-controller",
+          "method": "suggestions"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.roles.store",
+        "pattern": "/agent-configs/:id/roles",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-roles-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.roles.update",
+        "pattern": "/agent-configs/:id/roles/:roleId",
+        "methods": [
+          "PATCH"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-roles-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.roles.destroy",
+        "pattern": "/agent-configs/:id/roles/:roleId",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-roles-controller",
+          "method": "destroy"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.tools.store",
+        "pattern": "/agent-configs/:id/tools",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-tools-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.tools.update",
+        "pattern": "/agent-configs/:id/tools/:toolId",
+        "methods": [
+          "PATCH"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-tools-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.tools.destroy",
+        "pattern": "/agent-configs/:id/tools/:toolId",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-tools-controller",
+          "method": "destroy"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.generations.store",
+        "pattern": "/agent-configs/:id/generations",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-generations-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.generations.index",
+        "pattern": "/agent-configs/:id/generations",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-generations-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.generations.latest",
+        "pattern": "/agent-configs/:id/generations/latest",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-generations-controller",
+          "method": "latest"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.generations.show",
+        "pattern": "/agent-configs/:id/generations/:generationId",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-generations-controller",
+          "method": "show"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.generations.skill_files",
+        "pattern": "/agent-configs/:id/generations/:generationId/skill-files",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-generations-controller",
+          "method": "skillFiles"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.tools.values.save",
+        "pattern": "/agent-configs/:id/tools/:toolId/values/:name",
+        "methods": [
+          "PUT"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-tools-controller",
+          "method": "saveValue"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.tools.values.destroy",
+        "pattern": "/agent-configs/:id/tools/:toolId/values/:name",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-tools-controller",
+          "method": "destroyValue"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.generations.tools.launch",
+        "pattern": "/agent-configs/:id/generations/:generationId/tools/:slug/launch",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-tool-launch-controller",
+          "method": "show"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "agent_tool_valuesThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.proposals.store",
+        "pattern": "/agent-configs/:id/proposals",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-proposals-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "llmThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.research.store",
+        "pattern": "/agent-configs/:id/research",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-research-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "llmThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.research.show",
+        "pattern": "/agent-configs/:id/research",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-research-controller",
+          "method": "show"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.imports.store",
+        "pattern": "/agent-configs/:id/imports",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/agent-config-imports-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "llmThrottle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.evals.index",
+        "pattern": "/agent-configs/:id/evals",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/convention-evals/controllers/convention-evals-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.evals.trend",
+        "pattern": "/agent-configs/:id/evals/trend",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/convention-evals/controllers/convention-evals-controller",
+          "method": "trend"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.evals.tasks",
+        "pattern": "/agent-configs/:id/evals/tasks",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/convention-evals/controllers/convention-evals-controller",
+          "method": "tasks"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.evals.show",
+        "pattern": "/agent-configs/:id/evals/:runId",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/convention-evals/controllers/convention-evals-controller",
+          "method": "show"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "agent_configs.evals.trials.judge",
+        "pattern": "/agent-configs/:id/evals/:runId/trials/:trialId",
+        "methods": [
+          "PATCH"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/convention-evals/controllers/convention-evals-controller",
+          "method": "judge"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "llm.providers",
+        "pattern": "/llm/providers",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/llm/controllers/llm-providers-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "llm.test",
+        "pattern": "/llm/test",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/llm/controllers/llm-test-controller",
+          "method": "handle"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "llmThrottle"
+          }
+        ]
+      },
+      {
+        "name": "llm.connections.openai_codex.attempts.store",
+        "pattern": "/llm/connections/openai-codex/attempts",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/llm-connections/controllers/codex-connection-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "llmThrottle"
+          }
+        ]
+      },
+      {
+        "name": "llm.connections.openai_codex.attempts.show",
+        "pattern": "/llm/connections/openai-codex/attempts/:attemptId",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/llm-connections/controllers/codex-connection-controller",
+          "method": "show"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "llm.connections.openai_codex.destroy",
+        "pattern": "/llm/connections/openai-codex",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/llm-connections/controllers/codex-connection-controller",
+          "method": "destroy"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "llm.connections.claude_code.login.store",
+        "pattern": "/llm/connections/claude-code/login",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/llm-connections/controllers/claude-code-connection-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "llmThrottle"
+          }
+        ]
+      },
+      {
+        "name": "llm.connections.claude_code.login.code",
+        "pattern": "/llm/connections/claude-code/login/code",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/llm-connections/controllers/claude-code-connection-controller",
+          "method": "code"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "llm.connections.claude_code.destroy",
+        "pattern": "/llm/connections/claude-code",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/llm-connections/controllers/claude-code-connection-controller",
+          "method": "destroy"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "llm.api_keys.save",
+        "pattern": "/llm/api-keys/:kind",
+        "methods": [
+          "PUT"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/llm-connections/controllers/llm-api-key-controller",
+          "method": "save"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "llmThrottle"
+          }
+        ]
+      },
+      {
+        "name": "llm.api_keys.destroy",
+        "pattern": "/llm/api-keys/:kind",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/llm-connections/controllers/llm-api-key-controller",
+          "method": "destroy"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "llmThrottle"
+          }
+        ]
+      },
+      {
+        "name": "rule_packs.index",
+        "pattern": "/rule-packs",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/rule-packs-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "role_presets.index",
+        "pattern": "/role-presets",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/agent-configs/controllers/role-presets-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "skills.index",
+        "pattern": "/skills",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/skills/controllers/skills-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "skills.stats",
+        "pattern": "/skills/stats",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/skills/controllers/skills-controller",
+          "method": "stats"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "skills.events",
+        "pattern": "/skills/events",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/skills/controllers/skills-events-controller",
+          "method": "handle"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "skills.show",
+        "pattern": "/skills/:slug",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/skills/controllers/skills-controller",
+          "method": "show"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "skills.copy",
+        "pattern": "/skills/:slug/copy",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/skills/controllers/skills-controller",
+          "method": "copy"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "tools.index",
+        "pattern": "/tools",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/tools/controllers/tools-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "admin.tools.index",
+        "pattern": "/admin/tools",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/tools/controllers/admin-tools-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.tools.refresh",
+        "pattern": "/admin/tools/refresh",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/tools/controllers/admin-tools-controller",
+          "method": "refresh"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.tools.update",
+        "pattern": "/admin/tools/:id",
+        "methods": [
+          "PATCH"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/tools/controllers/admin-tools-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.tool_versions.update",
+        "pattern": "/admin/tool-versions/:id",
+        "methods": [
+          "PATCH"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/tools/controllers/admin-tool-versions-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.skill_versions.index",
+        "pattern": "/admin/skill-versions",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/skills/controllers/admin-skill-versions-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.skill_versions.store",
+        "pattern": "/admin/skill-versions",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/skills/controllers/admin-skill-versions-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.skill_versions.scans",
+        "pattern": "/admin/skill-versions/scans",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/skills/controllers/admin-skill-versions-controller",
+          "method": "scans"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.skill_versions.scan",
+        "pattern": "/admin/skill-versions/:id/scan",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/skills/controllers/admin-skill-versions-controller",
+          "method": "scan"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.skill_versions.model_review",
+        "pattern": "/admin/skill-versions/:id/model-review",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/skills/controllers/admin-skill-versions-controller",
+          "method": "modelReview"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.skill_versions.show",
+        "pattern": "/admin/skill-versions/:id",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/skills/controllers/admin-skill-versions-controller",
+          "method": "show"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.skill_versions.update",
+        "pattern": "/admin/skill-versions/:id",
+        "methods": [
+          "PATCH"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/skills/controllers/admin-skill-versions-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.skills.refresh",
+        "pattern": "/admin/skills/refresh",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/skills/controllers/admin-skills-controller",
+          "method": "refresh"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.skills.update",
+        "pattern": "/admin/skills/:slug",
+        "methods": [
+          "PATCH"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/skills/controllers/admin-skills-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.skill_affinity_reviews.index",
+        "pattern": "/admin/skill-affinity-reviews",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/skills/controllers/admin-skill-affinity-reviews-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.skill_affinity_reviews.update",
+        "pattern": "/admin/skill-affinity-reviews/:id",
+        "methods": [
+          "PATCH"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/skills/controllers/admin-skill-affinity-reviews-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.jobs.index",
+        "pattern": "/admin/jobs",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/queue-jobs/controllers/admin-queue-jobs-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.skill_sources.index",
+        "pattern": "/admin/skill-sources",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/skills/controllers/admin-skill-sources-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.skill_sources.store",
+        "pattern": "/admin/skill-sources",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/skills/controllers/admin-skill-sources-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.skill_sources.update",
+        "pattern": "/admin/skill-sources/:id",
+        "methods": [
+          "PATCH"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/skills/controllers/admin-skill-sources-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.skill_sources.destroy",
+        "pattern": "/admin/skill-sources/:id",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/skills/controllers/admin-skill-sources-controller",
+          "method": "destroy"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.skills.topics",
+        "pattern": "/admin/skills/:slug/topics",
+        "methods": [
+          "PATCH"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/skills/controllers/admin-skill-topics-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "watch.articles.index",
+        "pattern": "/watch/articles",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/watch/controllers/watch-articles-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.watch.sources.index",
+        "pattern": "/admin/watch/sources",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/watch/controllers/admin-watch-controller",
+          "method": "sources"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.watch.sources.store",
+        "pattern": "/admin/watch/sources",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/watch/controllers/admin-watch-controller",
+          "method": "storeSource"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.watch.sources.update",
+        "pattern": "/admin/watch/sources/:id",
+        "methods": [
+          "PATCH"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/watch/controllers/admin-watch-controller",
+          "method": "updateSource"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.watch.sources.destroy",
+        "pattern": "/admin/watch/sources/:id",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/watch/controllers/admin-watch-controller",
+          "method": "destroySource"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.watch.refresh",
+        "pattern": "/admin/watch/refresh",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/watch/controllers/admin-watch-controller",
+          "method": "refresh"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.watch.articles.update",
+        "pattern": "/admin/watch/articles/:id",
+        "methods": [
+          "PATCH"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/watch/controllers/admin-watch-controller",
+          "method": "updateArticle"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.watch.blocked_sites.index",
+        "pattern": "/admin/watch/blocked-sites",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/watch/controllers/admin-watch-controller",
+          "method": "blockedSites"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.watch.blocked_sites.store",
+        "pattern": "/admin/watch/blocked-sites",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/watch/controllers/admin-watch-controller",
+          "method": "blockSite"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.watch.blocked_sites.destroy",
+        "pattern": "/admin/watch/blocked-sites/:id",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/watch/controllers/admin-watch-controller",
+          "method": "unblockSite"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "exports.store",
+        "pattern": "/exports",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/transfers/controllers/exports-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "imports.store",
+        "pattern": "/imports",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/transfers/controllers/imports-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.index",
+        "pattern": "/architectures",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/architectures/controllers/architectures-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.store",
+        "pattern": "/architectures",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/architectures/controllers/architectures-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.show",
+        "pattern": "/architectures/:id",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/architectures/controllers/architectures-controller",
+          "method": "show"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.update",
+        "pattern": "/architectures/:id",
+        "methods": [
+          "PATCH"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/architectures/controllers/architectures-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.destroy",
+        "pattern": "/architectures/:id",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/architectures/controllers/architectures-controller",
+          "method": "destroy"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.duplicate",
+        "pattern": "/architectures/:id/duplicate",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/architectures/controllers/duplicate-architecture-controller",
+          "method": "handle"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.diagrams.store",
+        "pattern": "/architectures/:id/diagrams",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/diagrams/controllers/diagrams-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.diagrams.reorder",
+        "pattern": "/architectures/:id/diagrams/order",
+        "methods": [
+          "PUT"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/diagrams/controllers/reorder-diagrams-controller",
+          "method": "handle"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.diagrams.update",
+        "pattern": "/architectures/:id/diagrams/:diagramId",
+        "methods": [
+          "PATCH"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/diagrams/controllers/diagrams-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.diagrams.destroy",
+        "pattern": "/architectures/:id/diagrams/:diagramId",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/diagrams/controllers/diagrams-controller",
+          "method": "destroy"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.diagrams.source_show",
+        "pattern": "/architectures/:id/diagrams/:diagramId/source",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/diagrams/controllers/diagram-source-controller",
+          "method": "show"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.diagrams.source_update",
+        "pattern": "/architectures/:id/diagrams/:diagramId/source",
+        "methods": [
+          "PUT"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/diagrams/controllers/diagram-source-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.sharing.show",
+        "pattern": "/architectures/:id/sharing",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/sharing/controllers/sharing-controller",
+          "method": "show"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.sharing.update",
+        "pattern": "/architectures/:id/sharing",
+        "methods": [
+          "PUT"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/sharing/controllers/sharing-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.sharing.regenerate_link",
+        "pattern": "/architectures/:id/sharing/regenerate-link",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/sharing/controllers/sharing-controller",
+          "method": "regenerateLink"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.sharing.regenerate_code",
+        "pattern": "/architectures/:id/sharing/regenerate-code",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/sharing/controllers/sharing-controller",
+          "method": "regenerateCode"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.milestones.index",
+        "pattern": "/architectures/:id/milestones",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/milestones/controllers/milestones-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.milestones.store",
+        "pattern": "/architectures/:id/milestones",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/milestones/controllers/milestones-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.milestones.show",
+        "pattern": "/architectures/:id/milestones/:milestoneId",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/milestones/controllers/milestones-controller",
+          "method": "show"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.milestones.destroy",
+        "pattern": "/architectures/:id/milestones/:milestoneId",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/milestones/controllers/milestones-controller",
+          "method": "destroy"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.milestones.restore",
+        "pattern": "/architectures/:id/milestones/:milestoneId/restore",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/milestones/controllers/restore-milestone-controller",
+          "method": "handle"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "web",
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "tokenAbility",
+            "moduleNameOrPath": "#app/api-tokens/middleware/token-ability-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "mcp",
+        "pattern": "/mcp",
+        "methods": [
+          "GET",
+          "POST",
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/mcp/controllers/mcp-controller",
+          "method": "handle"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "args": {
+              "guards": [
+                "api"
+              ]
+            },
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "api_tokenThrottle"
+          }
+        ]
+      },
+      {
+        "name": "assistant.conversations.index",
+        "pattern": "/assistant/conversations",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/assistant/controllers/assistant-conversations-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "assistant.conversations.store",
+        "pattern": "/assistant/conversations",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/assistant/controllers/assistant-conversations-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "assistant.conversations.show",
+        "pattern": "/assistant/conversations/:conversationId",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/assistant/controllers/assistant-conversations-controller",
+          "method": "show"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "assistant.conversations.update",
+        "pattern": "/assistant/conversations/:conversationId",
+        "methods": [
+          "PATCH"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/assistant/controllers/assistant-conversations-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "assistant.conversations.destroy",
+        "pattern": "/assistant/conversations/:conversationId",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/assistant/controllers/assistant-conversations-controller",
+          "method": "destroy"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "assistant.conversations.continue",
+        "pattern": "/assistant/conversations/:conversationId/continue",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/assistant/controllers/assistant-conversations-controller",
+          "method": "continue"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "llmThrottle"
+          }
+        ]
+      },
+      {
+        "name": "assistant.files.store",
+        "pattern": "/assistant/conversations/:conversationId/files",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/assistant/controllers/assistant-files-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "llmThrottle"
+          }
+        ]
+      },
+      {
+        "name": "assistant.sandbox.commands.run",
+        "pattern": "/assistant/conversations/:conversationId/sandbox/commands",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/assistant/controllers/assistant-sandbox-controller",
+          "method": "run"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "terminalThrottle"
+          }
+        ]
+      },
+      {
+        "name": "assistant.messages.store",
+        "pattern": "/assistant/conversations/:conversationId/messages",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/assistant/controllers/assistant-messages-controller",
+          "method": "chat"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "llmThrottle"
+          }
+        ]
+      },
+      {
+        "name": "assistant.messages.destroy",
+        "pattern": "/assistant/conversations/:conversationId/messages/:messageId",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/assistant/controllers/assistant-messages-controller",
+          "method": "destroy"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "assistant.proposals.settle",
+        "pattern": "/assistant/conversations/:conversationId/messages/:messageId/proposals/settle",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/assistant/controllers/assistant-proposals-controller",
+          "method": "settle"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "assistant.actions.accept",
+        "pattern": "/assistant/conversations/:conversationId/messages/:messageId/actions/:index/accept",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/assistant/controllers/assistant-actions-controller",
+          "method": "accept"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "assistant.actions.reject",
+        "pattern": "/assistant/conversations/:conversationId/messages/:messageId/actions/:index/reject",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/assistant/controllers/assistant-actions-controller",
+          "method": "reject"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.assistant.messages.store",
+        "pattern": "/architectures/:id/assistant/conversations/:conversationId/messages",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/assistant/controllers/assistant-messages-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "llmThrottle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.assistant.readings.store",
+        "pattern": "/architectures/:id/assistant/conversations/:conversationId/readings",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/assistant/controllers/assistant-messages-controller",
+          "method": "read"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "llmThrottle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.assistant.context",
+        "pattern": "/architectures/:id/assistant/conversations/:conversationId/context",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/assistant/controllers/assistant-messages-controller",
+          "method": "context"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.assistant.changes.accept",
+        "pattern": "/architectures/:id/assistant/conversations/:conversationId/messages/:messageId/changes/:index/accept",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/assistant/controllers/assistant-changes-controller",
+          "method": "accept"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.assistant.changes.reject",
+        "pattern": "/architectures/:id/assistant/conversations/:conversationId/messages/:messageId/changes/:index/reject",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/assistant/controllers/assistant-changes-controller",
+          "method": "reject"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "architectures.assistant.changes.undo",
+        "pattern": "/architectures/:id/assistant/conversations/:conversationId/messages/:messageId/changes/:index/undo",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/assistant/controllers/assistant-changes-controller",
+          "method": "undo"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "uml.validate",
+        "pattern": "/uml/validate",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/diagrams/controllers/validate-diagram-controller",
+          "method": "handle"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "shared.show",
+        "pattern": "/shared/:token",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/sharing/controllers/shared-architecture-controller",
+          "method": "show"
+        },
+        "middleware": []
+      },
+      {
+        "name": "shared.unlock",
+        "pattern": "/shared/:token/unlock",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/sharing/controllers/shared-architecture-controller",
+          "method": "unlock"
+        },
+        "middleware": []
+      },
+      {
+        "name": "account.update_profile",
+        "pattern": "/account",
+        "methods": [
+          "PATCH"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/account/controllers/update-profile-controller",
+          "method": "handle"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "account.change_password",
+        "pattern": "/account/password",
+        "methods": [
+          "PUT"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/account/controllers/change-password-controller",
+          "method": "handle"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "authThrottle"
+          }
+        ]
+      },
+      {
+        "name": "account.destroy",
+        "pattern": "/account",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/account/controllers/delete-account-controller",
+          "method": "handle"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "closure",
+            "name": "authThrottle"
+          }
+        ]
+      },
+      {
+        "name": "account.avatar_show",
+        "pattern": "/account/avatar",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/account/controllers/avatar-controller",
+          "method": "show"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "account.avatar_update",
+        "pattern": "/account/avatar",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/account/controllers/avatar-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "account.avatar_destroy",
+        "pattern": "/account/avatar",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/account/controllers/avatar-controller",
+          "method": "destroy"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "account.api_tokens.index",
+        "pattern": "/account/api-tokens",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/api-tokens/controllers/api-tokens-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "account.api_tokens.store",
+        "pattern": "/account/api-tokens",
+        "methods": [
+          "POST"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/api-tokens/controllers/api-tokens-controller",
+          "method": "store"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "account.api_tokens.destroy",
+        "pattern": "/account/api-tokens/:id",
+        "methods": [
+          "DELETE"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/api-tokens/controllers/api-tokens-controller",
+          "method": "destroy"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "features.index",
+        "pattern": "/features",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/feature-flags/controllers/features-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.feature_flags.index",
+        "pattern": "/admin/feature-flags",
+        "methods": [
+          "GET"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/feature-flags/controllers/admin-feature-flags-controller",
+          "method": "index"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      },
+      {
+        "name": "admin.feature_flags.update",
+        "pattern": "/admin/feature-flags/:key",
+        "methods": [
+          "PUT"
+        ],
+        "handler": {
+          "type": "controller",
+          "moduleNameOrPath": "#app/feature-flags/controllers/admin-feature-flags-controller",
+          "method": "update"
+        },
+        "middleware": [
+          {
+            "type": "named",
+            "name": "auth",
+            "moduleNameOrPath": "#app/auth/middleware/auth-middleware",
+            "method": "handle"
+          },
+          {
+            "type": "named",
+            "name": "admin",
+            "moduleNameOrPath": "#app/auth/middleware/admin-middleware",
+            "method": "handle"
+          }
+        ]
+      }
+    ]
+  }
+]

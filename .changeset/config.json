@@ -14,7 +14,8 @@
     "@coreloom-uml/catalog",
     "@coreloom-uml/llm",
     "@coreloom-uml/feature-flags",
-    "@coreloom-uml/codemap"
+    "@coreloom-uml/codemap",
+    "@coreloom-uml/code-extract"
   ],
   "privatePackages": {
     "version": true,

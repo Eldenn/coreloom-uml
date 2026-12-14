@@ -1,0 +1,211 @@
+import {
+  child,
+  children,
+  identifierName,
+  is,
+  lineOf,
+  propertyName,
+  type SyntaxNode,
+  stringValue,
+  unwrap,
+} from './syntax.ts'
+
+/**
+ * What one file declares and imports, read from its syntax tree: the names the other readers
+ * and the linking need (which class a file exports by default, which import a local name comes
+ * from, which declaration encloses a call).
+ */
+
+/** An import of a local name: `imported` is `default`, `*` or the exported name. */
+export type ImportBinding = { specifier: string; imported: string }
+
+export type DeclarationKind = 'class' | 'method' | 'function' | 'variable'
+
+export type Declaration = {
+  /** `Name` for a class, function or variable, `Class.method` for a method. */
+  name: string
+  kind: DeclarationKind
+  line: number
+  start: number
+  end: number
+  node: SyntaxNode
+}
+
+export type FileSymbols = {
+  /** Local name → where it is imported from (runtime imports only, never `import type`). */
+  imports: Map<string, ImportBinding>
+  /** `const ctrl = () => import('#app/x')`: local name → specifier. */
+  lazyImports: Map<string, string>
+  /** Top-level classes (with their methods), functions and variables, in source order. */
+  declarations: Declaration[]
+  /** The name of the class the file exports by default, when it is a named class. */
+  defaultClass: string | undefined
+}
+
+/** `() => import('x')` (or `async () => import('x')`): its specifier. */
+export function lazyImportSpecifier(node: SyntaxNode | undefined): string | undefined {
+  const fn = unwrap(node)
+  if (!is(fn, 'ArrowFunctionExpression', 'FunctionExpression')) return undefined
+  let body = child(fn, 'body')
+  if (is(body, 'BlockStatement')) {
+    const statements = children(body, 'body')
+    const only = statements.length === 1 ? statements[0] : undefined
+    body = is(only, 'ReturnStatement') ? child(only, 'argument') : undefined
+  }
+  const call = unwrap(body)
+  if (!is(call, 'ImportExpression')) return undefined
+  return stringValue(child(call, 'source'))
+}
+
+function readImport(statement: SyntaxNode, imports: Map<string, ImportBinding>) {
+  if (statement.importKind === 'type') return
+  const specifier = stringValue(child(statement, 'source'))
+  if (specifier === undefined) return
+  for (const specifierNode of children(statement, 'specifiers')) {
+    if (specifierNode.importKind === 'type') continue
+    const local = identifierName(child(specifierNode, 'local'))
+    if (local === undefined) continue
+    if (is(specifierNode, 'ImportDefaultSpecifier')) {
+      imports.set(local, { specifier, imported: 'default' })
+    } else if (is(specifierNode, 'ImportNamespaceSpecifier')) {
+      imports.set(local, { specifier, imported: '*' })
+    } else {
+      const imported = propertyName(child(specifierNode, 'imported')) ?? local
+      imports.set(local, { specifier, imported })
+    }
+  }
+}
+
+function addClass(node: SyntaxNode, declarations: Declaration[]): string | undefined {
+  const name = identifierName(child(node, 'id'))
+  if (name === undefined) return undefined
+  declarations.push({
+    name,
+    kind: 'class',
+    line: lineOf(node),
+    start: node.start,
+    end: node.end,
+    node,
+  })
+  for (const member of children(child(node, 'body'), 'body')) {
+    if (!is(member, 'MethodDefinition', 'TSAbstractMethodDefinition')) continue
+    const method = propertyName(child(member, 'key'), member.computed === true)
+    if (method === undefined || member.kind === 'constructor') continue
+    declarations.push({
+      name: `${name}.${method}`,
+      kind: 'method',
+      line: lineOf(member),
+      start: member.start,
+      end: member.end,
+      node: member,
+    })
+  }
+  return name
+}
+
+function addDeclaration(node: SyntaxNode, declarations: Declaration[]): string[] {
+  if (is(node, 'ClassDeclaration')) {
+    const name = addClass(node, declarations)
+    return name === undefined ? [] : [name]
+  }
+  if (is(node, 'FunctionDeclaration', 'TSDeclareFunction')) {
+    const name = identifierName(child(node, 'id'))
+    if (name === undefined) return []
+    declarations.push({
+      name,
+      kind: 'function',
+      line: lineOf(node),
+      start: node.start,
+      end: node.end,
+      node,
+    })
+    return [name]
+  }
+  if (is(node, 'VariableDeclaration')) {
+    const names: string[] = []
+    for (const declarator of children(node, 'declarations')) {
+      const name = identifierName(child(declarator, 'id'))
+      if (name === undefined) continue
+      const init = unwrap(child(declarator, 'init'))
+      const kind = is(init, 'ArrowFunctionExpression', 'FunctionExpression')
+        ? 'function'
+        : 'variable'
+      if (is(init, 'ClassExpression')) {
+        declarations.push({
+          name,
+          kind: 'class',
+          line: lineOf(node),
+          start: node.start,
+          end: node.end,
+          node: init,
+        })
+      } else {
+        // The whole statement is the span: `export const x = ...` reads as one.
+        declarations.push({
+          name,
+          kind,
+          line: lineOf(node),
+          start: node.start,
+          end: node.end,
+          node: declarator,
+        })
+      }
+      names.push(name)
+    }
+    return names
+  }
+  return []
+}
+
+export function readSymbols(program: SyntaxNode): FileSymbols {
+  const imports = new Map<string, ImportBinding>()
+  const lazyImports = new Map<string, string>()
+  const declarations: Declaration[] = []
+  let defaultClass: string | undefined
+  let defaultName: string | undefined
+  for (const statement of children(program, 'body')) {
+    if (is(statement, 'ImportDeclaration')) {
+      readImport(statement, imports)
+      continue
+    }
+    if (is(statement, 'ExportDefaultDeclaration')) {
+      const declaration = child(statement, 'declaration')
+      if (is(declaration, 'ClassDeclaration', 'ClassExpression')) {
+        defaultClass = addClass(declaration, declarations)
+      } else if (is(declaration, 'FunctionDeclaration')) {
+        addDeclaration(declaration, declarations)
+      } else defaultName = identifierName(declaration)
+      continue
+    }
+    const declaration = is(statement, 'ExportNamedDeclaration')
+      ? child(statement, 'declaration')
+      : statement
+    if (declaration === undefined) continue
+    addDeclaration(declaration, declarations)
+    if (is(declaration, 'VariableDeclaration')) {
+      for (const declarator of children(declaration, 'declarations')) {
+        const name = identifierName(child(declarator, 'id'))
+        const specifier = lazyImportSpecifier(child(declarator, 'init'))
+        if (name !== undefined && specifier !== undefined) lazyImports.set(name, specifier)
+      }
+    }
+  }
+  if (defaultClass === undefined && defaultName !== undefined) {
+    const known = declarations.find((item) => item.name === defaultName && item.kind === 'class')
+    if (known) defaultClass = known.name
+  }
+  return { imports, lazyImports, declarations, defaultClass }
+}
+
+/** The innermost declaration whose span holds `offset` (a method rather than its class). */
+export function enclosingDeclaration(
+  symbols: FileSymbols,
+  offset: number,
+): Declaration | undefined {
+  let found: Declaration | undefined
+  for (const declaration of symbols.declarations) {
+    if (offset < declaration.start || offset >= declaration.end) continue
+    if (!found || declaration.end - declaration.start < found.end - found.start) found = declaration
+  }
+  return found
+}

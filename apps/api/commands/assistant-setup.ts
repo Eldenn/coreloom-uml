@@ -37,19 +37,21 @@ export default class AssistantSetup extends BaseCommand {
     })
     this.logger.success(`convention test sweep scheduled (${EVAL_SWEEP_SCHEDULE.pattern} UTC)`)
 
-    // The template repository sandboxes start from (git and graphify): built once per install.
-    // A failure is logged, never fatal: the API must start while E2B is down, and code maps
-    // from GitHub and the assistant's repository tools answer "unavailable" until it is built.
-    const { REPOSITORY_TEMPLATE_NAME } = await import('#app/assistant/constants/repository')
+    // The template repository sandboxes start from (git, graphify, Node and our extractor's
+    // bundle): built once per install and per bundle. A failure is logged, never fatal: the API
+    // must start while E2B is down, and code maps from GitHub and the assistant's repository
+    // tools answer "unavailable" until it is built.
+    const { codeExtractBundle } = await import('#app/assistant/services/code-extract-bundle')
     const { default: RepositorySandbox } = await import(
       '#app/assistant/services/repository-sandbox'
     )
+    const repositoryTemplate = codeExtractBundle()?.templateName ?? 'coreloom-uml-repository'
     try {
       const state = await (await this.app.container.make(RepositorySandbox)).ensureTemplate()
-      if (state) this.logger.success(`sandbox template ${REPOSITORY_TEMPLATE_NAME} ${state}`)
+      if (state) this.logger.success(`sandbox template ${repositoryTemplate} ${state}`)
       else this.logger.warning('E2B_API_KEY is not set: no sandbox template, no GitHub import')
     } catch (error) {
-      this.logger.error(`sandbox template ${REPOSITORY_TEMPLATE_NAME} could not be built`)
+      this.logger.error(`sandbox template ${repositoryTemplate} could not be built`)
       this.logger.error((error as Error).message)
     }
 

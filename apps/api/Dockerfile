@@ -10,6 +10,9 @@ FROM base AS build
 COPY . .
 RUN pnpm install --frozen-lockfile
 RUN pnpm --filter @coreloom-uml/api build
+# Our extractor's bundle (`packages/code-extract/dist/code-extract.mjs`, one file for Node 22+):
+# the API never runs it, it copies it into the repository sandbox template (`ensureTemplate`).
+RUN pnpm --filter @coreloom-uml/code-extract build
 # `--config.confirm-modules-purge=false`: switching to a prod-only install makes
 # pnpm purge node_modules, and it aborts on the confirmation prompt when there is
 # no TTY (Docker/CI build). Answer it non-interactively.

@@ -57,6 +57,8 @@ export async function obtainGraph(options: {
   run: CommandRunner
   env: NodeJS.ProcessEnv
   graph?: string
+  /** The `.graphifyignore` written when the repository has none (`defaultGraphifyIgnore`). */
+  ignore?: string
 }): Promise<GraphSource> {
   const { cwd, io, run, env } = options
   if (options.graph) {
@@ -95,7 +97,7 @@ export async function obtainGraph(options: {
 
   const ignore = join(cwd, GRAPHIFY_IGNORE)
   try {
-    await writeFile(ignore, defaultGraphifyIgnore(), { flag: 'wx' })
+    await writeFile(ignore, options.ignore ?? defaultGraphifyIgnore(), { flag: 'wx' })
     io.log(`Wrote ${GRAPHIFY_IGNORE}, so that graphify skips dependencies and build output.`)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error

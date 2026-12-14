@@ -1,6 +1,21 @@
 import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
-import { type CodeMap, type CodeMapV1, importGraphify, toCodeMapV1 } from '@coreloom-uml/codemap'
+import {
+  EXTRACT_LIMITS,
+  extractFromRepository,
+  type ProjectLayout,
+  type Repository,
+  readLayout,
+  readRepository,
+} from '@coreloom-uml/code-extract'
+import {
+  type CodeMap,
+  type CodeMapV1,
+  cleanName,
+  defaultGraphifyIgnore,
+  importGraphify,
+  toCodeMapV1,
+} from '@coreloom-uml/codemap'
 import type { FetchLike } from './api.ts'
 import { type StoredCodeMap, uploadCodeMap } from './code-maps-api.ts'
 import { CliError, ExitCode } from './errors.ts'
@@ -23,6 +38,77 @@ function wireFormat(map: CodeMap): CodeMap | CodeMapV1 {
 
 /** The API's upload limit (`CODE_MAP_LIMITS.uploadSize`), checked before anything is sent. */
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+
+type ReadMap =
+  | { ok: true; map: CodeMap; excluded: number; skipped: { nodes: number; edges: number } }
+  | { ok: false; problems: string[] }
+
+type ReadMapInput = {
+  graph: unknown
+  repository: Repository
+  layout: ProjectLayout
+  cwd: string
+  labels: { repository?: string; branch?: string; commit?: string; generatedAt: string }
+  /** Epoch milliseconds past which the extractor stops (and counts what it left). */
+  deadline: number
+}
+
+/** Characters of an extractor problem shown in a warning. */
+const MAX_REASON_LENGTH = 300
+
+/** A short, printable reason: no control or format character of the repository reaches a terminal. */
+function printable(text: string): string {
+  return cleanName(text).slice(0, MAX_REASON_LENGTH)
+}
+
+/**
+ * graphify's graph and what the extractors read in the working directory (routes, tables,
+ * validators... `@coreloom-uml/code-extract`, which parses the files and never runs them), as
+ * one map. When the extractors cannot build it, or throw, graphify's map alone (with the
+ * repository's import aliases), and a warning saying why.
+ */
+function readCodeMap(input: ReadMapInput, io: Io): ReadMap {
+  const { graph, repository, layout, cwd, labels, deadline } = input
+  let extracted: ReturnType<typeof extractFromRepository>
+  try {
+    extracted = extractFromRepository(
+      repository,
+      { graph, graphRoot: cwd, layout, ...labels },
+      deadline,
+    )
+  } catch (error) {
+    // A bug of the extractor never costs the push: graphify's map goes, with the reason.
+    const message = error instanceof Error ? error.message : String(error)
+    extracted = { ok: false, problems: [`the extractor failed (${message})`] }
+  }
+  if (extracted.ok) {
+    const { found, parsed, unparsed, skipped } = extracted.stats
+    const left =
+      unparsed.syntax + unparsed.depth + Object.values(skipped).reduce((a, b) => a + b, 0)
+    io.log(
+      `Read from the code: ${plural(found.routes, 'route')}, ${plural(found.tables, 'table')}, ` +
+        `${plural(found.models, 'model')}, ${plural(found.validators, 'validator')}, ` +
+        `${plural(found.externals, 'outside service')} (${plural(parsed, 'file')} parsed, ` +
+        `${plural(left, 'file')} left unread).`,
+    )
+    return {
+      ok: true,
+      map: extracted.map,
+      excluded: extracted.stats.excluded,
+      skipped: extracted.stats.graphSkipped,
+    }
+  }
+  const imported = importGraphify(graph, {
+    root: cwd,
+    aliases: { aliases: layout.aliases, dependencies: layout.dependencies },
+    ...labels,
+  })
+  if (!imported.ok) return imported
+  io.warn(
+    `Routes, tables and validators could not be read from the code: ${printable(extracted.problems[0] ?? '')}`,
+  )
+  return imported
+}
 
 const COMMIT = /^[0-9a-f]{7,64}$/i
 /** `CODE_MAP_LIMITS.branch` in the API. */
@@ -128,28 +214,36 @@ export async function pushCodeMap(options: MapPushOptions): Promise<StoredCodeMa
     )
   }
 
+  // One `totalMs` budget for the extractor's two steps (reading, then extracting), graphify's
+  // own run left out of it: what reading spent is taken from what extracting gets.
+  const readStarted = Date.now()
+  const repository = await readRepository(cwd, { deadline: readStarted + EXTRACT_LIMITS.totalMs })
+  const readMs = Date.now() - readStarted
+  const layout = readLayout(repository.files)
   const source = await obtainGraph({
     cwd,
     io,
     run,
     env,
+    ignore: defaultGraphifyIgnore(layout.packages),
     ...(options.graph ? { graph: options.graph } : {}),
   })
   const graph = await readGraphFile(source.path)
-  const imported = importGraphify(graph, {
-    root: cwd,
+  const labels = {
     ...(label.repositoryUrl ? { repository: label.repositoryUrl } : {}),
     ...(label.branch ? { branch: label.branch } : {}),
     ...(label.commit ? { commit: label.commit } : {}),
     generatedAt: (options.now?.() ?? new Date()).toISOString(),
-  })
-  if (!imported.ok) {
+  }
+  const deadline = Date.now() + Math.max(0, EXTRACT_LIMITS.totalMs - readMs)
+  const read = readCodeMap({ graph, repository, layout, cwd, labels, deadline }, io)
+  if (!read.ok) {
     throw new CliError(
-      [`${source.path} could not be read as a code map:`, ...imported.problems].join('\n  - '),
+      [`${source.path} could not be read as a code map:`, ...read.problems].join('\n  - '),
     )
   }
 
-  const { map, skipped, excluded } = imported
+  const { map, skipped, excluded } = read
   const entries = map.nodes.filter((node) => node.entry).length
   io.log(
     `Code map: ${plural(map.header.nodeCount, 'node')}, ${plural(map.header.edgeCount, 'link')}, ` +
