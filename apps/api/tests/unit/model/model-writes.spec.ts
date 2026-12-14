@@ -4,6 +4,7 @@ import {
   DUPLICATE_RELATION,
   uniqueViolationResult,
 } from '#app/model/services/model-writes'
+import { PgErrorCode } from '#app/shared/database/pg-error'
 
 /** An error shaped like the one `pg` throws, with its SQLSTATE in `code`. */
 function pgError(code: string): Error {
@@ -12,7 +13,7 @@ function pgError(code: string): Error {
 
 test.group('Model writes: unique violations', () => {
   test('a unique violation reads as the duplicate problem of the write', ({ assert }) => {
-    assert.deepEqual(uniqueViolationResult(pgError('23505'), DUPLICATE_KEY), {
+    assert.deepEqual(uniqueViolationResult(pgError(PgErrorCode.UniqueViolation), DUPLICATE_KEY), {
       ok: false,
       reason: 'invalid',
       problems: [
@@ -23,7 +24,7 @@ test.group('Model writes: unique violations', () => {
         },
       ],
     })
-    const relation = uniqueViolationResult(pgError('23505'), DUPLICATE_RELATION)
+    const relation = uniqueViolationResult(pgError(PgErrorCode.UniqueViolation), DUPLICATE_RELATION)
     assert.deepEqual(
       relation?.ok === false && relation.reason === 'invalid'
         ? relation.problems.map((problem) => problem.code)
@@ -33,8 +34,8 @@ test.group('Model writes: unique violations', () => {
   })
 
   test('any other error is left to the caller', ({ assert }) => {
-    assert.isNull(uniqueViolationResult(pgError('23503'), DUPLICATE_KEY))
+    assert.isNull(uniqueViolationResult(pgError(PgErrorCode.ForeignKeyViolation), DUPLICATE_KEY))
     assert.isNull(uniqueViolationResult(new Error('connection lost'), DUPLICATE_KEY))
-    assert.isNull(uniqueViolationResult({ code: '23505' }, DUPLICATE_KEY))
+    assert.isNull(uniqueViolationResult({ code: PgErrorCode.UniqueViolation }, DUPLICATE_KEY))
   })
 })

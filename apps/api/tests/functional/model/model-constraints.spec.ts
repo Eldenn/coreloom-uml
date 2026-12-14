@@ -6,6 +6,7 @@ import ModelElementCodeLink from '#app/model/models/model-element-code-link'
 import ModelRelation from '#app/model/models/model-relation'
 import { readProjectModel } from '#app/model/services/model-rows'
 import Project from '#app/projects/models/project'
+import { PgErrorCode } from '#app/shared/database/pg-error'
 import User from '#app/users/models/user'
 import ProjectConstraints from '#database/migrations/1736100000004_add-model-project-constraints'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
@@ -49,8 +50,6 @@ async function errorCode(write: () => Promise<unknown>): Promise<string | undefi
   }
 }
 
-const FOREIGN_KEY_VIOLATION = '23503'
-
 test.group('Model constraints', (group) => {
   group.each.setup(() => withDefaultFlags())
 
@@ -59,7 +58,10 @@ test.group('Model constraints', (group) => {
     const api = await element(project, 'api')
     const erp = await element(other, 'erp')
 
-    assert.equal(await errorCode(() => element(project, 'web', erp.id)), FOREIGN_KEY_VIOLATION)
+    assert.equal(
+      await errorCode(() => element(project, 'web', erp.id)),
+      PgErrorCode.ForeignKeyViolation,
+    )
     const relation = (toId: number) =>
       ModelRelation.create({
         projectId: project.id,
@@ -68,7 +70,7 @@ test.group('Model constraints', (group) => {
         toId,
         label: '',
       })
-    assert.equal(await errorCode(() => relation(erp.id)), FOREIGN_KEY_VIOLATION)
+    assert.equal(await errorCode(() => relation(erp.id)), PgErrorCode.ForeignKeyViolation)
     assert.isUndefined(await errorCode(() => relation(api.id)))
     assert.equal(
       await errorCode(() =>
@@ -80,7 +82,7 @@ test.group('Model constraints', (group) => {
           match: ModelCodeLinkMatch.Exact,
         }),
       ),
-      FOREIGN_KEY_VIOLATION,
+      PgErrorCode.ForeignKeyViolation,
     )
   })
 
@@ -115,7 +117,10 @@ test.group('Model constraints', (group) => {
     await ModelElement.query().where('projectId', project.id).delete()
 
     await migration().execUp()
-    assert.equal(await errorCode(() => element(project, 'web', erp.id)), FOREIGN_KEY_VIOLATION)
+    assert.equal(
+      await errorCode(() => element(project, 'web', erp.id)),
+      PgErrorCode.ForeignKeyViolation,
+    )
   })
 })
 
