@@ -7,6 +7,7 @@ import type {
 } from '@coreloom-uml/codemap'
 import { CODE_GRAPH_LIMITS } from '#app/code-graphs/constants/code-graph'
 import type {
+  CodeGraphListedNode,
   CodeGraphNodeOutput,
   CodeGraphOverviewOutput,
 } from '#app/code-graphs/validators/code-graphs-output'
@@ -20,6 +21,11 @@ const SYSTEM_KINDS: readonly GraphNodeKind[] = [
   'service',
 ]
 const APPLICATION_KINDS: readonly GraphNodeKind[] = ['domain', 'module']
+
+/** A node as a list carries it: without its columns and the map keys it stands for. */
+function listed({ fields: _fields, codeKeys: _codeKeys, ...node }: GraphNode): CodeGraphListedNode {
+  return node
+}
 
 /** Edges between kept nodes, at most `CODE_GRAPH_LIMITS.edges`. */
 function edgesBetween(
@@ -50,7 +56,7 @@ export function graphOverview(graph: ArchitectureGraph): CodeGraphOverviewOutput
     (edge) => keys.has(edge.from) && keys.has(edge.to),
   )
   return {
-    nodes,
+    nodes: nodes.map(listed),
     edges,
     truncated: truncated || wanted.length > nodes.length || graph.truncated === true,
   }
@@ -63,10 +69,23 @@ function withinDepth(process: GraphProcess, depth: number): GraphProcess {
   return { ...process, steps, ...(cut || process.truncated ? { truncated: true } : {}) }
 }
 
+/** The processes, in order, while their JSON stays within `CODE_GRAPH_LIMITS.processBytes`. */
+function withinBytes(processes: readonly GraphProcess[]): GraphProcess[] {
+  const kept: GraphProcess[] = []
+  let bytes = 0
+  for (const process of processes) {
+    bytes += Buffer.byteLength(JSON.stringify(process))
+    if (bytes > CODE_GRAPH_LIMITS.processBytes) break
+    kept.push(process)
+  }
+  return kept
+}
+
 /**
- * `GET /code-maps/:id/graph/nodes?key=`: one node opened, its children (an application's modules,
- * a module's entities), its processes (calls down to `depth`) and the edges of all of these; or one
- * process alone when `key` names one. Null when the graph has neither.
+ * `GET /code-maps/:id/graph/nodes?key=`: one node opened (with its columns and the map keys it
+ * stands for), its children (an application's modules, a module's entities, as a list carries
+ * them), its processes (calls down to `depth`) and the edges of all of these; or one process alone
+ * when `key` names one. Null when the graph has neither.
  */
 export function graphNode(
   graph: ArchitectureGraph,
@@ -88,9 +107,11 @@ export function graphNode(
   const allChildren = graph.nodes.filter((item) => item.parent === key)
   const children = allChildren.slice(0, CODE_GRAPH_LIMITS.nodes)
   const allProcesses = graph.processes.filter((item) => item.parent === key)
-  const processes = allProcesses
-    .slice(0, CODE_GRAPH_LIMITS.processes)
-    .map((process) => withinDepth(process, depth))
+  const processes = withinBytes(
+    allProcesses
+      .slice(0, CODE_GRAPH_LIMITS.processes)
+      .map((process) => withinDepth(process, depth)),
+  )
   const around = new Set([key, ...children.map((child) => child.key)])
   const { edges, truncated } = edgesBetween(
     graph,
@@ -98,7 +119,7 @@ export function graphNode(
   )
   return {
     node,
-    children,
+    children: children.map(listed),
     processes,
     edges,
     truncated:

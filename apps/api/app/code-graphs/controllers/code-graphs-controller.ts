@@ -1,5 +1,6 @@
 import type { HttpContext } from '@adonisjs/core/http'
-import { CODE_GRAPH_LIMITS } from '#app/code-graphs/constants/code-graph'
+import type { ArchitectureGraph } from '@coreloom-uml/codemap'
+import { CODE_GRAPH_LIMITS, type CodeGraphFailure } from '#app/code-graphs/constants/code-graph'
 import { codeGraphOf } from '#app/code-graphs/services/code-graph'
 import { codeGraphRoutesEnabled } from '#app/code-graphs/services/code-graph-flag'
 import { graphNode, graphOverview } from '#app/code-graphs/services/code-graph-views'
@@ -19,11 +20,18 @@ const NODE_NOT_FOUND = {
 } as const
 const NOT_READY = { error: { message: 'This code map is not ready' } } as const
 
+function graphRefused(reason: CodeGraphFailure) {
+  return { error: { message: 'The code graph of this map could not be built', reason } }
+}
+
+type ReadyMap = CodeMap & { storageKey: string }
+
 /**
  * The code graph of a map (`buildArchitectureGraph`), one level at a time: owner-scoped (a map
  * that isn't yours reads as 404), behind `code-maps` and `code-graph` (404 while either is off),
  * read with the session or an API token holding `read`. No model is called; the graph is computed
- * from the map when it is not stored yet.
+ * from the map when it is not stored yet, and a graph refused before it was stored answers 409
+ * with its `reason` instead of being computed again.
  */
 export default class CodeGraphsController {
   /** `GET /code-maps/:id/graph`: the system and application levels. */
@@ -33,8 +41,9 @@ export default class CodeGraphsController {
     if (found === 'off') return response.notFound(CODE_MAPS_NOT_FOUND)
     if (found === 'not_ready') return response.conflict(NOT_READY)
 
-    const graph = await codeGraphOf(found)
-    const answer: CodeGraphAnswerOutput = { codeMapId: found.id, ...graphOverview(graph) }
+    const result = await codeGraphOf(found)
+    if ('failure' in result) return response.conflict(graphRefused(result.failure))
+    const answer: CodeGraphAnswerOutput = { codeMapId: found.id, ...graphOverview(result.graph) }
     return response.ok(answer)
   }
 
@@ -46,7 +55,10 @@ export default class CodeGraphsController {
     if (found === 'not_ready') return response.conflict(NOT_READY)
     const { key, depth } = await request.validateUsing(codeGraphNodeInput)
 
-    const view = graphNode(await codeGraphOf(found), key, depth ?? CODE_GRAPH_LIMITS.processDepth)
+    const result = await codeGraphOf(found)
+    if ('failure' in result) return response.conflict(graphRefused(result.failure))
+    const graph: ArchitectureGraph = result.graph
+    const view = graphNode(graph, key, depth ?? CODE_GRAPH_LIMITS.processDepth)
     if (!view) return response.notFound(NODE_NOT_FOUND)
     const answer: CodeGraphNodeAnswerOutput = { codeMapId: found.id, ...view }
     return response.ok(answer)
@@ -55,11 +67,11 @@ export default class CodeGraphsController {
   private async readyMap(
     id: number,
     user: User,
-  ): Promise<(CodeMap & { storageKey: string }) | 'off' | 'not_found' | 'not_ready'> {
+  ): Promise<ReadyMap | 'off' | 'not_found' | 'not_ready'> {
     if (!(await codeGraphRoutesEnabled(user))) return 'off'
     const codeMap = await findOwnedCodeMap(id, user)
     if (!codeMap) return 'not_found'
     if (codeMap.status !== CodeMapStatus.Ready || !codeMap.storageKey) return 'not_ready'
-    return codeMap as CodeMap & { storageKey: string }
+    return codeMap as ReadyMap
   }
 }

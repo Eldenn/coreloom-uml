@@ -1,6 +1,7 @@
 import { BaseModel, belongsTo, column } from '@adonisjs/lucid/orm'
 import type { BelongsTo } from '@adonisjs/lucid/types/relations'
 import type { DateTime } from 'luxon'
+import type { CodeGraphFailure } from '#app/code-graphs/constants/code-graph'
 import type { CodeMapSource, CodeMapStatus } from '#app/code-maps/constants/code-map'
 import Project from '#app/projects/models/project'
 import User from '#app/users/models/user'
@@ -60,6 +61,10 @@ export default class CodeMap extends BaseModel {
    */
   @column({ serializeAs: null })
   declare graphKey: string | null
+
+  /** Why the graph computed for this map was refused before it was stored; null otherwise. */
+  @column({ serializeAs: null })
+  declare graphFailure: CodeGraphFailure | null
 
   /** When the owner's model last proposed diagrams for it; null until it did. */
   @column.dateTime()

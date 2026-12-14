@@ -15,11 +15,11 @@ import User from '#app/users/models/user'
  * a missing graph on its first read, and the next map updates the architecture.
  */
 export async function codeMapReady(codeMap: CodeMap, map: CodeMapValue): Promise<void> {
-  let graph: Awaited<ReturnType<typeof computeCodeGraph>>
+  let result: Awaited<ReturnType<typeof computeCodeGraph>>
   try {
     const owner = await User.find(codeMap.userId)
     if (!owner || !(await codeGraphEnabled(owner))) return
-    graph = await computeCodeGraph(codeMap, map)
+    result = await computeCodeGraph(codeMap, map)
   } catch (error) {
     logger.warn(
       { codeMapId: codeMap.id, reason: error instanceof Error ? error.name : 'unknown' },
@@ -27,6 +27,9 @@ export async function codeMapReady(codeMap: CodeMap, map: CodeMapValue): Promise
     )
     return
   }
+  // A graph refused (`graph_failure`) is logged by `computeCodeGraph`; nothing derives from it.
+  if (!('graph' in result)) return
+  const { graph } = result
   try {
     await syncCodeArchitecture(codeMap, graph)
   } catch (error) {

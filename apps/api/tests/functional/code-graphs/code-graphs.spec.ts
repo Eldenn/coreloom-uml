@@ -1,19 +1,20 @@
 import { readFileSync } from 'node:fs'
-import { gzipSync } from 'node:zlib'
+import { gunzipSync, gzipSync } from 'node:zlib'
 import app from '@adonisjs/core/services/app'
 import drive from '@adonisjs/drive/services/main'
-import type { CodeMap as CodeMapValue } from '@coreloom-uml/codemap'
+import { type CodeMap as CodeMapValue, parseArchitectureGraph } from '@coreloom-uml/codemap'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import { test } from '@japa/runner'
 import type { TestContext } from '@japa/runner/core'
 import type { CreatedApiTokenOutput } from '#app/api-tokens/validators/api-tokens-output'
-import { CODE_GRAPH_LIMITS } from '#app/code-graphs/constants/code-graph'
+import { CODE_GRAPH_LIMITS, CodeGraphFailure } from '#app/code-graphs/constants/code-graph'
 import type {
   CodeGraphAnswerOutput,
   CodeGraphNodeAnswerOutput,
 } from '#app/code-graphs/validators/code-graphs-output'
 import { CODE_MAP_LIMITS } from '#app/code-maps/constants/code-map'
 import CodeMap from '#app/code-maps/models/code-map'
+import { deleteCodeMap } from '#app/code-maps/services/code-map-writes'
 import type { CodeMapOutput } from '#app/code-maps/validators/code-maps-output'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
 import Project from '#app/projects/models/project'
@@ -51,7 +52,12 @@ async function setup({ graph = true }: { graph?: boolean } = {}) {
   return { user, project }
 }
 
-async function uploaded(client: Client, user: User, projectId: number, bytes = COMMITTED_MAP) {
+async function uploaded(
+  client: Client,
+  user: User,
+  projectId: number,
+  bytes: Buffer = COMMITTED_MAP,
+) {
   const response = await client
     .post(`/projects/${projectId}/code-maps`)
     .headers(json)
@@ -348,4 +354,217 @@ test.group('Code graph', (group) => {
     assert.isBelow(node, LARGE_MAP_BUDGET_MS.node)
     assert.isBelow(recompute, LARGE_MAP_BUDGET_MS.recompute)
   }).timeout(120_000)
+})
+
+/** A version 2 map of one application whose only file sits in a folder named `folder`. */
+function oneFolderMap(folder: string): Buffer {
+  const path = `apps/api/src/${folder}/a.ts`
+  const map: CodeMapValue = {
+    header: { version: 2, extractor: { name: 'test', version: '1' }, nodeCount: 2, edgeCount: 0 },
+    nodes: [
+      { key: 'app:apps/api', name: 'api', path: 'apps/api', kind: 'app' },
+      { key: path, name: 'a.ts', path, kind: 'file' },
+    ],
+    edges: [],
+  }
+  return gzipSync(JSON.stringify(map))
+}
+
+/** Counts what is written under `code-graphs/` on the fake disk from now on. */
+function countGraphWrites() {
+  const disk = drive.use()
+  const put = disk.put.bind(disk)
+  const writes = { count: 0 }
+  disk.put = (key, ...rest) => {
+    if (key.startsWith('code-graphs/')) writes.count += 1
+    return put(key, ...rest)
+  }
+  return writes
+}
+
+async function tokenWith(client: Client, user: User, abilities: string[]) {
+  const token = await client
+    .post('/account/api-tokens')
+    .headers(json)
+    .loginAs(user)
+    .json({ name: 'CLI', abilities, expiresInDays: 30 })
+  token.assertStatus(201)
+  return { ...json, authorization: `Bearer ${(token.body() as CreatedApiTokenOutput).secret}` }
+}
+
+test.group('Code graph - storage and access, hardened', (group) => {
+  group.each.setup(() => withDefaultFlags())
+  group.each.setup(() => {
+    drive.fake()
+    return () => drive.restore()
+  })
+
+  test('a folder name past the name limit gives a graph stored once, that reads back', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await setup()
+    const folder = 'x'.repeat(230)
+    const codeMap = await uploaded(client, user, project.id, oneFolderMap(folder))
+    const key = (await graphKey(codeMap.id)) as string
+    assert.isString(key)
+    const stored = parseArchitectureGraph(
+      JSON.parse(gunzipSync(await drive.use().getBytes(key)).toString('utf8')),
+    )
+    assert.equal(stored?.nodes.find((node) => node.kind === 'module')?.name.length, 200)
+
+    const writes = countGraphWrites()
+    for (let read = 0; read < 2; read += 1) {
+      ;(
+        await client.get(`/code-maps/${codeMap.id}/graph`).headers(json).loginAs(user)
+      ).assertStatus(200)
+    }
+    assert.equal(await graphKey(codeMap.id), key)
+    assert.equal(writes.count, 0)
+  })
+
+  test('a graph refused before it was stored answers 409 with its reason, never recomputed', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await setup({ graph: false })
+    const codeMap = await uploaded(client, user, project.id)
+    await updateFlag(FeatureFlagKey.CodeGraph, ON, user)
+    await CodeMap.query()
+      .where('id', codeMap.id)
+      .update({ graphFailure: CodeGraphFailure.TooLarge })
+
+    const writes = countGraphWrites()
+    for (const url of [`/code-maps/${codeMap.id}/graph`, nodeUrl(codeMap.id, 'app:apps/api')]) {
+      const response = await client.get(url).headers(json).loginAs(user)
+      response.assertStatus(409)
+      response.assertBodyContains({ error: { reason: 'too_large' } })
+    }
+    assert.equal(writes.count, 0)
+    assert.isNull(await graphKey(codeMap.id))
+  })
+
+  test('a stored graph that no longer reads is computed again once, not at every read', async ({
+    client,
+    assert,
+  }) => {
+    for (const broken of [
+      Buffer.from('not gzip'),
+      gzipSync(JSON.stringify({ version: 1, nodes: 'x' })),
+      // Inflates past what a graph may be read back at.
+      gzipSync(Buffer.alloc(CODE_GRAPH_LIMITS.inflatedBytes + 1, 0x20)),
+    ]) {
+      const { user, project } = await setup()
+      const codeMap = await uploaded(client, user, project.id)
+      const key = (await graphKey(codeMap.id)) as string
+      await drive.use().put(key, broken)
+
+      ;(
+        await client.get(`/code-maps/${codeMap.id}/graph`).headers(json).loginAs(user)
+      ).assertStatus(200)
+      const replaced = await graphKey(codeMap.id)
+      assert.notEqual(replaced, key)
+      assert.isFalse(await drive.use().exists(key))
+
+      const writes = countGraphWrites()
+      ;(
+        await client.get(`/code-maps/${codeMap.id}/graph`).headers(json).loginAs(user)
+      ).assertStatus(200)
+      assert.equal(await graphKey(codeMap.id), replaced)
+      assert.equal(writes.count, 0)
+    }
+  }).timeout(60_000)
+
+  test('reads at once on a map without a graph compute it once', async ({ client, assert }) => {
+    const { user, project } = await setup({ graph: false })
+    const codeMap = await uploaded(client, user, project.id)
+    await updateFlag(FeatureFlagKey.CodeGraph, ON, user)
+
+    const writes = countGraphWrites()
+    const answers = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        client.get(`/code-maps/${codeMap.id}/graph`).headers(json).loginAs(user),
+      ),
+    )
+    for (const answer of answers) answer.assertStatus(200)
+    assert.equal(writes.count, 1)
+  })
+
+  test('lists carry no columns and no map keys; the opened node does', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await setup()
+    const codeMap = await uploaded(client, user, project.id)
+
+    const overview = (
+      await client.get(`/code-maps/${codeMap.id}/graph`).headers(json).loginAs(user)
+    ).body() as CodeGraphAnswerOutput
+    assert.isTrue(overview.nodes.every((node) => !('codeKeys' in node) && !('fields' in node)))
+
+    const domain = (
+      await client
+        .get(nodeUrl(codeMap.id, 'domain:apps/api/app/code-maps'))
+        .headers(json)
+        .loginAs(user)
+    ).body() as CodeGraphNodeAnswerOutput
+    assert.isTrue(domain.children.every((node) => !('codeKeys' in node) && !('fields' in node)))
+
+    const entity = (
+      await client.get(nodeUrl(codeMap.id, 'table:apps/api code_maps')).headers(json).loginAs(user)
+    ).body() as CodeGraphNodeAnswerOutput
+    assert.isAbove(entity.node?.fields?.length ?? 0, 0)
+    assert.include(entity.node?.codeKeys ?? [], 'table:apps/api code_maps')
+  })
+
+  test('401 without a session or a token; 403 for a token without read', async ({ client }) => {
+    const { user, project } = await setup()
+    const codeMap = await uploaded(client, user, project.id)
+    const urls = [`/code-maps/${codeMap.id}/graph`, nodeUrl(codeMap.id, 'app:apps/api')]
+
+    for (const url of urls) (await client.get(url).headers(json)).assertStatus(401)
+    const writeOnly = await tokenWith(client, user, ['write'])
+    for (const url of urls) (await client.get(url).headers(writeOnly)).assertStatus(403)
+    const reader = await tokenWith(client, user, ['read'])
+    for (const url of urls) (await client.get(url).headers(reader)).assertStatus(200)
+  })
+
+  test('422 for a key past its length, or given twice', async ({ client }) => {
+    const { user, project } = await setup()
+    const codeMap = await uploaded(client, user, project.id)
+
+    ;(
+      await client
+        .get(nodeUrl(codeMap.id, 'k'.repeat(CODE_MAP_LIMITS.codeKey + 1)))
+        .headers(json)
+        .loginAs(user)
+    ).assertStatus(422)
+    ;(
+      await client
+        .get(`/code-maps/${codeMap.id}/graph/nodes?key=app%3Aapps%2Fapi&key=app%3Aapps%2Fweb`)
+        .headers(json)
+        .loginAs(user)
+    ).assertStatus(422)
+  })
+
+  test('a map deleted after a read stored its graph takes the graph file with it', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await setup({ graph: false })
+    const uploadedMap = await uploaded(client, user, project.id)
+    // Loaded before the graph exists, as a deletion running beside a first read would have it.
+    const stale = await CodeMap.findOrFail(uploadedMap.id)
+    await updateFlag(FeatureFlagKey.CodeGraph, ON, user)
+    ;(
+      await client.get(`/code-maps/${uploadedMap.id}/graph`).headers(json).loginAs(user)
+    ).assertStatus(200)
+    const key = (await graphKey(uploadedMap.id)) as string
+    assert.isTrue(await drive.use().exists(key))
+
+    const deleteFiles = await deleteCodeMap(stale)
+    await deleteFiles()
+
+    assert.isFalse(await drive.use().exists(key))
+  })
 })
