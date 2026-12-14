@@ -298,7 +298,7 @@ function registerDesignTools(server: McpServer, user: User) {
         '(list_requirements) and diagrams (list_diagrams) it is about, and the parts of those ' +
         'diagrams it names (an element, a relation, a member or a step, by the diagram id and ' +
         'the one line that names it there), and the elements of the architecture model it ' +
-        'names, by key and label. Read before a change to ' +
+        'names (id, key, label and kind). Read before a change to ' +
         'the architecture, and stop and ask before going against an accepted one. Decisions ' +
         'sent with propose_decision are left out until the owner keeps them.',
       inputSchema: listDecisionsInput,
