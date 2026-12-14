@@ -1,5 +1,6 @@
 import 'reflect-metadata'
-import { Ignitor, prettyPrintError } from '@adonisjs/core'
+import { Ignitor } from '@adonisjs/core'
+import { failProcess } from '#app/shared/process/fail-process'
 
 const APP_ROOT = new URL('../', import.meta.url)
 
@@ -18,4 +19,4 @@ new Ignitor(APP_ROOT, { importer: IMPORTER })
   })
   .ace()
   .handle(process.argv.splice(2))
-  .catch(prettyPrintError)
+  .catch(failProcess)

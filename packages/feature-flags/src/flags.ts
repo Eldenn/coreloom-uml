@@ -19,6 +19,7 @@ export const FeatureFlagKey = {
   TechWatch: 'tech-watch',
   ComputedSkillAffinities: 'computed-skill-affinities',
   AgentTools: 'agent-tools',
+  CodeGraph: 'code-graph',
   RequirementExtraction: 'requirement-extraction',
 } as const
 
@@ -153,6 +154,14 @@ export const FEATURE_FLAGS: readonly FeatureFlagDeclaration[] = [
     description:
       "Tools in agent conventions: MCP servers and HTTP APIs written into each coding tool's settings, with the values they need stored encrypted. Keep off until the CLI starts servers with `coreloom-uml mcp run`.",
     tags: ['agents'],
+    defaultState: OFF,
+  },
+  {
+    key: FeatureFlagKey.CodeGraph,
+    name: 'Code graph',
+    description:
+      'Reads routes, tables, models, validators, jobs and outside services from the code when a map is imported from GitHub (our extractor, in the import sandbox), besides the structure graphify reads.',
+    tags: ['code'],
     defaultState: OFF,
   },
   {

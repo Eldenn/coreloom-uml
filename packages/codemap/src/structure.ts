@@ -34,10 +34,13 @@ export type StructureNode = {
   context?: boolean
 }
 
+/** The code edges a structure slice counts: the ones that make a dependency between two parts. */
+type LinkKind = 'imports' | 'calls' | 'extends' | 'implements' | 'references'
+
 export type StructureEdge = {
   from: string
   to: string
-  kind: Exclude<CodeEdgeKind, 'contains'>
+  kind: LinkKind
   /** How many code edges this one stands for. */
   count: number
 }
@@ -66,7 +69,7 @@ const LINK_KINDS = new Set<CodeEdgeKind>([
   'extends',
   'implements',
   'references',
-])
+] satisfies LinkKind[])
 
 type Counts = Map<string, StructureEdge>
 

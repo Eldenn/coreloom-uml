@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import app from '@adonisjs/core/services/app'
 import drive from '@adonisjs/drive/services/main'
-import type { CodeMap as CodeMapValue } from '@coreloom-uml/codemap'
+import {
+  type CodeMapV1,
+  type CodeMap as CodeMapValue,
+  routeKey,
+  tableKey,
+} from '@coreloom-uml/codemap'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import type { UmlSpec } from '@coreloom-uml/uml'
 import { test } from '@japa/runner'
@@ -12,6 +17,8 @@ import Architecture from '#app/architectures/models/architecture'
 import { CODE_MAP_LIMITS } from '#app/code-maps/constants/code-map'
 import CodeMap from '#app/code-maps/models/code-map'
 import DiagramCodeLink from '#app/code-maps/models/diagram-code-link'
+import { readCodeMapFile } from '#app/code-maps/services/code-map-storage'
+import { keyContentHashes } from '#app/code-maps/services/content-hash-key'
 import type {
   CodeMapDetailOutput,
   CodeMapLinksOutput,
@@ -34,8 +41,8 @@ const APP = 'apps/api/app'
 /** graphify's own output on part of this repository (see `packages/codemap/fixtures`). */
 const GRAPH = readFileSync(app.makePath('../../packages/codemap/fixtures/adonis-graph.json'))
 
-/** A map the CLI would send: one file, nothing else. */
-function smallMap(path = 'src/a.ts'): CodeMapValue {
+/** A map the published CLI sends (format version 1): one file, nothing else. */
+function smallMap(path = 'src/a.ts'): CodeMapV1 {
   return {
     header: {
       version: 1,
@@ -192,6 +199,109 @@ test.group('Code maps', (group) => {
     shown.assertBodyContains({ project: { codeMapCount: 1 } })
     const listed = await client.get('/projects').headers(json).loginAs(user)
     listed.assertBodyContains({ data: [{ id: project.id, codeMapCount: 1 }] })
+  })
+
+  test('stores a map of version 2 sent as JSON and reads it back whole', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await setup()
+    const controller = 'apps/api/app/projects/controllers/projects-controller.ts'
+    const store = `${controller}#ProjectsController.store`
+    const route = routeKey('POST', '/projects', 'apps/api')
+    const table = tableKey('projects', 'apps/api')
+    const nodes: CodeMapValue['nodes'] = [
+      { key: controller, name: 'projects-controller.ts', kind: 'file', path: controller },
+      {
+        key: store,
+        name: 'ProjectsController.store',
+        kind: 'method',
+        path: controller,
+        contentHash: 'b'.repeat(64),
+      },
+      {
+        key: route,
+        name: 'POST /projects',
+        kind: 'route',
+        path: 'apps/api/start/routes.ts',
+        route: { method: 'POST', path: '/projects' },
+      },
+      { key: table, name: 'projects', kind: 'table' },
+    ]
+    const edges: CodeMapValue['edges'] = [
+      { from: controller, to: store, kind: 'contains', confidence: 'extracted' },
+      { from: store, to: route, kind: 'serves', confidence: 'extracted' },
+      { from: store, to: table, kind: 'writes', confidence: 'inferred' },
+    ]
+    const sent: CodeMapValue = {
+      header: {
+        version: 2,
+        extractor: { name: 'coreloom-extract', version: '0.0.0' },
+        nodeCount: nodes.length,
+        edgeCount: edges.length,
+      },
+      nodes,
+      edges,
+    }
+
+    const codeMap = await uploaded(client, user, project.id, Buffer.from(JSON.stringify(sent)))
+
+    assert.equal(codeMap.nodeCount, 4)
+    assert.equal(codeMap.extractor, 'coreloom-extract')
+    const stored = await readCodeMapFile(await storageKey(codeMap.id))
+    // Whole, but for the content hash, keyed for the project (`keyContentHashes`).
+    assert.deepEqual(stored.nodes, keyContentHashes(project.id, sent).nodes)
+    assert.deepEqual(stored.edges, edges)
+    assert.equal(stored.header.version, 2)
+    const detail = await client.get(`/code-maps/${codeMap.id}`).headers(json).loginAs(user)
+    detail.assertStatus(200)
+  })
+
+  test('stores content hashes keyed per project, never as they were sent', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await setup()
+    const other = await Project.create({ userId: user.id, name: 'Other', description: null })
+    const file = 'apps/api/app/x.ts'
+    const sentHash = 'c'.repeat(64)
+    const sent: CodeMapValue = {
+      header: {
+        version: 2,
+        extractor: { name: 'coreloom-extract', version: '0.0.0' },
+        nodeCount: 1,
+        edgeCount: 0,
+      },
+      nodes: [{ key: file, name: 'x.ts', kind: 'file', path: file, contentHash: sentHash }],
+      edges: [],
+    }
+    const body = () => Buffer.from(JSON.stringify(sent))
+    const hashOf = async (id: number) =>
+      (await readCodeMapFile(await storageKey(id))).nodes[0]?.contentHash
+
+    const first = await hashOf((await uploaded(client, user, project.id, body())).id)
+    const again = await hashOf((await uploaded(client, user, project.id, body())).id)
+    const elsewhere = await hashOf((await uploaded(client, user, other.id, body())).id)
+
+    assert.match(first ?? '', /^[0-9a-f]{64}$/)
+    assert.notEqual(first, sentHash)
+    // Maps of one project compare; the same file in another project does not show.
+    assert.equal(again, first)
+    assert.notEqual(elsewhere, first)
+  })
+
+  test('reads a map stored as version 1 back as version 2, without rewriting it', async ({
+    assert,
+  }) => {
+    const v1 = smallMap('src/stored.ts')
+    const stored = gzipSync(JSON.stringify(v1))
+    const key = 'code-maps/0/stored-before-version-2.json.gz'
+    await drive.use().put(key, stored)
+
+    const map = await readCodeMapFile(key)
+
+    assert.deepEqual(map, { ...v1, header: { ...v1.header, version: 2 } })
+    assert.deepEqual(await drive.use().getBytes(key), new Uint8Array(stored))
   })
 
   test('reads a gzipped map the CLI sends with a write token, and refuses a read token', async ({
