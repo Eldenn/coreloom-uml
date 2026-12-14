@@ -8,6 +8,8 @@ import { emptySkipCounts } from './repository.ts'
 import { urlHost } from './services.ts'
 
 const ROUTER = `import router from '@adonisjs/core/services/router'\n`
+/** A package that declares AdonisJS: the AdonisJS readers run on its files. */
+const ADONIS_MANIFEST = '{"name":"app","dependencies":{"@adonisjs/core":"7.0.0"}}'
 
 function routesOf(source: string) {
   const { file } = readFileFacts('start/routes.ts', `${ROUTER}${source}`)
@@ -161,7 +163,7 @@ describe('migrations', () => {
 
   it('leaves a table renamed and dropped where the last migration leaves it', () => {
     const files = [
-      { path: 'package.json', text: '{"name":"app"}' },
+      { path: 'package.json', text: ADONIS_MANIFEST },
       ...[
         `this.schema.createTable('a', (t) => { t.string('x') })`,
         `this.schema.renameTable('a', 'b'); this.schema.createTable('gone', (t) => { t.string('y') })`,

@@ -13,6 +13,7 @@ import { isMigrationPath, readMigration } from './adonis/migrations.ts'
 import { isGeneratedSchema, readModels } from './adonis/models.ts'
 import { readNamedMiddleware, readRoutes } from './adonis/routes.ts'
 import { emptyFacts, type FileFacts } from './facts.ts'
+import { ALL_FRAMEWORKS, type Framework } from './frameworks.ts'
 import { EXTRACT_LIMITS, type ExtractLimits } from './limits.ts'
 import { type LinkCounts, linkFacts, type ReadFile } from './link.ts'
 import { MapBuilder } from './merge.ts'
@@ -23,7 +24,7 @@ import { readSymbols } from './symbols.ts'
 import { walk } from './syntax.ts'
 
 /** This extractor, as it signs the maps it adds facts to. Raise `version` when its output changes. */
-export const EXTRACTOR = { name: 'code-extract', version: '1' } as const
+export const EXTRACTOR = { name: 'code-extract', version: '2' } as const
 
 export type ExtractOptions = PathFilter & {
   limits?: ExtractLimits
@@ -82,13 +83,16 @@ export type ExtractResult =
 /**
  * What the readers find in one file. `failure` says why a source file holds no facts: it is not
  * valid code (`syntax`), nests past the parser's stack (`depth`), or the readers were still on it
- * at `deadline` (`time`: its facts are dropped, the file counted as over the limit).
+ * at `deadline` (`time`: its facts are dropped, the file counted as over the limit). Only the
+ * readers of `frameworks` (those its package declares, `ProjectLayout.frameworksOf`) run beside
+ * the generic level (symbols and outside services); every reader when none is given.
  */
 export function readFileFacts(
   path: string,
   text: string,
   limits: ExtractLimits = EXTRACT_LIMITS,
   deadline: number = Number.POSITIVE_INFINITY,
+  frameworks: ReadonlySet<Framework> = ALL_FRAMEWORKS,
 ): { file: ReadFile; failure?: 'syntax' | 'depth' | 'time'; truncated: boolean } {
   if (sourceLanguage(path) === null) return { file: { path, text }, truncated: false }
   const parsed = parseSource(path, text)
@@ -100,14 +104,20 @@ export function readFileFacts(
   if (expired) return { file: { path, text }, failure: 'time', truncated }
   const symbols = readSymbols(program)
   const facts: FileFacts = emptyFacts()
-  const routes = readRoutes(program, symbols, limits)
-  facts.routes = routes.routes
-  facts.droppedRoutes = routes.dropped
-  facts.namedMiddleware = readNamedMiddleware(program, symbols)
-  if (isMigrationPath(path)) facts.migration = readMigration(program, bounds)
-  if (!isGeneratedSchema(path)) facts.models = readModels(symbols, limits)
-  facts.validators = readValidators(symbols)
-  facts.usages = readUsages(program, symbols, bounds)
+  const usages = readUsages(program, symbols, bounds)
+  if (frameworks.has('adonis')) {
+    const routes = readRoutes(program, symbols, limits)
+    facts.routes = routes.routes
+    facts.droppedRoutes = routes.dropped
+    facts.namedMiddleware = readNamedMiddleware(program, symbols)
+    if (isMigrationPath(path)) facts.migration = readMigration(program, bounds)
+    if (!isGeneratedSchema(path)) facts.models = readModels(symbols, limits)
+    facts.validators = readValidators(symbols)
+    facts.usages = usages
+  } else {
+    // Without AdonisJS, a job's `dispatch` and a `validateUsing` are not what they read as.
+    facts.usages = usages.filter((usage) => usage.kind === 'call')
+  }
   // A walk stopped at the deadline read part of the file: none of it is kept.
   if (Date.now() > deadline) return { file: { path, text }, failure: 'time', truncated }
   return { file: { path, text, symbols, facts }, truncated }
@@ -158,12 +168,13 @@ export function extractFromRepository(
   let droppedRoutes = 0
   const files: ReadFile[] = []
   for (const { path, text } of repository.files) {
-    if (sourceLanguage(path) !== null && Date.now() > deadline) {
+    const readable = sourceLanguage(path) !== null
+    if (readable && Date.now() > deadline) {
       skipped.overLimit += 1
       files.push({ path, text })
       continue
     }
-    const read = readFileFacts(path, text, limits, deadline)
+    const read = readFileFacts(path, text, limits, deadline, layout.frameworksOf(path))
     files.push(read.file)
     if (read.failure === 'time') skipped.overLimit += 1
     else if (read.failure) unparsed[read.failure] += 1
