@@ -203,6 +203,13 @@ export {
   modelChangeBatchSchema,
   modelChangeSchema,
 } from './uml-model-change.ts'
+export {
+  type ChangeOrder,
+  type ChangeSetCheck,
+  type ChangeSetOptions,
+  checkChangeSet,
+  orderChanges,
+} from './uml-model-change-check.ts'
 export { SECRET_LIKE_PATTERNS, secretLikeProblem } from './uml-model-change-secrets.ts'
 export {
   applyViewChange,
