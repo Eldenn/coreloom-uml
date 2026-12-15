@@ -5,7 +5,6 @@ import * as React from 'react'
 import { z } from 'zod'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -20,7 +19,6 @@ import { getErrorMessage } from '@/lib/client'
 import { useT } from '@/lib/locale'
 import { webhookUrlRefusal } from '@/lib/webhook-errors'
 import {
-  isUpcomingEvent,
   orderedEvents,
   WEBHOOK_EVENTS,
   WEBHOOK_LIMITS,
@@ -28,8 +26,8 @@ import {
 } from '@/lib/webhook-status'
 import { type WebhookFields } from '@/lib/webhooks'
 
-/** Every event sent today is ticked for a new webhook; the ones not sent yet are left to choose. */
-const DEFAULT_EVENTS = WEBHOOK_EVENTS.filter((event) => !isUpcomingEvent(event))
+/** Every event is ticked for a new webhook. */
+const DEFAULT_EVENTS = [...WEBHOOK_EVENTS]
 
 export function WebhookFormDialog({
   open,
@@ -161,20 +159,13 @@ function WebhookForm({
   )
 }
 
-/** An event's name in words, its identifier, and whether anything sends it yet. */
+/** An event's name in words and its identifier. */
 function EventOption({ event }: { event: WebhookSubscribableEvent }) {
   const t = useT().webhooks
-  const upcoming = isUpcomingEvent(event)
   return (
     <span className="flex flex-col gap-0.5">
-      <span className="flex flex-wrap items-center gap-2">
-        {t.eventNames[event]}
-        {upcoming && <Badge variant="outline">{t.upcomingBadge}</Badge>}
-      </span>
+      <span>{t.eventNames[event]}</span>
       <span className="font-mono text-[12px] font-normal text-muted-foreground">{event}</span>
-      {upcoming && (
-        <span className="text-[12.5px] font-normal text-muted-foreground">{t.upcoming}</span>
-      )}
     </span>
   )
 }

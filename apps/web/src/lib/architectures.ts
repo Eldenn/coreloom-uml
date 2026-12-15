@@ -45,8 +45,9 @@ export const architectureKeys = {
 const PROJECTS_KEY = ['projects'] as const
 
 /** The architectures of one project, or all of them (in a project or not) without `projectId`. */
-export function useArchitectures(projectId: number | undefined, search: string) {
+export function useArchitectures(projectId: number | undefined, search: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: architectureKeys.list(projectId, search),
     queryFn: () =>
       client.api.architectures.index({

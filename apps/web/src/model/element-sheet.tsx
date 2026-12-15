@@ -1,6 +1,7 @@
 // An element's sheet: what it is (its key, kind and status), its attributes to edit, its relations
 // in and out, its parent and children, and the views that draw it; with the operations that
-// rewrite views (a key change, a deletion), each behind a dialog that says what it rewrites first.
+// rewrite views (a key change, a deletion), each behind a dialog that says what it rewrites first,
+// and the proposed changes about it that wait for the owner (behind `architecture-agents`).
 // Shown beside the Model tab's tree, and over the architecture editor.
 import { Link } from '@tanstack/react-router'
 import { ArrowRightIcon, KeyRoundIcon, PlusIcon, Trash2Icon } from 'lucide-react'
@@ -22,6 +23,7 @@ import {
 import { ElementForm } from '@/model/element-form'
 import { GeneratedViewsSection } from '@/model/generated-view-dialog'
 import { relationName } from '@/model/model-form'
+import { ElementProposals } from '@/model/proposals-review'
 
 const STATUS_VARIANT = {
   current: 'secondary',
@@ -137,6 +139,8 @@ function SheetBody({
           </Button>
         </div>
       </header>
+
+      <SheetProposals projectId={projectId} element={element} />
 
       <SheetSection title={t.attributes}>
         <ElementForm
@@ -265,6 +269,28 @@ function SheetSection({
       </div>
       {children}
     </section>
+  )
+}
+
+/** The proposed changes about the element that wait for the owner; nothing when none waits. */
+function SheetProposals({
+  projectId,
+  element,
+}: {
+  projectId: number
+  element: { id: number; key: string }
+}) {
+  const t = useT().proposals
+  return (
+    <ElementProposals
+      projectId={projectId}
+      element={element}
+      renderSection={(cards) => (
+        <SheetSection title={t.sheet.title} description={t.sheet.hint}>
+          {cards}
+        </SheetSection>
+      )}
+    />
   )
 }
 

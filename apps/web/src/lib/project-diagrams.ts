@@ -14,9 +14,9 @@ export interface ProjectDiagram {
   content: UmlSpec | null
 }
 
-/** Every diagram of the project, by architecture, for the picker. */
-export function useProjectDiagrams(projectId: number) {
-  const architectures = useArchitectures(projectId, '')
+/** Every diagram of the project, by architecture, for the picker; nothing read while `enabled` is false. */
+export function useProjectDiagrams(projectId: number, enabled = true) {
+  const architectures = useArchitectures(projectId, '', enabled)
   const ids = architectures.data?.data.map((architecture) => architecture.id) ?? []
   const details = useQueries({
     queries: ids.map((id) => architectureQueryOptions(id)),
