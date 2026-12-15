@@ -49,7 +49,9 @@ import type { ReviewReads } from '@/model/use-review-reads'
 /**
  * One proposal to review: Accept, Refuse and Edit on each pending operation, one at a time;
  * "Refuse the rest" with `refuseRest`; only the operations `only` keeps when given (an element's
- * sheet).
+ * sheet). `onDecide` is told before each decision is sent, with the operations it decides, so the
+ * screen keeps them (and the card) shown once decided: the card then moves focus and says what
+ * happened itself.
  */
 export function ReviewCard({
   projectId,
@@ -57,12 +59,14 @@ export function ReviewCard({
   reads,
   refuseRest = false,
   only,
+  onDecide,
 }: {
   projectId: number
   proposal: Proposal
   reads: ReviewReads
   refuseRest?: boolean
   only?: (item: ProposalItem) => boolean
+  onDecide?: (proposalId: number, itemIds: readonly number[]) => void
 }) {
   const messages = useT()
   const t = messages.proposals
@@ -74,10 +78,11 @@ export function ReviewCard({
   const items = only ? proposal.items.filter(only) : proposal.items
 
   /**
-   * Runs a gesture and settles once the new state is read: a refusal is said in words, and the
+   * Runs a decision and settles once the new state is read: a refusal is said in words, and the
    * card announces that it failed.
    */
-  const run = async (gesture: () => Promise<unknown>) => {
+  const run = async (itemIds: readonly number[], gesture: () => Promise<unknown>) => {
+    onDecide?.(proposal.id, itemIds)
     try {
       await gesture()
     } catch (error) {
@@ -85,6 +90,7 @@ export function ReviewCard({
       throw error
     }
   }
+  const pendingIds = proposal.items.filter((item) => item.status === 'pending').map((i) => i.id)
 
   const operations: ChangeOperation[] = items.map((item) => ({
     ...cardOperation(item, context),
@@ -105,13 +111,18 @@ export function ReviewCard({
         date={proposal.createdAt}
         summary={proposal.summary}
         operations={operations}
-        onAccept={(operation) => run(() => accept.mutateAsync(Number(operation.id)))}
-        onRefuse={(operation) => run(() => reject.mutateAsync(Number(operation.id)))}
+        onAccept={(operation) =>
+          run([Number(operation.id)], () => accept.mutateAsync(Number(operation.id)))
+        }
+        onRefuse={(operation) =>
+          // A refusal also refuses the pending operations that need it: keep them all shown.
+          run(pendingIds, () => reject.mutateAsync(Number(operation.id)))
+        }
         onEdit={(operation) => {
           setEditing(proposal.items.find((item) => String(item.id) === operation.id) ?? null)
         }}
         {...(refuseRest
-          ? { onRefuseRest: () => run(() => rejectRest.mutateAsync(proposal.id)) }
+          ? { onRefuseRest: () => run(pendingIds, () => rejectRest.mutateAsync(proposal.id)) }
           : {})}
       />
       <EditDialog
