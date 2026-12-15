@@ -12,6 +12,7 @@ import User from '#app/users/models/user'
 import {
   WEBHOOK_BUSY,
   WEBHOOK_DELIVERY,
+  WEBHOOK_DELIVERY_IN_PROGRESS,
   WEBHOOK_LIMITS,
   WEBHOOK_TESTS_PER_MINUTE,
   WEBHOOK_WRITES_PER_MINUTE,
@@ -468,8 +469,25 @@ test.group('Webhooks - routes', (group) => {
       client.post(`${path}/deliveries/${delivery.id}/resend`).headers(json).loginAs(user)
 
     // Still queued: not yet.
-    ;(await resend()).assertStatus(409)
+    const early = await resend()
+    early.assertStatus(409)
+    assert.deepEqual(early.body(), WEBHOOK_DELIVERY_IN_PROGRESS)
+    assert.lengthOf(dispatched.sent, 1)
 
+    // Still queued, but it has not moved for long (its job lost with Redis): it can be resent.
+    await WebhookDelivery.query()
+      .where('id', delivery.id)
+      .update({
+        updatedAt: DateTime.now()
+          .minus({ minutes: WEBHOOK_DELIVERY.inFlightMaxMinutes + 1 })
+          .toSQL(),
+      })
+    const stuck = await resend()
+    stuck.assertStatus(202)
+    assert.include(stuck.body().delivery, { id: delivery.id, status: 'queued' })
+    assert.deepEqual(dispatched.sent.at(-1), { deliveryId: delivery.id })
+
+    await delivery.refresh()
     await delivery.merge({ status: 'failed', failure: 'http_status', attempts: 6 }).save()
     const resent = await resend()
     resent.assertStatus(202)

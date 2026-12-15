@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import logger from '@adonisjs/core/services/logger'
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
+import type { ModelQueryBuilderContract } from '@adonisjs/lucid/types/model'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import { DateTime } from 'luxon'
 import { isFeatureEnabled } from '#app/feature-flags/services/feature-flags'
@@ -81,24 +82,41 @@ export async function queueDelivery(delivery: WebhookDelivery): Promise<boolean>
 }
 
 /**
- * Runs `write` under a lock on the endpoint's row, unless a delivery of the endpoint is still
- * being attempted (`queued` or `retrying`, changed less than `inFlightMaxMinutes` ago: a job lost
- * with Redis never blocks it for good): `busy` then. So one account keeps at most one delivery of
- * its own asking (Test, Resend) per endpoint in the shared `webhooks` queue.
+ * Narrows `query` to the deliveries still being attempted: `queued` or `retrying`, and changed
+ * less than `WEBHOOK_DELIVERY.inFlightMaxMinutes` ago, so a delivery whose job was lost with
+ * Redis stops counting instead of blocking for good. The one reading of "in flight" (Test,
+ * Resend, the account's cap).
+ */
+export function whereInFlight(
+  query: ModelQueryBuilderContract<typeof WebhookDelivery>,
+): ModelQueryBuilderContract<typeof WebhookDelivery> {
+  const since = DateTime.now().minus({ minutes: WEBHOOK_DELIVERY.inFlightMaxMinutes })
+  return query
+    .whereIn('status', [WebhookDeliveryStatus.Queued, WebhookDeliveryStatus.Retrying])
+    .where('updatedAt', '>', since.toSQL() ?? '')
+}
+
+/**
+ * Runs `write` under a lock on the endpoint's row, unless a delivery of the endpoint is still in
+ * flight (`whereInFlight`): `in_progress` when that is `own` (the delivery being resent), else
+ * `busy`. So one account keeps at most one delivery of its own asking (Test, Resend) per
+ * endpoint in the shared `webhooks` queue.
  */
 async function whileIdle(
   endpoint: WebhookEndpoint,
   write: (trx: TransactionClientContract) => Promise<WebhookDelivery>,
-): Promise<WebhookDelivery | 'busy'> {
+  own?: WebhookDelivery,
+): Promise<WebhookDelivery | 'busy' | 'in_progress'> {
   return db.transaction(async (trx) => {
     await WebhookEndpoint.query({ client: trx }).where('id', endpoint.id).forUpdate().firstOrFail()
-    const since = DateTime.now().minus({ minutes: WEBHOOK_DELIVERY.inFlightMaxMinutes })
-    const inFlight = await WebhookDelivery.query({ client: trx })
-      .where('webhookEndpointId', endpoint.id)
-      .whereIn('status', [WebhookDeliveryStatus.Queued, WebhookDeliveryStatus.Retrying])
-      .where('updatedAt', '>', since.toSQL() ?? '')
+    const inFlight = await whereInFlight(
+      WebhookDelivery.query({ client: trx }).where('webhookEndpointId', endpoint.id),
+    )
+      .select('id')
+      .orderByRaw('(id = ?) desc', [own?.id ?? 0])
       .first()
-    return inFlight ? 'busy' : write(trx)
+    if (!inFlight) return write(trx)
+    return inFlight.id === own?.id ? 'in_progress' : 'busy'
   })
 }
 
@@ -110,33 +128,39 @@ export async function sendPing(endpoint: WebhookEndpoint): Promise<WebhookDelive
   const delivery = await whileIdle(endpoint, (trx) =>
     createDelivery(endpoint, WebhookEvent.Ping, {}, trx),
   )
+  // A new delivery is never the one in flight: anything in flight makes the endpoint busy.
+  if (typeof delivery === 'string') return 'busy'
   // Queued once the row is committed.
-  if (delivery !== 'busy') await queueDelivery(delivery)
+  await queueDelivery(delivery)
   return delivery
 }
 
 /**
  * The Resend route: the same delivery (same id, same body) attempted again from the start, each
- * attempt with a fresh timestamp and signature; `busy` while a delivery of the endpoint is still
- * being attempted.
+ * attempt with a fresh timestamp and signature; `in_progress` while that delivery is still in
+ * flight, `busy` while another delivery of the endpoint is (`whereInFlight` both).
  */
 export async function resendDelivery(
   endpoint: WebhookEndpoint,
   delivery: WebhookDelivery,
-): Promise<WebhookDelivery | 'busy'> {
-  const reset = await whileIdle(endpoint, async (trx) => {
-    delivery.useTransaction(trx)
-    delivery.merge({
-      status: WebhookDeliveryStatus.Queued,
-      failure: null,
-      attempts: 0,
-      lastStatusCode: null,
-      durationMs: null,
-    })
-    await delivery.save()
-    return delivery
-  })
-  if (reset !== 'busy') await queueDelivery(reset)
+): Promise<WebhookDelivery | 'busy' | 'in_progress'> {
+  const reset = await whileIdle(
+    endpoint,
+    async (trx) => {
+      delivery.useTransaction(trx)
+      delivery.merge({
+        status: WebhookDeliveryStatus.Queued,
+        failure: null,
+        attempts: 0,
+        lastStatusCode: null,
+        durationMs: null,
+      })
+      await delivery.save()
+      return delivery
+    },
+    delivery,
+  )
+  if (typeof reset !== 'string') await queueDelivery(reset)
   return reset
 }
 

@@ -5,7 +5,6 @@ import {
   WEBHOOK_DELIVERY_IN_PROGRESS,
   WEBHOOK_DISABLED,
   WEBHOOK_NOT_FOUND,
-  WebhookDeliveryStatus,
 } from '#app/webhooks/constants/webhooks'
 import WebhookDelivery from '#app/webhooks/models/webhook-delivery'
 import { serializeWebhookDelivery } from '#app/webhooks/serializers/webhook-serializer'
@@ -53,13 +52,8 @@ export default class WebhookDeliveriesController {
       .first()
     if (!delivery) return response.notFound(WEBHOOK_NOT_FOUND)
     if (!scope.endpoint.active) return response.conflict(WEBHOOK_DISABLED)
-    if (
-      delivery.status === WebhookDeliveryStatus.Queued ||
-      delivery.status === WebhookDeliveryStatus.Retrying
-    ) {
-      return response.conflict(WEBHOOK_DELIVERY_IN_PROGRESS)
-    }
     const resent = await resendDelivery(scope.endpoint, delivery)
+    if (resent === 'in_progress') return response.conflict(WEBHOOK_DELIVERY_IN_PROGRESS)
     if (resent === 'busy') return response.conflict(WEBHOOK_BUSY)
     return response.accepted({ delivery: serializeWebhookDelivery(resent) })
   }
