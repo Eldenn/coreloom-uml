@@ -168,7 +168,7 @@ export const DESIGN_ACTIONS: readonly AssistantAction[] = [
     async read({ projectId }, user) {
       const project = await findOwnedProject(projectId, user)
       if (!project) return { error: NOT_FOUND_SENTENCE }
-      return { findings: await projectDesignFindings(project.id) }
+      return { findings: await projectDesignFindings(project.id, user) }
     },
   }),
   readAction({

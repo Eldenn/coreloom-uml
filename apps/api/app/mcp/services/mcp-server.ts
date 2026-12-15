@@ -33,6 +33,7 @@ import {
   listUndocumentedProcessesInput,
   proposeDecisionInput,
 } from '#app/mcp/validators/mcp-input'
+import { hydrateContent, loadViewLink } from '#app/model/services/linked-views'
 import Project from '#app/projects/models/project'
 import { findOwnedProject } from '#app/projects/services/owned-project'
 import Requirement from '#app/requirements/models/requirement'
@@ -149,7 +150,8 @@ export function buildMcpServer(user: User, options: McpServerOptions): McpServer
       // Content saved before the API checked it may not match the schema: say so, don't guess.
       const { diagram: spec } = validateDiagram(diagram.content)
       if (!spec) return failure('This diagram is not valid.')
-      return text(formatDiagramText(spec, format ?? diagram.format))
+      const link = await loadViewLink(diagram.architecture, { owner: user })
+      return text(formatDiagramText(hydrateContent(spec, link), format ?? diagram.format))
     },
   )
 

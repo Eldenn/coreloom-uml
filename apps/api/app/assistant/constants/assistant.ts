@@ -60,6 +60,11 @@ export type StoredChange = {
   problems: UmlProblem[]
   /** Set when an update is accepted: the view's kind before, restored by an undo. */
   baseKind?: DiagramKind
+  /**
+   * Set when an update of a view linked to the architecture model is accepted: the model's
+   * revision after the accept wrote, so an undo leaves to the model what changed since.
+   */
+  acceptedModelRevision?: number | null
   /** Set when a delete is accepted: where the view stood, where an undo puts it back. */
   position?: number
   /**

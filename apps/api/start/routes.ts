@@ -1147,6 +1147,47 @@ router
 
 /*
 |--------------------------------------------------------------------------
+| Architecture model: a project's elements and relations (behind `architecture-model`)
+|--------------------------------------------------------------------------
+|
+| The people, systems, containers and components of a project and their relations, shared by its
+| views. Every write goes through `app/model/services/model-writes.ts` and keeps the rules of
+| `packages/uml` (422 with the model's problems). The model is read whole, not paginated. A key
+| never changes through `PATCH`. Session only.
+*/
+const modelController = () => import('#app/model/controllers/model-controller')
+const modelElementsController = () => import('#app/model/controllers/model-elements-controller')
+const modelRelationsController = () => import('#app/model/controllers/model-relations-controller')
+router
+  .group(() => {
+    router.get('/', [modelController, 'show']).as('model.show')
+    router.post('/elements', [modelElementsController, 'store']).as('model.elements.store')
+    router
+      .patch('/elements/:elementId', [modelElementsController, 'update'])
+      .as('model.elements.update')
+    // Rewrites the views of the project's linked architectures that name the element.
+    router
+      .put('/elements/:elementId/key', [modelElementsController, 'updateKey'])
+      .as('model.elements.key_update')
+    router
+      .delete('/elements/:elementId', [modelElementsController, 'destroy'])
+      .as('model.elements.destroy')
+    router.post('/relations', [modelRelationsController, 'store']).as('model.relations.store')
+    router
+      .patch('/relations/:relationId', [modelRelationsController, 'update'])
+      .as('model.relations.update')
+    router
+      .delete('/relations/:relationId', [modelRelationsController, 'destroy'])
+      .as('model.relations.destroy')
+  })
+  .prefix('/projects/:id/model')
+  .where('id', router.matchers.number())
+  .where('elementId', router.matchers.number())
+  .where('relationId', router.matchers.number())
+  .use(middleware.auth())
+
+/*
+|--------------------------------------------------------------------------
 | UML: check a diagram (text or JSON) the way a save would, without storing it
 |--------------------------------------------------------------------------
 */

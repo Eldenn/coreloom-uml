@@ -18,6 +18,7 @@ import {
   listArchitecturesInput,
   updateArchitectureInput,
 } from '#app/architectures/validators/architectures-input'
+import { loadViewLink } from '#app/model/services/linked-views'
 import { PROJECT_NOT_FOUND } from '#app/projects/services/owned-project'
 import { likePattern } from '#app/shared/database/like-pattern'
 import { paginate } from '#app/shared/pagination/paginate'
@@ -45,20 +46,22 @@ export default class ArchitecturesController {
   }
 
   async store({ request, auth, response }: HttpContext) {
+    const user = auth.getUserOrFail()
     const fields = await request.validateUsing(createArchitectureInput)
-    const architecture = await createArchitecture(auth.getUserOrFail(), fields)
+    const architecture = await createArchitecture(user, fields)
     if (!architecture) return response.notFound(PROJECT_NOT_FOUND)
 
-    return response.created({ architecture: serializeArchitectureDetail(architecture) })
+    const link = await loadViewLink(architecture, { owner: user })
+    return response.created({ architecture: serializeArchitectureDetail(architecture, link) })
   }
 
   async show({ params, auth, response }: HttpContext) {
-    const architecture = await findOwnedArchitecture(params.id, auth.getUserOrFail(), {
-      withDiagrams: true,
-    })
+    const user = auth.getUserOrFail()
+    const architecture = await findOwnedArchitecture(params.id, user, { withDiagrams: true })
     if (!architecture) return response.notFound(ARCHITECTURE_NOT_FOUND)
 
-    return response.ok({ architecture: serializeArchitectureDetail(architecture) })
+    const link = await loadViewLink(architecture, { owner: user })
+    return response.ok({ architecture: serializeArchitectureDetail(architecture, link) })
   }
 
   async update({ params, request, auth, response }: HttpContext) {
@@ -67,10 +70,15 @@ export default class ArchitecturesController {
     if (!architecture) return response.notFound(ARCHITECTURE_NOT_FOUND)
 
     const fields = await request.validateUsing(updateArchitectureInput)
+    const moving = fields.projectId !== undefined && fields.projectId !== architecture.projectId
     if (!(await updateArchitecture(architecture, user, fields)))
       return response.notFound(PROJECT_NOT_FOUND)
+    // A move out of a linked project rewrote its views with what they showed.
+    if (moving)
+      await architecture.load('diagrams', (diagrams) => diagrams.orderBy('position', 'asc'))
 
-    return response.ok({ architecture: serializeArchitectureDetail(architecture) })
+    const link = await loadViewLink(architecture, { owner: user })
+    return response.ok({ architecture: serializeArchitectureDetail(architecture, link) })
   }
 
   /** Its diagrams go with it (cascade), and with them its share link (RM-18). */
