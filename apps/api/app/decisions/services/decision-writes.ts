@@ -12,6 +12,11 @@ import {
 import Decision from '#app/decisions/models/decision'
 import DecisionPart from '#app/decisions/models/decision-part'
 import { reviewed } from '#app/decisions/services/agent-proposals'
+import {
+  elementsNamedByParts,
+  elementsProblem,
+  partIdentity,
+} from '#app/decisions/services/decision-elements'
 import Diagram from '#app/diagrams/models/diagram'
 import type Project from '#app/projects/models/project'
 import Requirement from '#app/requirements/models/requirement'
@@ -37,6 +42,11 @@ export type DecisionFields = {
   diagramIds?: number[]
   /** Parts of views of the project it names; replaces the whole set when given. */
   parts?: DecisionPartRef[]
+  /**
+   * Elements of the project's architecture model it names (ids, with `architecture-model` on);
+   * replaces the whole set when given. A part naming one linked element joins them (see `links`).
+   */
+  elements?: number[]
   /** Set to `agent` by the MCP tool only; the owner's review sets it back to `owner`. */
   origin?: DecisionOrigin
   /** A coding agent's proposal: the standing decision of the project it says no longer holds. */
@@ -56,12 +66,13 @@ export async function findOwnedDecision(id: number, user: User): Promise<Decisio
   return decision
 }
 
-/** Loads the ids of the requirements and diagrams a decision names, which its output lists. */
+/** Loads what a decision is linked to (requirements, diagrams, parts, elements), which its output lists. */
 export function withLinks(query: ModelQueryBuilderContract<typeof Decision>) {
   return query
     .preload('requirements', (requirements) => requirements.select('id'))
     .preload('diagrams', (diagrams) => diagrams.select('id'))
     .preload('parts', (parts) => parts.orderBy('id', 'asc'))
+    .preload('elements', (elements) => elements.select('id', 'key', 'label', 'kind'))
 }
 
 /**
@@ -123,6 +134,8 @@ async function problem(
   }
   if (fields.parts?.length && !(await partsInProject(projectId, fields.parts, client)))
     return refuse('parts', 'These are not all parts of diagrams of the project.')
+  const elements = await elementsProblem(projectId, selfId, fields.elements ?? [], client)
+  if (elements) return refuse('elements', elements)
   return null
 }
 
@@ -198,10 +211,86 @@ async function save(
     if (fields.requirementIds)
       await decision.related('requirements').sync(fields.requirementIds, true, trx)
     if (fields.diagramIds) await decision.related('diagrams').sync(fields.diagramIds, true, trx)
-    if (fields.parts) await replaceParts(decision, fields.parts, trx)
+    const { parts, elements } = await links(decision, fields, trx)
+    if (parts) await replaceParts(decision, parts, trx)
+    if (elements) await decision.related('elements').sync(elements, true, trx)
   }
   await (client ? write(client) : db.transaction(write))
   return withLinks(Decision.query({ client }).where('id', decision.id)).firstOrFail()
+}
+
+/**
+ * The parts and elements a save stores: a part that names one linked element of its view, as
+ * served, is stored as that element instead (`elementsNamedByParts`), while the decision names
+ * fewer than `DECISION_LIMITS.elements`; past it, the part stays a part.
+ */
+async function links(
+  decision: Decision,
+  fields: Partial<DecisionFields>,
+  trx: TransactionClientContract,
+): Promise<Pick<DecisionFields, 'parts' | 'elements'>> {
+  if (!fields.parts) return { elements: fields.elements }
+  const named = await elementsNamedByParts(fields.parts, trx)
+  if (!named.size) return fields
+  const elements = new Set(fields.elements ?? (await elementIdsOf(decision.id, trx)))
+  const parts = fields.parts.filter((part) => {
+    const elementId = named.get(partIdentity(part))
+    if (elementId === undefined) return true
+    if (elements.has(elementId)) return false
+    if (elements.size >= DECISION_LIMITS.elements) return true
+    elements.add(elementId)
+    return false
+  })
+  return { parts, elements: [...elements] }
+}
+
+/** The ids of the elements a decision names, as stored. */
+async function elementIdsOf(decisionId: number, trx: TransactionClientContract) {
+  const rows: { element_id: number }[] = await trx
+    .from('decision_elements')
+    .where('decision_id', decisionId)
+    .select('element_id')
+  return rows.map((row) => row.element_id)
+}
+
+/** A stored part to store as the element it names (`elementsNamedByParts`). */
+export type PartConversion = { partId: number; decisionId: number; elementId: number }
+
+/**
+ * Stores parts of decisions as the elements they name, and deletes those parts, in the caller's
+ * transaction (an architecture being linked, `node ace model:convert-parts`). A decision already
+ * naming `DECISION_LIMITS.elements` elements keeps the parts it cannot take as parts. Answers how
+ * many parts were converted.
+ */
+export async function convertParts(
+  conversions: readonly PartConversion[],
+  trx: TransactionClientContract,
+): Promise<number> {
+  const byDecision = new Map<number, PartConversion[]>()
+  for (const conversion of conversions)
+    byDecision.set(conversion.decisionId, [
+      ...(byDecision.get(conversion.decisionId) ?? []),
+      conversion,
+    ])
+  const converted: number[] = []
+  for (const [decisionId, list] of byDecision) {
+    const elements = new Set(await elementIdsOf(decisionId, trx))
+    const added: number[] = []
+    for (const { partId, elementId } of list) {
+      if (!elements.has(elementId)) {
+        if (elements.size >= DECISION_LIMITS.elements) continue
+        elements.add(elementId)
+        added.push(elementId)
+      }
+      converted.push(partId)
+    }
+    if (added.length)
+      await trx
+        .table('decision_elements')
+        .multiInsert(added.map((elementId) => ({ decision_id: decisionId, element_id: elementId })))
+  }
+  if (converted.length) await DecisionPart.query({ client: trx }).whereIn('id', converted).delete()
+  return converted.length
 }
 
 /**

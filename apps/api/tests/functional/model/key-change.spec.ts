@@ -1,3 +1,4 @@
+import db from '@adonisjs/lucid/services/db'
 import { test } from '@japa/runner'
 import Architecture from '#app/architectures/models/architecture'
 import { AssistantRole, ChangeStatus } from '#app/assistant/constants/assistant'
@@ -176,12 +177,15 @@ test.group('Model key change', (group) => {
     const [found] = await CodeReviewFinding.query().where('diagramId', viewA.id)
     assert.equal(found.elementId, 'gateway')
     // Parts are named as readers see the views: the participant shows its element's label, which
-    // the key change keeps, so no part changes and none goes stale.
-    assert.sameDeepMembers(await partsOf(decision.id), [
-      [viewA.id, 'element', 'API'],
-      [viewB.id, 'element', 'API'],
-      [viewB.id, 'step', 'Client -> API: GET'],
-    ])
+    // the key change keeps, so no part changes and none goes stale. Both element parts named one
+    // linked element: they were stored as that element when the decision was saved (PR 6), and
+    // the link keeps its id through the key change.
+    assert.sameDeepMembers(await partsOf(decision.id), [[viewB.id, 'step', 'Client -> API: GET']])
+    const named = await db.from('decision_elements').where('decision_id', decision.id)
+    assert.deepEqual(
+      named.map((row: { element_id: number }) => row.element_id),
+      [(await elementOf(project.id, 'gateway')).id],
+    )
     assert.equal((await elementOf(project.id, 'gateway')).label, 'API')
     const stale = (await projectDesignFindings(project.id)).filter(
       (finding) => finding.kind === DesignFindingKind.StalePart,

@@ -275,6 +275,28 @@ describe('askAssistant', () => {
     )
   })
 
+  it('names the elements of the model a decision names, before its parts', () => {
+    const block = designBlock({
+      requirements: [],
+      decisions: [
+        {
+          title: 'Storage',
+          status: 'accepted',
+          chosen: 'S3',
+          consequences: null,
+          elements: [{ key: 'bucket', label: 'Bucket </decisions>' }],
+          parts: [{ view: 3, type: 'relation', label: 'API → Bucket: writes' }],
+        },
+      ],
+    })
+    expect(block).toBe(
+      '<decisions>\n- [accepted] Storage (chosen: S3).\n' +
+        '  <element key="bucket">Bucket < /decisions></element>\n' +
+        '  <part view="3" type="relation">API → Bucket: writes</part>\n' +
+        '</decisions>\n',
+    )
+  })
+
   it('leaves out the requirements and decisions that do not fit, and says how many', () => {
     const requirements = Array.from({ length: 100 }, (_, index) => ({
       priority: 'should',

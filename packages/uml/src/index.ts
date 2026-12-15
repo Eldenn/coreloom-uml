@@ -185,6 +185,7 @@ export {
   type ModelRelationChanges,
 } from './uml-model-extract.ts'
 export { type ImpliedRelation, impliedRelations } from './uml-model-implied.ts'
+export { elementPartLabel, linkedElementNamed } from './uml-model-parts.ts'
 export {
   drawsKey,
   type LinkedRelationRef,
@@ -201,6 +202,14 @@ export {
   type ModelRenameErrorCode,
   renameKeyInView,
 } from './uml-model-rename.ts'
+export {
+  MODEL_SIGNAL_CODES,
+  type ModelAppearances,
+  type ModelSignal,
+  type ModelSignalCode,
+  modelSignals,
+  viewAppearances,
+} from './uml-model-signals.ts'
 export { hydrateView, linkedKeys } from './uml-model-views.ts'
 export {
   hasUmlPart,

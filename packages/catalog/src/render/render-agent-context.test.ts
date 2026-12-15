@@ -167,6 +167,29 @@ describe('renderAgentContext', () => {
     expect(project.slice(0, project.indexOf('\n## '))).toContain('(2 more in Coreloom UML)')
   })
 
+  it('names the elements of the architecture model a decision is about', () => {
+    const text = agentsMd({
+      ...INPUT,
+      project: {
+        ...INPUT.project,
+        decisions: [
+          {
+            title: 'Where are payments kept?',
+            chosen: 'Postgres',
+            consequences: null,
+            elements: ['Payments API', 'Ledger *db*', ...Array.from({ length: 12 }, () => 'X')],
+          },
+          { title: 'Plain', chosen: null, consequences: null, elements: [] },
+        ],
+      },
+    })
+
+    expect(text).toContain(
+      `- **Where are payments kept?** Postgres. (About: Payments API, Ledger \\*db\\*, ${Array(8).fill('X').join(', ')}, (4 more).)`,
+    )
+    expect(text).toContain('- **Plain**\n')
+  })
+
   it('renders the whole AGENTS.md block', () => {
     expect(agentsMd(INPUT)).toMatchSnapshot()
   })

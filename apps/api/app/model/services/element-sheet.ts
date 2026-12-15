@@ -1,23 +1,31 @@
 import db from '@adonisjs/lucid/services/db'
+import Decision from '#app/decisions/models/decision'
+import { reviewed } from '#app/decisions/services/agent-proposals'
 import { MODEL_SHEET_LIMITS } from '#app/model/constants/model'
+import type ModelElement from '#app/model/models/model-element'
 import {
   serializeModelElement,
   serializeModelElementRef,
   serializeSheetRelations,
 } from '#app/model/serializers/model-serializer'
 import { readProjectModel } from '#app/model/services/model-rows'
+import { projectModelSignals, signalSubject } from '#app/model/services/model-signals'
 import { MODEL_VIEW_ELEMENTS } from '#app/model/services/view-index'
 import type {
   ModelElementSheetOutput,
   ModelViewRefOutput,
 } from '#app/model/validators/model-output'
 import type Project from '#app/projects/models/project'
+import { designRecordsEnabled } from '#app/requirements/services/design-records-flag'
+import type User from '#app/users/models/user'
 
 /*
  * An element's sheet in the Model tab: the element, its parent and children, its relations in both
  * directions with the element at their other end (one snapshot of the model, whole: bounded by
  * `MODEL_LIMITS`), and the views it appears in, read from `model_view_elements` (at most
- * `MODEL_SHEET_LIMITS.appearances`). The decisions that name it come with PR 6.
+ * `MODEL_SHEET_LIMITS.appearances`). With `design-records` on for the owner, the decisions that
+ * name it (at most `DECISION_LIMITS.perProject`, the requirements they serve) and the design
+ * review's signals about it.
  */
 
 type AppearanceRow = {
@@ -66,6 +74,7 @@ async function appearances(projectId: number, elementId: number) {
 export async function elementSheet(
   project: Project,
   elementId: number,
+  owner: User,
 ): Promise<ModelElementSheetOutput | null> {
   const { elements, relations } = await readProjectModel(project.id)
   const element = elements.find((candidate) => candidate.id === elementId)
@@ -80,5 +89,42 @@ export async function elementSheet(
       .map(serializeModelElementRef),
     ...serializeSheetRelations(element, relations, byId),
     ...(await appearances(project.id, element.id)),
+    ...((await designRecordsEnabled(owner)) && (await designOf(project.id, element))),
+  }
+}
+
+/**
+ * What the design records say of an element: the decisions naming it (through `reviewed`), with
+ * the requirements they serve, and the model's signals about it.
+ */
+async function designOf(
+  projectId: number,
+  element: Pick<ModelElement, 'id' | 'key'>,
+): Promise<Pick<ModelElementSheetOutput, 'decisions' | 'signals'>> {
+  const decisions = await reviewed(Decision.query().where('projectId', projectId))
+    .whereHas('elements', (elements) => elements.where('model_elements.id', element.id))
+    .preload('requirements', (requirements) =>
+      requirements.select('id', 'statement', 'priority').orderBy('id', 'asc'),
+    )
+    .orderBy('id', 'asc')
+  const { signals, elements } = await projectModelSignals(projectId)
+  return {
+    decisions: decisions.map(({ id, title, status, requirements }) => ({
+      id,
+      title,
+      status,
+      requirements: requirements.map((requirement) => ({
+        id: requirement.id,
+        statement: requirement.statement,
+        priority: requirement.priority,
+      })),
+    })),
+    signals: signals
+      .filter((signal) => signal.keys.includes(element.key))
+      .map((signal) => ({
+        kind: signal.code,
+        subject: signalSubject(signal, elements),
+        keys: signal.keys,
+      })),
   }
 }

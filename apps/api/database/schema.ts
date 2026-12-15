@@ -685,6 +685,15 @@ export class DecisionDiagramSchema extends BaseModel {
   declare diagramId: number
 }
 
+export class DecisionElementSchema extends BaseModel {
+  static $columns = ['decisionId', 'elementId'] as const
+  $columns = DecisionElementSchema.$columns
+  @column({ isPrimary: true })
+  declare decisionId: number
+  @column()
+  declare elementId: number
+}
+
 export class DecisionPartSchema extends BaseModel {
   static $columns = ['decisionId', 'diagramId', 'id', 'label', 'type'] as const
   $columns = DecisionPartSchema.$columns

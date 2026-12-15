@@ -127,7 +127,7 @@ export default class ModelElementsController {
     const project = await findOwnedProject(params.id, user)
     if (!project) return response.notFound(PROJECT_NOT_FOUND)
 
-    const sheet = await elementSheet(project, params.elementId)
+    const sheet = await elementSheet(project, params.elementId, user)
     if (!sheet) return response.notFound(MODEL_ELEMENT_NOT_FOUND)
     return response.ok(sheet)
   }

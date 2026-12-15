@@ -11,6 +11,7 @@ import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@/comp
 import { toast } from '@/components/ui/sonner'
 import { Spinner } from '@/components/ui/spinner'
 import { getErrorMessage } from '@/lib/client'
+import { designFindingKey } from '@/lib/design-finding-key'
 import {
   type DesignModelFinding,
   useDecisions,
@@ -45,11 +46,7 @@ export function DesignReview({ projectId }: { projectId: number }) {
         ) : (
           <ItemGroup aria-labelledby="design-review-title" className="gap-2">
             {review.findings.map((finding) => (
-              <Item
-                key={`${finding.kind}-${String(finding.requirementId ?? finding.decisionId)}`}
-                variant="outline"
-                size="sm"
-              >
+              <Item key={designFindingKey(finding)} variant="outline" size="sm">
                 <ItemContent>
                   <ItemTitle>{finding.subject}</ItemTitle>
                   <ItemDescription>{t.findings[finding.kind]}</ItemDescription>
