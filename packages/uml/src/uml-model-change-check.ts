@@ -19,6 +19,7 @@ import {
   type ModelChange,
   type ModelChangeOrigin,
   type ModelChangeProblem,
+  type ModelViewChange,
   missingElementMessage,
   targetOf,
 } from './uml-model-change.ts'
@@ -249,9 +250,22 @@ function preconditions(
           skip: true,
         }
       return { problems: parentMissing(change.key, change.parentKey), skip: false }
-    case 'update_element':
-      if (!hasKey(model, change.key)) return elementMissing(change.key)
+    case 'update_element': {
+      const target = model.elements.find((e) => e.key === change.key)
+      if (!target) return elementMissing(change.key)
+      if (change.status !== undefined && target.status === 'deprecated')
+        return {
+          problems: [
+            {
+              code: 'element_deprecated',
+              key: change.key,
+              message: `${change.key} is deprecated: only the owner brings it back, from its sheet. Leave its status out, or propose another element.`,
+            },
+          ],
+          skip: true,
+        }
       return { problems: parentMissing(change.key, change.parentKey), skip: false }
+    }
     case 'deprecate_element':
     case 'add_to_view':
     case 'remove_from_view':
@@ -375,8 +389,10 @@ function touch(touched: Touched, change: ModelChange, index: number) {
  *   relabels a relation (`modelChangeSchema` has none to send);
  * - what each change needs when it applies, in `orderChanges`' order, on the model after the
  *   changes before it: its element or relation exists (or, for a creation, does not), its parent
- *   and relation ends exist, and a view operation fits its view (`viewChangeProblem`, when
- *   `views` are given; a view operation applies to a running copy of its view);
+ *   and relation ends exist, a status is never sent for a deprecated element
+ *   (`element_deprecated`: only the owner brings one back), and a view operation fits its view
+ *   (`viewChangeProblem`, when `views` are given; a view operation applies to a running copy of
+ *   its view, and is checked again on the model the whole batch leaves);
  * - the model's rules (`checkModel`) on the model after the batch, for what the batch breaks: a
  *   parent of the right kind when there is one (a container or a component may have none), no
  *   cycle, unique keys and relations, both relation ends in the model, `MODEL_LIMITS`.
@@ -431,6 +447,7 @@ function checkChangeSet(
   const currentViews = new Map(views)
   const reported = new Set<string>()
   const noOps: number[] = []
+  const applied: { index: number; change: ModelViewChange; view: UmlSpec }[] = []
   let state = model
   for (const i of order) {
     const change = changes[i] as ModelChange
@@ -456,11 +473,24 @@ function checkChangeSet(
             message: `View ${change.viewId} is not a view of this project linked to the model.`,
           }
       if (problem) problems.push(at(i, change, problem))
-      else if (view) currentViews.set(change.viewId, applyViewChange(view, change, state))
+      else if (view) {
+        applied.push({ index: i, change, view })
+        currentViews.set(change.viewId, applyViewChange(view, change, state))
+      }
       continue
     }
     state = applyChange(state, change)
     touch(touched, change, i)
+  }
+  // A view operation needs only its element's creation first, so a later change (a new parent)
+  // could move the element out of where the view operation put it: check each again on the model
+  // the whole batch leaves.
+  for (const { index, change, view } of applied) {
+    const problem = viewChangeProblem(view, change, state, fit)
+    if (problem)
+      problems.push(
+        at(index, change, { ...problem, message: `after the whole batch, ${problem.message}` }),
+      )
   }
   problems.push(...modelProblems(model, state, changes, touched, reported))
   if (problems.length === 0 && noOps.length === changes.length)

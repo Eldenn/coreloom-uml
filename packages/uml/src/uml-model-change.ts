@@ -319,6 +319,8 @@ const MODEL_CHANGE_PROBLEM_CODES = [
   'key_case',
   /** A key that names no element of the model, after the changes before it. */
   'element_missing',
+  /** A status sent for a deprecated element: only the owner brings one back. */
+  'element_deprecated',
   /** A relation the model does not hold. */
   'relation_missing',
   /** A view id that names no view given to the check. */

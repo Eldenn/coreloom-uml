@@ -344,6 +344,95 @@ describe('checkChangeSet: the batch’s own rules', () => {
     ])
   })
 
+  it('never brings a deprecated element back, but lets a planned one become current', () => {
+    const deprecated = {
+      ...SHOP,
+      elements: SHOP.elements.map((e) =>
+        e.key === 'stripe' ? { ...e, status: 'deprecated' as const } : e,
+      ),
+    }
+    for (const status of ['current', 'planned'] as const) {
+      const check = checkChangeSet(
+        deprecated,
+        batch({ op: 'update_element', key: 'stripe', status }),
+      )
+      expect(check.problems).toEqual([
+        {
+          code: 'element_deprecated',
+          index: 0,
+          key: 'stripe',
+          message:
+            'changes[0] (update_element): stripe is deprecated: only the owner brings it back, from its sheet. Leave its status out, or propose another element.',
+        },
+      ])
+    }
+    const texts = batch({ op: 'update_element', key: 'stripe', description: 'Old payments.' })
+    expect(checkChangeSet(deprecated, texts).problems).toEqual([])
+    const inBatch = batch(
+      { op: 'deprecate_element', key: 'api' },
+      { op: 'update_element', key: 'api', status: 'current' },
+    )
+    expect(codes(checkChangeSet(SHOP, inBatch))).toEqual([[1, 'element_deprecated']])
+    const planned = {
+      ...SHOP,
+      elements: SHOP.elements.map((e) =>
+        e.key === 'api' ? { ...e, status: 'planned' as const } : e,
+      ),
+    }
+    const live = batch({ op: 'update_element', key: 'api', status: 'current' })
+    expect(checkChangeSet(planned, live).problems).toEqual([])
+  })
+
+  it('checks a view operation again on the model the whole batch leaves', () => {
+    const orphan: ArchitectureModel = {
+      ...SHOP,
+      elements: [
+        ...SHOP.elements,
+        element('loose', 'component'),
+        element('web', 'container', { parentKey: 'shop' }),
+      ],
+    }
+    const webComponents: C4Diagram = {
+      kind: 'c4',
+      level: 'component',
+      elements: [],
+      boundaries: [{ id: 'web', label: 'Web', kind: 'container' }],
+      relations: [],
+    }
+    const views = new Map<number, UmlSpec>([...VIEWS, [9, webComponents]])
+    // A component without a container fits any component view; given api as its parent after,
+    // it no longer fits the web's.
+    const adopted = batch(
+      { op: 'add_to_view', viewId: 9, key: 'loose' },
+      { op: 'update_element', key: 'loose', parentKey: 'api' },
+    )
+    expect(checkChangeSet(orphan, adopted, { views }).problems).toEqual([
+      {
+        code: 'view_parent',
+        index: 0,
+        key: 'loose',
+        viewId: 9,
+        message:
+          'changes[0] (add_to_view): after the whole batch, View 9 does not draw api, the container of loose: add it to a component view of api.',
+      },
+    ])
+    // Added to the api's components, then moved to the web.
+    const moved = batch(
+      { op: 'add_to_view', viewId: 7, key: 'orders' },
+      { op: 'update_element', key: 'orders', parentKey: 'web' },
+    )
+    const unlinked = new Map<number, UmlSpec>([...views, [7, { ...API_COMPONENTS, elements: [] }]])
+    expect(codes(checkChangeSet(orphan, moved, { views: unlinked }))).toEqual([[0, 'view_parent']])
+    // The same changes in the other order are refused once, at the view operation.
+    const reversed = batch(
+      { op: 'update_element', key: 'orders', parentKey: 'web' },
+      { op: 'add_to_view', viewId: 7, key: 'orders' },
+    )
+    expect(codes(checkChangeSet(orphan, reversed, { views: unlinked }))).toEqual([
+      [1, 'view_parent'],
+    ])
+  })
+
   it('takes two updates of the same element that send different fields', () => {
     const check = checkChangeSet(
       SHOP,
