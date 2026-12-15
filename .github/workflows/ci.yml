@@ -81,7 +81,9 @@ jobs:
       - name: Install graphify for the code map tests
         run: pipx install graphifyy==0.9.108
 
-      - run: pnpm test
+      # Two packages at a time: with turbo's default of ten, every package's tests share the
+      # runner's few cores at once, and tests that bound their own time fail by chance.
+      - run: pnpm test --concurrency=2
 
       # Not dependencies of the workspace: only this job needs them. Exact versions; Claude Code's
       # is the one the API image pins.
