@@ -6,7 +6,13 @@ import { DateTime } from 'luxon'
 import type { CreatedApiTokenOutput } from '#app/api-tokens/validators/api-tokens-output'
 import ArchitectureProposal from '#app/architecture-proposals/models/architecture-proposal'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
-import { ARCHITECTURE_TOOLS, MCP_PROPOSALS_SETTLED_DAYS, McpTool } from '#app/mcp/constants/mcp'
+import {
+  ARCHITECTURE_TOOLS,
+  MCP_PROPOSALS_MAX,
+  MCP_PROPOSALS_PER_MINUTE,
+  MCP_PROPOSALS_SETTLED_DAYS,
+  McpTool,
+} from '#app/mcp/constants/mcp'
 import type User from '#app/users/models/user'
 import {
   itemsOf,
@@ -367,5 +373,90 @@ test.group('MCP propose_architecture_change and list_architecture_proposals', (g
     assert.include(body.proposals[0].operations[0], { position: 0, status: 'pending' })
     assert.notProperty(body.proposals[0].operations[0], 'refused')
     assert.notInclude(listed.text, writer)
+  })
+
+  test("lists an operation without its rationale or evidence, another agent's text", async ({
+    client,
+    assert,
+  }) => {
+    const { project, components, writer, propose } = await writerSetup(
+      client,
+      'mcp-arch-list-texts@example.com',
+    )
+    assert.isUndefined((await propose(paymentsBatch(components.id))).isError)
+
+    const listed = await callTool(client, writer, McpTool.ListArchitectureProposals, {
+      projectId: project.id,
+    })
+    const [created] = JSON.parse(listed.text).proposals[0].operations
+    assert.deepEqual(created.change, {
+      op: 'create_element',
+      key: 'payments',
+      kind: 'component',
+      parentKey: 'api',
+      label: 'Payments',
+    })
+    assert.notInclude(listed.text, 'A payments module was added.')
+    assert.notInclude(listed.text, 'payments-service.ts')
+  })
+
+  test('answers the pending proposals first and counts what it leaves out', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await proposalSetup(client, 'mcp-arch-list-cap@example.com')
+    const reader = await createToken(client, user, ['read'])
+    const row = (status: 'pending' | 'settled') =>
+      ArchitectureProposal.create({
+        projectId: project.id,
+        userId: user.id,
+        origin: 'agent',
+        status,
+        summary: `A ${status} proposal`,
+        apiTokenId: null,
+        agentLabel: 'Agent',
+        codeMapId: null,
+        baseCodeMapId: null,
+        branch: null,
+        commitSha: null,
+        modelRevision: null,
+        settledAt: status === 'settled' ? DateTime.now() : null,
+      })
+    const pending = await row('pending')
+    // Newer than the pending one, and more than the cap.
+    for (let i = 0; i < MCP_PROPOSALS_MAX; i++) await row('settled')
+
+    const body = JSON.parse(
+      (
+        await callTool(client, reader, McpTool.ListArchitectureProposals, {
+          projectId: project.id,
+        })
+      ).text,
+    )
+    assert.lengthOf(body.proposals, MCP_PROPOSALS_MAX)
+    assert.equal(body.leftOut, 1)
+    assert.include(body.proposals[0], { id: pending.id, status: 'pending' })
+  })
+
+  test('refuses the call past the per-project rate, refused batches counted, storing nothing', async ({
+    client,
+    assert,
+  }) => {
+    const { project, propose } = await writerSetup(client, 'mcp-arch-rate@example.com')
+    const ghost = [{ op: 'create_relation', fromKey: 'api', toKey: 'ghost', label: 'Calls' }]
+    for (let i = 0; i < MCP_PROPOSALS_PER_MINUTE; i++) {
+      const refused = await propose(ghost)
+      assert.include(refused.text, 'The batch was refused')
+    }
+
+    const limited = await propose([
+      { op: 'create_element', key: 'worker', kind: 'container', label: 'Worker' },
+    ])
+    assert.isTrue(limited.isError)
+    assert.equal(
+      limited.text,
+      `At most ${String(MCP_PROPOSALS_PER_MINUTE)} batches a minute for one project: nothing was stored. Wait a minute, then send the batch again.`,
+    )
+    assert.lengthOf(await proposalsOf(project.id), 0)
   })
 })

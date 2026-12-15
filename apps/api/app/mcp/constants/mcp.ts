@@ -73,5 +73,11 @@ export const ARCHITECTURE_TOOLS: readonly McpTool[] = [
 /** How far back `list_architecture_proposals` reads the proposals that ended. */
 export const MCP_PROPOSALS_SETTLED_DAYS = 30
 
-/** Proposals `list_architecture_proposals` answers in one call, newest first: it counts the rest. */
+/** Proposals `list_architecture_proposals` answers in one call, pending first: it counts the rest. */
 export const MCP_PROPOSALS_MAX = 30
+
+/**
+ * Calls of `propose_architecture_change` an account makes for one project in a minute, refused
+ * batches included, whatever the number of its tokens.
+ */
+export const MCP_PROPOSALS_PER_MINUTE = 10

@@ -24,7 +24,8 @@ import {
   listUndocumentedProcesses,
   NO_READY_MAP,
 } from '#app/mcp/services/mcp-code-conformance'
-import { registerModelTools } from '#app/mcp/services/mcp-model'
+import { elementIdsByKey, registerModelTools } from '#app/mcp/services/mcp-model'
+import { writeOrFail } from '#app/mcp/services/mcp-write-guard'
 import {
   getAgentConventionsInput,
   getCodeConformanceInput,
@@ -35,7 +36,6 @@ import {
   listUndocumentedProcessesInput,
   proposeDecisionInput,
 } from '#app/mcp/validators/mcp-input'
-import ModelElement from '#app/model/models/model-element'
 import { hydrateContent, loadViewLink } from '#app/model/services/linked-views'
 import Project from '#app/projects/models/project'
 import { findOwnedProject } from '#app/projects/services/owned-project'
@@ -348,25 +348,6 @@ function registerDesignTools(server: McpServer, user: User) {
 }
 
 /**
- * The ids of the project's model elements these keys name (case-sensitive, like the views' ids),
- * or the positions of the keys that name none: a message names a key by its position only.
- */
-async function elementIdsByKey(
-  project: Project,
-  keys: readonly string[],
-): Promise<{ ids: number[] } | { unknown: string[] }> {
-  if (!keys.length) return { ids: [] }
-  const rows = await ModelElement.query()
-    .where('projectId', project.id)
-    .whereIn('key', [...new Set(keys)])
-    .select('id', 'key')
-  const idOf = new Map(rows.map((row) => [row.key, row.id]))
-  const unknown = keys.flatMap((key, index) => (idOf.has(key) ? [] : [`elementKeys[${index}]`]))
-  if (unknown.length) return { unknown }
-  return { ids: [...new Set(keys.map((key) => idOf.get(key) as number))] }
-}
-
-/**
  * What a coding agent tells the owner when the recorded design does not hold: a decision stored
  * `proposed` with `origin: agent`, whatever the agent sends, that counts for nothing until the
  * owner keeps it on the project's Design tab. It never marks another decision superseded.
@@ -397,13 +378,16 @@ function registerDesignProposalTool(server: McpServer, user: User) {
         return failure(
           `${elements.unknown.join(', ')}: not the key of an element of the project's architecture model (get_model).`,
         )
-      const decision = await createDecision(project, {
-        ...fields,
-        ...(elements.ids.length ? { elements: elements.ids } : {}),
-        status: DecisionStatus.Proposed,
-        origin: DecisionOrigin.Agent,
-      })
+      const decision = await writeOrFail(McpTool.ProposeDecision, { projectId: project.id }, () =>
+        createDecision(project, {
+          ...fields,
+          ...(elements.ids.length ? { elements: elements.ids } : {}),
+          status: DecisionStatus.Proposed,
+          origin: DecisionOrigin.Agent,
+        }),
+      )
       if (decision === 'full') return failure(DECISIONS_FULL.error.message)
+      if ('isError' in decision) return decision
       if ('refused' in decision) return failure(decision.refused.error.message)
       await emitWebhookEvent(WebhookEvent.DecisionProposed, project, {
         decision: { id: decision.id, origin: decision.origin, status: decision.status },

@@ -95,6 +95,8 @@ test.group('MCP architecture tools: arguments', () => {
       { branch: 'x'.repeat(201) },
       { commit: 'not-a-sha-value' },
       { commit: 'abc' },
+      // Git writes a commit id in lowercase, and `createProposal` takes no other.
+      { commit: 'ABC1234' },
     ]) {
       const parsed = input.safeParse({ ...base, ...extra })
       assert.isFalse(parsed.success, JSON.stringify(extra))

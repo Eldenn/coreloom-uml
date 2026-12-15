@@ -114,8 +114,8 @@ const changeJsonSchema = (() => {
 
 /** No space and no control or format character (a bidi mark): a Git branch name. */
 const BRANCH_PATTERN = /^[^\s\p{Cc}\p{Cf}]+$/u
-/** A commit id, short or whole, SHA-1 or SHA-256. */
-const COMMIT_PATTERN = new RegExp(`^[0-9a-fA-F]{7,${PROPOSAL_LIMITS.commitSha}}$`)
+/** A commit id, short or whole, SHA-1 or SHA-256, in lowercase as Git writes it. */
+const COMMIT_PATTERN = new RegExp(`^[0-9a-f]{7,${PROPOSAL_LIMITS.commitSha}}$`)
 
 /**
  * `propose_architecture_change`'s arguments. `summary` and `changes` are only checked for their
@@ -146,7 +146,7 @@ export const proposeArchitectureChangeInput = {
     .string()
     .regex(COMMIT_PATTERN)
     .optional()
-    .describe('The commit id the change was made in, if any.'),
+    .describe('The commit id the change was made in, if any: 7 to 64 lowercase hex characters.'),
 }
 
 export const listArchitectureProposalsInput = {
