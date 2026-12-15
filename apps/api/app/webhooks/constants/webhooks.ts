@@ -21,7 +21,8 @@ export const WEBHOOK_ACCOUNT_LOCK_SPACE = 246_001
 /**
  * What an endpoint can be told. `ping` is sent by the Test route only, whatever the endpoint
  * subscribed to; the others go to the active endpoints that subscribed to them.
- * `proposal.created` and `proposal.settled` are declared, emitted once proposals exist (#241).
+ * `proposal.created` and `proposal.settled` are emitted by `createProposal` and the review
+ * services of `app/architecture-proposals/`, once their write committed.
  */
 export const WebhookEvent = {
   Ping: 'ping',
