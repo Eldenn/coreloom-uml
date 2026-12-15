@@ -40,6 +40,7 @@ import {
 } from '@/lib/architecture-proposals'
 import { useCoreloomI18n } from '@/lib/i18n'
 import { useT } from '@/lib/locale'
+import { shownProposals } from '@/lib/proposal-decisions'
 import { OperationDiff, ReviewCard } from '@/model/proposal-card'
 import { hasPendingViewOps, useReviewReads } from '@/model/use-review-reads'
 
@@ -58,29 +59,76 @@ export function ProposalsCounter({ projectId }: { projectId: number }) {
 }
 
 /**
+ * The proposals decided during this visit, shared by "To review" (which keeps them shown) and the
+ * history (which leaves them out meanwhile, so none shows twice). Without a provider (an element's
+ * sheet over the editor), each list keeps its own.
+ */
+interface KeptProposals {
+  kept: readonly number[]
+  keep: (proposalId: number) => void
+  release: (proposalId: number) => void
+}
+
+const KeptProposalsContext = React.createContext<KeptProposals | null>(null)
+
+function useKeptState(): KeptProposals {
+  const [kept, setKept] = React.useState<readonly number[]>([])
+  const keep = React.useCallback((proposalId: number) => {
+    setKept((ids) => (ids.includes(proposalId) ? ids : [...ids, proposalId]))
+  }, [])
+  const release = React.useCallback((proposalId: number) => {
+    setKept((ids) => ids.filter((id) => id !== proposalId))
+  }, [])
+  return React.useMemo(() => ({ kept, keep, release }), [kept, keep, release])
+}
+
+/** Shares the proposals decided during the visit between "To review" and the history. */
+export function ProposalReviewProvider({ children }: { children: React.ReactNode }) {
+  const value = useKeptState()
+  return <KeptProposalsContext value={value}>{children}</KeptProposalsContext>
+}
+
+function useKept(): KeptProposals {
+  const own = useKeptState()
+  return React.use(KeptProposalsContext) ?? own
+}
+
+/**
  * The proposals to show: those waiting, plus those the owner decided an operation of during this
- * visit (read one by one once they leave the pending list), newest first. A decision that ends a
- * proposal then never takes its card away under the owner's focus: the card moves focus to what
- * is left and its live region says what happened. They go when the page is left.
+ * visit (read one by one once they leave the pending list), newest first (`shownProposals`). A
+ * decision that ends a proposal then never takes its card away under the owner's focus: the card
+ * moves focus to what is left and its live region says what happened. A settled one is let go
+ * (`release`) once focus leaves its card, and all go when the page is left.
  */
 function useShownProposals(projectId: number, pending: readonly Proposal[] | undefined) {
-  const [kept, setKept] = React.useState<readonly number[]>([])
+  const { kept, keep, release } = useKept()
   const [decided, setDecided] = React.useState<ReadonlySet<number>>(() => new Set())
   const details = useProposalDetails(projectId, kept)
-  const byId = new Map<number, Proposal>()
-  for (const proposal of pending ?? []) byId.set(proposal.id, proposal)
-  kept.forEach((id, index) => {
-    const proposal = details[index]?.data
-    if (proposal && !byId.has(id)) byId.set(id, proposal)
-  })
-  const proposals = [...byId.values()].sort(
-    (a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id,
+  const proposals = shownProposals(
+    pending ?? [],
+    kept,
+    details.map((detail) => detail.data),
   )
-  const onDecide = React.useCallback((proposalId: number, itemIds: readonly number[]) => {
-    setKept((ids) => (ids.includes(proposalId) ? ids : [...ids, proposalId]))
-    setDecided((ids) => new Set([...ids, ...itemIds]))
-  }, [])
-  return { proposals, decided, onDecide }
+  const onDecide = React.useCallback(
+    (proposalId: number, itemIds: readonly number[]) => {
+      keep(proposalId)
+      setDecided((ids) => new Set([...ids, ...itemIds]))
+    },
+    [keep],
+  )
+  return { proposals, decided, onDecide, release }
+}
+
+/**
+ * Lets a settled proposal go once focus leaves its card for somewhere else on the page (never
+ * while focus is inside it, where the card has just put it).
+ */
+function releaseOnLeave(proposal: Proposal, release: (proposalId: number) => void) {
+  return (event: React.FocusEvent<HTMLElement>) => {
+    if (proposal.status === 'pending') return
+    if (event.currentTarget.contains(event.relatedTarget)) return
+    release(proposal.id)
+  }
 }
 
 /** A list read from the API: a skeleton while it loads, a retry when it failed, else `children`. */
@@ -163,7 +211,7 @@ function PendingCards({
   pending: { data: Proposal[]; total: number } | undefined
 }) {
   const t = useT().proposals
-  const { proposals, onDecide } = useShownProposals(projectId, pending?.data)
+  const { proposals, onDecide, release } = useShownProposals(projectId, pending?.data)
   const reads = useReviewReads(projectId, hasPendingViewOps(proposals))
   if (proposals.length === 0)
     return <p className="m-0 text-[14px] text-muted-foreground">{t.none}</p>
@@ -175,7 +223,7 @@ function PendingCards({
       )}
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
         {proposals.map((proposal) => (
-          <li key={proposal.id}>
+          <li key={proposal.id} onBlur={releaseOnLeave(proposal, release)}>
             <ReviewCard
               projectId={projectId}
               proposal={proposal}
@@ -208,7 +256,10 @@ function History({ projectId }: { projectId: number }) {
   const [origin, setOrigin] = React.useState<ProposalOrigin | undefined>(undefined)
   const [page, setPage] = React.useState(1)
   const history = useProposalHistory(projectId, { status, origin, page }, true)
+  const { kept } = useKept()
   const meta = history.data?.meta
+  // A proposal decided during this visit is still shown in "To review": not twice.
+  const listed = history.data?.data.filter((proposal) => !kept.includes(proposal.id)) ?? []
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
       <SectionHeading id={headingId} title={t.history.title} hint={t.history.hint} />
@@ -240,8 +291,8 @@ function History({ projectId }: { projectId: number }) {
       </div>
       <Loaded query={history}>
         {() =>
-          history.data?.data.length ? (
-            <HistoryCards projectId={projectId} proposals={history.data.data} />
+          listed.length ? (
+            <HistoryCards projectId={projectId} proposals={listed} />
           ) : (
             <p className="m-0 text-[14px] text-muted-foreground">{t.history.empty}</p>
           )
@@ -388,14 +439,20 @@ export function ElementProposals({
 }) {
   const shown = useProposalsShown()
   const pending = usePendingProposals(projectId, shown)
-  const { proposals, decided, onDecide } = useShownProposals(projectId, pending.data?.data)
+  const { proposals, decided, onDecide, release } = useShownProposals(projectId, pending.data?.data)
   if (!shown || !pending.data) return null
   const only = (item: ProposalItem) =>
     (item.status === 'pending' || decided.has(item.id)) && concernsElement(item, element)
   const about = proposals.filter((proposal) => proposal.items.some(only))
   if (about.length === 0) return null
   return renderSection(
-    <ElementCards projectId={projectId} proposals={about} only={only} onDecide={onDecide} />,
+    <ElementCards
+      projectId={projectId}
+      proposals={about}
+      only={only}
+      onDecide={onDecide}
+      release={release}
+    />,
   )
 }
 
@@ -404,17 +461,19 @@ function ElementCards({
   proposals,
   only,
   onDecide,
+  release,
 }: {
   projectId: number
   proposals: Proposal[]
   only: (item: ProposalItem) => boolean
   onDecide: (proposalId: number, itemIds: readonly number[]) => void
+  release: (proposalId: number) => void
 }) {
   const reads = useReviewReads(projectId, hasPendingViewOps(proposals))
   return (
     <ul className="m-0 flex list-none flex-col gap-3 p-0">
       {proposals.map((proposal) => (
-        <li key={proposal.id}>
+        <li key={proposal.id} onBlur={releaseOnLeave(proposal, release)}>
           <ReviewCard
             projectId={projectId}
             proposal={proposal}

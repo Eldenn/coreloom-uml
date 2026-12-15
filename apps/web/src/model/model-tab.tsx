@@ -57,7 +57,11 @@ import {
   type ModelTreeItem,
   NO_FILTER,
 } from '@/model/model-tree'
-import { ProposalHistory, ProposalsToReview } from '@/model/proposals-review'
+import {
+  ProposalHistory,
+  ProposalReviewProvider,
+  ProposalsToReview,
+} from '@/model/proposals-review'
 
 const KIND_ICON: Record<ModelElementKind, LucideIcon> = {
   person: UserIcon,
@@ -101,69 +105,71 @@ export function ModelTab({ projectId }: ModelTabProps) {
   const open = elements.some((e) => e.id === selected) ? selected : undefined
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <p className="m-0 max-w-prose text-sm text-muted-foreground">{t.intro}</p>
-        <Button
-          ref={newButton}
-          variant="outline"
-          onClick={() => {
-            setCreating(true)
-          }}
-        >
-          <PlusIcon /> {t.newElement}
-        </Button>
-      </div>
-      <ProposalsToReview projectId={projectId} />
-      <AdoptionPanel projectId={projectId} modelKeys={elements.map((element) => element.key)} />
-      {elements.length === 0 ? (
-        <Empty className="border py-10">
-          <EmptyHeader>
-            <EmptyTitle>{t.emptyTitle}</EmptyTitle>
-            <EmptyDescription>{t.emptyDescription}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : (
-        <div className="grid items-start gap-4 md:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)]">
-          <ModelTree
-            elements={elements}
-            filters={filters}
-            onFiltersChange={setFilters}
-            selected={open}
-            onSelect={onSelectedChange}
-          />
-          <SheetPanel
-            projectId={projectId}
-            elementId={open}
-            elements={elements}
-            onSelect={onSelectedChange}
-            // The tree item and the sheet went with the element: "New element" stays.
-            focusAfterDelete={() => newButton.current?.focus()}
-          />
+    <ProposalReviewProvider>
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <p className="m-0 max-w-prose text-sm text-muted-foreground">{t.intro}</p>
+          <Button
+            ref={newButton}
+            variant="outline"
+            onClick={() => {
+              setCreating(true)
+            }}
+          >
+            <PlusIcon /> {t.newElement}
+          </Button>
         </div>
-      )}
-      <ProposalHistory projectId={projectId} />
-      <Dialog open={creating} onOpenChange={setCreating}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>{t.newElement}</DialogTitle>
-          </DialogHeader>
-          {creating && (
-            <ElementForm
-              projectId={projectId}
+        <ProposalsToReview projectId={projectId} />
+        <AdoptionPanel projectId={projectId} modelKeys={elements.map((element) => element.key)} />
+        {elements.length === 0 ? (
+          <Empty className="border py-10">
+            <EmptyHeader>
+              <EmptyTitle>{t.emptyTitle}</EmptyTitle>
+              <EmptyDescription>{t.emptyDescription}</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        ) : (
+          <div className="grid items-start gap-4 md:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)]">
+            <ModelTree
               elements={elements}
-              onDone={(element) => {
-                setCreating(false)
-                onSelectedChange(element.id)
-              }}
-              onCancel={() => {
-                setCreating(false)
-              }}
+              filters={filters}
+              onFiltersChange={setFilters}
+              selected={open}
+              onSelect={onSelectedChange}
             />
-          )}
-        </DialogContent>
-      </Dialog>
-    </div>
+            <SheetPanel
+              projectId={projectId}
+              elementId={open}
+              elements={elements}
+              onSelect={onSelectedChange}
+              // The tree item and the sheet went with the element: "New element" stays.
+              focusAfterDelete={() => newButton.current?.focus()}
+            />
+          </div>
+        )}
+        <ProposalHistory projectId={projectId} />
+        <Dialog open={creating} onOpenChange={setCreating}>
+          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>{t.newElement}</DialogTitle>
+            </DialogHeader>
+            {creating && (
+              <ElementForm
+                projectId={projectId}
+                elements={elements}
+                onDone={(element) => {
+                  setCreating(false)
+                  onSelectedChange(element.id)
+                }}
+                onCancel={() => {
+                  setCreating(false)
+                }}
+              />
+            )}
+          </DialogContent>
+        </Dialog>
+      </div>
+    </ProposalReviewProvider>
   )
 }
 
