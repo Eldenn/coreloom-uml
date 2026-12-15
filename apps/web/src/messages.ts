@@ -621,6 +621,28 @@ export const en = {
       },
       dismiss: 'Dismiss',
     },
+    generated: {
+      section: 'Generated views',
+      sectionHint:
+        'Drawn from the model as it is now, never stored. Save one to keep it as a view.',
+      context: (system: string) => `Context of ${system}`,
+      containers: (system: string) => `Containers of ${system}`,
+      description:
+        'Generated from the project’s model and laid out automatically. It is read only and changes with the model.',
+      empty: 'The model holds nothing to draw here yet.',
+      save: 'Save as a view',
+      saveIntro: 'A new view of a linked architecture: from then on it is a view like the others.',
+      architecture: 'Architecture',
+      architectureHint: 'Only the architectures linked to the model are listed.',
+      noLinkedArchitecture: 'No architecture of this project is linked to the model yet.',
+      title: 'Title',
+      saved: (title: string) => `${title} was saved as a view.`,
+      openSaved: 'Open it',
+      noLowerView: (label: string) => `No view of the level below draws ${label} yet.`,
+      breadcrumb: 'Views opened',
+      viewFallback: 'Previous view',
+      backTo: (title: string) => `Back to ${title}`,
+    },
   },
   architectures: {
     title: 'Architectures',
@@ -3516,6 +3538,29 @@ export const fr: Messages = {
         not_in_project: 'Seule une architecture d’un projet se lie à son modèle.',
       },
       dismiss: 'Fermer',
+    },
+    generated: {
+      section: 'Vues générées',
+      sectionHint:
+        'Dessinées depuis le modèle tel qu’il est, jamais enregistrées. Enregistrez-en une pour la garder comme vue.',
+      context: (system) => `Contexte de ${system}`,
+      containers: (system) => `Conteneurs de ${system}`,
+      description:
+        'Générée depuis le modèle du projet et disposée automatiquement. Elle est en lecture seule et suit le modèle.',
+      empty: 'Le modèle ne contient encore rien à dessiner ici.',
+      save: 'Enregistrer comme vue',
+      saveIntro:
+        'Une nouvelle vue d’une architecture liée : ensuite, c’est une vue comme les autres.',
+      architecture: 'Architecture',
+      architectureHint: 'Seules les architectures liées au modèle sont proposées.',
+      noLinkedArchitecture: 'Aucune architecture de ce projet n’est encore liée au modèle.',
+      title: 'Titre',
+      saved: (title) => `${title} a été enregistrée comme vue.`,
+      openSaved: 'L’ouvrir',
+      noLowerView: (label) => `Aucune vue du niveau inférieur ne dessine encore ${label}.`,
+      breadcrumb: 'Vues ouvertes',
+      viewFallback: 'Vue précédente',
+      backTo: (title) => `Revenir à ${title}`,
     },
   },
   architectures: {

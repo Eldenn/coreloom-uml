@@ -103,6 +103,8 @@ test.group('Model element sheet', (group) => {
         diagramId: shopView.id,
         title: 'View',
         kind: 'c4',
+        level: 'container',
+        asBoundary: false,
       },
       {
         architectureId: b.id,
@@ -110,6 +112,8 @@ test.group('Model element sheet', (group) => {
         diagramId: checkout.id,
         title: 'View',
         kind: 'sequence',
+        level: null,
+        asBoundary: false,
       },
     ])
     assert.equal(body.appearanceCount, 2)
@@ -123,6 +127,8 @@ test.group('Model element sheet', (group) => {
     )
     assert.isNull(shop.parent)
     assert.deepEqual(appearanceIds(shop), [shopView.id])
+    // The shop view draws the shop as its boundary (its inside), the API as a box in it.
+    assert.isTrue(shop.appearances[0].asBoundary)
   })
 
   test('follows the saves of the views and an architecture leaving the project', async ({

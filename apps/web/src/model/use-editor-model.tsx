@@ -23,6 +23,7 @@ import {
   viewLinked,
 } from '@/model/editor-model'
 import { EditorModelSheet } from '@/model/editor-model-sheet'
+import { useDrillDown } from '@/model/use-drill-down'
 
 type Autosave = ReturnType<typeof useDiagramAutosave>
 
@@ -123,6 +124,7 @@ export function useEditorModel(architecture: ArchitectureDetail, autosave: Autos
   const palette = React.useMemo(() => (data ? paletteElements(data) : []), [data])
   const keys = React.useMemo(() => elements.map((element) => element.key), [elements])
   const byKey = (key: string) => elements.find((element) => element.key === key)
+  const drill = useDrillDown(architecture, projectId, elements)
 
   const openSheet = (element: ModelElement) => {
     setClosedKey(element.key)
@@ -139,6 +141,7 @@ export function useEditorModel(architecture: ArchitectureDetail, autosave: Autos
         onRemoveFromView: (id) => {
           toast.message(t.removedFromView(byKey(id)?.label ?? id))
         },
+        onElementOpen: drill.onElementOpen,
       }
     : {}
   const noticeClash = useClashNotices(keys, (clash) => {
@@ -158,9 +161,21 @@ export function useEditorModel(architecture: ArchitectureDetail, autosave: Autos
   return {
     /** The workspace's shared-model props: none for an architecture outside the model. */
     workspace,
-    /** The views with their linked elements (the marks), for a linked architecture. */
-    views: <V extends ViewText & { id: string }>(views: V[]): V[] =>
-      data ? views.map((view) => ({ ...view, linked: linkedOf(view) })) : views,
+    /**
+     * The views with their linked elements (the marks), for a linked architecture, and the open
+     * one with the breadcrumb of the drill-down that led to it.
+     */
+    views: <V extends ViewText & { id: string; title: string }>(
+      views: V[],
+      activeId?: string,
+    ): V[] =>
+      data
+        ? views.map((view) => ({
+            ...view,
+            linked: linkedOf(view),
+            ...(view.id === activeId ? { breadcrumb: drill.breadcrumb(view.title) } : {}),
+          }))
+        : views,
     /**
      * The workspace's `onDiagramChange`: the autosave takes the view's new text, and a box drawn
      * in it that took another id because the model holds its key is pointed out a moment later,
@@ -180,22 +195,25 @@ export function useEditorModel(architecture: ArchitectureDetail, autosave: Autos
     holdCanvas: setCanvasArea,
     sheet:
       projectId === null ? null : (
-        <EditorModelSheet
-          projectId={projectId}
-          elementId={open}
-          elements={elements}
-          guard={autosave.afterSaving}
-          onSelect={(elementId) => {
-            const element = elements.find((candidate) => candidate.id === elementId)
-            if (element) openSheet(element)
-          }}
-          onClose={() => {
-            setOpen(null)
-          }}
-          onClosed={() => {
-            focusDrawing(canvasArea, closedKey)
-          }}
-        />
+        <>
+          <EditorModelSheet
+            projectId={projectId}
+            elementId={open}
+            elements={elements}
+            guard={autosave.afterSaving}
+            onSelect={(elementId) => {
+              const element = elements.find((candidate) => candidate.id === elementId)
+              if (element) openSheet(element)
+            }}
+            onClose={() => {
+              setOpen(null)
+            }}
+            onClosed={() => {
+              focusDrawing(canvasArea, closedKey)
+            }}
+          />
+          {drill.dialog}
+        </>
       ),
   }
 }

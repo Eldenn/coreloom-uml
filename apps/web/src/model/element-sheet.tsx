@@ -20,6 +20,7 @@ import {
   NewRelationDialog,
 } from '@/model/element-dialogs'
 import { ElementForm } from '@/model/element-form'
+import { GeneratedViewsSection } from '@/model/generated-view-dialog'
 import { relationName } from '@/model/model-form'
 
 const STATUS_VARIANT = {
@@ -203,6 +204,10 @@ function SheetBody({
           </ul>
         )}
       </SheetSection>
+
+      {element.kind === 'system' && (
+        <GeneratedViewsSection projectId={projectId} system={element} />
+      )}
 
       <SheetDecisions projectId={projectId} decisions={sheet.decisions ?? []} />
       <SheetSignals signals={sheet.signals ?? []} />

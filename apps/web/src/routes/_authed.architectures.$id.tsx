@@ -54,6 +54,7 @@ import { useT } from '@/lib/locale'
 import { type Project, projectQueryOptions } from '@/lib/projects'
 import { useDiagramAutosave } from '@/lib/use-diagram-autosave'
 import { useEditorModel } from '@/model/use-editor-model'
+import { viewTrailSearch } from '@/model/view-trail-search'
 
 export const Route = createFileRoute('/_authed/architectures/$id')({
   params: {
@@ -66,6 +67,8 @@ export const Route = createFileRoute('/_authed/architectures/$id')({
     assistant: z.number().int().optional().catch(undefined),
     /** A code map the assistant draws from: opens it with "Draw from the code" switched on. */
     code: z.number().int().optional().catch(undefined),
+    /** The views a drill-down left, to climb back (`model/view-trail.tsx`). */
+    trail: viewTrailSearch,
   }),
   // Its project (if any) and title, for the breadcrumbs; the page shows its own error if it can't load.
   loader: async ({ context: { queryClient }, params: { id } }): Promise<CrumbData | null> => {
@@ -380,6 +383,7 @@ function workspaceViews({
       ...autosave.draftOf(d),
       ...(annotations && d.id === active ? { annotations } : {}),
     })),
+    active === undefined ? undefined : String(active),
   )
 }
 

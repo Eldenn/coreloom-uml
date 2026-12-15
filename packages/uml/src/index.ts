@@ -184,6 +184,11 @@ export {
   type ModelExtractionOptions,
   type ModelRelationChanges,
 } from './uml-model-extract.ts'
+export {
+  type GeneratedViewOptions,
+  generatedView,
+  lowerLevelOf,
+} from './uml-model-generated.ts'
 export { type ImpliedRelation, impliedRelations } from './uml-model-implied.ts'
 export { elementPartLabel, linkedElementNamed } from './uml-model-parts.ts'
 export {

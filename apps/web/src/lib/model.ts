@@ -36,12 +36,17 @@ export function useProjectModel(projectId: number | null, enabled = true) {
   })
 }
 
+/** An element's sheet, for a read outside a component (the editor's drill-down). */
+export const elementSheetQueryOptions = (projectId: number, elementId: number) =>
+  queryOptions({
+    queryKey: modelKeys.element(projectId, elementId),
+    queryFn: () => client.api.model.elements.show({ params: { id: projectId, elementId } }),
+  })
+
 /** An element's sheet: its relations, parent, children and the views it appears in. */
 export function useElementSheet(projectId: number, elementId: number | null) {
   return useQuery({
-    queryKey: modelKeys.element(projectId, elementId ?? 0),
-    queryFn: () =>
-      client.api.model.elements.show({ params: { id: projectId, elementId: elementId ?? 0 } }),
+    ...elementSheetQueryOptions(projectId, elementId ?? 0),
     enabled: elementId !== null,
   })
 }
@@ -148,5 +153,31 @@ export function useDeleteRelation(projectId: number) {
       queryClient.removeQueries({ queryKey: modelKeys.relationImpact(projectId, relationId) })
       void invalidate()
     },
+  })
+}
+
+/**
+ * Saves a generated view as a view of a linked architecture of the project (`POST
+ * /architectures/:id/diagrams` with its content as UML JSON): the create path writes it into the
+ * model like any new linked view, which changes nothing the model did not say already.
+ */
+export function useSaveGeneratedView(projectId: number) {
+  const invalidate = useInvalidateModel(projectId)
+  return useMutation({
+    mutationFn: ({
+      architectureId,
+      title,
+      source,
+    }: {
+      architectureId: number
+      title: string
+      /** The view's text and its format (`savedViewSource`). */
+      source: { source: string; format: 'mermaid' }
+    }) =>
+      client.api.architectures.diagrams.store({
+        params: { id: architectureId },
+        body: { title, ...source },
+      }),
+    onSuccess: invalidate,
   })
 }
