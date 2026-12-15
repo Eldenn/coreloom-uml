@@ -201,7 +201,8 @@ export const WEBHOOK_USER_AGENT = 'coreloom-uml-webhooks'
  * Addresses a webhook never calls, whatever its name resolves to: `RESEARCH_DENIED_RANGES`
  * (private and link-local networks, shared address space) plus this machine, `0.0.0.0/8`, IETF
  * protocol assignments (`192.0.0.0/24`), benchmarking (`198.18.0.0/15`), multicast and reserved
- * IPv4; in IPv6 the unspecified and loopback addresses, unique local, link-local, multicast,
+ * IPv4; in IPv6 the unspecified and loopback addresses, unique local, link-local, the deprecated
+ * site-local (`fec0::/10`, still routed by some old networks), multicast,
  * discard-only (`100::/64`), documentation (`2001:db8::/32`), and every range that embeds or
  * routes to an IPv4 address: SIIT (`::ffff:0:0:0/96`), local NAT64 (`64:ff9b:1::/48`), 6to4
  * (`2002::/16`) and Teredo (`2001::/32`). A superset of `WATCH_DENIED_RANGES`. An IPv4-mapped
@@ -223,6 +224,7 @@ export const WEBHOOK_DENIED_RANGES = {
     '::1/128',
     'fc00::/7',
     'fe80::/10',
+    'fec0::/10',
     'ff00::/8',
     '::ffff:0:0/96',
     '::ffff:0:0:0/96',

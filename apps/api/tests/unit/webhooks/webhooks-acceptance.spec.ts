@@ -26,6 +26,7 @@ test.group('Webhooks acceptance - denied range edges', () => {
       ['::1', '::1'],
       ['fc00::', 'fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff'],
       ['fe80::', 'febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff'],
+      ['fec0::', 'feff:ffff:ffff:ffff:ffff:ffff:ffff:ffff'],
       ['::ffff:127.0.0.1', '::ffff:7f00:1'],
     ]
     for (const pair of denied) {
