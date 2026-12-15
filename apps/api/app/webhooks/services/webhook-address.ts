@@ -1,4 +1,5 @@
 import { BlockList, isIP } from 'node:net'
+import { TIMED_OUT, within } from '#app/shared/timing/within'
 import {
   WEBHOOK_DELIVERY,
   WEBHOOK_DENIED_HOST_NAMES,
@@ -131,22 +132,6 @@ export function isDeniedHostName(host: string): boolean {
   return (
     (WEBHOOK_DENIED_HOST_NAMES as readonly string[]).includes(name) || name.endsWith('.localhost')
   )
-}
-
-export const TIMED_OUT = Symbol('timed out')
-
-/** `promise`, or `TIMED_OUT` once `ms` have passed; the timer never keeps the process alive. */
-export async function within<T>(promise: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> {
-  let timer: NodeJS.Timeout | undefined
-  const deadline = new Promise<typeof TIMED_OUT>((resolve) => {
-    timer = setTimeout(() => resolve(TIMED_OUT), Math.max(ms, 0))
-    timer.unref()
-  })
-  try {
-    return await Promise.race([promise, deadline])
-  } finally {
-    clearTimeout(timer)
-  }
 }
 
 /**

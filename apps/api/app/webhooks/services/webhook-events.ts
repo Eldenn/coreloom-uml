@@ -8,6 +8,7 @@ import { DateTime } from 'luxon'
 import { isFeatureEnabled } from '#app/feature-flags/services/feature-flags'
 import DeliverWebhookJob from '#app/jobs/deliver-webhook_job'
 import type Project from '#app/projects/models/project'
+import { TIMED_OUT, within } from '#app/shared/timing/within'
 import User from '#app/users/models/user'
 import {
   WEBHOOK_DELIVERY,
@@ -18,7 +19,6 @@ import {
 } from '#app/webhooks/constants/webhooks'
 import WebhookDelivery from '#app/webhooks/models/webhook-delivery'
 import WebhookEndpoint from '#app/webhooks/models/webhook-endpoint'
-import { TIMED_OUT, within } from '#app/webhooks/services/webhook-address'
 import { webhookAttemptsFor } from '#app/webhooks/services/webhook-failures'
 import { buildWebhookBody, type WebhookDecisionRef } from '#app/webhooks/services/webhook-payload'
 import env from '#start/env'
