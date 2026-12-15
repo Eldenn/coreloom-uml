@@ -6,7 +6,7 @@ import Project from '#app/projects/models/project'
 import { REQUIREMENT_LIMITS } from '#app/requirements/constants/requirement'
 import Requirement from '#app/requirements/models/requirement'
 import User from '#app/users/models/user'
-import AddFunctionalCategory from '#database/migrations/1734900000000_add-functional-requirement-category'
+import AddFunctionalCategory from '#database/migrations/1736300000000_add-functional-requirement-category'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
 
 const json = { accept: 'application/json' }
