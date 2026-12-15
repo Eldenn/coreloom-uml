@@ -59,7 +59,10 @@ export default class ArchitectureProposalItem extends BaseModel {
   @column(json)
   declare change: ModelChange
 
-  /** sha256 (hex) of `changeFingerprint`, existing elements named by id. */
+  /**
+   * sha256 (hex) of `changeFingerprint`, existing elements named by id: at the sending, and again
+   * when the owner refuses it (`recordRefusal`), as the model names its elements then.
+   */
   @column()
   declare fingerprintHash: string
 

@@ -186,6 +186,111 @@ export function fingerprintHash(change: ModelChange, idByKey: ReadonlyMap<string
   return createHash('sha256').update(fingerprint, 'utf8').digest('hex')
 }
 
+/** The elements the accepted `create_element` operations among `siblings` made, by the key sent. */
+export function createdElements(
+  siblings: readonly ArchitectureProposalItem[],
+): Map<string, number> {
+  const created = new Map<string, number>()
+  for (const sibling of siblings) {
+    if (
+      sibling.change.op === 'create_element' &&
+      sibling.status === ProposalItemStatus.Accepted &&
+      sibling.elementId !== null
+    ) {
+      created.set(sibling.change.key, sibling.elementId)
+    }
+  }
+  return created
+}
+
+/**
+ * The element each key a stored operation sent names now, by that key: the element it named at
+ * the sending (`key_refs`), else the one an accepted `create_element` of its proposal made, else
+ * the one that holds the key in the model now. A key that names none of them is left out. Ids,
+ * not keys: a key the owner changed since still names the same element.
+ */
+function boundElements(
+  item: Pick<ArchitectureProposalItem, 'change' | 'keyRefs'>,
+  created: ReadonlyMap<string, number>,
+  state: ProjectModelState,
+): Map<string, number> {
+  const idByKey = new Map(state.elements.map((element) => [element.key, element.id]))
+  const bound = new Map<string, number>()
+  for (const key of keysOf(item.change)) {
+    const id = Object.hasOwn(item.keyRefs, key)
+      ? item.keyRefs[key]
+      : (created.get(key) ?? idByKey.get(key))
+    if (id !== undefined) bound.set(key, id)
+  }
+  return bound
+}
+
+/**
+ * The fingerprint of a stored operation as a batch sent now would have it: every element it
+ * names that exists by now (`boundElements`) by id. The hash computed at the sending named an
+ * element that did not exist yet by its key, so it stops matching once that element is made.
+ */
+export function currentFingerprintHash(
+  item: Pick<ArchitectureProposalItem, 'change' | 'keyRefs'>,
+  siblings: readonly ArchitectureProposalItem[],
+  state: ProjectModelState,
+): string {
+  return fingerprintHash(item.change, boundElements(item, createdElements(siblings), state))
+}
+
+/**
+ * Every fingerprint an operation sent now may have been stored under: its own (`fingerprintHash`
+ * with `idByKey`, the model now), then the same with any of the elements it names by key instead
+ * of by id, as a refusal recorded before they existed names them. At most four: an operation
+ * names two elements at most.
+ */
+export function fingerprintVariants(
+  change: ModelChange,
+  idByKey: ReadonlyMap<string, number>,
+): string[] {
+  const named = [...new Set(keysOf(change))].filter((key) => idByKey.has(key))
+  const variants: string[] = []
+  for (let mask = 0; mask < 1 << named.length; mask++) {
+    const ids = new Map<string, number>()
+    named.forEach((key, index) => {
+      if (!(mask & (1 << index))) ids.set(key, idByKey.get(key) as number)
+    })
+    variants.push(fingerprintHash(change, ids))
+  }
+  return variants
+}
+
+/**
+ * The target of a stored text-only update as the model holds it now: the element its key is bound
+ * to (`boundElements`: `key_refs`, then an accepted creation of its proposal, then the model), or
+ * the relation between the elements its ends are bound to, else the target set at the sending
+ * (`item.elementId`, `item.relationId`, set only when it existed then); `null` without one.
+ */
+export function boundTarget(
+  item: Pick<ArchitectureProposalItem, 'change' | 'keyRefs' | 'elementId' | 'relationId'>,
+  siblings: readonly ArchitectureProposalItem[],
+  state: ProjectModelState,
+): { elementId: number | null; relationId: number | null } {
+  const bound = boundElements(item, createdElements(siblings), state)
+  const change = item.change
+  if (change.op === 'update_element')
+    return { elementId: bound.get(change.key) ?? item.elementId, relationId: null }
+  if (change.op === 'update_relation') {
+    const keyOf = new Map(state.elements.map((element) => [element.id, element.key]))
+    const keyNow = (key: string) => {
+      const id = bound.get(key)
+      return (id !== undefined && keyOf.get(id)) || key
+    }
+    const ref = {
+      fromKey: keyNow(change.fromKey),
+      toKey: keyNow(change.toKey),
+      label: change.label,
+    }
+    return { elementId: null, relationId: relationIdOf(state, ref) ?? item.relationId }
+  }
+  return { elementId: null, relationId: null }
+}
+
 /** How many operations of a proposal stand where. */
 export function itemCounts(
   items: readonly Pick<ArchitectureProposalItem, 'status'>[],
