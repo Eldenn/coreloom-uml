@@ -28,6 +28,7 @@ import {
   MODEL_VIEW_FIT,
   type ModelViewFitTable,
   viewChangeProblem,
+  viewParentProblem,
 } from './uml-model-change-views.ts'
 import { checkModel } from './uml-model-check.ts'
 
@@ -484,11 +485,15 @@ function checkChangeSet(
     state = applyChange(state, change)
     touch(touched, change, i)
   }
-  // A view operation needs only its element's creation first, so a later change (a new parent)
-  // could move the element out of where the view operation put it: check each again on the model
-  // the whole batch leaves.
+  // A view operation needs only its element's creation first, so a later change could move the
+  // element out of where the view operation put it: a new parent in the model, or the parent's
+  // boundary taken out of the view. Check each again on the model the whole batch leaves, and an
+  // added element against its view as the whole batch leaves it.
   for (const { index, change, view } of applied) {
-    const problem = viewChangeProblem(view, change, state, fit)
+    const final = currentViews.get(change.viewId)
+    const problem =
+      viewChangeProblem(view, change, state, fit) ??
+      (final ? viewParentProblem(final, change, state, fit) : null)
     if (problem)
       problems.push(
         at(index, change, { ...problem, message: `after the whole batch, ${problem.message}` }),

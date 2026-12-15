@@ -433,6 +433,28 @@ describe('checkChangeSet: the batch’s own rules', () => {
     ])
   })
 
+  it('checks an added component against the view the whole batch leaves', () => {
+    // The batch takes the container's boundary out of the view after adding the component in it.
+    const changes = batch(
+      { op: 'create_element', key: 'payments', kind: 'component', parentKey: 'api', label: 'P' },
+      { op: 'add_to_view', viewId: 7, key: 'payments' },
+      { op: 'remove_from_view', viewId: 7, key: 'api' },
+    )
+    expect(checkChangeSet(SHOP, changes, { views: VIEWS }).problems).toEqual([
+      {
+        code: 'view_parent',
+        index: 1,
+        key: 'payments',
+        viewId: 7,
+        message:
+          'changes[1] (add_to_view): after the whole batch, View 7 does not draw api, the container of payments: add it to a component view of api.',
+      },
+    ])
+    // Taking out a boundary with no component added to it stays allowed.
+    const alone = batch({ op: 'remove_from_view', viewId: 7, key: 'api' })
+    expect(checkChangeSet(SHOP, alone, { views: VIEWS }).problems).toEqual([])
+  })
+
   it('takes two updates of the same element that send different fields', () => {
     const check = checkChangeSet(
       SHOP,
