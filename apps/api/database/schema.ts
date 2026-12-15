@@ -1659,7 +1659,7 @@ export class WebSearchSettingSchema extends BaseModel {
 }
 
 export class WebhookDeliverySchema extends BaseModel {
-  static $columns = ['attempts', 'body', 'createdAt', 'durationMs', 'event', 'failure', 'id', 'lastStatusCode', 'status', 'updatedAt', 'uuid', 'webhookEndpointId'] as const
+  static $columns = ['attempts', 'body', 'createdAt', 'durationMs', 'event', 'failure', 'id', 'lastStatusCode', 'sends', 'status', 'updatedAt', 'uuid', 'webhookEndpointId'] as const
   $columns = WebhookDeliverySchema.$columns
   @column()
   declare attempts: number
@@ -1677,6 +1677,8 @@ export class WebhookDeliverySchema extends BaseModel {
   declare id: number
   @column()
   declare lastStatusCode: number | null
+  @column()
+  declare sends: number
   @column()
   declare status: string
   @column.dateTime({ autoCreate: true, autoUpdate: true })

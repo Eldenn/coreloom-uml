@@ -6,7 +6,9 @@ import {
   extraLines,
   fillValue,
   groupSearchText,
+  heldByPack,
   matchesTerms,
+  searchHeldRule,
   searchTerms,
   waitingRule,
 } from '@/lib/ready-rules'
@@ -84,5 +86,42 @@ describe('search', () => {
     expect(matchesTerms(haystack, searchTerms('SÉPARÉ `feat:`'))).toBe(true)
     expect(matchesTerms(haystack, searchTerms('git workflow feat'))).toBe(true)
     expect(matchesTerms(haystack, searchTerms('separe missing'))).toBe(false)
+  })
+})
+
+describe('held rules', () => {
+  const run = rule('run', {
+    title: text('Something else'),
+    input: true,
+    lines: ['Lint with {value}.'],
+  })
+  const git = group('many', [rule('a'), rule('b'), run])
+  const packs = [
+    { title: text('Workflow'), groups: [git] },
+    { title: text('Security'), groups: [{ ...git, slot: 'e.f' }] },
+    { title: text('Testing'), groups: [{ ...git, slot: 'c.d' }] },
+  ] as RulePack[]
+  const found = heldByPack(packs, [
+    { slot: 'c.d', rule: 'b', value: null },
+    { slot: 'a.b', rule: 'run', value: 'Biome' },
+    { slot: 'a.b', rule: 'a', value: null },
+    { slot: 'gone', rule: 'x', value: null },
+  ])
+
+  it('lists them by pack, in the order of the catalog, without the packs that have none', () => {
+    expect(found.map(({ pack, rows }) => [pack.title.en, rows.map((row) => row.rule.id)])).toEqual([
+      ['Workflow', ['a', 'run']],
+      ['Testing', ['b']],
+    ])
+  })
+
+  it('finds one by its pack, section, label, typed text or lines, and says when only the lines match', () => {
+    const row = found.at(0)?.rows.at(1)
+    if (!row) throw new Error('no row')
+    const search = (query: string) => searchHeldRule(row, searchTerms(query), 'en')
+    expect(search('workflow git separe biome')).toEqual({ matches: true, inLines: false })
+    expect(search('biome lint')).toEqual({ matches: true, inLines: true })
+    expect(search('biome eslint')).toEqual({ matches: false, inLines: false })
+    expect(search('')).toEqual({ matches: true, inLines: false })
   })
 })

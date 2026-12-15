@@ -1,3 +1,4 @@
+import { isColumnType } from '../column-type.ts'
 import type { ColumnFact, TableOperation } from '../facts.ts'
 import {
   child,
@@ -106,21 +107,15 @@ function literalText(node: SyntaxNode | undefined): string | undefined {
   return undefined
 }
 
-/** Characters of a column type kept in a map; a longer one is the builder's name. */
-const COLUMN_TYPE_LENGTH = 64
-
 /**
- * A column type as SQL writes it: words, with an optional list of numbers or words in brackets
- * and array marks (`varchar(255)`, `double precision`, `vector(1536)`, `text[]`). Anything else
- * a migration writes there (a quote, a comment, a whole statement) is replaced by the builder's
- * name (`specificType`).
+ * The type a builder writes, when it reads as one (`isColumnType`); anything else a migration
+ * writes there (a quote, a comment, a whole statement) is replaced by the builder's name
+ * (`specificType`).
  */
-const COLUMN_TYPE = /^[A-Za-z][A-Za-z0-9_ ]*(\([A-Za-z0-9_, ]*\))?(\[\])*$/
-
 function columnType(step: Step): string {
   if (!TYPED_ARGUMENTS.has(step.name)) return step.name
   const written = writtenType(step)
-  return written.length <= COLUMN_TYPE_LENGTH && COLUMN_TYPE.test(written) ? written : step.name
+  return isColumnType(written) ? written : step.name
 }
 
 /** The type a builder call writes: its own name, with its literal arguments or value count. */

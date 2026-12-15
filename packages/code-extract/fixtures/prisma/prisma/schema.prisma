@@ -1,0 +1,59 @@
+// The shop's schema: users, their profile, their orders and the products ordered.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CUSTOMER
+  ADMIN @map("admin")
+  @@map("user_role")
+}
+
+model User {
+  id        Int       @id @default(autoincrement())
+  email     String    @unique @db.VarChar(254)
+  name      String?   // shown on invoices
+  role      Role      @default(CUSTOMER)
+  createdAt DateTime  @default(now()) @map("created_at")
+  profile   Profile?
+  orders    Order[]
+
+  @@map("users")
+}
+
+model Profile {
+  id     Int     @id @default(autoincrement())
+  bio    String? @db.Text
+  userId Int     @unique @map("user_id")
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Order {
+  id        String     @id @default(uuid()) @db.Uuid
+  total     Decimal    @db.Decimal(10, 2)
+  note      String     @default("see https://example.com // not a comment")
+  userId    Int
+  user      User       @relation(fields: [userId], references: [id])
+  products  Product[]
+  location  Unsupported("geography(Point, 4326)")?
+
+  @@index([userId])
+}
+
+model Product {
+  id     Int      @id @default(autoincrement())
+  title  String
+  tags   String[]
+  orders Order[]
+}
+
+view OrderTotal {
+  userId Int     @unique
+  total  Decimal
+}

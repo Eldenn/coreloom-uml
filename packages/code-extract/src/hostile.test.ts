@@ -43,7 +43,11 @@ beforeAll(async () => {
   await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'hostile', private: true }))
   await writeFile(
     join(api, 'package.json'),
-    JSON.stringify({ name: 'api', imports: { '#app/*': './app/*.js' } }),
+    JSON.stringify({
+      name: 'api',
+      imports: { '#app/*': './app/*.js' },
+      dependencies: { '@adonisjs/core': '7.0.0' },
+    }),
   )
   await writeFile(join(api, 'start', 'routes.ts'), ROUTES)
   await writeFile(
@@ -80,7 +84,10 @@ describe('file names a map cannot hold (S1)', () => {
   it('skips and counts them, so the map is still accepted, in bounded time', async () => {
     const folder = await mkdtemp(join(tmpdir(), 'code-extract-names-'))
     try {
-      await writeFile(join(folder, 'package.json'), '{"name":"names"}')
+      await writeFile(
+        join(folder, 'package.json'),
+        '{"name":"names","dependencies":{"@adonisjs/core":"7.0.0"}}',
+      )
       await mkdir(join(folder, 'app'))
       await writeFile(
         join(folder, 'app', 'ok.ts'),
