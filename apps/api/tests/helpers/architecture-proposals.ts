@@ -85,7 +85,7 @@ export async function codeSource(project: Project, branch = 'main'): Promise<Pro
     source: 'github',
     repositoryUrl: null,
     branch,
-    commitSha: 'abc123',
+    commitSha: 'abc1234',
     extractor: 'graphify',
     extractorVersion: '0.9.108',
     status: CodeMapStatus.Ready,
@@ -94,7 +94,14 @@ export async function codeSource(project: Project, branch = 'main'): Promise<Pro
     edgeCount: 0,
     storageKey: null,
   })
-  return { origin: 'code', codeMapId: codeMap.id, baseCodeMapId: null, branch, commitSha: 'abc123' }
+  // A commit id `proposal-source.ts` takes: 7 to 64 lowercase hexadecimal characters.
+  return {
+    origin: 'code',
+    codeMapId: codeMap.id,
+    baseCodeMapId: null,
+    branch,
+    commitSha: 'abc1234',
+  }
 }
 
 /** The operations of a proposal, in the order sent. */

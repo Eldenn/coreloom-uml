@@ -6,7 +6,11 @@ import { test } from '@japa/runner'
 /*
  * One write path per thing written: the proposals' code writes the model only through
  * `model-writes.ts` (and `deleteRelationEverywhere`), and a view only after `syncView` in the same
- * function. ES modules cannot be spied on, so this reads the domain's sources instead.
+ * function. ES modules cannot be spied on, so this reads the domain's sources instead (the plan
+ * asked for spies on the calls). Its limits: it reads text, so a write through a helper of another
+ * domain, or a name built at run time, gets past it; the functional specs of
+ * `tests/functional/architecture-proposals/` check what an accept writes, and this only keeps
+ * a direct write to the model's tables or a view save without `syncView` out of the domain.
  */
 
 const DOMAIN = app.makePath('app/architecture-proposals')
