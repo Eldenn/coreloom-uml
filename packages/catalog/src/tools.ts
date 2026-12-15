@@ -256,7 +256,7 @@ export const agentToolSchema: z.ZodType<AgentTool> = z
 /** The command every settings file starts a server with when it needs values. */
 export const MCP_RUN_COMMAND = 'coreloom-uml'
 
-/** The variable that holds the key the built-in server is called with (the `read` ability). */
+/** The variable that holds the key the built-in server is called with (`read`, plus `write` to send proposals). */
 export const CORELOOM_UML_KEY_ENV = 'CORELOOM_UML_API_KEY'
 
 /**

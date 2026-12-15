@@ -154,11 +154,12 @@ silently.
   ones are kept.
 - **When agents propose.** With both flags on for the owner, the generated AGENTS.md of a
   project's agent conventions that hold the built-in Coreloom UML tool tells the coding agent, in
-  its `Architecture` section, to call `propose_architecture_change` (after reading the model with
-  `get_model`) before opening a pull request that adds, removes or rewires a service, a module, a
-  data store or an external system, and never to repeat what `list_architecture_proposals` shows
-  as waiting or refused. The tool's key needs `write` for that (`read` is enough to read). With
-  either flag off, or without the tool, the files are the bytes they were.
+  its `Architecture` section, that if its Coreloom UML server lists `propose_architecture_change`
+  (its key has the `write` ability) it calls it (after reading the model with `get_model`) before
+  opening a pull request that adds, removes or rewires a service, a module, a data store or an
+  external system, and never repeats what `list_architecture_proposals` shows as waiting or
+  refused. With a `read` key, the rule asks nothing of the agent. With either flag off, or without
+  the tool, the files are the bytes they were.
 
 The business rules (RM-xx, referenced in the code) are in the scoping document. The monorepo comes
 from [lightloom](https://github.com/eldenn/lightloom) (itself [coreloom](https://github.com/eldenn/coreloom)
