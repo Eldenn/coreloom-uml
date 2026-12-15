@@ -58,6 +58,10 @@ export default class extends BaseSchema {
       table.index('api_token_id')
       table.index('code_map_id')
       table.index('base_code_map_id')
+      // The target of the composite foreign key of `architecture_proposal_items`.
+      table.unique(['project_id', 'id'], {
+        indexName: 'architecture_proposals_project_id_id_unique',
+      })
     })
   }
 

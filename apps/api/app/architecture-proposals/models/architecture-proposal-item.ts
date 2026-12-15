@@ -22,6 +22,9 @@ const bigint = {
   consume: (value: string | number | null) => (value === null ? null : Number(value)),
 }
 
+/** A view an accepted operation wrote, and the version its write gave the view. */
+export type WrittenView = { diagramId: number; version: number }
+
 /** What an operation's target was when the proposal was stored, for the before → after. */
 export type ProposalItemBefore = ModelElementSpec | ModelRelationSpec
 
@@ -85,6 +88,10 @@ export default class ArchitectureProposalItem extends BaseModel {
   @column(json)
   declare dependsOn: number[]
 
+  /** The views its accept wrote, each with the version that write gave it. */
+  @column(json)
+  declare writtenViews: WrittenView[]
+
   @column()
   declare status: ProposalItemStatus
 
@@ -94,7 +101,7 @@ export default class ArchitectureProposalItem extends BaseModel {
   @column(nullableJson)
   declare problems: ProposalItemProblem[] | null
 
-  /** A refusal of the owner: the same operation is dropped from later batches. */
+  /** Refused by the owner itself (not with what it needed): "Propose again" applies to it. */
   @column()
   declare blocksResend: boolean
 

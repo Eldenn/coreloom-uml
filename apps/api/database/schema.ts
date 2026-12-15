@@ -227,7 +227,7 @@ export class ArchitectureMilestoneSchema extends BaseModel {
 }
 
 export class ArchitectureProposalItemSchema extends BaseModel {
-  static $columns = ['architectureProposalId', 'base', 'before', 'blocksResend', 'change', 'createdAt', 'decidedAt', 'dependsOn', 'diagramId', 'elementId', 'failure', 'fingerprintHash', 'id', 'keyRefs', 'op', 'position', 'problems', 'projectId', 'relationId', 'status', 'updatedAt'] as const
+  static $columns = ['architectureProposalId', 'base', 'before', 'blocksResend', 'change', 'createdAt', 'decidedAt', 'dependsOn', 'diagramId', 'elementId', 'failure', 'fingerprintHash', 'id', 'keyRefs', 'op', 'position', 'problems', 'projectId', 'relationId', 'status', 'updatedAt', 'writtenViews'] as const
   $columns = ArchitectureProposalItemSchema.$columns
   @column()
   declare architectureProposalId: number
@@ -269,6 +269,31 @@ export class ArchitectureProposalItemSchema extends BaseModel {
   declare relationId: number | null
   @column()
   declare status: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare writtenViews: any
+}
+
+export class ArchitectureProposalRefusalSchema extends BaseModel {
+  static $columns = ['createdAt', 'elementId', 'elementRevision', 'fingerprintHash', 'id', 'projectId', 'relationId', 'relationState', 'updatedAt'] as const
+  $columns = ArchitectureProposalRefusalSchema.$columns
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare elementId: number | null
+  @column()
+  declare elementRevision: bigint | number | null
+  @column()
+  declare fingerprintHash: string
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare projectId: number
+  @column()
+  declare relationId: number | null
+  @column()
+  declare relationState: string | null
   @column.dateTime({ autoCreate: true, autoUpdate: true })
   declare updatedAt: DateTime
 }
