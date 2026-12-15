@@ -1,3 +1,6 @@
+// Coreloom UI — Diagram commands. What the diagram editor's tools and shortcuts do to the model,
+// each one a call to the plain edit functions (uml-edit*.ts, uml-arrange.ts) handed to `apply`,
+// which writes the text again and keeps the change for Undo. useDiagramEditing builds them.
 import type { Messages } from '@/lib/i18n'
 import type { SequenceStep, UmlDirection, UmlLayout, UmlSpec } from '@/lib/uml'
 import { clearLayout, setDirection } from '@/lib/uml-arrange'
@@ -38,6 +41,8 @@ interface CommandInput {
   /** Writes `next` as the text, keeps the change for Undo, selects `select`, says `message`. */
   apply: (next: UmlSpec, message: string, select: UmlSelection) => void
   t: Messages['diagramTools']
+  /** Ids new and pasted elements must not take (the keys of the app's shared model). */
+  reserved?: ReadonlySet<string> | undefined
 }
 
 function relationCount(d: UmlSpec): number {
@@ -139,7 +144,7 @@ function stepCommands({ diagram, selection, apply, t }: CommandInput) {
 
 /** Copy, cut, paste and duplicate, with the clip kept by the editor. */
 function clipboardCommands(
-  { diagram, selection, apply, t }: CommandInput,
+  { diagram, selection, apply, t, reserved }: CommandInput,
   clip: UmlClip | null,
   setClip: (clip: UmlClip) => void,
   say: (message: string) => void,
@@ -154,7 +159,7 @@ function clipboardCommands(
   }
   const duplicate = (what: UmlSelection) => {
     if (!diagram) return
-    const copied = duplicateItems(diagram, what)
+    const copied = duplicateItems(diagram, what, reserved)
     apply(copied.diagram, t.pasted(count(copied.selection)), copied.selection)
   }
   return {
@@ -168,7 +173,7 @@ function clipboardCommands(
     paste: () => {
       if (!diagram || !clip) return
       const near = selection.elements.find((id) => stepPath(id))
-      const pasted = pasteItems(diagram, clip, near)
+      const pasted = pasteItems(diagram, clip, near, reserved)
       apply(pasted.diagram, t.pasted(count(pasted.selection)), pasted.selection)
     },
     duplicate: () => {

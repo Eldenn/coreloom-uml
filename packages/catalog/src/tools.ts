@@ -256,7 +256,7 @@ export const agentToolSchema: z.ZodType<AgentTool> = z
 /** The command every settings file starts a server with when it needs values. */
 export const MCP_RUN_COMMAND = 'coreloom-uml'
 
-/** The variable that holds the key the built-in server is called with (the `read` ability). */
+/** The variable that holds the key the built-in server is called with (`read`, plus `write` to send proposals). */
 export const CORELOOM_UML_KEY_ENV = 'CORELOOM_UML_API_KEY'
 
 /**
@@ -270,12 +270,13 @@ export const CORELOOM_UML_TOOL: AgentTool = {
   name: 'Coreloom UML',
   source: ToolSource.Builtin,
   instructions:
-    'Read the current diagrams and conventions before changing code a diagram describes and, with code maps, how the code matches them and which processes no diagram documents.',
+    'Read the current diagrams and conventions before changing code a diagram describes and, with code maps, how the code matches them and which processes no diagram documents. With a key that has the write ability, propose changes to the architecture model for the owner to review.',
   url: null,
   env: [
     {
       name: CORELOOM_UML_KEY_ENV,
-      description: 'An API key of your account with the `read` ability.',
+      description:
+        'An API key of your account: `read`; add `write` to let the agent send proposals for your review.',
       required: true,
     },
   ],

@@ -1,12 +1,21 @@
-// Rules: everything AGENTS.md says. The ready-made rules the configuration holds, section by
-// section (removed or given their text here, chosen in the catalog), then the owner's own rules:
-// lines written by hand or accepted from a model's proposals, ordered, edited and deleted one by one.
-import { BookOpenCheckIcon, ChevronRightIcon, PencilIcon, Trash2Icon, XIcon } from 'lucide-react'
+// Rules: everything AGENTS.md says, in sections that open one by one, with a search over them all.
+// The owner's own rules first (lines written by hand or accepted from a model's proposals, ordered,
+// edited and deleted one by one), then the ready-made rules held, pack by pack, a row each (removed
+// or given their text here, chosen in the catalog).
+import { BookOpenCheckIcon, ChevronRightIcon, SearchXIcon } from 'lucide-react'
 import * as React from 'react'
 import { z } from 'zod'
 
 import { AddRuleMenu } from '@/agent-configs/add-rule-menu'
-import { AppliedBadge, RuleText } from '@/agent-configs/rule-text'
+import { HeldRuleItem } from '@/agent-configs/held-rule-item'
+import { OwnRules } from '@/agent-configs/own-rules'
+import { RuleText } from '@/agent-configs/rule-text'
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from '@/components/ui/accordion'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -24,7 +33,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { EditableText } from '@/components/ui/editable-text'
 import {
   Empty,
   EmptyContent,
@@ -34,49 +42,87 @@ import {
   EmptyTitle,
 } from '@/components/ui/empty'
 import { useAppForm } from '@/components/ui/form'
+import { SearchInput } from '@/components/ui/input-group'
 import { toast } from '@/components/ui/sonner'
-import { SortableList } from '@/components/ui/sortable-list'
 import {
   type AgentConfig,
   type AgentRule,
-  type ReadyRule,
   RULE_TEXT_MAX_LENGTH,
-  type RuleGroup,
   type RulePack,
   RULES_MAX,
   useCreateRule,
-  useDeleteRule,
-  useSaveReadyRules,
   useUpdateRule,
 } from '@/lib/agent-configs'
 import { getErrorMessage } from '@/lib/client'
 import { useLocale, useT } from '@/lib/locale'
 import {
-  type Choice,
-  extraLines,
-  fillValue,
-  groupLines,
-  heldBySlot,
+  fold,
+  heldByPack,
   isApplied,
-  plainText,
-  RULE_VALUE_MAX_LENGTH,
+  matchesTerms,
+  searchHeldRule,
+  searchTerms,
 } from '@/lib/ready-rules'
 
 /** What the rule dialog opens with: a rule to edit, or the fields of a new one. */
 type RuleDraft = { rule: AgentRule } | { section: string; text: string }
 
-/** The rule that moved between two orders of the same ids, and where it went. */
-function movedRule(before: string[], after: string[]): { id: string; position: number } | null {
-  const first = before.findIndex((id, index) => after[index] !== id)
-  if (first < 0) return null
-  const last = before.findLastIndex((id, index) => after[index] !== id)
-  const forward = before.at(first) === after.at(last)
-  const id = forward ? before.at(first) : before.at(last)
-  return id === undefined ? null : { id, position: forward ? last : first }
-}
+/** The accordion's id of the owner's own rules; the others are the packs'. */
+const OWN = 'own-rules'
 
-const overline =
-  'm-0 font-mono text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase'
+/** What the search finds, and which sections are open: every one that has a match, while it runs. */
+function useRulesView(config: AgentConfig, packs: RulePack[]) {
+  const { locale } = useLocale()
+  const [query, setQuery] = React.useState('')
+  const [opened, setOpened] = React.useState<string[]>([])
+  // A search opens every section it finds something in: the ones closed again since it was typed.
+  const [closed, setClosed] = React.useState<string[]>([])
+
+  const terms = searchTerms(query)
+  const searching = terms.length > 0
+  const search = (next: string) => {
+    setQuery(next)
+    setClosed([])
+  }
+
+  const own = config.rules.filter((rule) =>
+    matchesTerms(fold(`${rule.section}\n${rule.text}`), terms),
+  )
+  const heldPacks = heldByPack(packs, config.readyRules)
+    .map(({ pack, rows }) => ({
+      pack,
+      rows: rows
+        .map((row) => ({ row, ...searchHeldRule(row, terms, locale) }))
+        .filter(({ matches }) => matches),
+    }))
+    .filter(({ rows }) => rows.length > 0)
+  const ids = [
+    ...(!searching || own.length > 0 ? [OWN] : []),
+    ...heldPacks.map(({ pack }) => pack.id),
+  ]
+  const found = heldPacks.reduce((count, { rows }) => count + rows.length, own.length)
+
+  return {
+    query,
+    search,
+    terms,
+    searching,
+    own,
+    heldPacks,
+    ids,
+    found,
+    opened: searching ? ids.filter((id) => !closed.includes(id)) : opened,
+    setOpened: (next: string[]) => {
+      if (searching) setClosed(ids.filter((id) => !next.includes(id)))
+      else setOpened(next)
+    },
+    /** Shows the owner's own rules: one was just written. */
+    showOwn: () => {
+      search('')
+      setOpened((current) => [...current.filter((id) => id !== OWN), OWN])
+    },
+  }
+}
 
 export function AgentConfigRules({
   configId,
@@ -91,9 +137,15 @@ export function AgentConfigRules({
   onBrowse: (slot?: string) => void
 }) {
   const t = useT()
+  const { locale } = useLocale()
   const [draft, setDraft] = React.useState<RuleDraft | null>(null)
+  const searchId = React.useId()
   const browseRef = React.useRef<HTMLButtonElement>(null)
+  const ownRef = React.useRef<HTMLButtonElement>(null)
   const full = config.rules.length >= RULES_MAX
+
+  const view = useRulesView(config, packs)
+  const { query, search, terms, searching, own, heldPacks, ids } = view
 
   return (
     <Card>
@@ -129,22 +181,76 @@ export function AgentConfigRules({
           />
         </CardAction>
       </CardHeader>
-      <CardContent className="flex flex-col gap-8">
-        <ReadyRules
-          configId={configId}
-          config={config}
-          packs={packs}
-          onBrowse={onBrowse}
-          onRemoved={() => browseRef.current?.focus()}
-        />
-        <OwnRules
-          configId={configId}
-          config={config}
-          onEdit={(rule) => {
-            setDraft({ rule })
-          }}
-          onDeleted={() => browseRef.current?.focus()}
-        />
+      <CardContent className="flex flex-col gap-3">
+        {config.readyRules.length + config.rules.length > 0 && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <SearchInput
+              id={searchId}
+              className="min-w-0 flex-1 basis-56"
+              aria-label={t.agents.ready.searchHeld}
+              placeholder={t.agents.ready.searchHeld}
+              value={query}
+              onValueChange={search}
+            />
+            <p role="status" className="m-0 text-[13px] text-muted-foreground">
+              {searching
+                ? t.agents.ready.rules(view.found)
+                : t.agents.ready.heldCount(config.readyRules.length, config.rules.length)}
+            </p>
+          </div>
+        )}
+        {ids.length > 0 ? (
+          <Accordion type="multiple" value={view.opened} onValueChange={view.setOpened}>
+            {ids.includes(OWN) && (
+              <RulesSection id={OWN} title={t.agents.ownTitle} count={own.length} ref={ownRef}>
+                <OwnRules
+                  configId={configId}
+                  config={config}
+                  found={own}
+                  terms={terms}
+                  onEdit={(rule) => {
+                    setDraft({ rule })
+                  }}
+                  onDeleted={() => (ownRef.current ?? browseRef.current)?.focus()}
+                />
+              </RulesSection>
+            )}
+            {heldPacks.map(({ pack, rows }) => (
+              <RulesSection
+                key={pack.id}
+                id={pack.id}
+                title={pack.title[locale]}
+                count={rows.length}
+              >
+                {/* `contain`: the one-line texts never widen the page. */}
+                <ul className="m-0 flex list-none flex-col divide-y divide-border-subtle p-0 contain-inline-size">
+                  {rows.map(({ row, inLines }) => (
+                    <HeldRuleItem
+                      key={`${row.group.slot}:${row.rule.id}`}
+                      configId={configId}
+                      row={row}
+                      terms={terms}
+                      inLines={inLines}
+                      onBrowse={onBrowse}
+                      onLastRemoved={() => browseRef.current?.focus()}
+                    />
+                  ))}
+                </ul>
+              </RulesSection>
+            ))}
+          </Accordion>
+        ) : (
+          <NoMatch
+            query={query.trim()}
+            onClear={() => {
+              search('')
+              document.getElementById(searchId)?.focus()
+            }}
+          />
+        )}
+        {config.readyRules.length === 0 && !searching && (
+          <NoReadyRules packs={packs} onBrowse={onBrowse} />
+        )}
       </CardContent>
       <RuleDialog
         configId={configId}
@@ -153,354 +259,112 @@ export function AgentConfigRules({
         onClose={() => {
           setDraft(null)
         }}
+        onCreated={view.showOwn}
       />
     </Card>
   )
 }
 
-/** The ready-made rules held, under their sections in the order AGENTS.md writes them. */
-function ReadyRules({
-  configId,
-  config,
+function RulesSection({
+  id,
+  title,
+  count,
+  ref,
+  children,
+}: {
+  id: string
+  title: string
+  count: number
+  ref?: React.Ref<HTMLButtonElement>
+  children: React.ReactNode
+}) {
+  const t = useT()
+  return (
+    <AccordionItem value={id}>
+      <AccordionTrigger ref={ref} className="py-2.5">
+        <span className="min-w-0 flex-1">{title}</span>
+        <span className="shrink-0 text-[13px] font-normal text-muted-foreground tabular-nums">
+          {t.agents.ready.rules(count)}
+        </span>
+      </AccordionTrigger>
+      <AccordionContent>{children}</AccordionContent>
+    </AccordionItem>
+  )
+}
+
+function NoMatch({ query, onClear }: { query: string; onClear: () => void }) {
+  const t = useT()
+  return (
+    <Empty className="border py-6">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <SearchXIcon aria-hidden />
+        </EmptyMedia>
+        <EmptyTitle>{t.agents.ready.noMatchTitle}</EmptyTitle>
+        <EmptyDescription>{t.agents.ready.noMatchSearch(query)}</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button variant="outline" size="sm" onClick={onClear}>
+          {t.agents.ready.clearSearch}
+        </Button>
+      </EmptyContent>
+    </Empty>
+  )
+}
+
+/** Where to start when no ready-made rule is held: the groups that also produce a file. */
+function NoReadyRules({
   packs,
   onBrowse,
-  onRemoved,
 }: {
-  configId: number
-  config: AgentConfig
   packs: RulePack[]
   onBrowse: (slot?: string) => void
-  onRemoved: () => void
 }) {
   const t = useT()
   const { locale } = useLocale()
-  const held = heldBySlot(config.readyRules)
   const groups = packs.flatMap((pack) => pack.groups)
-
-  if (config.readyRules.length === 0) {
-    const ruleCount = groups.reduce((count, group) => count + group.rules.length, 0)
-    return (
-      <Empty className="border py-6">
-        <EmptyHeader className="max-w-lg">
-          <EmptyMedia variant="icon">
-            <BookOpenCheckIcon aria-hidden />
-          </EmptyMedia>
-          <EmptyTitle>{t.agents.ready.emptyTitle}</EmptyTitle>
-          <EmptyDescription>{t.agents.ready.emptyText(ruleCount)}</EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent className="max-w-lg">
-          <ul
-            aria-label={t.agents.ready.startWith}
-            className="m-0 flex w-full list-none flex-col divide-y divide-border-subtle overflow-hidden rounded-md border border-border p-0 text-left text-wrap"
-          >
-            {groups.filter(isApplied).map((group) => (
-              <li key={group.slot}>
-                <button
-                  type="button"
-                  className="flex w-full cursor-pointer items-center justify-between gap-3 px-3 py-2 text-left text-[13.5px] text-fg-secondary outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring"
-                  onClick={() => {
-                    onBrowse(group.slot)
-                  }}
-                >
-                  <span className="min-w-0">
-                    <RuleText text={group.label[locale].replace(/\s*:$/, '')} />
-                  </span>
-                  <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-                </button>
-              </li>
-            ))}
-          </ul>
-          <Button
-            variant="secondary"
-            onClick={() => {
-              onBrowse()
-            }}
-          >
-            <BookOpenCheckIcon /> {t.agents.ready.browse}
-          </Button>
-        </EmptyContent>
-      </Empty>
-    )
-  }
-
-  const sections = config.ruleSections
-    .map((section) => ({
-      section,
-      groups: groups.filter((group) => group.section === section && held.has(group.slot)),
-    }))
-    .filter((item) => item.groups.length > 0)
-
+  const ruleCount = groups.reduce((count, group) => count + group.rules.length, 0)
   return (
-    <section aria-labelledby="agent-ready-rules-title" className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 id="agent-ready-rules-title" className="m-0 text-[15px] font-semibold text-foreground">
-          {t.agents.ready.title}
-        </h2>
-        <p className="m-0 text-[13px] text-muted-foreground">
-          {t.agents.ready.count(config.readyRules.length)}
-        </p>
-      </div>
-      {sections.map(({ section, groups: sectionGroups }) => (
-        <div key={section} className="flex flex-col gap-1">
-          <h3 className={overline}>{section}</h3>
-          <ul className="m-0 flex list-none flex-col divide-y divide-border-subtle p-0">
-            {sectionGroups.map((group) => (
-              <HeldGroup
-                key={group.slot}
-                configId={configId}
-                group={group}
-                held={held.get(group.slot) ?? []}
-                onBrowse={onBrowse}
-                onRemoved={onRemoved}
-              />
-            ))}
-          </ul>
-        </div>
-      ))}
-    </section>
-  )
-}
-
-/** One group's held rules: what each writes, its text when it takes one, and how to drop it. */
-function HeldGroup({
-  configId,
-  group,
-  held,
-  onBrowse,
-  onRemoved,
-}: {
-  configId: number
-  group: RuleGroup
-  held: Choice[]
-  onBrowse: (slot?: string) => void
-  onRemoved: () => void
-}) {
-  const t = useT()
-  const { locale } = useLocale()
-  const save = useSaveReadyRules(configId)
-  const label = group.label[locale]
-
-  const put = (rules: Choice[], done?: () => void) => {
-    save.mutate(
-      { slot: group.slot, rules },
-      {
-        onSuccess: done,
-        onError: (error) => toast.error(getErrorMessage(error, t.agents.failed)),
-      },
-    )
-  }
-
-  const rows = group.rules.flatMap((rule) => {
-    const choice = held.find((item) => item.rule === rule.id)
-    return choice ? [{ rule, value: choice.value }] : []
-  })
-
-  return (
-    <li className="flex flex-col gap-2 py-3">
-      <div className="flex items-start justify-between gap-3">
-        <p className="m-0 min-w-0 text-[13px] leading-[1.45] text-muted-foreground">
-          <RuleText text={label} />
-        </p>
+    <Empty className="border py-6">
+      <EmptyHeader className="max-w-lg">
+        <EmptyMedia variant="icon">
+          <BookOpenCheckIcon aria-hidden />
+        </EmptyMedia>
+        <EmptyTitle>{t.agents.ready.emptyTitle}</EmptyTitle>
+        <EmptyDescription>{t.agents.ready.emptyText(ruleCount)}</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent className="max-w-lg">
+        <ul
+          aria-label={t.agents.ready.startWith}
+          className="m-0 flex w-full list-none flex-col divide-y divide-border-subtle overflow-hidden rounded-md border border-border p-0 text-left text-wrap"
+        >
+          {groups.filter(isApplied).map((group) => (
+            <li key={group.slot}>
+              <button
+                type="button"
+                className="flex w-full cursor-pointer items-center justify-between gap-3 px-3 py-2 text-left text-[13.5px] text-fg-secondary outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring"
+                onClick={() => {
+                  onBrowse(group.slot)
+                }}
+              >
+                <span className="min-w-0">
+                  <RuleText text={group.label[locale].replace(/\s*:$/, '')} />
+                </span>
+                <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              </button>
+            </li>
+          ))}
+        </ul>
         <Button
-          variant="ghost"
-          size="sm"
-          className="-my-1 shrink-0"
-          aria-label={t.agents.ready.changeGroup(plainText(label))}
+          variant="secondary"
           onClick={() => {
-            onBrowse(group.slot)
+            onBrowse()
           }}
         >
-          <PencilIcon /> {t.agents.ready.change}
+          <BookOpenCheckIcon /> {t.agents.ready.browse}
         </Button>
-      </div>
-      {rows.map(({ rule, value }) => (
-        <HeldRuleRow
-          key={rule.id}
-          rule={rule}
-          value={value}
-          onValueChange={(text) => {
-            put(held.map((item) => (item.rule === rule.id ? { ...item, value: text } : item)))
-          }}
-          onRemove={() => {
-            put(
-              held.filter((item) => item.rule !== rule.id),
-              () => {
-                toast.success(t.agents.ready.removed)
-              },
-            )
-            // Its row goes at once: the focus moves before it is lost.
-            onRemoved()
-          }}
-        />
-      ))}
-      {groupLines(group, held).map((line) => (
-        <p key={line} className="m-0 text-[13px] leading-normal text-muted-foreground">
-          <RuleText text={line} />
-        </p>
-      ))}
-    </li>
-  )
-}
-
-function HeldRuleRow({
-  rule,
-  value,
-  onValueChange,
-  onRemove,
-}: {
-  rule: ReadyRule
-  value: string | null
-  onValueChange: (text: string) => void
-  onRemove: () => void
-}) {
-  const t = useT()
-  const { locale } = useLocale()
-  const title = fillValue(rule.title[locale], rule, value)
-  return (
-    <div className="flex items-start gap-3">
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
-          <p className="m-0 min-w-0 text-[14px] leading-[1.45] text-foreground">
-            <RuleText text={title} />
-          </p>
-          {rule.applied && <AppliedBadge explained />}
-        </div>
-        {extraLines(rule, locale).map((line) => (
-          <p key={line} className="m-0 text-[13px] leading-[1.5] text-muted-foreground">
-            <RuleText text={fillValue(line, rule, value)} />
-          </p>
-        ))}
-        {rule.input && (
-          <p className="m-0 flex min-w-0 items-baseline gap-2 text-[13px] text-muted-foreground">
-            <span className="shrink-0">{t.agents.ready.valueLabel}</span>
-            <EditableText
-              className="font-mono text-[13px] [font-variant-ligatures:none]"
-              inputClassName="font-mono text-[13px] [font-variant-ligatures:none]"
-              value={value ?? ''}
-              label={t.agents.ready.valueOf(plainText(rule.title[locale]))}
-              required
-              maxLength={RULE_VALUE_MAX_LENGTH}
-              onValueChange={onValueChange}
-            />
-          </p>
-        )}
-      </div>
-      <Button
-        variant="ghost"
-        size="icon"
-        className="size-7 shrink-0"
-        aria-label={t.agents.ready.removeRule(plainText(title))}
-        onClick={onRemove}
-      >
-        <XIcon />
-      </Button>
-    </div>
-  )
-}
-
-/** The owner's own rules, in the order they are written. */
-function OwnRules({
-  configId,
-  config,
-  onEdit,
-  onDeleted,
-}: {
-  configId: number
-  config: AgentConfig
-  onEdit: (rule: AgentRule) => void
-  onDeleted: () => void
-}) {
-  const t = useT()
-  const update = useUpdateRule(configId)
-  const remove = useDeleteRule(configId)
-  // Shown while a move is saved, so the list does not jump back first.
-  const [moving, setMoving] = React.useState<string[] | null>(null)
-  const ids = config.rules.map((rule) => String(rule.id))
-  const full = config.rules.length >= RULES_MAX
-
-  const sourceLabel = (rule: AgentRule) =>
-    rule.source === 'llm' ? t.agents.ruleSourceLlm : t.agents.ruleSourceManual
-
-  const options = config.rules.map((rule) => ({
-    value: String(rule.id),
-    label: rule.text,
-    description: `${rule.section} · ${sourceLabel(rule)}`,
-    actions: (
-      <>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-7"
-          aria-label={`${t.agents.editRule}: ${rule.text}`}
-          onClick={() => {
-            onEdit(rule)
-          }}
-        >
-          <PencilIcon />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-7"
-          aria-label={`${t.agents.remove}: ${rule.text}`}
-          disabled={remove.isPending}
-          onClick={() => {
-            remove.mutate(rule.id, {
-              onSuccess: () => {
-                toast.success(t.agents.ruleDeleted)
-                onDeleted()
-              },
-              onError: (error) => toast.error(getErrorMessage(error, t.agents.failed)),
-            })
-          }}
-        >
-          <Trash2Icon />
-        </Button>
-      </>
-    ),
-  }))
-
-  return (
-    <section aria-labelledby="agent-own-rules-title" className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1">
-        <h2 id="agent-own-rules-title" className="m-0 text-[15px] font-semibold text-foreground">
-          {t.agents.ownTitle}
-        </h2>
-        <p className="m-0 text-[13px] text-muted-foreground">
-          {full ? t.agents.rulesFull(RULES_MAX) : t.agents.ownHint(RULES_MAX)}
-        </p>
-      </div>
-      {config.rules.length === 0 ? (
-        <p className="m-0 rounded-md border border-dashed border-border px-4 py-5 text-center text-[14px] text-muted-foreground">
-          {t.agents.ownEmpty}
-        </p>
-      ) : (
-        <SortableList
-          aria-labelledby="agent-own-rules-title"
-          numbered={false}
-          wrap
-          disabled={update.isPending}
-          options={options}
-          value={moving ?? ids}
-          onValueChange={(order) => {
-            const moved = movedRule(ids, order)
-            if (!moved) return
-            setMoving(order)
-            update.mutate(
-              { ruleId: Number(moved.id), position: moved.position },
-              {
-                onError: (error) => toast.error(getErrorMessage(error, t.agents.failed)),
-                onSettled: () => {
-                  setMoving(null)
-                },
-              },
-            )
-          }}
-        />
-      )}
-    </section>
+      </EmptyContent>
+    </Empty>
   )
 }
 
@@ -509,11 +373,13 @@ function RuleDialog({
   sections,
   draft,
   onClose,
+  onCreated,
 }: {
   configId: number
   sections: string[]
   draft: RuleDraft | null
   onClose: () => void
+  onCreated: () => void
 }) {
   const t = useT()
   return (
@@ -531,7 +397,13 @@ function RuleDialog({
           <DialogDescription>{t.agents.ruleTextHint}</DialogDescription>
         </DialogHeader>
         {draft && (
-          <RuleForm configId={configId} sections={sections} draft={draft} onDone={onClose} />
+          <RuleForm
+            configId={configId}
+            sections={sections}
+            draft={draft}
+            onDone={onClose}
+            onCreated={onCreated}
+          />
         )}
       </DialogContent>
     </Dialog>
@@ -543,11 +415,13 @@ function RuleForm({
   sections,
   draft,
   onDone,
+  onCreated,
 }: {
   configId: number
   sections: string[]
   draft: RuleDraft
   onDone: () => void
+  onCreated: () => void
 }) {
   const t = useT()
   const create = useCreateRule(configId)
@@ -572,7 +446,10 @@ function RuleForm({
       const body = { section: value.section, text: value.text.trim() }
       try {
         if (rule) await update.mutateAsync({ ruleId: rule.id, ...body })
-        else await create.mutateAsync(body)
+        else {
+          await create.mutateAsync(body)
+          onCreated()
+        }
         toast.success(t.agents.ruleSaved)
         onDone()
       } catch (error) {

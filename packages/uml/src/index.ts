@@ -131,6 +131,155 @@ export type {
 export { keepLayout, withoutLayout } from './uml-layout-merge.ts'
 export { isMermaidSpec, type MermaidSpec, parseMermaid, toMermaid } from './uml-mermaid.ts'
 export {
+  type ArchitectureModel,
+  architectureModelSchema,
+  isModelKey,
+  MODEL_ELEMENT_KIND_LIST,
+  MODEL_ELEMENT_KINDS,
+  MODEL_ELEMENT_SHAPES,
+  MODEL_ELEMENT_STATUSES,
+  MODEL_KEY_PATTERN,
+  MODEL_LIMITS,
+  MODEL_PROBLEM_CODES,
+  MODEL_RELATION_INTERACTIONS,
+  MODEL_RESERVED_KEYS,
+  type ModelElement,
+  type ModelElementKind,
+  type ModelElementShape,
+  type ModelElementStatus,
+  type ModelKindRegistry,
+  type ModelKindRule,
+  type ModelLink,
+  type ModelProblem,
+  type ModelProblemCode,
+  type ModelRelation,
+  type ModelRelationInteraction,
+  type ModelRelationRef,
+  modelElementSchema,
+  modelLinkSchema,
+  modelRelationSchema,
+} from './uml-model.ts'
+export {
+  type AdoptionArchitectureInput,
+  type AdoptionCollision,
+  type AdoptionDifference,
+  type AdoptionDifferenceField,
+  type AdoptionDifferenceValue,
+  type AdoptionElement,
+  type AdoptionInput,
+  type AdoptionInvalidId,
+  type AdoptionParticipant,
+  type AdoptionPlan,
+  type AdoptionRelation,
+  type AdoptionVariant,
+  type AdoptionViewInput,
+  type AdoptionViewRef,
+  adoptionPlan,
+} from './uml-model-adoption.ts'
+export {
+  AGENT_MODEL_CHANGE_OPS,
+  agentModelChangeSchema,
+  applyChange,
+  type ChangeFingerprintOptions,
+  changeFingerprint,
+  isNoOpChange,
+  MODEL_CHANGE_CODE_MATCHES,
+  MODEL_CHANGE_LIMITS,
+  MODEL_CHANGE_OPS,
+  MODEL_CHANGE_ORIGINS,
+  MODEL_CHANGE_PROBLEM_CODES,
+  MODEL_CHANGE_STATUSES,
+  type ModelChange,
+  type ModelChangeEvidence,
+  type ModelChangeInput,
+  type ModelChangeOf,
+  type ModelChangeOp,
+  type ModelChangeOrigin,
+  type ModelChangeProblem,
+  type ModelChangeProblemCode,
+  type ModelChangeRuleCode,
+  type ModelRelationChange,
+  type ModelViewChange,
+  modelChangeBatchSchema,
+  modelChangeSchema,
+} from './uml-model-change.ts'
+export {
+  type ChangeOrder,
+  type ChangeSetCheck,
+  type ChangeSetOptions,
+  checkChangeSet,
+  orderChanges,
+} from './uml-model-change-check.ts'
+export {
+  checkProposal,
+  type ModelChangeBatch,
+  type ProposalCheck,
+  type ProposalOptions,
+} from './uml-model-change-proposal.ts'
+export {
+  SECRET_LIKE_PATTERNS,
+  SECRET_SCAN_LENGTH,
+  secretLikeInput,
+  secretLikeProblem,
+} from './uml-model-change-secrets.ts'
+export {
+  applyViewChange,
+  MODEL_VIEW_FIT,
+  type ModelViewFit,
+  type ModelViewFitTable,
+  viewChangeProblem,
+} from './uml-model-change-views.ts'
+export { checkModel } from './uml-model-check.ts'
+export {
+  MODEL_ELEMENT_ATTRIBUTES,
+  type ModelDelta,
+  type ModelDeltaOptions,
+  type ModelElementAttribute,
+  type ModelElementDelta,
+  type ModelKeyRename,
+  type ModelRenamedElement,
+  modelDelta,
+} from './uml-model-delta.ts'
+export {
+  extractFromView,
+  type ModelElementChanges,
+  type ModelExtraction,
+  type ModelExtractionOptions,
+  type ModelRelationChanges,
+} from './uml-model-extract.ts'
+export {
+  type GeneratedViewOptions,
+  generatedView,
+  lowerLevelOf,
+} from './uml-model-generated.ts'
+export { type ImpliedRelation, impliedRelations } from './uml-model-implied.ts'
+export { elementPartLabel, linkedElementNamed } from './uml-model-parts.ts'
+export {
+  drawsKey,
+  type LinkedRelationRef,
+  MODEL_REMOVE_ERROR_CODES,
+  ModelRemoveError,
+  type ModelRemoveErrorCode,
+  relabelRelationInView,
+  removeElementFromView,
+  removeRelationFromView,
+} from './uml-model-remove.ts'
+export {
+  MODEL_RENAME_ERROR_CODES,
+  ModelRenameError,
+  type ModelRenameErrorCode,
+  renameKeyInView,
+} from './uml-model-rename.ts'
+export {
+  MODEL_SIGNAL_CODES,
+  type ModelAppearances,
+  type ModelSignal,
+  type ModelSignalCode,
+  modelSignals,
+  viewAppearances,
+} from './uml-model-signals.ts'
+export { hydrateView, linkedKeys } from './uml-model-views.ts'
+export {
   hasUmlPart,
   UML_PART_ROLES,
   type UmlPart,

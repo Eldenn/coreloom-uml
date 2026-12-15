@@ -123,6 +123,43 @@ silently.
   the web research and the assistant search through it, within a daily quota per account.
 - **Jobs panel.** The admin's header lists the jobs of every queue (`GET /admin/jobs`: names,
   states and times, never a job's data).
+- **Outbound webhooks.** Behind `architecture-agents`, a project's settings hold up to five URLs
+  (`/projects/:id/webhooks`, session only) told by a signed POST when a coding agent proposes a
+  decision (`decision.proposed`) or the owner keeps or dismisses one (`decision.reviewed`), and
+  when a proposal of changes to the architecture model is stored (`proposal.created`) or settled
+  (`proposal.settled`, its id and how many operations stand where). The body holds
+  ids, counts, enums and a link to the project only. Each call carries `X-Coreloom-Event`,
+  `X-Coreloom-Delivery`, `X-Coreloom-Timestamp` and `X-Coreloom-Signature`
+  (`sha256=` + the HMAC-SHA256 of `<timestamp>.<body>` with the endpoint's secret, shown once at
+  creation and regeneration, sealed by `WEBHOOK_SECRETS_ENCRYPTION_KEYS`). `DeliverWebhookJob`
+  (queue `webhooks`) tries six times with exponential backoff, ten seconds a call, never follows a
+  redirect, refuses private and reserved addresses (checked again before every call, the
+  connection made to the address checked) and reads four kilobytes of the answer at most, never
+  kept. An endpoint is disabled after 20 deliveries in a row that failed. The delivery log (Test,
+  Resend) is kept 30 days.
+- **Architecture proposals.** Behind `architecture-agents` and `architecture-model`, changes to a
+  project's architecture model proposed by a coding agent (through MCP, next) or by the drift of a
+  code map (later) wait in their own tables, never in the model: a batch of operations (create,
+  update or deprecate an element; create, update or remove a relation; add an element to a view
+  or remove it from one), checked against the model when it is stored, without what would change
+  nothing, what already waits and what the owner refused. The owner reviews one operation at a
+  time, with the session only (`GET /projects/:id/proposals`, `GET /projects/:id/proposals/count`,
+  `GET /proposals/:id`, `POST /proposal-items/:id/accept`, `…/reject`, `PATCH /proposal-items/:id`
+  for the texts, `…/propose-again`, `POST /proposals/:id/reject-rest`; no "accept all"): an accept
+  waits for what the operation needs, turns it `stale` when its target changed since, and writes
+  the model and the view as a hand edit would; a refusal takes what needs it along and keeps the
+  same operation out of later batches until "Propose again" (an update that only sends texts, only
+  while its target is unchanged). An agent never deletes an element,
+  changes a key or relabels a relation. At most ten agents' proposals wait per project, 200 ended
+  ones are kept.
+- **When agents propose.** With both flags on for the owner, the generated AGENTS.md of a
+  project's agent conventions that hold the built-in Coreloom UML tool tells the coding agent, in
+  its `Architecture` section, that if its Coreloom UML server lists `propose_architecture_change`
+  (its key has the `write` ability) it calls it (after reading the model with `get_model`) before
+  opening a pull request that adds, removes or rewires a service, a module, a data store or an
+  external system, and never repeats what `list_architecture_proposals` shows as waiting or
+  refused. With a `read` key, the rule asks nothing of the agent. With either flag off, or without
+  the tool, the files are the bytes they were.
 
 The business rules (RM-xx, referenced in the code) are in the scoping document. The monorepo comes
 from [lightloom](https://github.com/eldenn/lightloom) (itself [coreloom](https://github.com/eldenn/coreloom)

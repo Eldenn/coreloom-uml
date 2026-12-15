@@ -1,7 +1,8 @@
 // One project: its architectures as cards, its agent conventions in a second tab, its code (maps
 // of the repository, matched against the diagrams) in a third when `code-maps` is on, its
-// requirements and decisions in another when `design-records` is on, and the project's own
-// actions (rename, delete).
+// requirements and decisions in another when `design-records` is on, its architecture model in
+// another when `architecture-model` is on, its settings (webhooks) when `architecture-agents` is
+// on, and the project's own actions (rename, delete).
 import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
 import { PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import * as React from 'react'
@@ -23,12 +24,20 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { DesignTab } from '@/design/design-tab'
 import { useAgentConfig, useAgentConfigs } from '@/lib/agent-configs'
 import { useArchitectures } from '@/lib/architectures'
-import { CODE_VIEWS, type CodeTabState, useCodeConformance } from '@/lib/code-maps'
+import {
+  CODE_VIEWS,
+  type CodeConformance,
+  type CodeTabState,
+  useCodeConformance,
+} from '@/lib/code-maps'
 import { projectCrumbs } from '@/lib/crumbs'
 import { useFeature } from '@/lib/feature-flags'
 import { useT } from '@/lib/locale'
+import { isProjectTab, PROJECT_TABS, visibleTab } from '@/lib/project-tabs'
 import { type Project, projectQueryOptions, useProject } from '@/lib/projects'
+import { ModelTab } from '@/model/model-tab'
 import { DeleteProjectDialog, EditProjectDialog } from '@/projects/project-dialogs'
+import { WebhooksSection } from '@/webhooks/webhooks-section'
 
 export const Route = createFileRoute('/_authed/projects/$projectId')({
   params: {
@@ -39,10 +48,11 @@ export const Route = createFileRoute('/_authed/projects/$projectId')({
   // with `step=rules` for the catalog of ready-made rules (and `pack=<id>`, `group=<slot>`) and
   // `generation=<id>` for generated files and `section=<id>` for a section of the summary;
   // `?tab=code` shows the code maps, with `view`, `map=<id>`, `diagram=<id>` and `review=<id>`;
-  // `?tab=design` shows the requirements and decisions.
+  // `?tab=design` shows the requirements and decisions; `?tab=model` the architecture model, with
+  // `element=<id>` for an element's sheet; `?tab=settings` the project's settings.
   validateSearch: z.object({
     new: z.boolean().optional().catch(undefined),
-    tab: z.enum(['architectures', 'agents', 'code', 'design']).optional().catch(undefined),
+    tab: z.enum(PROJECT_TABS).optional().catch(undefined),
     step: z.enum(['rules']).optional().catch(undefined),
     pack: z.string().optional().catch(undefined),
     group: z.string().optional().catch(undefined),
@@ -52,6 +62,7 @@ export const Route = createFileRoute('/_authed/projects/$projectId')({
     map: z.coerce.number().int().positive().optional().catch(undefined),
     diagram: z.coerce.number().int().positive().optional().catch(undefined),
     review: z.coerce.number().int().positive().optional().catch(undefined),
+    element: z.coerce.number().int().positive().optional().catch(undefined),
   }),
   // The project's name, for the breadcrumbs; the page shows its own error if it can't load.
   loader: ({ context: { queryClient }, params: { projectId } }) =>
@@ -99,23 +110,19 @@ function ProjectView({ project }: { project: Project }) {
   } = Route.useSearch()
   const codeMaps = useFeature('code-maps')
   const designRecords = useFeature('design-records')
+  const architectureModel = useFeature('architecture-model')
+  // The Settings tab (webhooks) comes with the architecture agents.
+  const architectureAgents = useFeature('architecture-agents')
   // While its flag is off (or still loading), a tab falls back to the architectures.
-  const hidden =
-    (requestedTab === 'code' && !codeMaps) || (requestedTab === 'design' && !designRecords)
-  const tab = hidden ? 'architectures' : requestedTab
+  const tab = visibleTab(requestedTab, {
+    codeMaps,
+    designRecords,
+    architectureModel,
+    architectureAgents,
+  })
+  const architectureSearch = useArchitectureSearch()
   const [editing, setEditing] = React.useState(false)
   const [deleting, setDeleting] = React.useState(false)
-  const [search, setSearch] = React.useState('')
-  const [query, setQuery] = React.useState('')
-  React.useEffect(() => {
-    const id = setTimeout(() => {
-      setQuery(search.trim())
-    }, 250)
-    return () => {
-      clearTimeout(id)
-    }
-  }, [search])
-  const architectures = useArchitectures(project.id, query)
   // The same read as the Code tab's badge: one request for both.
   const conformance = useCodeConformance(
     project.id,
@@ -126,7 +133,7 @@ function ProjectView({ project }: { project: Project }) {
     void navigate({ search: open ? { new: true } : {}, replace: true })
   const setTab = (next: string) =>
     void navigate({
-      search: next === 'agents' || next === 'code' || next === 'design' ? { tab: next } : {},
+      search: isProjectTab(next) && next !== 'architectures' ? { tab: next } : {},
       replace: true,
     })
   const setCodeState = (state: CodeTabState) =>
@@ -167,22 +174,17 @@ function ProjectView({ project }: { project: Project }) {
             </TabsTrigger>
           )}
           {designRecords && <TabsTrigger value="design">{t.design.tab}</TabsTrigger>}
+          {architectureModel && <TabsTrigger value="model">{t.model.tab}</TabsTrigger>}
+          {architectureAgents && (
+            <TabsTrigger value="settings">{t.projectSettings.tab}</TabsTrigger>
+          )}
         </TabsList>
         <TabsContent value="architectures" className="flex flex-col gap-4">
-          <Input
-            type="search"
-            className="sm:w-72"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value)
-            }}
-            placeholder={t.architectures.search}
-            aria-label={t.architectures.search}
-          />
-          <ArchitectureList
-            query={architectures}
-            searching={query !== ''}
-            emptyDescription={t.architectures.emptyDescription}
+          <ProjectArchitectures
+            projectId={project.id}
+            search={architectureSearch.search}
+            onSearchChange={architectureSearch.setSearch}
+            query={architectureSearch.query}
             conformance={conformance.data}
             onCreate={() => {
               setCreating(true)
@@ -210,6 +212,16 @@ function ProjectView({ project }: { project: Project }) {
             <DesignTab projectId={project.id} />
           </TabsContent>
         )}
+        {architectureModel && (
+          <TabsContent value="model">
+            <ModelTab projectId={project.id} />
+          </TabsContent>
+        )}
+        {architectureAgents && (
+          <TabsContent value="settings" className="flex flex-col gap-4">
+            <WebhooksSection projectId={project.id} />
+          </TabsContent>
+        )}
       </Tabs>
       <CreateArchitectureDialog projectId={project.id} open={creating} onOpenChange={setCreating} />
       <EditProjectDialog
@@ -224,6 +236,65 @@ function ProjectView({ project }: { project: Project }) {
         open={deleting}
         onOpenChange={setDeleting}
         onDeleted={() => void navigate({ to: '/projects', replace: true })}
+      />
+    </>
+  )
+}
+
+/**
+ * The architectures' search: what is typed, and the query read 250 ms after the last key. Kept by
+ * `ProjectView`, above the tabs, since Radix unmounts the tab not shown.
+ */
+function useArchitectureSearch() {
+  const [search, setSearch] = React.useState('')
+  const [query, setQuery] = React.useState('')
+  React.useEffect(() => {
+    const id = setTimeout(() => {
+      setQuery(search.trim())
+    }, 250)
+    return () => {
+      clearTimeout(id)
+    }
+  }, [search])
+  return { search, setSearch, query }
+}
+
+/** The architectures tab: a search, then the project's architectures as cards. */
+function ProjectArchitectures({
+  projectId,
+  search,
+  onSearchChange,
+  query,
+  conformance,
+  onCreate,
+}: {
+  projectId: number
+  search: string
+  onSearchChange: (search: string) => void
+  query: string
+  conformance: CodeConformance | undefined
+  onCreate: () => void
+}) {
+  const t = useT()
+  const architectures = useArchitectures(projectId, query)
+  return (
+    <>
+      <Input
+        type="search"
+        className="sm:w-72"
+        value={search}
+        onChange={(e) => {
+          onSearchChange(e.target.value)
+        }}
+        placeholder={t.architectures.search}
+        aria-label={t.architectures.search}
+      />
+      <ArchitectureList
+        query={architectures}
+        searching={query !== ''}
+        emptyDescription={t.architectures.emptyDescription}
+        conformance={conformance}
+        onCreate={onCreate}
       />
     </>
   )

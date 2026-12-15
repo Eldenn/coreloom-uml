@@ -727,3 +727,14 @@ jobs:
 # coreloom-uml:end
 "
 `;
+
+exports[`renderAgentContext > writes the architecture model at the top of the Architecture section 1`] = `
+"## Architecture
+
+- Systems of the architecture model, by the key its views use: **Shop** (\`shop\`), **Payment provider** (\`psp\`, external).
+- Containers: **API** (\`api\`, AdonisJS, in \`shop\`), **Web** (\`web\`).
+- Relations: \`web\` → \`api\` (Calls), \`api\` → \`psp\`.
+- Do not add new calls to: **Legacy API** (\`legacy\`, container).
+- Put a new file in the folder of the domain or use case it serves, next to what changes with it; do not create top-level folders named after a technical type (\`controllers/\`, \`utils/\`).
+"
+`;

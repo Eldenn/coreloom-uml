@@ -1,3 +1,4 @@
+import type { ModelElementKind } from '@coreloom-uml/uml'
 import type { POINTED_TYPES } from '#app/assistant/constants/assistant'
 
 export const DecisionStatus = {
@@ -18,6 +19,8 @@ export const DECISION_LIMITS = {
   links: 50,
   /** Parts of views one decision names. */
   parts: 50,
+  /** Elements of the project's architecture model one decision names. */
+  elements: 50,
   /** A project holds at most this many. */
   perProject: 100,
 } as const
@@ -43,3 +46,6 @@ export type DecisionOption = { name: string; pros: string | null; cons: string |
 /** A part of a view a decision names, typed and labelled as the assistant's `pointed` parts. */
 export type DecisionPartType = (typeof POINTED_TYPES)[number]
 export type DecisionPartRef = { diagramId: number; type: DecisionPartType; label: string }
+
+/** An element of the project's architecture model a decision names, as its outputs list it. */
+export type DecisionElementRef = { id: number; key: string; label: string; kind: ModelElementKind }

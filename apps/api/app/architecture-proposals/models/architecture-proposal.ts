@@ -1,0 +1,69 @@
+import { BaseModel, column, hasMany } from '@adonisjs/lucid/orm'
+import type { HasMany } from '@adonisjs/lucid/types/relations'
+import type { DateTime } from 'luxon'
+import type { ProposalOrigin, ProposalStatus } from '#app/architecture-proposals/constants/proposal'
+import ArchitectureProposalItem from '#app/architecture-proposals/models/architecture-proposal-item'
+
+/**
+ * A batch of changes to a project's architecture model, sent by a coding agent or by the drift of
+ * a code map, owned by the project's owner. Written only through
+ * `app/architecture-proposals/services/proposal-writes.ts` and the review services.
+ */
+export default class ArchitectureProposal extends BaseModel {
+  @column({ isPrimary: true })
+  declare id: number
+
+  @column()
+  declare projectId: number
+
+  /** The project's owner. */
+  @column()
+  declare userId: number
+
+  @column()
+  declare origin: ProposalOrigin
+
+  @column()
+  declare status: ProposalStatus
+
+  /** The sender's own words, a stranger's text: shown as plain text only. */
+  @column()
+  declare summary: string
+
+  /** The API token an agent sent it with; null once the token is revoked. */
+  @column()
+  declare apiTokenId: number | null
+
+  /** The token's name when it was sent, kept after the token is revoked. */
+  @column()
+  declare agentLabel: string | null
+
+  @column()
+  declare codeMapId: number | null
+
+  /** The map a code proposal's drift was computed from (O3). */
+  @column()
+  declare baseCodeMapId: number | null
+
+  @column()
+  declare branch: string | null
+
+  @column()
+  declare commitSha: string | null
+
+  /** The project's model revision when it was stored; null for an empty model. */
+  @column({ consume: (value: string | number | null) => (value === null ? null : Number(value)) })
+  declare modelRevision: number | null
+
+  @column.dateTime()
+  declare settledAt: DateTime | null
+
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+
+  @hasMany(() => ArchitectureProposalItem)
+  declare items: HasMany<typeof ArchitectureProposalItem>
+}

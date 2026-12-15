@@ -1,3 +1,8 @@
+'use client'
+
+// Coreloom UI — Diagram import. Reads a diagram file someone picked (Mermaid, PlantUML or UML
+// JSON) in the browser, works out its format from its name or its first words, and gives its text
+// to the editor or the workspace. Nothing leaves the page.
 import * as React from 'react'
 
 import type { DiagramFormat } from '@/components/diagram-file-tools'

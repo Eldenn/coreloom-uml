@@ -1,3 +1,9 @@
+'use client'
+
+// Coreloom UI — DiagramWorkspace's context menus. What a right-click, a long press or the
+// context-menu key acts on in the workspace (a view of the list, or a part of the open view's
+// drawing), the list's own entries (Rename, Delete), and the view's id added to what the drawing
+// hands the app.
 import { PencilIcon, Trash2Icon } from 'lucide-react'
 
 import type { DiagramContextAction, UmlContextTarget } from '@/components/ui/uml-diagram'

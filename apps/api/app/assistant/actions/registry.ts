@@ -12,6 +12,7 @@ import { CODE_MAP_ACTIONS } from '#app/assistant/actions/code-map-actions'
 import { CONVENTION_TEST_ACTIONS } from '#app/assistant/actions/convention-test-actions'
 import { DESIGN_ACTIONS } from '#app/assistant/actions/design-actions'
 import { FILE_ACTIONS } from '#app/assistant/actions/file-actions'
+import { MODEL_ACTIONS } from '#app/assistant/actions/model-actions'
 import { PROJECT_ACTIONS } from '#app/assistant/actions/project-actions'
 import { REPOSITORY_ACTIONS } from '#app/assistant/actions/repository-actions'
 import { SKILL_ACTIONS } from '#app/assistant/actions/skill-actions'
@@ -28,6 +29,7 @@ export const ASSISTANT_ACTIONS: readonly AssistantAction[] = [
   ...CODE_MAP_ACTIONS,
   ...CONVENTION_TEST_ACTIONS,
   ...DESIGN_ACTIONS,
+  ...MODEL_ACTIONS,
   ...SKILL_ACTIONS,
   ...WATCH_ACTIONS,
   ...FILE_ACTIONS,

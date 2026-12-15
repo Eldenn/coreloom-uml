@@ -1,3 +1,9 @@
+'use client'
+
+// Coreloom UI — UmlDiagram tools. What sits on the canvas around the drawing: the zoom, fit,
+// select-an-area and arrange buttons; the bar that aligns and spaces the selected boxes; and the
+// field that renames an element in place (F2 or a double click); and full screen. UmlDiagram
+// places them.
 import {
   getViewportForBounds,
   Panel,
@@ -28,11 +34,13 @@ import * as React from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Toolbar, ToolbarButton } from '@/components/ui/toolbar'
+import { UML_MODEL_DRAG_TYPE } from '@/components/ui/uml-diagram-model'
 import { useCoreloomI18n } from '@/lib/i18n'
 import type { UmlPoint, UmlSpec } from '@/lib/uml'
 import { ALIGNMENTS, canAlign, type UmlAlignment } from '@/lib/uml-arrange'
 import { UML_DRAG_TYPE } from '@/lib/uml-edit'
 import type { DiagramGraph } from '@/lib/uml-graph'
+import type { LayoutBox } from '@/lib/uml-layout'
 import { cn } from '@/lib/utils'
 
 /**
@@ -294,20 +302,34 @@ function RenameField({
 function dropHandlers(
   onDrop: ((type: string, position: UmlPoint) => void) | undefined,
   toFlow: (p: UmlPoint) => UmlPoint,
+  /** An element of the app's model dropped (`UML_MODEL_DRAG_TYPE`): its id and where. */
+  onModelDrop?: (id: string, position: UmlPoint) => void,
 ) {
-  if (!onDrop) return {}
+  if (!onDrop && !onModelDrop) return {}
+  const takes = (types: readonly string[]) =>
+    (onDrop !== undefined && types.includes(UML_DRAG_TYPE)) ||
+    (onModelDrop !== undefined && types.includes(UML_MODEL_DRAG_TYPE))
+  const at = (event: React.DragEvent): UmlPoint => {
+    const p = toFlow({ x: event.clientX, y: event.clientY })
+    return { x: Math.round(p.x), y: Math.round(p.y) }
+  }
   return {
     onDragOver: (event: React.DragEvent) => {
-      if (!event.dataTransfer.types.includes(UML_DRAG_TYPE)) return
+      if (!takes(event.dataTransfer.types)) return
       event.preventDefault()
       event.dataTransfer.dropEffect = 'copy'
     },
     onDrop: (event: React.DragEvent) => {
-      const type = event.dataTransfer.getData(UML_DRAG_TYPE)
+      const model = onModelDrop && event.dataTransfer.getData(UML_MODEL_DRAG_TYPE)
+      if (model) {
+        event.preventDefault()
+        onModelDrop(model, at(event))
+        return
+      }
+      const type = onDrop && event.dataTransfer.getData(UML_DRAG_TYPE)
       if (!type) return
       event.preventDefault()
-      const p = toFlow({ x: event.clientX, y: event.clientY })
-      onDrop(type, { x: Math.round(p.x), y: Math.round(p.y) })
+      onDrop(type, at(event))
     },
   }
 }
@@ -449,7 +471,24 @@ function useViewAcrossFullscreen(fullscreen: Fullscreen | null) {
   }, [active, flow])
 }
 
+/** The boxes to align: the selected ones that share the first one's frame. */
+function alignable(
+  ids: readonly string[],
+  boxes: Map<string, LayoutBox>,
+  graph: DiagramGraph | null,
+) {
+  const parentOf = new Map(graph?.nodes.map((n) => [n.id, n.parent]) ?? [])
+  const first = ids.find((id) => boxes.has(id))
+  if (first === undefined) return []
+  const frame = parentOf.get(first)
+  return ids.flatMap((id) => {
+    const box = boxes.get(id)
+    return box && parentOf.get(id) === frame ? [{ id, ...box }] : []
+  })
+}
+
 export {
+  alignable,
   AlignBar,
   CanvasControls,
   dropHandlers,

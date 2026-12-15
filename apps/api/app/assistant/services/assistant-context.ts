@@ -15,6 +15,8 @@ import type AssistantConversation from '#app/assistant/models/assistant-conversa
 import AssistantMessage from '#app/assistant/models/assistant-message'
 import { conversationFiles, filesContext } from '#app/assistant/services/conversation-files'
 import { projectDesign } from '#app/decisions/services/project-design'
+import { hydrateContent, loadViewLink } from '#app/model/services/linked-views'
+import { assistantModel } from '#app/model/services/model-context'
 
 export type ViewSelection = {
   message: string
@@ -46,6 +48,9 @@ export async function assistantSource(
   passages: FilePassageText[] = [],
 ): Promise<AssistantSource> {
   const { message, currentDiagramId, diagramIds, pointed = [], locale } = selection
+  // A linked architecture's views are read as the model says, and the model's keys come along
+  // so that what the assistant draws reuses them.
+  const link = await loadViewLink(architecture)
   return {
     architecture: architecture.title,
     pointed,
@@ -61,12 +66,13 @@ export async function assistantSource(
         id: diagram.id,
         kind: diagram.kind,
         title: diagram.title,
-        content: diagram.content,
+        content: hydrateContent(diagram.content, link),
         current: diagram.id === currentDiagramId,
       })),
     history: await conversationHistory(conversation),
     files: filesContext(await conversationFiles(conversation.id)),
     design: await projectDesign(architecture),
+    model: link ? assistantModel(link.model) : null,
     passages,
     message,
     locale,

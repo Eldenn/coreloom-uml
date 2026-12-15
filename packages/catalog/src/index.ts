@@ -43,6 +43,11 @@ export {
   packageFolders,
 } from './render/architecture-boundaries.ts'
 export {
+  type AgentContextModel,
+  MODEL_ITEMS_MAX,
+  PROPOSE_ARCHITECTURE_RULE,
+} from './render/architecture-model.ts'
+export {
   CI_WORKFLOW_FILE,
   CONVENTIONAL_SUBJECT_PATTERN,
   EXEMPT_SUBJECT_PREFIXES,

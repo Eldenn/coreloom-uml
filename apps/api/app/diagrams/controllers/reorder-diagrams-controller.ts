@@ -7,13 +7,13 @@ import {
 } from '#app/architectures/services/owned-architecture'
 import { serializeDiagram } from '#app/diagrams/serializers/diagram-serializer'
 import { reorderDiagramsInput } from '#app/diagrams/validators/diagrams-input'
+import { loadViewLink } from '#app/model/services/linked-views'
 
 /** Puts an architecture's diagrams in the given order; the ids must be exactly its diagrams. */
 export default class ReorderDiagramsController {
   async handle({ params, request, auth, response }: HttpContext) {
-    const architecture = await findOwnedArchitecture(params.id, auth.getUserOrFail(), {
-      withDiagrams: true,
-    })
+    const user = auth.getUserOrFail()
+    const architecture = await findOwnedArchitecture(params.id, user, { withDiagrams: true })
     if (!architecture) return response.notFound(ARCHITECTURE_NOT_FOUND)
 
     const { ids } = await request.validateUsing(reorderDiagramsInput)
@@ -37,9 +37,10 @@ export default class ReorderDiagramsController {
       await architecture.save()
     })
 
+    const link = await loadViewLink(architecture, { owner: user })
     const ordered = ids.flatMap((id) => {
       const diagram = byId.get(id)
-      return diagram ? [serializeDiagram(diagram)] : []
+      return diagram ? [serializeDiagram(diagram, link)] : []
     })
     return response.ok({ diagrams: ordered })
   }

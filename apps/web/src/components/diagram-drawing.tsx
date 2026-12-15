@@ -7,6 +7,8 @@
 // off and nothing can be dragged; selecting, zoom and full screen stay.
 import * as React from 'react'
 
+import { modelDrawing, type ModelWiring } from '@/components/diagram-model'
+import { DrawingPalette } from '@/components/diagram-model-palette'
 import { DiagramProperties } from '@/components/diagram-properties'
 import { SequenceOutline } from '@/components/diagram-sequence'
 import { DiagramTools } from '@/components/diagram-tools'
@@ -63,10 +65,13 @@ function SidePanel({
   diagram,
   locked,
   editing,
+  palette,
 }: {
   diagram: UmlSpec
   locked: boolean
   editing: Editing
+  /** The model palette, above the properties, when the app hands a list in. */
+  palette?: React.ReactNode
 }) {
   const t = useCoreloomI18n().messages.diagramTools
   const properties = (
@@ -89,6 +94,7 @@ function SidePanel({
   )
   return (
     <div className="flex max-h-[420px] min-h-0 flex-col gap-4 overflow-auto border-t border-border p-3 *:shrink-0 @md/diagram-drawing:max-h-none @md/diagram-drawing:w-64 @md/diagram-drawing:shrink-0 @md/diagram-drawing:border-t-0 @md/diagram-drawing:border-l">
+      {palette}
       {diagram.kind === 'sequence' && (
         <SequenceOutline
           diagram={diagram}
@@ -118,6 +124,7 @@ function Drawing({
   onLayoutChange,
   review = {},
   contextActions,
+  model,
 }: {
   diagram: UmlSpec | null
   label: string
@@ -139,10 +146,14 @@ function Drawing({
   review?: Pick<UmlDiagramProps, 'annotations' | 'onAnnotationSelect'>
   /** The app's entries in the drawing's context menu, after the editor's own. */
   contextActions?: UmlContextActions | undefined
+  /** The app's model: linked marks, its menu entries, double click to open, the palette. */
+  model?: ModelWiring | undefined
 }) {
   const empty = useCoreloomI18n().messages.diagram.empty
   const locked = problems || readOnly
   const pane = React.useRef<HTMLDivElement>(null)
+  // The palette's "Also add its relations", read by a drop on the drawing too.
+  const [relations, setRelations] = React.useState(true)
   const remove = () => {
     editing.remove()
     // The Delete button is about to be disabled: keep focus on the drawing.
@@ -165,6 +176,16 @@ function Drawing({
         onDuplicate: editing.duplicateOf,
         onMemberDelete: editing.removeMember,
       }
+  const linkedTo = modelDrawing(model, { locked, relations })
+  const palette = (
+    <DrawingPalette
+      model={model}
+      diagram={readOnly ? null : diagram}
+      disabled={problems}
+      relations={relations}
+      onRelationsChange={setRelations}
+    />
+  )
   return (
     // The keys are shortcuts for tools in the toolbar, which stay the way to reach them.
 
@@ -211,6 +232,7 @@ function Drawing({
               {...editable}
               {...review}
               {...(contextActions ? { contextActions } : {})}
+              {...linkedTo}
               height="100%"
               label={label}
               className="h-full"
@@ -221,7 +243,9 @@ function Drawing({
             </p>
           )}
         </div>
-        {diagram && <SidePanel diagram={diagram} locked={locked} editing={editing} />}
+        {diagram && (
+          <SidePanel diagram={diagram} locked={locked} editing={editing} palette={palette} />
+        )}
       </div>
     </div>
   )
