@@ -251,11 +251,44 @@ export function fingerprintVariants(
   const named = [...new Set(keysOf(change))].filter((key) => idByKey.has(key))
   const variants: string[] = []
   for (let mask = 0; mask < 1 << named.length; mask++) {
-    const byKey = new Set(named.filter((_, index) => mask & (1 << index)))
-    const ids = mask ? new Map([...idByKey].filter(([key]) => !byKey.has(key))) : idByKey
+    const ids = new Map<string, number>()
+    named.forEach((key, index) => {
+      if (!(mask & (1 << index))) ids.set(key, idByKey.get(key) as number)
+    })
     variants.push(fingerprintHash(change, ids))
   }
   return variants
+}
+
+/**
+ * The target of a stored text-only update as the model holds it now: the element its key is bound
+ * to (`boundElements`: `key_refs`, then an accepted creation of its proposal, then the model), or
+ * the relation between the elements its ends are bound to, else the target set at the sending
+ * (`item.elementId`, `item.relationId`, set only when it existed then); `null` without one.
+ */
+export function boundTarget(
+  item: Pick<ArchitectureProposalItem, 'change' | 'keyRefs' | 'elementId' | 'relationId'>,
+  siblings: readonly ArchitectureProposalItem[],
+  state: ProjectModelState,
+): { elementId: number | null; relationId: number | null } {
+  const bound = boundElements(item, createdElements(siblings), state)
+  const change = item.change
+  if (change.op === 'update_element')
+    return { elementId: bound.get(change.key) ?? item.elementId, relationId: null }
+  if (change.op === 'update_relation') {
+    const keyOf = new Map(state.elements.map((element) => [element.id, element.key]))
+    const keyNow = (key: string) => {
+      const id = bound.get(key)
+      return (id !== undefined && keyOf.get(id)) || key
+    }
+    const ref = {
+      fromKey: keyNow(change.fromKey),
+      toKey: keyNow(change.toKey),
+      label: change.label,
+    }
+    return { elementId: null, relationId: relationIdOf(state, ref) ?? item.relationId }
+  }
+  return { elementId: null, relationId: null }
 }
 
 /** How many operations of a proposal stand where. */

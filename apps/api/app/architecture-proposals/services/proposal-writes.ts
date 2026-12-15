@@ -348,7 +348,12 @@ async function pendingFingerprints(
     ])
     .where('op', 'create_element')
     .where('status', ProposalItemStatus.Accepted)
-  const createdBy = Map.groupBy(created, (item) => item.architectureProposalId)
+  const createdBy = new Map<number, ArchitectureProposalItem[]>()
+  for (const item of created) {
+    const items = createdBy.get(item.architectureProposalId) ?? []
+    items.push(item)
+    createdBy.set(item.architectureProposalId, items)
+  }
   return new Set(
     pending.map((item) =>
       currentFingerprintHash(item, createdBy.get(item.architectureProposalId) ?? [], state),

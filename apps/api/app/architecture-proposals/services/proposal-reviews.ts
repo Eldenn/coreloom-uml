@@ -25,7 +25,11 @@ import ArchitectureProposal from '#app/architecture-proposals/models/architectur
 import ArchitectureProposalItem, {
   type ProposalItemProblem,
 } from '#app/architecture-proposals/models/architecture-proposal-item'
-import { liftRefusal, recordRefusal } from '#app/architecture-proposals/services/proposal-refusals'
+import {
+  liftRefusal,
+  recordRefusal,
+  rekeyRefusals,
+} from '#app/architecture-proposals/services/proposal-refusals'
 import {
   createdElements,
   fingerprintHash,
@@ -511,6 +515,11 @@ export async function acceptItem(project: Project, itemId: number): Promise<Acce
     item.problems = applied.status === ProposalItemStatus.Failed ? applied.problems : null
     item.decidedAt = DateTime.now()
     await item.save()
+    if (item.status === ProposalItemStatus.Accepted && item.op === 'create_element') {
+      // `siblings` was read before the acceptance: `item` stands in it with the element it made.
+      const decided = siblings.map((sibling) => (sibling.id === item.id ? item : sibling))
+      await rekeyRefusals(item, decided, await readModelState(project.id, trx), trx)
+    }
     const settled = await settleIfDone(proposal, trx)
     return { outcome: applied.status, item, proposal, settled }
   })
@@ -594,6 +603,7 @@ export async function rejectRest(
       .first()
     if (!proposal) return null
     if (proposal.status !== ProposalStatus.Pending) return 'not_pending' as const
+    // Every operation, not only the pending ones: `recordRefusal` reads the accepted creations.
     const siblings = await siblingsOf(proposal, trx).forUpdate()
     const pending = siblings.filter((item) => item.status === ProposalItemStatus.Pending)
     const state = await readModelState(project.id, trx)

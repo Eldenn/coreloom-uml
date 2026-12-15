@@ -232,6 +232,101 @@ test.group('Architecture proposals - refusals', (group) => {
     ;(await accept(client, user, create.id)).assertStatus(200)
 
     assert.isTrue(await droppedAsRefused(project, [CHARGES]))
+    ;(await proposeAgain(client, user, relation.id)).assertStatus(200)
+    const again = await propose(project, [CHARGES])
+    assert.lengthOf(again.kept, 1)
+  })
+
+  test('a relation refused before its element is accepted, then renamed, stays refused', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project, components } = await proposalSetup(
+      client,
+      'proposals-refusal-created-later-rename@example.com',
+    )
+    const { proposal } = await propose(project, paymentsBatch(components.id).slice(0, 2))
+    const [create, relation] = await itemsOf(proposal)
+    ;(await reject(client, user, relation.id)).assertStatus(200)
+    ;(await accept(client, user, create.id)).assertStatus(200)
+    await changeKey(client, user, project.id, 'payments', 'billing')
+
+    assert.isTrue(await droppedAsRefused(project, [{ ...CHARGES, fromKey: 'billing' }]))
+  })
+
+  test('a refused text-only update of an element of its batch blocks while it stays as it was', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project, components } = await proposalSetup(
+      client,
+      'proposals-refusal-created-text@example.com',
+    )
+    const describe = { op: 'update_element', key: 'payments', description: 'Takes the payments.' }
+    const { proposal } = await propose(project, [paymentsBatch(components.id)[0], describe])
+    const [create, update] = await itemsOf(proposal)
+    ;(await accept(client, user, create.id)).assertStatus(200)
+    ;(await reject(client, user, update.id)).assertStatus(200)
+
+    assert.isTrue(await droppedAsRefused(project, [describe]))
+    await renameInModel(project, 'payments', 'Billing')
+    const again = await propose(project, [describe])
+    assert.lengthOf(again.kept, 1)
+  })
+
+  test('a text-only update refused before its element is accepted binds to that element', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project, components } = await proposalSetup(
+      client,
+      'proposals-refusal-created-text-later@example.com',
+    )
+    const describe = { op: 'update_element', key: 'payments', description: 'Takes the payments.' }
+    const { proposal } = await propose(project, [paymentsBatch(components.id)[0], describe])
+    const [create, update] = await itemsOf(proposal)
+    ;(await reject(client, user, update.id)).assertStatus(200)
+    ;(await accept(client, user, create.id)).assertStatus(200)
+
+    assert.isTrue(await droppedAsRefused(project, [describe]))
+    await renameInModel(project, 'payments', 'Billing')
+    const again = await propose(project, [describe])
+    assert.lengthOf(again.kept, 1)
+  })
+
+  test('a refused technology of a relation of its batch blocks while it stays as it was', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project, components } = await proposalSetup(
+      client,
+      'proposals-refusal-created-relation-text@example.com',
+    )
+    const technology = { ...CHARGES, op: 'update_relation', technology: 'HTTPS' }
+    const { proposal } = await propose(project, [
+      paymentsBatch(components.id)[0],
+      CHARGES,
+      technology,
+    ])
+    const [create, relation, update] = await itemsOf(proposal)
+    ;(await accept(client, user, create.id)).assertStatus(200)
+    ;(await accept(client, user, relation.id)).assertStatus(200)
+    ;(await reject(client, user, update.id)).assertStatus(200)
+
+    assert.isTrue(await droppedAsRefused(project, [technology]))
+    const model = await client.get(`/projects/${project.id}/model`).headers(json).loginAs(user)
+    const charges = (model.body().relations as { id: number; label: string }[]).find(
+      (candidate) => candidate.label === 'Charges',
+    )
+    ;(
+      await client
+        .patch(`/projects/${project.id}/model/relations/${charges?.id}`)
+        .headers(json)
+        .loginAs(user)
+        .json({ technology: 'gRPC' })
+    ).assertStatus(200)
+    const again = await propose(project, [technology])
+    assert.lengthOf(again.kept, 1)
   })
 
   test("the owner changing the element's key does not lift the refusal", async ({

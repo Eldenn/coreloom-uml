@@ -1,8 +1,11 @@
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import type { ModelChange } from '@coreloom-uml/uml'
+import { ProposalItemStatus } from '#app/architecture-proposals/constants/proposal'
 import type ArchitectureProposalItem from '#app/architecture-proposals/models/architecture-proposal-item'
 import {
+  boundTarget,
   currentFingerprintHash,
+  keysOf,
   type ProjectModelState,
   relationSpecs,
   relationState,
@@ -62,17 +65,18 @@ export async function recordRefusal(
     relation_state: null,
   }
   if (isTextOnlyUpdate(item.change)) {
-    if (item.change.op === 'update_element' && item.elementId !== null) {
-      const element = state.elements.find((candidate) => candidate.id === item.elementId)
+    const target = boundTarget(item, siblings, state)
+    if (item.change.op === 'update_element' && target.elementId !== null) {
+      const element = state.elements.find((candidate) => candidate.id === target.elementId)
       if (element)
         condition = { ...condition, element_id: element.id, element_revision: element.revision }
     }
-    if (item.change.op === 'update_relation' && item.relationId !== null) {
-      const spec = relationSpecs(state).get(item.relationId)
+    if (item.change.op === 'update_relation' && target.relationId !== null) {
+      const spec = relationSpecs(state).get(target.relationId)
       if (spec)
         condition = {
           ...condition,
-          relation_id: item.relationId,
+          relation_id: target.relationId,
           relation_state: relationState(spec),
         }
     }
@@ -105,6 +109,36 @@ export async function liftRefusal(
     .where('project_id', projectId)
     .where('fingerprint_hash', fingerprintHash)
     .delete()
+}
+
+/**
+ * Once `created` (an accepted `create_element`) made its element, records again under the
+ * element's id the refusals of its proposal's operations that named it by key while it did not
+ * exist (refused before it was accepted, still blocking): a later key change then never lifts
+ * them. `siblings` are the operations of the proposal, `created` among them as accepted; `state`
+ * is the model read after the creation, under the project's lock.
+ */
+export async function rekeyRefusals(
+  created: ArchitectureProposalItem,
+  siblings: readonly ArchitectureProposalItem[],
+  state: ProjectModelState,
+  trx: TransactionClientContract,
+): Promise<void> {
+  if (created.change.op !== 'create_element') return
+  const key = created.change.key
+  for (const sibling of siblings) {
+    if (sibling.status !== ProposalItemStatus.Rejected || !sibling.blocksResend) continue
+    if (Object.hasOwn(sibling.keyRefs, key) || !keysOf(sibling.change).includes(key)) continue
+    if (currentFingerprintHash(sibling, siblings, state) === sibling.fingerprintHash) continue
+    const recorded = await trx
+      .from(TABLE)
+      .where('project_id', sibling.projectId)
+      .where('fingerprint_hash', sibling.fingerprintHash)
+      .first()
+    if (!recorded) continue
+    await liftRefusal(sibling.projectId, sibling.fingerprintHash, trx)
+    await recordRefusal(sibling, siblings, state, trx)
+  }
 }
 
 /**
