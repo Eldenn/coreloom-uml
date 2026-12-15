@@ -26,6 +26,7 @@ export async function projectDesign(architecture: Architecture): Promise<DesignC
     .orderBy('id', 'asc')
   const decisions = await reviewed(Decision.query().where('projectId', projectId))
     .preload('parts', (parts) => parts.orderBy('id', 'asc'))
+    .preload('elements', (elements) => elements.select('id', 'key', 'label').orderBy('key', 'asc'))
     .whereIn('status', [DecisionStatus.Accepted, DecisionStatus.Proposed])
     .orderBy('status', 'asc')
     .orderBy('id', 'asc')
@@ -38,12 +39,13 @@ export async function projectDesign(architecture: Architecture): Promise<DesignC
       statement,
       measure,
     })),
-    decisions: decisions.map(({ title, status, chosen, consequences, parts }) => ({
+    decisions: decisions.map(({ title, status, chosen, consequences, parts, elements }) => ({
       title,
       status: status === DecisionStatus.Accepted ? 'accepted' : 'proposed',
       chosen,
       consequences,
       parts: parts.map(({ diagramId, type, label }) => ({ view: diagramId, type, label })),
+      ...(elements.length > 0 && { elements: elements.map(({ key, label }) => ({ key, label })) }),
     })),
   }
 }
@@ -65,6 +67,7 @@ export async function agentContextDesign(
       .orderBy('priority', 'asc')
       .orderBy('id', 'asc'),
     reviewed(Decision.query().where('projectId', projectId))
+      .preload('elements', (elements) => elements.select('id', 'label').orderBy('key', 'asc'))
       .where('status', DecisionStatus.Accepted)
       .orderBy('id', 'asc'),
   ])
@@ -77,10 +80,12 @@ export async function agentContextDesign(
       })),
     }),
     ...(decisions.length > 0 && {
-      decisions: decisions.map(({ title, chosen, consequences }) => ({
+      decisions: decisions.map(({ title, chosen, consequences, elements }) => ({
         title,
         chosen,
         consequences,
+        // Left out when it names none, so a generation's stored inputs stay what they were.
+        ...(elements.length > 0 && { elements: elements.map(({ label }) => label) }),
       })),
     }),
   }

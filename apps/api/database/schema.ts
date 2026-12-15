@@ -206,7 +206,7 @@ export class AgentConfigSchema extends BaseModel {
 }
 
 export class ArchitectureMilestoneSchema extends BaseModel {
-  static $columns = ['architectureId', 'createdAt', 'diagramCount', 'diagrams', 'id', 'name', 'userId'] as const
+  static $columns = ['architectureId', 'createdAt', 'diagramCount', 'diagrams', 'id', 'model', 'name', 'userId'] as const
   $columns = ArchitectureMilestoneSchema.$columns
   @column()
   declare architectureId: number
@@ -219,13 +219,15 @@ export class ArchitectureMilestoneSchema extends BaseModel {
   @column({ isPrimary: true })
   declare id: number
   @column()
+  declare model: any | null
+  @column()
   declare name: string
   @column()
   declare userId: number
 }
 
 export class ArchitectureSchema extends BaseModel {
-  static $columns = ['accessCode', 'accessVersion', 'createdAt', 'description', 'id', 'projectId', 'shareToken', 'title', 'updatedAt', 'userId', 'visibility'] as const
+  static $columns = ['accessCode', 'accessVersion', 'createdAt', 'description', 'id', 'modelLinkedAt', 'projectId', 'shareToken', 'title', 'updatedAt', 'userId', 'visibility'] as const
   $columns = ArchitectureSchema.$columns
   @column()
   declare accessCode: string | null
@@ -237,6 +239,8 @@ export class ArchitectureSchema extends BaseModel {
   declare description: string | null
   @column({ isPrimary: true })
   declare id: number
+  @column.dateTime()
+  declare modelLinkedAt: DateTime | null
   @column()
   declare projectId: number | null
   @column()
@@ -683,6 +687,15 @@ export class DecisionDiagramSchema extends BaseModel {
   declare diagramId: number
 }
 
+export class DecisionElementSchema extends BaseModel {
+  static $columns = ['decisionId', 'elementId'] as const
+  $columns = DecisionElementSchema.$columns
+  @column({ isPrimary: true })
+  declare decisionId: number
+  @column()
+  declare elementId: number
+}
+
 export class DecisionPartSchema extends BaseModel {
   static $columns = ['decisionId', 'diagramId', 'id', 'label', 'type'] as const
   $columns = DecisionPartSchema.$columns
@@ -960,6 +973,102 @@ export class LlmConnectionSchema extends BaseModel {
   declare updatedAt: DateTime
   @column()
   declare userId: number
+}
+
+export class ModelElementCodeLinkSchema extends BaseModel {
+  static $columns = ['codeKeyPattern', 'createdAt', 'id', 'match', 'modelElementId', 'projectId', 'updatedAt', 'userId'] as const
+  $columns = ModelElementCodeLinkSchema.$columns
+  @column()
+  declare codeKeyPattern: string
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare match: string
+  @column()
+  declare modelElementId: number
+  @column()
+  declare projectId: number
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare userId: number
+}
+
+export class ModelElementSchema extends BaseModel {
+  static $columns = ['createdAt', 'description', 'external', 'id', 'key', 'kind', 'label', 'links', 'owner', 'parentId', 'projectId', 'revision', 'shape', 'status', 'tags', 'technology', 'updatedAt', 'userId'] as const
+  $columns = ModelElementSchema.$columns
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare description: string | null
+  @column()
+  declare external: boolean
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare key: string
+  @column()
+  declare kind: string
+  @column()
+  declare label: string
+  @column()
+  declare links: any
+  @column()
+  declare owner: string | null
+  @column()
+  declare parentId: number | null
+  @column()
+  declare projectId: number
+  @column()
+  declare revision: bigint | number
+  @column()
+  declare shape: string | null
+  @column()
+  declare status: string
+  @column()
+  declare tags: any
+  @column()
+  declare technology: string | null
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare userId: number
+}
+
+export class ModelRelationSchema extends BaseModel {
+  static $columns = ['createdAt', 'fromId', 'id', 'interaction', 'label', 'projectId', 'technology', 'toId', 'updatedAt', 'userId'] as const
+  $columns = ModelRelationSchema.$columns
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare fromId: number
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare interaction: string | null
+  @column()
+  declare label: string
+  @column()
+  declare projectId: number
+  @column()
+  declare technology: string | null
+  @column()
+  declare toId: number
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare userId: number
+}
+
+export class ModelViewElementSchema extends BaseModel {
+  static $columns = ['diagramId', 'elementId'] as const
+  $columns = ModelViewElementSchema.$columns
+  @column({ isPrimary: true })
+  declare diagramId: number
+  @column()
+  declare elementId: number
 }
 
 export class ProjectSchema extends BaseModel {

@@ -1,7 +1,14 @@
 // Query and mutation hooks for architectures and their diagrams (the pattern of src/lib/query.ts).
-import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  type QueryClient,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 
 import { client } from '@/lib/client'
+import { modelKeys } from '@/lib/model-keys'
 
 export type ArchitectureSummary = Awaited<
   ReturnType<typeof client.api.architectures.index>
@@ -127,6 +134,20 @@ interface DiagramPatch {
   content?: NonNullable<Diagram['content']>
   version?: number
   force?: boolean
+  /** For a view linked to the project's model: the model revision its content was read at. */
+  modelRevision?: number
+}
+
+/**
+ * After a write of a view of a linked architecture: what its project's model shows changed too
+ * (an element drawn there is in the model now, a box renamed renames it).
+ */
+export function invalidateLinkedModel(queryClient: QueryClient, architectureId: number) {
+  const architecture = queryClient.getQueryData<ArchitectureDetail>(
+    architectureKeys.detail(architectureId),
+  )
+  if (!architecture?.modelLinked || architecture.projectId === null) return Promise.resolve()
+  return queryClient.invalidateQueries({ queryKey: modelKeys.project(architecture.projectId) })
 }
 
 /** Saves a diagram; the cached architecture takes the saved diagram (and its new version). */
@@ -147,6 +168,8 @@ export function useSaveDiagram(architectureId: number) {
             diagrams: old.diagrams.map((d) => (d.id === diagram.id ? diagram : d)),
           },
       )
+      // A linked view: the save went into the project's model as well.
+      if (diagram.modelRevision !== null) void invalidateLinkedModel(queryClient, architectureId)
     },
   })
 }

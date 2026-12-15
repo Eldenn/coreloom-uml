@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { codeMapSchema } from './code-map.ts'
 import { DEFAULT_EXCLUDE } from './excluded-paths.ts'
-import { defaultGraphifyIgnore, importGraphify } from './graphify.ts'
+import { cleanName, defaultGraphifyIgnore, importGraphify } from './graphify.ts'
 import { readGraph } from './test-fixtures.ts'
 
 const ROUTES = 'apps/api/start/routes.ts'
@@ -405,8 +405,61 @@ describe('importGraphify, import aliases', () => {
 })
 
 describe('defaultGraphifyIgnore', () => {
-  it('lists the ignored folders, one per line', () => {
-    expect(defaultGraphifyIgnore()).toContain('node_modules/\n')
-    expect(defaultGraphifyIgnore()).toContain('.adonisjs/\n')
+  it('writes the folders that hold at any depth as gitignore does, one per line', () => {
+    const lines = defaultGraphifyIgnore().split('\n')
+    expect(lines).toContain('node_modules/')
+    expect(lines).toContain('.adonisjs/')
+    expect(lines).toContain('graphify-out/')
+    // Tests are read by graphify: `include` may keep them.
+    expect(lines).not.toContain('tests/')
+  })
+
+  it('anchors the folders of a package root to each package, never at any depth', () => {
+    const lines = defaultGraphifyIgnore(['', 'apps/api']).split('\n')
+    expect(lines).toEqual(
+      expect.arrayContaining(['/dist/', '/build/', '/apps/api/dist/', '/vendor/']),
+    )
+    expect(lines).not.toContain('dist/')
+    expect(lines).not.toContain('build/')
+    expect(defaultGraphifyIgnore().split('\n')).not.toContain('/apps/api/dist/')
+  })
+
+  it('writes no package folder that gitignore would read as a rule, a pattern or an escape', () => {
+    const hostile = [
+      'a\n!secret',
+      'b c',
+      'x*',
+      'y?',
+      '[z]',
+      '!neg',
+      '#c',
+      'back\\slash',
+      'u\u202ev',
+    ]
+    const lines = defaultGraphifyIgnore(['', 'apps/ok', ...hostile]).split('\n')
+    expect(lines).toContain('/apps/ok/dist/')
+    expect(lines.filter((line) => line.startsWith('/') && line.endsWith('/dist/'))).toEqual([
+      '/dist/',
+      '/apps/ok/dist/',
+    ])
+    expect(lines).not.toContain('!secret/dist/')
+  })
+})
+
+describe('cleanName', () => {
+  it('turns every control, format and separator character into a space', () => {
+    expect(cleanName('Users\u202eController')).toBe('Users Controller')
+    expect(cleanName('a\u200b\u200bb\u2028c\u0085d\ufeff')).toBe('a b c d')
+    expect(cleanName('Café 中文')).toBe('Café 中文')
+  })
+
+  it('leaves out a graphify file whose path holds a bidi override, and keeps the others', () => {
+    const map = imported(
+      graph([
+        { id: 'a', label: 'a.ts', source_file: 'src/a.ts', file_type: 'code' },
+        { id: 'b', label: 'b.ts', source_file: 'src/\u202eb.ts', file_type: 'code' },
+      ]),
+    )
+    expect(map.map.nodes.map((node) => node.key)).toEqual(['src/a.ts'])
   })
 })

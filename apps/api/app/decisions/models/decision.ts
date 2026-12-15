@@ -8,6 +8,7 @@ import type {
 } from '#app/decisions/constants/decision'
 import DecisionPart from '#app/decisions/models/decision-part'
 import Diagram from '#app/diagrams/models/diagram'
+import ModelElement from '#app/model/models/model-element'
 import Requirement from '#app/requirements/models/requirement'
 
 /**
@@ -70,4 +71,11 @@ export default class Decision extends BaseModel {
   /** The parts of views it names, each by its view and the line that names it there. */
   @hasMany(() => DecisionPart)
   declare parts: HasMany<typeof DecisionPart>
+
+  /** The elements of the project's architecture model it names: the link survives a rename. */
+  @manyToMany(() => ModelElement, {
+    pivotTable: 'decision_elements',
+    pivotRelatedForeignKey: 'element_id',
+  })
+  declare elements: ManyToMany<typeof ModelElement>
 }

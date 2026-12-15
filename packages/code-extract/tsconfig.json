@@ -1,0 +1,14 @@
+{
+  "extends": "@coreloom-uml/config/tsconfig/node",
+  "compilerOptions": {
+    "noEmit": true,
+    // The map's optional fields are read from zod, whose output types `?: T | undefined`.
+    "exactOptionalPropertyTypes": false,
+    // Consumed as TypeScript source, like packages/codemap: relative imports name the `.ts`
+    // file, and only erasable syntax is allowed. The sandbox's copy is bundled by tsup.
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true
+  },
+  "include": ["src", "tsup.config.ts", "vitest.config.ts"],
+  "exclude": ["node_modules", "dist", "fixtures"]
+}

@@ -46,6 +46,7 @@
     "@aws-sdk/client-s3": "3.1127.0",
     "@aws-sdk/s3-request-presigner": "3.1127.0",
     "@coreloom-uml/catalog": "workspace:*",
+    "@coreloom-uml/code-extract": "workspace:*",
     "@coreloom-uml/codemap": "workspace:*",
     "@coreloom-uml/feature-flags": "workspace:*",
     "@coreloom-uml/llm": "workspace:*",

@@ -1,5 +1,6 @@
 import db from '@adonisjs/lucid/services/db'
 import { defaultGraphifyIgnore } from '@coreloom-uml/codemap'
+import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import { Job } from '@nemoventures/adonis-jobs'
 import type { BullJobsOptions } from '@nemoventures/adonis-jobs/types'
 import {
@@ -14,17 +15,21 @@ import { mapRepository } from '#app/code-maps/services/code-map-extraction'
 import { pruneCodeMaps } from '#app/code-maps/services/code-map-pruning'
 import { deleteCodeMapFiles, storeCodeMapFile } from '#app/code-maps/services/code-map-storage'
 import { readCodeMapValue } from '#app/code-maps/services/code-map-upload'
+import { isFeatureEnabled } from '#app/feature-flags/services/feature-flags'
 import { GithubFailure } from '#app/github/constants/github'
 import { repositoryToken, revokeOnce, TokenFlow } from '#app/github/services/repository-token'
+import User from '#app/users/models/user'
 
 /**
  * Maps a GitHub repository for a `pending` code map (`POST /projects/:id/code-maps/github`, or a
- * push the project follows): a sandbox clones it and runs graphify (`mapRepository`), then the
- * map is checked and stored like an upload. When the owner reads the repository through the
- * GitHub App, an installation token is made here, for this repository only and read only, handed
- * to the sandbox's clone and revoked as soon as the clone answered: it never reaches Redis, the
- * database or a log. A repository that cannot be mapped fails the map at once; a sandbox that
- * cannot be reached is tried again, and fails the map after the last attempt. No model is called.
+ * push the project follows): a sandbox clones it and runs graphify, then, with `code-graph` on for
+ * the map's owner, our extractor (`mapRepository`); the map is checked and stored like an upload.
+ * When the owner reads the repository through the GitHub App, an installation token is made here,
+ * for this repository only and read only, handed to the sandbox's clone and revoked as soon as the
+ * clone answered: it never reaches Redis, the database or a log. A repository that cannot be
+ * mapped fails the map at once; a sandbox that cannot be reached is tried again, and fails the map
+ * after the last attempt. An extractor that fails leaves graphify's map, stored with the reason in
+ * `failureReason`. No model is called.
  */
 /** A failed attempt worth retrying, with the reason the map gets after the last one. */
 class ImportAttemptError extends Error {
@@ -72,11 +77,14 @@ export default class ImportGithubCodeMapJob extends Job<ImportGithubCodeMapJobDa
 
     let result: Awaited<ReturnType<typeof mapRepository>>
     const revoke = revokeOnce(access, TokenFlow.Import)
+    const owner = await User.find(codeMap.userId)
+    const extract = owner ? await isFeatureEnabled(FeatureFlagKey.CodeGraph, owner) : false
     try {
       result = await mapRepository({
         repository: codeMap.repositoryUrl,
         branch: codeMap.branch,
         ignore: defaultGraphifyIgnore(),
+        extract,
         ...(access ? { credential: { token: access.token, revoke } } : {}),
       })
     } finally {
@@ -120,11 +128,12 @@ export default class ImportGithubCodeMapJob extends Job<ImportGithubCodeMapJobDa
         if (!row) return false
         row.merge({
           status: CodeMapStatus.Ready,
-          failureReason: null,
+          // A map whose extractor failed is still ready: graphify's, with the reason.
+          failureReason: result.note ?? null,
           branch: header.branch ?? null,
           commitSha: header.commit ?? null,
           extractor: header.extractor.name,
-          extractorVersion: result.version,
+          extractorVersion: result.extracted ? header.extractor.version : result.version,
           nodeCount: header.nodeCount,
           edgeCount: header.edgeCount,
           storageKey,

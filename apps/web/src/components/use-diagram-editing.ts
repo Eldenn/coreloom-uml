@@ -70,6 +70,7 @@ function useDiagramEditing({
   setText,
   setLayout,
   t,
+  reserved: reservedIds,
 }: {
   /** The diagram as drawn (with dragged positions); null when the text can't be read. */
   diagram: UmlSpec | null
@@ -80,6 +81,8 @@ function useDiagramEditing({
   setText: (text: string) => void
   setLayout: (layout: UmlLayout | null) => void
   t: Messages['diagramTools']
+  /** Ids new, pasted and duplicated elements must not take: the keys of the app's shared model. */
+  reserved?: readonly string[] | undefined
 }) {
   const [selected, setSelected] = React.useState<UmlSelection>(NOTHING)
   const [history, setHistory] = React.useState<History>(EMPTY)
@@ -92,6 +95,7 @@ function useDiagramEditing({
   // An element or step just added: its name field (or its button) takes focus once shown.
   const focusNext = React.useRef<string | null>(null)
   const selection = diagram ? present(diagram, selected) : NOTHING
+  const reserved = reservedIds?.length ? new Set(reservedIds) : undefined
 
   React.useEffect(() => {
     const id = focusNext.current
@@ -142,7 +146,8 @@ function useDiagramEditing({
   const add = (type: UmlElementType, at?: UmlPoint) => {
     if (!diagram) return
     const name = t.elements[type]
-    const result = addElement(diagram, { type, name, near: selection.elements.at(0) })
+    const near = selection.elements.at(0)
+    const result = addElement(diagram, { type, name, near, reserved })
     let next = result.diagram
     if (at && next.kind !== 'sequence') {
       const place = { x: at.x - DROP_OFFSET.x, y: at.y - DROP_OFFSET.y }
@@ -152,7 +157,7 @@ function useDiagramEditing({
     apply(next, t.added(name), { elements: [result.id], relations: [] })
   }
 
-  const input = { diagram, selection, apply, t }
+  const input = { diagram, selection, apply, t, reserved }
   return {
     selection,
     select: setSelected,
@@ -169,6 +174,10 @@ function useDiagramEditing({
       step('redo')
     },
     add,
+    /** A change made elsewhere (the model palette): written, kept for Undo, said, selected. */
+    apply,
+    /** Says something on the status line without changing anything (a drop that was refused). */
+    say: setNotice,
     ...editCommands(input, lastType, setLastType),
     ...stepCommands(input),
     ...clipboardCommands(input, clip, setClip, setNotice),

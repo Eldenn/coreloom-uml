@@ -387,6 +387,30 @@ export interface ApiDefinition {
       reject: typeof routes['assistant.actions.reject']
     }
   }
+  model: {
+    show: typeof routes['model.show']
+    elements: {
+      store: typeof routes['model.elements.store']
+      show: typeof routes['model.elements.show']
+      impact: typeof routes['model.elements.impact']
+      update: typeof routes['model.elements.update']
+      keyUpdate: typeof routes['model.elements.key_update']
+      destroy: typeof routes['model.elements.destroy']
+    }
+    relations: {
+      store: typeof routes['model.relations.store']
+      impact: typeof routes['model.relations.impact']
+      update: typeof routes['model.relations.update']
+      destroy: typeof routes['model.relations.destroy']
+    }
+    adoption: {
+      show: typeof routes['model.adoption.show']
+      items: {
+        store: typeof routes['model.adoption.items.store']
+      }
+      link: typeof routes['model.adoption.link']
+    }
+  }
   uml: {
     validate: typeof routes['uml.validate']
   }

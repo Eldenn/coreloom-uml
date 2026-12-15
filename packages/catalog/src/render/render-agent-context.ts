@@ -28,6 +28,7 @@ import {
   type PackageDiagramShape,
   renderDependencyCruiser,
 } from './architecture-boundaries.ts'
+import { type AgentContextModel, modelLines } from './architecture-model.ts'
 import { type GatesInput, renderGates } from './gates.ts'
 import { hashManagedBlock, wrapManagedBlock } from './managed-block.ts'
 import { blockMarkdown, inlineMarkdown, stripMarkers } from './markdown.ts'
@@ -47,8 +48,21 @@ export type AgentContextProject = {
    * before it existed, and for a project that records none.
    */
   requirements?: { priority: string; statement: string; measure: string | null }[]
-  /** The decisions taken (accepted ones only), oldest first; absent like `requirements`. */
-  decisions?: { title: string; chosen: string | null; consequences: string | null }[]
+  /**
+   * The decisions taken (accepted ones only), oldest first; absent like `requirements`. `elements`:
+   * the labels of the architecture model's elements it names, absent when it names none.
+   */
+  decisions?: {
+    title: string
+    chosen: string | null
+    consequences: string | null
+    elements?: string[]
+  }[]
+  /**
+   * The project's architecture model, written at the top of the `Architecture` section. Absent
+   * from inputs stored before it existed, and for a project without a model.
+   */
+  model?: AgentContextModel
 }
 
 export type AgentContextInput = {
@@ -120,6 +134,8 @@ const PROJECT_TEXT_MAX_LENGTH = 300
 const DESIGN_TEXT_MAX_LENGTH = 500
 /** Requirements, and decisions, listed: past it the section says how many were left out. */
 export const DESIGN_ITEMS_MAX = 30
+/** Elements of the architecture model named after one decision. */
+const DECISION_ELEMENTS_MAX = 10
 
 /** Longest accepted rule, once folded to one line. */
 const RULE_MAX_LENGTH = 300
@@ -138,6 +154,8 @@ export function renderAgentContext(input: AgentContextInput): AgentContextOutput
 
   const fragments = collectFragments(input)
   for (const fragment of fragments) bodies.get(fragment.section)?.push(fragment.text)
+
+  bodies.get(Section.Architecture)?.unshift(...modelLines(input.project.model))
 
   for (const rule of input.rules) {
     if (rule.section === Section.ProjectNotes) continue
@@ -397,10 +415,16 @@ function renderProject(project: AgentContextProject, rules: string[]): string {
   if (requirements.length > 0)
     parts.push(`What its architecture has to hold:\n\n${listed(requirements)}`)
 
-  const decisions = (project.decisions ?? []).map(({ title, chosen, consequences }) => {
+  const decisions = (project.decisions ?? []).map(({ title, chosen, consequences, elements }) => {
     const choice = chosen ? ` ${inlineMarkdown(chosen, PROJECT_TEXT_MAX_LENGTH)}.` : ''
     const cost = consequences ? ` ${inlineMarkdown(consequences, DESIGN_TEXT_MAX_LENGTH)}` : ''
-    return `- **${inlineMarkdown(title, PROJECT_TEXT_MAX_LENGTH)}**${choice}${cost}`
+    const shown = (elements ?? [])
+      .slice(0, DECISION_ELEMENTS_MAX)
+      .map((label) => inlineMarkdown(label, PROJECT_TEXT_MAX_LENGTH))
+    const left = (elements ?? []).length - shown.length
+    const named = left > 0 ? [...shown, `(${String(left)} more)`] : shown
+    const about = named.length > 0 ? ` (About: ${named.join(', ')}.)` : ''
+    return `- **${inlineMarkdown(title, PROJECT_TEXT_MAX_LENGTH)}**${choice}${cost}${about}`
   })
   if (decisions.length > 0)
     parts.push(

@@ -13,7 +13,7 @@ import {
   DecisionStatus,
 } from '#app/decisions/constants/decision'
 import Decision from '#app/decisions/models/decision'
-import { serializeParts } from '#app/decisions/serializers/decision-serializer'
+import { serializeElements, serializeParts } from '#app/decisions/serializers/decision-serializer'
 import { reviewed, waitingProposals } from '#app/decisions/services/agent-proposals'
 import { createDecision, DECISIONS_FULL, withLinks } from '#app/decisions/services/decision-writes'
 import Diagram from '#app/diagrams/models/diagram'
@@ -23,6 +23,7 @@ import {
   listUndocumentedProcesses,
   NO_READY_MAP,
 } from '#app/mcp/services/mcp-code-conformance'
+import { registerModelTools } from '#app/mcp/services/mcp-model'
 import {
   getAgentConventionsInput,
   getCodeConformanceInput,
@@ -33,6 +34,7 @@ import {
   listUndocumentedProcessesInput,
   proposeDecisionInput,
 } from '#app/mcp/validators/mcp-input'
+import { hydrateContent, loadViewLink } from '#app/model/services/linked-views'
 import Project from '#app/projects/models/project'
 import { findOwnedProject } from '#app/projects/services/owned-project'
 import Requirement from '#app/requirements/models/requirement'
@@ -65,6 +67,8 @@ export type McpServerOptions = {
   designRecords: boolean
   /** The token's `write` ability: lists the tools that store a proposal for the owner. */
   write: boolean
+  /** The `architecture-model` flag: lists the model tools (`MODEL_TOOLS`). */
+  model: boolean
 }
 
 /**
@@ -151,7 +155,8 @@ export function buildMcpServer(user: User, options: McpServerOptions): McpServer
       // Content saved before the API checked it may not match the schema: say so, don't guess.
       const { diagram: spec } = validateDiagram(diagram.content)
       if (!spec) return failure('This diagram is not valid.')
-      return text(formatDiagramText(spec, format ?? diagram.format))
+      const link = await loadViewLink(diagram.architecture, { owner: user })
+      return text(formatDiagramText(hydrateContent(spec, link), format ?? diagram.format))
     },
   )
 
@@ -209,6 +214,7 @@ export function buildMcpServer(user: User, options: McpServerOptions): McpServer
   if (options.codeMaps) registerCodeMapTools(server, user)
   if (options.designRecords) registerDesignTools(server, user)
   if (options.designRecords && options.write) registerDesignProposalTool(server, user)
+  if (options.model) registerModelTools(server, user)
 
   return server
 }
@@ -297,7 +303,8 @@ function registerDesignTools(server: McpServer, user: User) {
         '(accepted: taken, keep to it; proposed: still open) and the ids of the requirements ' +
         '(list_requirements) and diagrams (list_diagrams) it is about, and the parts of those ' +
         'diagrams it names (an element, a relation, a member or a step, by the diagram id and ' +
-        'the one line that names it there). Read before a change to ' +
+        'the one line that names it there), and the elements of the architecture model it ' +
+        'names (id, key, label and kind). Read before a change to ' +
         'the architecture, and stop and ask before going against an accepted one. Decisions ' +
         'sent with propose_decision are left out until the owner keeps them.',
       inputSchema: listDecisionsInput,
@@ -322,6 +329,7 @@ function registerDesignTools(server: McpServer, user: User) {
           requirementIds: decision.requirements.map((requirement) => requirement.id),
           diagramIds: decision.diagrams.map((diagram) => diagram.id),
           parts: serializeParts(decision),
+          elements: serializeElements(decision),
         })),
       )
     },
