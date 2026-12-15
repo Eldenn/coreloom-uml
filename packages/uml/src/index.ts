@@ -210,7 +210,18 @@ export {
   checkChangeSet,
   orderChanges,
 } from './uml-model-change-check.ts'
-export { SECRET_LIKE_PATTERNS, secretLikeProblem } from './uml-model-change-secrets.ts'
+export {
+  checkProposal,
+  type ModelChangeBatch,
+  type ProposalCheck,
+  type ProposalOptions,
+} from './uml-model-change-proposal.ts'
+export {
+  SECRET_LIKE_PATTERNS,
+  SECRET_SCAN_LENGTH,
+  secretLikeInput,
+  secretLikeProblem,
+} from './uml-model-change-secrets.ts'
 export {
   applyViewChange,
   MODEL_VIEW_FIT,

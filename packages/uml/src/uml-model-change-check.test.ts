@@ -182,12 +182,14 @@ describe('checkChangeSet: the model’s rules, through a batch', () => {
     ])
   })
 
-  it('names the change that broke a child it does not touch', () => {
-    const check = checkChangeSet(SHOP, batch({ op: 'update_element', key: 'api', kind: 'system' }))
-    expect(check.problems).toEqual([
-      expect.objectContaining({ code: 'parent_kind', index: 0, key: 'api' }),
-      expect.objectContaining({ code: 'parent_kind', index: 0, key: 'orders' }),
-    ])
+  it('names the change that broke an element it does not touch', () => {
+    // The cycle test above: api, untouched, is named with the change that moved its parent. A
+    // kind change, the other way to break a child, is no operation (`update_element` has no kind).
+    const check = checkChangeSet(
+      SHOP,
+      batch({ op: 'update_element', key: 'shop', parentKey: 'api' }),
+    )
+    expect(check.problems[0]).toMatchObject({ code: 'parent_cycle', index: 0, key: 'api' })
   })
 
   it('refuses a relation the model already holds, and one it lacks', () => {
@@ -340,6 +342,128 @@ describe('checkChangeSet: the batch’s own rules', () => {
         message: 'changes[1] (create_element): it repeats changes[0]: send it once.',
       },
     ])
+  })
+
+  it('never brings a deprecated element back, but lets a planned one become current', () => {
+    const deprecated = {
+      ...SHOP,
+      elements: SHOP.elements.map((e) =>
+        e.key === 'stripe' ? { ...e, status: 'deprecated' as const } : e,
+      ),
+    }
+    for (const status of ['current', 'planned'] as const) {
+      const check = checkChangeSet(
+        deprecated,
+        batch({ op: 'update_element', key: 'stripe', status }),
+      )
+      expect(check.problems).toEqual([
+        {
+          code: 'element_deprecated',
+          index: 0,
+          key: 'stripe',
+          message:
+            'changes[0] (update_element): stripe is deprecated: only the owner brings it back, from its sheet. Leave its status out, or propose another element.',
+        },
+      ])
+    }
+    const texts = batch({ op: 'update_element', key: 'stripe', description: 'Old payments.' })
+    expect(checkChangeSet(deprecated, texts).problems).toEqual([])
+    const inBatch = batch(
+      { op: 'deprecate_element', key: 'api' },
+      { op: 'update_element', key: 'api', status: 'current' },
+    )
+    expect(codes(checkChangeSet(SHOP, inBatch))).toEqual([[1, 'element_deprecated']])
+    const planned = {
+      ...SHOP,
+      elements: SHOP.elements.map((e) =>
+        e.key === 'api' ? { ...e, status: 'planned' as const } : e,
+      ),
+    }
+    const live = batch({ op: 'update_element', key: 'api', status: 'current' })
+    expect(checkChangeSet(planned, live).problems).toEqual([])
+  })
+
+  it('checks a view operation again on the model the whole batch leaves', () => {
+    const orphan: ArchitectureModel = {
+      ...SHOP,
+      elements: [
+        ...SHOP.elements,
+        element('loose', 'component'),
+        element('web', 'container', { parentKey: 'shop' }),
+      ],
+    }
+    const webComponents: C4Diagram = {
+      kind: 'c4',
+      level: 'component',
+      elements: [],
+      boundaries: [{ id: 'web', label: 'Web', kind: 'container' }],
+      relations: [],
+    }
+    const views = new Map<number, UmlSpec>([...VIEWS, [9, webComponents]])
+    // A component without a container fits any component view; given api as its parent after,
+    // it no longer fits the web's.
+    const adopted = batch(
+      { op: 'add_to_view', viewId: 9, key: 'loose' },
+      { op: 'update_element', key: 'loose', parentKey: 'api' },
+    )
+    expect(checkChangeSet(orphan, adopted, { views }).problems).toEqual([
+      {
+        code: 'view_parent',
+        index: 0,
+        key: 'loose',
+        viewId: 9,
+        message:
+          'changes[0] (add_to_view): after the whole batch, View 9 does not draw api, the container of loose: add it to a component view of api.',
+      },
+    ])
+    // Added to the api's components, then moved to the web.
+    const moved = batch(
+      { op: 'add_to_view', viewId: 7, key: 'orders' },
+      { op: 'update_element', key: 'orders', parentKey: 'web' },
+    )
+    const unlinked = new Map<number, UmlSpec>([...views, [7, { ...API_COMPONENTS, elements: [] }]])
+    expect(codes(checkChangeSet(orphan, moved, { views: unlinked }))).toEqual([[0, 'view_parent']])
+    // The same changes in the other order are refused once, at the view operation.
+    const reversed = batch(
+      { op: 'update_element', key: 'orders', parentKey: 'web' },
+      { op: 'add_to_view', viewId: 7, key: 'orders' },
+    )
+    expect(codes(checkChangeSet(orphan, reversed, { views: unlinked }))).toEqual([
+      [1, 'view_parent'],
+    ])
+  })
+
+  it('checks an added component against the view the whole batch leaves', () => {
+    // The batch takes the container's boundary out of the view after adding the component in it.
+    const changes = batch(
+      { op: 'create_element', key: 'payments', kind: 'component', parentKey: 'api', label: 'P' },
+      { op: 'add_to_view', viewId: 7, key: 'payments' },
+      { op: 'remove_from_view', viewId: 7, key: 'api' },
+    )
+    expect(checkChangeSet(SHOP, changes, { views: VIEWS }).problems).toEqual([
+      {
+        code: 'view_parent',
+        index: 1,
+        key: 'payments',
+        viewId: 7,
+        message:
+          'changes[1] (add_to_view): after the whole batch, View 7 does not draw api, the container of payments: add it to a component view of api.',
+      },
+    ])
+    // Taking out a boundary with no component added to it stays allowed.
+    const alone = batch({ op: 'remove_from_view', viewId: 7, key: 'api' })
+    expect(checkChangeSet(SHOP, alone, { views: VIEWS }).problems).toEqual([])
+  })
+
+  it('takes two updates of the same element that send different fields', () => {
+    const check = checkChangeSet(
+      SHOP,
+      batch(
+        { op: 'update_element', key: 'api', description: 'Takes orders.' },
+        { op: 'update_element', key: 'api', technology: 'Go' },
+      ),
+    )
+    expect(check.problems).toEqual([])
   })
 
   it('refuses a new key that differs from another only by case', () => {

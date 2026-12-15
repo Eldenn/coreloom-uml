@@ -84,11 +84,43 @@ function addProblem(
     }
   }
   if (rule.inParent && parent && !drawsAsBoundary(view, parent))
-    return {
-      code: 'view_parent',
-      message: `View ${viewId} does not draw ${parent.key}, the ${parent.kind} of ${key}: add it to ${LEVEL_NAMES[view.level]} of ${parent.key}.`,
-    }
+    return parentProblem(viewId, key, parent, view.level)
   return null
+}
+
+function parentProblem(
+  viewId: number,
+  key: string,
+  parent: ModelElement,
+  level: C4Level,
+): Omit<ModelChangeProblem, 'key' | 'viewId'> {
+  return {
+    code: 'view_parent',
+    message: `View ${viewId} does not draw ${parent.key}, the ${parent.kind} of ${key}: add it to ${LEVEL_NAMES[level]} of ${parent.key}.`,
+  }
+}
+
+/**
+ * Whether `view` still draws, as a boundary, the parent an `add_to_view` needs its element in (for
+ * a kind whose fit is `inParent`): `checkChangeSet` asks it of the view the whole batch leaves,
+ * since a later `remove_from_view` of the parent takes the boundary out from around it.
+ */
+function viewParentProblem(
+  view: UmlSpec,
+  change: ModelViewChange,
+  model: ArchitectureModel,
+  fit: ModelViewFitTable = MODEL_VIEW_FIT,
+): ModelChangeProblem | null {
+  if (change.op !== 'add_to_view' || view.kind !== 'c4') return null
+  const element = model.elements.find((e) => e.key === change.key)
+  if (!element || !fit[element.kind].inParent) return null
+  const parent = model.elements.find((e) => e.key === element.parentKey)
+  if (!parent || drawsAsBoundary(view, parent)) return null
+  return {
+    ...parentProblem(change.viewId, change.key, parent, view.level),
+    key: change.key,
+    viewId: change.viewId,
+  }
 }
 
 function removeProblem(
@@ -184,4 +216,5 @@ export {
   type ModelViewFit,
   type ModelViewFitTable,
   viewChangeProblem,
+  viewParentProblem,
 }

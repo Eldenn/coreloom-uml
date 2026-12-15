@@ -2,9 +2,10 @@
 // agent or the drift computed at a code map sends, and the owner accepts or refuses one by one.
 // This file holds the operations (`ModelChange`, its zod schemas and bounds), what makes two of
 // them the same proposal (`changeFingerprint`), what one does to a model (`applyChange`, for the
-// preview and the checks) and whether it does anything (`isNoOpChange`). The checks of a batch are
-// in `uml-model-change-check.ts`, those of a view operation in `uml-model-change-views.ts`, the
-// secret-looking values in `uml-model-change-secrets.ts`.
+// preview and the checks) and whether it does anything (`isNoOpChange`). A batch as a source sent
+// it is judged by `checkProposal` (`uml-model-change-proposal.ts`), the one door; the checks of a
+// batch are in `uml-model-change-check.ts`, those of a view operation in
+// `uml-model-change-views.ts`, the secret-looking values in `uml-model-change-secrets.ts`.
 import { z } from 'zod'
 import type { UmlSpec } from './uml.ts'
 import {
@@ -32,6 +33,10 @@ const MODEL_CHANGE_LIMITS = {
    * above `CODE_MAP_LIMITS.key` of `packages/codemap`.
    */
   codeKey: 1300,
+  /** An id or a line number: a Postgres `integer`. */
+  integer: 2_147_483_647,
+  /** The problems `checkProposal` reports for a batch the schema refuses, the last one a count. */
+  problems: 20,
 } as const
 
 /**
@@ -70,38 +75,88 @@ type ModelChangeOrigin = (typeof MODEL_CHANGE_ORIGINS)[number]
 
 // ── Schemas ─────────────────────────────────────────────────────────────────────────────────────
 
+// Characters a text a stranger sends never holds: one that Postgres cannot store (NUL, a lone
+// surrogate) and one that makes the review card read otherwise than the text (a bidirectional
+// embedding, override, isolate or mark). A one-line text (a label, a path) holds no control
+// character (C0, DEL, C1, whose NEL breaks a line) nor a line or paragraph separator; a paragraph
+// (a description, a rationale) keeps its tabs and line breaks.
+const BIDI_CONTROLS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/
+const LONE_SURROGATE = /\p{Surrogate}/u
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses.
+const LINE_CONTROLS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses.
+const PARAGRAPH_CONTROLS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/
+
+const isPlain = (text: string, controls: RegExp) =>
+  !controls.test(text) && !LONE_SURROGATE.test(text) && !BIDI_CONTROLS.test(text)
+
+/** One line of text: no control character, lone surrogate or bidirectional control. */
+const lineText = (max: number) =>
+  z
+    .string()
+    .max(max)
+    .refine(
+      (text) => isPlain(text, LINE_CONTROLS),
+      'No control character, lone surrogate or bidirectional control.',
+    )
+
+/** A paragraph: tabs and line breaks allowed, no other control character. */
+const paragraphText = (max: number) =>
+  z
+    .string()
+    .max(max)
+    .refine(
+      (text) => isPlain(text, PARAGRAPH_CONTROLS),
+      'No control character but tabs and line breaks, no lone surrogate or bidirectional control.',
+    )
+
 /**
  * A path relative to the repository root, as `git ls-files` writes it: `/`-separated, no empty,
- * `.` or `..` segment, no backslash, not absolute (no leading `/`, no drive letter).
+ * `.` or `..` segment, no backslash, not absolute (no leading `/`, no drive letter), and plain
+ * (`isRepositoryPath` of the API, plus no bidirectional control).
  */
 function isRelativePath(path: string): boolean {
+  if (!isPlain(path, LINE_CONTROLS)) return false
   if (path.includes('\\') || /^[A-Za-z]:/.test(path)) return false
   return path.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..')
 }
+
+const integer = z.number().int().positive().max(MODEL_CHANGE_LIMITS.integer)
 
 const evidenceSchema = z.strictObject({
   path: z
     .string()
     .min(1)
     .max(MODEL_CHANGE_LIMITS.evidencePath)
-    .refine(isRelativePath, 'A relative, normalized path: no "..", ".", empty segment or "\\".'),
-  line: z.number().int().positive().optional(),
-  codeKey: z.string().min(1).max(MODEL_CHANGE_LIMITS.codeKey).optional(),
+    .refine(
+      isRelativePath,
+      'A relative, normalized path: no "..", ".", empty segment, "\\" or control character.',
+    ),
+  line: integer.optional(),
+  codeKey: lineText(MODEL_CHANGE_LIMITS.codeKey).min(1).optional(),
 })
 
 /** What every operation may carry to justify itself: never part of its fingerprint. */
 const justification = {
-  rationale: z.string().max(MODEL_CHANGE_LIMITS.rationale).optional(),
+  rationale: paragraphText(MODEL_CHANGE_LIMITS.rationale).optional(),
   evidence: z.array(evidenceSchema).max(MODEL_CHANGE_LIMITS.evidence).optional(),
 }
 
 const element = modelElementSchema.shape
 const relation = modelRelationSchema.shape
 const key = element.key
-const text = (max: number) => z.string().max(max)
 const status = z.enum(MODEL_CHANGE_STATUSES)
-const relationLabel = relation.label.default('')
-const viewId = z.number().int().positive()
+const label = lineText(MODEL_LIMITS.labelLength).min(1)
+const description = paragraphText(MODEL_LIMITS.descriptionLength)
+const technology = lineText(MODEL_LIMITS.technologyLength)
+/**
+ * Part of a relation's identity: `calls` and `calls ` would be two relations, so a change sends no
+ * space at either end (the model's own rows are not checked here).
+ */
+const relationLabel = lineText(MODEL_LIMITS.relationLabelLength)
+  .refine((text) => text === text.trim(), 'No space at the start or the end of a relation label.')
+  .default('')
+const viewId = integer
 
 /** At least one of `fields` is sent: an update that names nothing is no change. */
 const sendsOneOf =
@@ -109,8 +164,12 @@ const sendsOneOf =
   (change: Record<string, unknown>): boolean =>
     fields.some((field) => change[field] !== undefined)
 
+/**
+ * What `update_element` can change. Never the key (the owner's operation, which rewrites views)
+ * nor the kind (a box of another kind is no longer the element in the views that draw it: the
+ * owner changes it, from the element's sheet).
+ */
 const ELEMENT_UPDATE_FIELDS = [
-  'kind',
   'parentKey',
   'label',
   'description',
@@ -120,15 +179,17 @@ const ELEMENT_UPDATE_FIELDS = [
   'status',
 ] as const
 const RELATION_UPDATE_FIELDS = ['technology', 'interaction'] as const
+/** What a creation sends that an element of the model holds: the kind beside the update's. */
+const CREATED_ELEMENT_FIELDS = ['kind', ...ELEMENT_UPDATE_FIELDS] as const
 
 const createElementSchema = z.strictObject({
   op: z.literal('create_element'),
   key,
   kind: element.kind,
   parentKey: key.optional(),
-  label: element.label,
-  description: element.description,
-  technology: element.technology,
+  label,
+  description: description.optional(),
+  technology: technology.optional(),
   external: element.external,
   shape: element.shape,
   status: status.optional(),
@@ -139,12 +200,11 @@ const updateElementSchema = z
   .strictObject({
     op: z.literal('update_element'),
     key,
-    kind: element.kind.optional(),
     /** `null` takes the element out of its parent. */
     parentKey: key.nullable().optional(),
-    label: element.label.optional(),
-    description: text(MODEL_LIMITS.descriptionLength).nullable().optional(),
-    technology: text(MODEL_LIMITS.technologyLength).nullable().optional(),
+    label: label.optional(),
+    description: description.nullable().optional(),
+    technology: technology.nullable().optional(),
     external: z.boolean().optional(),
     shape: element.shape.unwrap().nullable().optional(),
     status: status.optional(),
@@ -163,7 +223,7 @@ const relationTarget = { fromKey: relation.fromKey, toKey: relation.toKey, label
 const createRelationSchema = z.strictObject({
   op: z.literal('create_relation'),
   ...relationTarget,
-  technology: relation.technology,
+  technology: technology.optional(),
   interaction: relation.interaction,
   ...justification,
 })
@@ -172,7 +232,7 @@ const updateRelationSchema = z
   .strictObject({
     op: z.literal('update_relation'),
     ...relationTarget,
-    technology: text(MODEL_LIMITS.technologyLength).nullable().optional(),
+    technology: technology.nullable().optional(),
     interaction: relation.interaction.unwrap().nullable().optional(),
     ...justification,
   })
@@ -201,7 +261,7 @@ const removeFromViewSchema = z.strictObject({
 const linkCodeSchema = z.strictObject({
   op: z.literal('link_code'),
   key,
-  codeKeyPattern: z.string().min(1).max(MODEL_CHANGE_LIMITS.codeKey),
+  codeKeyPattern: lineText(MODEL_CHANGE_LIMITS.codeKey).min(1),
   match: z.enum(MODEL_CHANGE_CODE_MATCHES),
   ...justification,
 })
@@ -226,7 +286,10 @@ const agentModelChangeSchema = z.discriminatedUnion('op', [...agentOptions])
 /** A batch as one source sends it: a summary and its operations, in the order they were sent. */
 function modelChangeBatchSchema(origin: ModelChangeOrigin) {
   return z.strictObject({
-    summary: z.string().min(1).max(MODEL_CHANGE_LIMITS.summary),
+    summary: lineText(MODEL_CHANGE_LIMITS.summary).refine(
+      (text) => text.trim() !== '',
+      'A summary that says something: not empty, not only spaces.',
+    ),
     changes: z
       .array(origin === 'agent' ? agentModelChangeSchema : modelChangeSchema)
       .min(1)
@@ -246,6 +309,8 @@ type ModelRelationChange = ModelChangeOf<'create_relation' | 'update_relation' |
 
 /** The rules of a batch, beside the model's own (`MODEL_PROBLEM_CODES`). */
 const MODEL_CHANGE_PROBLEM_CODES = [
+  /** What the batch's schema refuses: a field, a value, an operation that is none. */
+  'invalid_change',
   /** No change, or none that does anything. */
   'empty_batch',
   /** More than `MODEL_CHANGE_LIMITS.changesPerBatch` changes. */
@@ -260,6 +325,8 @@ const MODEL_CHANGE_PROBLEM_CODES = [
   'key_case',
   /** A key that names no element of the model, after the changes before it. */
   'element_missing',
+  /** A status sent for a deprecated element: only the owner brings one back. */
+  'element_deprecated',
   /** A relation the model does not hold. */
   'relation_missing',
   /** A view id that names no view given to the check. */
@@ -314,12 +381,23 @@ function sentValues<T extends object>(change: T, fields: readonly (keyof T & str
 }
 
 /**
+ * The names of the free texts an update sends, sorted, never their values: an update of a
+ * description is not the same proposal as one of a technology, whatever either says.
+ */
+function sentTexts<T extends object>(change: T, fields: readonly (keyof T & string)[]) {
+  const names = fields.filter((field) => change[field] !== undefined).sort()
+  return names.length ? [['texts', names]] : []
+}
+
+const ELEMENT_TEXT_FIELDS = ['label', 'description', 'technology'] as const
+
+/**
  * What makes two changes the same proposal: the operation, its target (an element's key; a
- * relation's ends and label; a view's id) and its structural values (a kind, a parent, a status,
- * the external flag, a shape, an interaction, a code pattern). Never a free text (a label, a
- * description, a technology) nor the rationale and the evidence: drafting the texts or editing them
- * does not move it, and a change refused once stays refused whatever its texts. Plain JSON, the
- * same for the same change.
+ * relation's ends and label; a view's id), its structural values (a kind, a parent, a status,
+ * the external flag, a shape, an interaction, a code pattern) and, for an update, the names of the
+ * free texts it sends. Never the value of a free text (a label, a description, a technology) nor
+ * the rationale and the evidence: drafting the texts or editing them does not move it, and a
+ * change refused once stays refused whatever its texts. Plain JSON, the same for the same change.
  */
 function changeFingerprint(change: ModelChange, options: ChangeFingerprintOptions = {}): string {
   const ref = options.keyRef ?? ((k: string) => k)
@@ -341,7 +419,8 @@ function changeFingerprint(change: ModelChange, options: ChangeFingerprintOption
         change.op,
         ref(change.key),
         ...(parentKey === undefined ? [] : [['parentKey', parent(parentKey)]]),
-        ...sentValues(rest, ['kind', 'status', 'external', 'shape']),
+        ...sentValues(rest, ['status', 'external', 'shape']),
+        ...sentTexts(rest, ELEMENT_TEXT_FIELDS),
       ])
     }
     case 'deprecate_element':
@@ -362,6 +441,7 @@ function changeFingerprint(change: ModelChange, options: ChangeFingerprintOption
         ref(change.toKey),
         change.label,
         ...sentValues(change, ['interaction']),
+        ...sentTexts(change, ['technology']),
       ])
     case 'add_to_view':
     case 'remove_from_view':
@@ -388,11 +468,22 @@ function assign<T extends object, K extends keyof T>(target: T, field: K, value:
 }
 
 function createdElement(change: ModelChangeOf<'create_element'>): ModelElement {
-  const { op: _op, rationale: _r, evidence: _e, status, ...fields } = change
-  const out: ModelElement = { ...fields, status: status ?? 'current', tags: [], links: [] }
-  for (const field of ['parentKey', 'description', 'technology', 'external', 'shape'] as const)
-    if (out[field] === undefined) delete out[field]
-  return out
+  // Field by field: a change cast from an input that skipped the schema adds nothing of its own
+  // (an owner, tags, links stay the owner's).
+  const { key, kind, parentKey, label, description, technology, external, shape, status } = change
+  return {
+    key,
+    kind,
+    ...(parentKey !== undefined ? { parentKey } : {}),
+    label,
+    ...(description !== undefined ? { description } : {}),
+    ...(technology !== undefined ? { technology } : {}),
+    ...(external !== undefined ? { external } : {}),
+    ...(shape !== undefined ? { shape } : {}),
+    status: status ?? 'current',
+    tags: [],
+    links: [],
+  }
 }
 
 function updatedElement(current: ModelElement, change: ModelChangeOf<'update_element'>) {
@@ -465,9 +556,10 @@ function applyChange(model: ArchitectureModel, change: ModelChange): Architectur
 /** An attribute as compared with the model: an empty text is no text, `null` clears. */
 function sameValue(field: string, sent: unknown, current: unknown): boolean {
   const normal = (value: unknown) => {
-    if (value === null || value === '') return undefined
+    // The defaults first: a cleared shape is a box, a cleared flag is false.
     if (field === 'external') return value === true
     if (field === 'shape') return value ?? 'box'
+    if (value === null || value === '') return undefined
     return value
   }
   return normal(sent) === normal(current)
@@ -500,7 +592,7 @@ function isNoOpChange(
   switch (change.op) {
     case 'create_element':
       // The kind is always sent, so a target of another kind is never the same element.
-      return target !== undefined && sendsCurrentValues(change, target, ELEMENT_UPDATE_FIELDS)
+      return target !== undefined && sendsCurrentValues(change, target, CREATED_ELEMENT_FIELDS)
     case 'update_element':
       return target !== undefined && sendsCurrentValues(change, target, ELEMENT_UPDATE_FIELDS)
     case 'deprecate_element':
