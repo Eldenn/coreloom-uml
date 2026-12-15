@@ -36,6 +36,7 @@ import { Switch } from '@/components/ui/switch'
 import { getErrorMessage } from '@/lib/client'
 import { useT } from '@/lib/locale'
 import { jobLaunched } from '@/lib/queue-jobs'
+import { isThrottled } from '@/lib/webhook-errors'
 import {
   canAddWebhook,
   orderedEvents,
@@ -45,7 +46,6 @@ import {
   webhookState,
 } from '@/lib/webhook-status'
 import {
-  isThrottled,
   useCreateWebhook,
   useDeleteWebhook,
   usePingWebhook,

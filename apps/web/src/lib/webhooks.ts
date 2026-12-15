@@ -6,9 +6,10 @@
 // endpoint alone, so neither a query nor a mutation's state ever holds it.
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { client, TuyauError } from '@/lib/client'
+import { client } from '@/lib/client'
 import {
   isPendingDelivery,
+  isStalledDelivery,
   type Webhook,
   WEBHOOK_LIMITS,
   type WebhookDelivery,
@@ -71,8 +72,16 @@ export function useWebhookDeliveries(projectId: number, webhookId: number, page:
   })
 }
 
+/**
+ * Deliveries of the page still worth waiting for: a stalled one (`isStalledDelivery`) is not, so
+ * a job lost with Redis does not keep the log polling for as long as it is open.
+ */
 function pendingCount(page: DeliveriesPage | undefined): number {
-  return page?.data.filter((delivery) => isPendingDelivery(delivery.status)).length ?? 0
+  return (
+    page?.data.filter(
+      (delivery) => isPendingDelivery(delivery.status) && !isStalledDelivery(delivery),
+    ).length ?? 0
+  )
 }
 
 export interface WebhookFields {
@@ -166,25 +175,3 @@ export function useResendDelivery(projectId: number, webhookId: number) {
       queryClient.invalidateQueries({ queryKey: webhookKeys.deliveries(projectId, webhookId) }),
   })
 }
-
-/** Why the API refused a URL (`422 { error: { field: 'url', reason } }`), never its own words. */
-export type WebhookUrlRefusal = 'invalid_url' | 'denied_address' | 'network'
-
-const URL_REFUSALS: ReadonlySet<string> = new Set<WebhookUrlRefusal>([
-  'invalid_url',
-  'denied_address',
-  'network',
-])
-
-export function webhookUrlRefusal(error: unknown): WebhookUrlRefusal | null {
-  if (!(error instanceof TuyauError) || error.status !== 422) return null
-  const body = error.response as { error?: { field?: string; reason?: string } } | undefined
-  const reason = body?.error?.reason
-  return body?.error?.field === 'url' && reason !== undefined && URL_REFUSALS.has(reason)
-    ? (reason as WebhookUrlRefusal)
-    : null
-}
-
-/** Test and Resend share a throttle of ten a minute per account. */
-export const isThrottled = (error: unknown): boolean =>
-  error instanceof TuyauError && error.status === 429

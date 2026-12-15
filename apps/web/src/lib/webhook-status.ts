@@ -19,7 +19,10 @@ export const WEBHOOK_LIMITS = {
   disableAfterFailures: 20,
   attempts: 6,
   retentionDays: 30,
+  inFlightMaxMinutes: 30,
 } as const
+
+const MS_PER_MINUTE = 60_000
 
 /**
  * The events an endpoint may subscribe to, in the order the form lists them. `ping` is not one:
@@ -86,12 +89,29 @@ export function deliveryTone(status: WebhookDeliveryStatus): DeliveryTone {
 /** Why a delivery cannot be sent again, or `null` when it can (the API answers 409 otherwise). */
 export type ResendBlock = 'endpoint_disabled' | 'pending' | null
 
+/**
+ * Whether a delivery still on its way has not moved for `inFlightMaxMinutes` (the API's
+ * `WEBHOOK_DELIVERY.inFlightMaxMinutes`): its job was most likely lost, and it may be resent.
+ */
+export function isStalledDelivery(
+  delivery: Pick<WebhookDelivery, 'status' | 'updatedAt'>,
+  now: number = Date.now(),
+): boolean {
+  if (!isPendingDelivery(delivery.status)) return false
+  const updatedAt = Date.parse(delivery.updatedAt)
+  return (
+    Number.isFinite(updatedAt) &&
+    now - updatedAt >= WEBHOOK_LIMITS.inFlightMaxMinutes * MS_PER_MINUTE
+  )
+}
+
 export function resendBlock(
   webhook: Pick<Webhook, 'active'>,
-  delivery: Pick<WebhookDelivery, 'status'>,
+  delivery: Pick<WebhookDelivery, 'status' | 'updatedAt'>,
+  now: number = Date.now(),
 ): ResendBlock {
   if (!webhook.active) return 'endpoint_disabled'
-  if (isPendingDelivery(delivery.status)) return 'pending'
+  if (isPendingDelivery(delivery.status) && !isStalledDelivery(delivery, now)) return 'pending'
   return null
 }
 

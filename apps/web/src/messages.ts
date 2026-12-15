@@ -1678,9 +1678,8 @@ export const en = {
     refused: {
       invalid_url:
         'This URL cannot be used: it must be an absolute HTTPS address, with no user name, password or fragment.',
-      denied_address:
-        'This URL points to a private or reserved address, which webhooks never call.',
-      network: 'This host name does not resolve. Check the address.',
+      address_refused:
+        'This URL cannot be called: its host name must resolve, in time, to public addresses only.',
     },
     createTitle: 'Add a webhook',
     createDescription: 'A signing secret is made for it and shown once, right after.',
@@ -1749,7 +1748,8 @@ export const en = {
       resendLabel: (event: string, date: string) => `Resend ${event} of ${date}`,
       resent: 'Delivery queued again.',
       resendFailed: 'The delivery could not be resent.',
-      pending: 'Still on its way: it can be resent once it is delivered or has failed.',
+      pending: (minutes: number) =>
+        `Still on its way: it can be resent once it is delivered or has failed, or after ${minutes} minutes without news.`,
       none: 'None',
       page: (page: number, last: number) => `Page ${page} of ${last}`,
     },
@@ -1770,6 +1770,7 @@ export const en = {
       secret_unreadable: 'The secret can no longer be read: regenerate it.',
       endpoint_disabled: 'The webhook was disabled before it was sent.',
       queue_unavailable: 'It could not be queued: resend it.',
+      account_busy: 'Not queued: too many deliveries of this account were on their way. Resend it.',
     },
     receiver: {
       title: 'Checking a delivery',
@@ -4782,9 +4783,8 @@ export const fr: Messages = {
     refused: {
       invalid_url:
         'Cette URL ne peut pas servir : il faut une adresse HTTPS complète, sans nom d’utilisateur, mot de passe ni fragment.',
-      denied_address:
-        'Cette URL désigne une adresse privée ou réservée, que les webhooks n’appellent jamais.',
-      network: 'Ce nom d’hôte ne se résout pas. Vérifiez l’adresse.',
+      address_refused:
+        'Cette URL ne peut pas être appelée : son nom d’hôte doit se résoudre, à temps, en adresses publiques uniquement.',
     },
     createTitle: 'Ajouter un webhook',
     createDescription:
@@ -4854,7 +4854,8 @@ export const fr: Messages = {
       resendLabel: (event: string, date: string) => `Renvoyer ${event} du ${date}`,
       resent: 'Envoi remis en file.',
       resendFailed: 'L’envoi n’a pas pu être renvoyé.',
-      pending: 'Encore en route : il pourra être renvoyé une fois remis ou en échec.',
+      pending: (minutes: number) =>
+        `Encore en route : il pourra être renvoyé une fois remis ou en échec, ou après ${minutes} minutes sans nouvelles.`,
       none: 'Aucun',
       page: (page: number, last: number) => `Page ${page} sur ${last}`,
     },
@@ -4875,6 +4876,7 @@ export const fr: Messages = {
       secret_unreadable: 'Le secret ne peut plus être lu : régénérez-le.',
       endpoint_disabled: 'Le webhook a été désactivé avant l’envoi.',
       queue_unavailable: 'Il n’a pas pu être mis en file : renvoyez-le.',
+      account_busy: 'Pas mis en file : trop d’envois de ce compte étaient en cours. Renvoyez-le.',
     },
     receiver: {
       title: 'Vérifier un envoi',
