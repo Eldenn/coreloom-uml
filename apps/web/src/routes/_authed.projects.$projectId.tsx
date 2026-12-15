@@ -112,9 +112,15 @@ function ProjectView({ project }: { project: Project }) {
   const designRecords = useFeature('design-records')
   const architectureModel = useFeature('architecture-model')
   // The Settings tab (webhooks) comes with the architecture agents.
-  const settings = useFeature('architecture-agents')
+  const architectureAgents = useFeature('architecture-agents')
   // While its flag is off (or still loading), a tab falls back to the architectures.
-  const tab = visibleTab(requestedTab, { codeMaps, designRecords, architectureModel, settings })
+  const tab = visibleTab(requestedTab, {
+    codeMaps,
+    designRecords,
+    architectureModel,
+    architectureAgents,
+  })
+  const architectureSearch = useArchitectureSearch()
   const [editing, setEditing] = React.useState(false)
   const [deleting, setDeleting] = React.useState(false)
   // The same read as the Code tab's badge: one request for both.
@@ -169,11 +175,16 @@ function ProjectView({ project }: { project: Project }) {
           )}
           {designRecords && <TabsTrigger value="design">{t.design.tab}</TabsTrigger>}
           {architectureModel && <TabsTrigger value="model">{t.model.tab}</TabsTrigger>}
-          {settings && <TabsTrigger value="settings">{t.projectSettings.tab}</TabsTrigger>}
+          {architectureAgents && (
+            <TabsTrigger value="settings">{t.projectSettings.tab}</TabsTrigger>
+          )}
         </TabsList>
         <TabsContent value="architectures" className="flex flex-col gap-4">
           <ProjectArchitectures
             projectId={project.id}
+            search={architectureSearch.search}
+            onSearchChange={architectureSearch.setSearch}
+            query={architectureSearch.query}
             conformance={conformance.data}
             onCreate={() => {
               setCreating(true)
@@ -206,7 +217,7 @@ function ProjectView({ project }: { project: Project }) {
             <ModelTab projectId={project.id} />
           </TabsContent>
         )}
-        {settings && (
+        {architectureAgents && (
           <TabsContent value="settings" className="flex flex-col gap-4">
             <WebhooksSection projectId={project.id} />
           </TabsContent>
@@ -230,17 +241,11 @@ function ProjectView({ project }: { project: Project }) {
   )
 }
 
-/** The architectures tab: a search, then the project's architectures as cards. */
-function ProjectArchitectures({
-  projectId,
-  conformance,
-  onCreate,
-}: {
-  projectId: number
-  conformance: CodeConformance | undefined
-  onCreate: () => void
-}) {
-  const t = useT()
+/**
+ * The architectures' search: what is typed, and the query read 250 ms after the last key. Kept by
+ * `ProjectView`, above the tabs, since Radix unmounts the tab not shown.
+ */
+function useArchitectureSearch() {
   const [search, setSearch] = React.useState('')
   const [query, setQuery] = React.useState('')
   React.useEffect(() => {
@@ -251,6 +256,26 @@ function ProjectArchitectures({
       clearTimeout(id)
     }
   }, [search])
+  return { search, setSearch, query }
+}
+
+/** The architectures tab: a search, then the project's architectures as cards. */
+function ProjectArchitectures({
+  projectId,
+  search,
+  onSearchChange,
+  query,
+  conformance,
+  onCreate,
+}: {
+  projectId: number
+  search: string
+  onSearchChange: (search: string) => void
+  query: string
+  conformance: CodeConformance | undefined
+  onCreate: () => void
+}) {
+  const t = useT()
   const architectures = useArchitectures(projectId, query)
   return (
     <>
@@ -259,7 +284,7 @@ function ProjectArchitectures({
         className="sm:w-72"
         value={search}
         onChange={(e) => {
-          setSearch(e.target.value)
+          onSearchChange(e.target.value)
         }}
         placeholder={t.architectures.search}
         aria-label={t.architectures.search}

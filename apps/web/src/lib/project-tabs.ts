@@ -20,15 +20,15 @@ export interface ProjectTabFlags {
   codeMaps: boolean
   designRecords: boolean
   architectureModel: boolean
-  /** `architecture-agents`: the project's settings (its webhooks). */
-  settings: boolean
+  /** The project's settings (its webhooks). */
+  architectureAgents: boolean
 }
 
 const FLAG_OF = {
   code: 'codeMaps',
   design: 'designRecords',
   model: 'architectureModel',
-  settings: 'settings',
+  settings: 'architectureAgents',
 } as const satisfies Partial<Record<ProjectTab, keyof ProjectTabFlags>>
 
 /** Whether a tab can be shown: those behind a flag only while it is on. */
