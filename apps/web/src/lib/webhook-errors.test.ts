@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { en, fr } from '@/messages'
 
-import { isThrottled, webhookUrlRefusal } from './webhook-errors'
+import { webhookSendRefusal, webhookUrlRefusal } from './webhook-errors'
 
 const answered = (status: number, body: unknown) =>
   Object.assign(new TuyauError(`Request failed with status ${String(status)}`), {
@@ -50,10 +50,28 @@ describe('webhookUrlRefusal', () => {
   })
 })
 
-describe('isThrottled', () => {
-  it('reads a 429 only', () => {
-    expect(isThrottled(answered(429, {}))).toBe(true)
-    expect(isThrottled(answered(409, {}))).toBe(false)
-    expect(isThrottled(new Error('429'))).toBe(false)
+describe('webhookSendRefusal', () => {
+  it('reads the shared throttle of Test and Resend', () => {
+    expect(webhookSendRefusal(answered(429, {}))).toBe('throttled')
+  })
+
+  it('reads a full account from the only 409 that carries a reason', () => {
+    const busy = answered(409, { error: { message: 'Busy.', reason: 'account_busy' } })
+    expect(webhookSendRefusal(busy)).toBe('accountBusy')
+  })
+
+  it('has a message in every language for each refusal', () => {
+    for (const refusal of ['throttled', 'accountBusy'] as const) {
+      expect(en.webhooks[refusal]).toBeTruthy()
+      expect(fr.webhooks[refusal]).toBeTruthy()
+    }
+  })
+
+  it('leaves the other refusals to the API’s message', () => {
+    expect(webhookSendRefusal(answered(409, { error: { message: 'In progress.' } }))).toBeNull()
+    expect(webhookSendRefusal(answered(422, { error: { reason: 'account_busy' } }))).toBeNull()
+    expect(webhookSendRefusal(answered(409, { error: { reason: 'other' } }))).toBeNull()
+    expect(webhookSendRefusal(answered(409, undefined))).toBeNull()
+    expect(webhookSendRefusal(new Error('429'))).toBeNull()
   })
 })

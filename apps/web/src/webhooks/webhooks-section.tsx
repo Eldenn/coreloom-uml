@@ -36,7 +36,7 @@ import { Switch } from '@/components/ui/switch'
 import { getErrorMessage } from '@/lib/client'
 import { useT } from '@/lib/locale'
 import { jobLaunched } from '@/lib/queue-jobs'
-import { isThrottled } from '@/lib/webhook-errors'
+import { webhookSendRefusal } from '@/lib/webhook-errors'
 import {
   canAddWebhook,
   orderedEvents,
@@ -265,10 +265,10 @@ function WebhookItem({
                   setLogOpen(true)
                   jobLaunched()
                 },
-                onError: (error) =>
-                  toast.error(
-                    isThrottled(error) ? t.throttled : getErrorMessage(error, t.testFailed),
-                  ),
+                onError: (error) => {
+                  const refusal = webhookSendRefusal(error)
+                  toast.error(refusal ? t[refusal] : getErrorMessage(error, t.testFailed))
+                },
               })
             }}
           >

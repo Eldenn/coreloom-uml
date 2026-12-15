@@ -25,6 +25,17 @@ export function webhookUrlRefusal(error: unknown): WebhookUrlRefusal | null {
     : null
 }
 
-/** Test and Resend share a throttle of ten a minute per account. */
-export const isThrottled = (error: unknown): boolean =>
-  error instanceof TuyauError && error.status === 429
+/**
+ * Why the API refused to send (Test or Resend) for the whole account, not for the endpoint:
+ * `throttled`, the shared budget of ten a minute (429); `accountBusy`, the account already has as
+ * many deliveries in flight as it may (`409 { error: { reason: 'account_busy' } }`, the only 409
+ * that carries a reason). `null` for any other error, shown with the API's message.
+ */
+export type WebhookSendRefusal = 'throttled' | 'accountBusy'
+
+export function webhookSendRefusal(error: unknown): WebhookSendRefusal | null {
+  if (!(error instanceof TuyauError)) return null
+  if (error.status === 429) return 'throttled'
+  const body = error.response as { error?: { reason?: string } } | undefined
+  return error.status === 409 && body?.error?.reason === 'account_busy' ? 'accountBusy' : null
+}

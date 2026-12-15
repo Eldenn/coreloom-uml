@@ -24,7 +24,7 @@ import { getErrorMessage } from '@/lib/client'
 import { useCoreloomI18n } from '@/lib/i18n'
 import { useLocale, useT } from '@/lib/locale'
 import { jobLaunched } from '@/lib/queue-jobs'
-import { isThrottled } from '@/lib/webhook-errors'
+import { webhookSendRefusal } from '@/lib/webhook-errors'
 import {
   deliveryTone,
   resendBlock,
@@ -213,10 +213,10 @@ function DeliveryRow({
                 toast.success(t.log.resent)
                 jobLaunched()
               },
-              onError: (error) =>
-                toast.error(
-                  isThrottled(error) ? t.throttled : getErrorMessage(error, t.log.resendFailed),
-                ),
+              onError: (error) => {
+                const refusal = webhookSendRefusal(error)
+                toast.error(refusal ? t[refusal] : getErrorMessage(error, t.log.resendFailed))
+              },
             })
           }}
         >

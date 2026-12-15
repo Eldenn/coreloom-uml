@@ -1708,6 +1708,8 @@ export const en = {
     testSent: 'Ping queued. Its delivery appears in the log.',
     testFailed: 'The ping could not be sent.',
     throttled: 'Too many tests and resends: wait a minute and try again.',
+    accountBusy:
+      'Too many deliveries of this account are still in flight: wait for them to finish.',
     disabledHint: 'Enable this webhook to test it or resend a delivery.',
     more: (url: string) => `More actions for ${url}`,
     edit: 'Edit',
@@ -4814,6 +4816,8 @@ export const fr: Messages = {
     testSent: 'Ping mis en file. Son envoi apparaît dans le journal.',
     testFailed: 'Le ping n’a pas pu être envoyé.',
     throttled: 'Trop de tests et de renvois : attendez une minute et réessayez.',
+    accountBusy:
+      'Trop de livraisons de ce compte sont encore en cours : attendez qu’elles se terminent.',
     disabledHint: 'Activez ce webhook pour le tester ou renvoyer un envoi.',
     more: (url: string) => `Autres actions pour ${url}`,
     edit: 'Modifier',
