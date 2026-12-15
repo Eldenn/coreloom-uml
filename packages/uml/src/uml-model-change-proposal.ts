@@ -15,7 +15,7 @@ import {
   type ChangeSetOptions,
   checkChangeSet,
 } from './uml-model-change-check.ts'
-import { secretLikeInput } from './uml-model-change-secrets.ts'
+import { fieldName, secretLikeInput } from './uml-model-change-secrets.ts'
 
 interface ProposalOptions extends Omit<ChangeSetOptions, 'origin'> {
   /** Who sends the batch: its schema, and whether it may link to code. */
@@ -37,10 +37,6 @@ interface ProposalCheck {
   /** `checkChangeSet`'s answer (the order, the no-ops, the model after), when the batch reads. */
   check: ChangeSetCheck | null
 }
-
-/** A field name as a message may name it: a plain identifier, else a placeholder. */
-const fieldName = (field: string) =>
-  /^[A-Za-z_][A-Za-z0-9_]{0,40}$/.test(field) ? field : '<field>'
 
 /** Where an issue is: `changes[1].label`, `summary`, or `the batch`. */
 function pathOf(path: readonly PropertyKey[]): string {
