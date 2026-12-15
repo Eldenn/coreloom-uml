@@ -385,6 +385,49 @@ router
 
 /*
 |--------------------------------------------------------------------------
+| Architecture proposals (behind `architecture-agents` and `architecture-model`)
+|--------------------------------------------------------------------------
+|
+| Changes to a project's architecture model proposed by coding agents (MCP) or the drift of a code
+| map, stored by `createProposal` only, never in the model's tables. The owner accepts or refuses
+| one operation at a time (no "accept all"): an accept writes through `model-writes.ts`, and a
+| view through `syncView`, in one transaction under the model's locks. Session only: an API
+| token, whatever its abilities, gets 401.
+*/
+const proposalsController = () =>
+  import('#app/architecture-proposals/controllers/architecture-proposals-controller')
+const proposalItemsController = () =>
+  import('#app/architecture-proposals/controllers/proposal-items-controller')
+router
+  .group(() => {
+    router
+      .get('/projects/:id/proposals', [proposalsController, 'index'])
+      .as('projects.proposals.index')
+    router
+      .get('/projects/:id/proposals/count', [proposalsController, 'count'])
+      .as('projects.proposals.count')
+    router.get('/proposals/:id', [proposalsController, 'show']).as('proposals.show')
+    router
+      .post('/proposals/:id/reject-rest', [proposalsController, 'rejectRest'])
+      .as('proposals.reject_rest')
+    router
+      .post('/proposal-items/:id/accept', [proposalItemsController, 'accept'])
+      .as('proposal_items.accept')
+    router
+      .post('/proposal-items/:id/reject', [proposalItemsController, 'reject'])
+      .as('proposal_items.reject')
+    router
+      .patch('/proposal-items/:id', [proposalItemsController, 'update'])
+      .as('proposal_items.update')
+    router
+      .post('/proposal-items/:id/propose-again', [proposalItemsController, 'proposeAgain'])
+      .as('proposal_items.propose_again')
+  })
+  .where('id', router.matchers.number())
+  .use(middleware.auth())
+
+/*
+|--------------------------------------------------------------------------
 | Conformance reviews: diagrams checked against a code map by the user's own model (`code-maps`)
 |--------------------------------------------------------------------------
 |
