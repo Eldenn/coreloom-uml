@@ -28,6 +28,7 @@ import type AgentConfig from '#app/agent-configs/models/agent-config'
 import type AgentConfigGeneration from '#app/agent-configs/models/agent-config-generation'
 import { heldReadyRules } from '#app/agent-configs/serializers/agent-config-serializer'
 import { whereConfigArchitecture } from '#app/agent-configs/services/agent-config-diagrams'
+import { agentContextProposals } from '#app/architecture-proposals/services/proposal-context'
 import Architecture from '#app/architectures/models/architecture'
 import { agentContextDesign } from '#app/decisions/services/project-design'
 import { agentContextModel } from '#app/model/services/model-context'
@@ -91,7 +92,9 @@ function packageShape(diagram: PackageDiagram): PackageDiagramShape {
  * name outside any project), then the architectures it reads from with the kind and title of
  * their diagrams. Of their content, only what a package diagram draws (its elements and the
  * arrows between them), which the dependency rules are rendered from. Then, for a project
- * that records them, its requirements and its accepted decisions (`agentContextDesign`).
+ * that records them, its requirements and its accepted decisions (`agentContextDesign`), its
+ * architecture model (`agentContextModel`) and whether its agents may propose changes to that
+ * model (`agentContextProposals`).
  */
 export async function projectContext(config: AgentConfig): Promise<AgentContextProject> {
   const project = config.projectId === null ? null : await Project.findOrFail(config.projectId)
@@ -113,6 +116,7 @@ export async function projectContext(config: AgentConfig): Promise<AgentContextP
     })),
     ...(project && (await agentContextDesign(project.id, config.userId))),
     ...(project && (await agentContextModel(project.id, config.userId))),
+    ...(project && (await agentContextProposals(config.userId))),
   }
 }
 
