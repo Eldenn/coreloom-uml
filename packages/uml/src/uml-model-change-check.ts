@@ -397,7 +397,9 @@ function touch(touched: Touched, change: ModelChange, index: number) {
  *   parent of the right kind when there is one (a container or a component may have none), no
  *   cycle, unique keys and relations, both relation ends in the model, `MODEL_LIMITS`.
  * A no-op (`isNoOpChange`) is listed in `noOps` and checked no further. Each problem names the
- * position of its change and says what to do. Pure: same input, same output.
+ * position of its change and says what to do. Pure: same input, same output. It takes changes
+ * already read: a batch as a source sent it goes through `checkProposal`, which refuses a secret
+ * and reads it first, then calls this; this one alone serves a preview.
  */
 function checkChangeSet(
   model: ArchitectureModel,

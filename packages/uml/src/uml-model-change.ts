@@ -2,9 +2,10 @@
 // agent or the drift computed at a code map sends, and the owner accepts or refuses one by one.
 // This file holds the operations (`ModelChange`, its zod schemas and bounds), what makes two of
 // them the same proposal (`changeFingerprint`), what one does to a model (`applyChange`, for the
-// preview and the checks) and whether it does anything (`isNoOpChange`). The checks of a batch are
-// in `uml-model-change-check.ts`, those of a view operation in `uml-model-change-views.ts`, the
-// secret-looking values in `uml-model-change-secrets.ts`.
+// preview and the checks) and whether it does anything (`isNoOpChange`). A batch as a source sent
+// it is judged by `checkProposal` (`uml-model-change-proposal.ts`), the one door; the checks of a
+// batch are in `uml-model-change-check.ts`, those of a view operation in
+// `uml-model-change-views.ts`, the secret-looking values in `uml-model-change-secrets.ts`.
 import { z } from 'zod'
 import type { UmlSpec } from './uml.ts'
 import {
@@ -34,6 +35,8 @@ const MODEL_CHANGE_LIMITS = {
   codeKey: 1300,
   /** An id or a line number: a Postgres `integer`. */
   integer: 2_147_483_647,
+  /** The problems `checkProposal` reports for a batch the schema refuses, the last one a count. */
+  problems: 20,
 } as const
 
 /**
@@ -305,6 +308,8 @@ type ModelRelationChange = ModelChangeOf<'create_relation' | 'update_relation' |
 
 /** The rules of a batch, beside the model's own (`MODEL_PROBLEM_CODES`). */
 const MODEL_CHANGE_PROBLEM_CODES = [
+  /** What the batch's schema refuses: a field, a value, an operation that is none. */
+  'invalid_change',
   /** No change, or none that does anything. */
   'empty_batch',
   /** More than `MODEL_CHANGE_LIMITS.changesPerBatch` changes. */
@@ -462,11 +467,22 @@ function assign<T extends object, K extends keyof T>(target: T, field: K, value:
 }
 
 function createdElement(change: ModelChangeOf<'create_element'>): ModelElement {
-  const { op: _op, rationale: _r, evidence: _e, status, ...fields } = change
-  const out: ModelElement = { ...fields, status: status ?? 'current', tags: [], links: [] }
-  for (const field of ['parentKey', 'description', 'technology', 'external', 'shape'] as const)
-    if (out[field] === undefined) delete out[field]
-  return out
+  // Field by field: a change cast from an input that skipped the schema adds nothing of its own
+  // (an owner, tags, links stay the owner's).
+  const { key, kind, parentKey, label, description, technology, external, shape, status } = change
+  return {
+    key,
+    kind,
+    ...(parentKey !== undefined ? { parentKey } : {}),
+    label,
+    ...(description !== undefined ? { description } : {}),
+    ...(technology !== undefined ? { technology } : {}),
+    ...(external !== undefined ? { external } : {}),
+    ...(shape !== undefined ? { shape } : {}),
+    status: status ?? 'current',
+    tags: [],
+    links: [],
+  }
 }
 
 function updatedElement(current: ModelElement, change: ModelChangeOf<'update_element'>) {

@@ -49,21 +49,33 @@ const SECRET_LIKE_PATTERNS: readonly RegExp[] = [
 
 const looksSecret = (text: string) => SECRET_LIKE_PATTERNS.some((pattern) => pattern.test(text))
 
-/** The path of the first string under `value` that looks like a secret, or `null`. */
-function secretPath(value: unknown, path: string): string | null {
+/** How deep the scan of a raw input goes: a batch is four levels deep, a deeper input is refused by the schema. */
+const SCAN_DEPTH = 8
+
+/** A field name as a message may name it: a plain identifier, else a placeholder. */
+const fieldName = (field: string) =>
+  /^[A-Za-z_][A-Za-z0-9_]{0,40}$/.test(field) ? field : '<field>'
+
+/**
+ * The path of the first string under `value` that looks like a secret, field names included, or
+ * `null`. The path is built from plain field names only (`fieldName`), so it never repeats a text
+ * the input holds but an identifier.
+ */
+function secretPath(value: unknown, path: string, depth = 0): string | null {
   if (typeof value === 'string') return looksSecret(value) ? path : null
+  if (depth >= SCAN_DEPTH || !value || typeof value !== 'object') return null
   if (Array.isArray(value)) {
     for (const [i, inner] of value.entries()) {
-      const found = secretPath(inner, `${path}[${i}]`)
+      const found = secretPath(inner, `${path}[${i}]`, depth + 1)
       if (found) return found
     }
     return null
   }
-  if (value && typeof value === 'object') {
-    for (const [field, inner] of Object.entries(value)) {
-      const found = secretPath(inner, `${path}.${field}`)
-      if (found) return found
-    }
+  for (const [field, inner] of Object.entries(value)) {
+    const at = path ? `${path}.${fieldName(field)}` : fieldName(field)
+    if (looksSecret(field)) return `${path || 'the batch'} (a field name)`
+    const found = secretPath(inner, at, depth + 1)
+    if (found) return found
   }
   return null
 }
@@ -71,22 +83,40 @@ function secretPath(value: unknown, path: string): string | null {
 const refused = (where: string) =>
   `${where} holds a value that looks like a secret (a key or a token): the whole batch is refused. Remove it and send the batch again.`
 
+/** The change a path is in (`changes[3].label` → 3). */
+const indexOf = (path: string) => {
+  const match = /^changes\[(\d+)\]/.exec(path)
+  return match ? Number(match[1]) : undefined
+}
+
 /**
- * The first value of the batch that looks like a secret (`SECRET_LIKE_PATTERNS`): in its summary,
- * then in every string of every change (keys, texts, rationale, evidence paths and code keys, code
- * patterns), or `null`. The problem names the field (`changes[1].description`), never the value.
+ * The first value of a batch as it was sent, before any schema reads it, that looks like a secret
+ * (`SECRET_LIKE_PATTERNS`): every string under it and every field name, or `null`. The problem
+ * names where it is (`changes[1].description`), never the value. `checkProposal` asks it first, so
+ * no later message (a schema's, one that names a key or a relation label) can repeat a secret.
+ */
+function secretLikeInput(input: unknown): ModelChangeProblem | null {
+  const where = secretPath(input, '')
+  if (where === null) return null
+  const index = indexOf(where)
+  return {
+    code: 'secret_like',
+    ...(index !== undefined ? { index } : {}),
+    message: refused(where || 'the batch'),
+  }
+}
+
+/**
+ * The first value of a parsed batch that looks like a secret (`SECRET_LIKE_PATTERNS`): in its
+ * summary, then in every string of every change (keys, texts, rationale, evidence paths and code
+ * keys, code patterns), or `null`. The problem names the field (`changes[1].description`), never
+ * the value.
  */
 function secretLikeProblem(
   changes: readonly ModelChange[],
   summary?: string,
 ): ModelChangeProblem | null {
-  if (summary !== undefined && looksSecret(summary))
-    return { code: 'secret_like', message: refused('summary') }
-  for (const [index, change] of changes.entries()) {
-    const where = secretPath(change, `changes[${index}]`)
-    if (where) return { code: 'secret_like', index, message: refused(where) }
-  }
-  return null
+  return secretLikeInput({ ...(summary !== undefined ? { summary } : {}), changes })
 }
 
-export { SECRET_LIKE_PATTERNS, secretLikeProblem }
+export { SECRET_LIKE_PATTERNS, secretLikeInput, secretLikeProblem }
