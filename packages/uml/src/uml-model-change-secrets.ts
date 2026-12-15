@@ -1,7 +1,32 @@
 // Values that look like a secret in a proposed change. Everything a source sends is shown to the
 // owner and stored: a batch holding a key or a token is refused whole, and the problem names where
 // it is, never the value.
-import type { ModelChange, ModelChangeProblem } from './uml-model-change.ts'
+//
+// The scan runs on a batch as a stranger sent it, before any schema bounds it: every pattern starts
+// on a literal and bounds its quantifiers (no pattern rescans a long run of characters from each
+// position), and no string longer than `SECRET_SCAN_LENGTH` is read at all.
+import { MODEL_LIMITS } from './uml-model.ts'
+import {
+  MODEL_CHANGE_LIMITS,
+  type ModelChange,
+  type ModelChangeProblem,
+} from './uml-model-change.ts'
+
+/**
+ * The longest string a change can hold (a description): a longer one, value or field name, is not
+ * scanned, since the schema refuses it and its message repeats no value.
+ */
+const SECRET_SCAN_LENGTH = Math.max(
+  MODEL_LIMITS.keyLength,
+  MODEL_LIMITS.labelLength,
+  MODEL_LIMITS.descriptionLength,
+  MODEL_LIMITS.technologyLength,
+  MODEL_LIMITS.relationLabelLength,
+  MODEL_CHANGE_LIMITS.summary,
+  MODEL_CHANGE_LIMITS.rationale,
+  MODEL_CHANGE_LIMITS.evidencePath,
+  MODEL_CHANGE_LIMITS.codeKey,
+)
 
 /**
  * Not after a letter or a digit: a key starts a token, but may follow `_` or `-` (`API_KEY_ghp_…`,
@@ -9,45 +34,53 @@ import type { ModelChange, ModelChangeProblem } from './uml-model-change.ts'
  */
 const START = '(?<![A-Za-z0-9])'
 /**
- * For `sk-` only, not after `_` or `-` either: a kebab-case name that holds `sk-`
- * (`risk-assessment`, `desk-booking`) is no key.
+ * Not after a letter, a digit, `_` or `-` either. For `sk-`: a kebab-case name that holds `sk-`
+ * (`risk-assessment`, `desk-booking`) is no key. For a JWT: a run of its characters has one start,
+ * so a run of `eyJ-eyJ-…` is not read again from each `eyJ`.
  */
-const SK_START = '(?<![A-Za-z0-9_-])'
+const WORD_START = '(?<![A-Za-z0-9_-])'
+/** The longest token matched: a longer one still matches on its first characters. */
+const TOKEN = 256
+/** The longest part of a JWT. */
+const JWT_PART = SECRET_SCAN_LENGTH
 
 /** The shapes of the keys and tokens a batch must never carry. */
 const SECRET_LIKE_PATTERNS: readonly RegExp[] = [
   // Coreloom UML API keys.
-  new RegExp(`${START}clu_[A-Za-z0-9_-]{20,}`),
+  new RegExp(`${START}clu_[A-Za-z0-9_-]{20,${TOKEN}}`),
   // Anthropic and OpenAI keys (`sk-ant-`, `sk-proj-`, legacy `sk-`).
-  new RegExp(`${SK_START}sk-[A-Za-z0-9_-]{20,}`),
+  new RegExp(`${WORD_START}sk-[A-Za-z0-9_-]{20,${TOKEN}}`),
   // Stripe secret and restricted keys.
-  new RegExp(`${START}(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}`),
+  new RegExp(`${START}(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,${TOKEN}}`),
   // GitHub tokens: classic, OAuth, user-to-server, server-to-server, refresh, fine-grained.
-  new RegExp(`${START}gh[pousr]_[A-Za-z0-9]{30,}`),
-  new RegExp(`${START}github_pat_[A-Za-z0-9_]{30,}`),
+  new RegExp(`${START}gh[pousr]_[A-Za-z0-9]{30,${TOKEN}}`),
+  new RegExp(`${START}github_pat_[A-Za-z0-9_]{30,${TOKEN}}`),
   // GitLab personal access tokens.
-  new RegExp(`${START}glpat-[A-Za-z0-9_-]{20,}`),
+  new RegExp(`${START}glpat-[A-Za-z0-9_-]{20,${TOKEN}}`),
   // npm access tokens.
-  new RegExp(`${START}npm_[A-Za-z0-9]{36,}`),
+  new RegExp(`${START}npm_[A-Za-z0-9]{36,${TOKEN}}`),
   // Webhook signing secrets (Stripe, Svix).
-  new RegExp(`${START}whsec_[A-Za-z0-9+/=]{24,}`),
+  new RegExp(`${START}whsec_[A-Za-z0-9+/=]{24,${TOKEN}}`),
   // Hugging Face tokens.
-  new RegExp(`${START}hf_[A-Za-z0-9]{30,}`),
+  new RegExp(`${START}hf_[A-Za-z0-9]{30,${TOKEN}}`),
   // AWS access key ids.
   new RegExp(`${START}(?:AKIA|ASIA)[0-9A-Z]{16}`),
   // PEM private keys.
-  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/,
+  /-----BEGIN [A-Z0-9 ]{0,64}PRIVATE KEY-----/,
   // Slack tokens.
-  new RegExp(`${START}xox[abposr]-[A-Za-z0-9-]{10,}`),
+  new RegExp(`${START}xox[abposr]-[A-Za-z0-9-]{10,${TOKEN}}`),
   // Google API keys.
   new RegExp(`${START}AIza[0-9A-Za-z_-]{35}`),
   // JWTs (OAuth access tokens).
-  new RegExp(`${START}eyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}`),
-  // Credentials in a URL: `scheme://user:password@host`.
-  /[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/,
+  new RegExp(
+    `${WORD_START}eyJ[A-Za-z0-9_-]{10,${JWT_PART}}\\.eyJ[A-Za-z0-9_-]{10,${JWT_PART}}\\.[A-Za-z0-9_-]{10,${JWT_PART}}`,
+  ),
+  // Credentials in a URL: `scheme://user:password@host`, read from the `://`.
+  /:\/\/[^\s/:@]{1,256}:[^\s/@]{1,256}@/,
 ]
 
-const looksSecret = (text: string) => SECRET_LIKE_PATTERNS.some((pattern) => pattern.test(text))
+const looksSecret = (text: string) =>
+  text.length <= SECRET_SCAN_LENGTH && SECRET_LIKE_PATTERNS.some((pattern) => pattern.test(text))
 
 /** How deep the scan of a raw input goes: a batch is four levels deep, a deeper input is refused by the schema. */
 const SCAN_DEPTH = 8
@@ -119,4 +152,4 @@ function secretLikeProblem(
   return secretLikeInput({ ...(summary !== undefined ? { summary } : {}), changes })
 }
 
-export { SECRET_LIKE_PATTERNS, secretLikeInput, secretLikeProblem }
+export { fieldName, SECRET_LIKE_PATTERNS, SECRET_SCAN_LENGTH, secretLikeInput, secretLikeProblem }

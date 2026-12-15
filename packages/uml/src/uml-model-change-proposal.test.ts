@@ -164,6 +164,19 @@ describe('checkProposal', () => {
     expect(result.problems.at(-1)?.message).toMatch(/^And \d+ more problems\.$/)
   })
 
+  it('refuses a string far past its bound quickly, and repeats none of it', () => {
+    const huge = `${'a'.repeat(1_000_000)}://user:${'b'.repeat(10)}`
+    const input = {
+      summary: 'S',
+      changes: [{ op: 'create_element', key: 'p', kind: 'system', label: 'P', description: huge }],
+    }
+    const start = performance.now()
+    const result = checkProposal(SHOP, input, { origin: 'agent' })
+    expect(performance.now() - start).toBeLessThan(500)
+    expect(result.problems.map((p) => [p.index, p.code])).toEqual([[0, 'invalid_change']])
+    expect(result.problems[0]?.message.length).toBeLessThan(200)
+  })
+
   it('returns the problems of checkChangeSet for a batch that reads', () => {
     const input = { summary: 'S', changes: [{ op: 'deprecate_element', key: 'ghost' }] }
     const result = checkProposal(SHOP, input, { origin: 'agent' })
