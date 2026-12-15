@@ -1645,6 +1645,107 @@ export const en = {
   projectSettings: {
     tab: 'Settings',
   },
+  proposals: {
+    toReview: 'To review',
+    toReviewHint:
+      'Changes to the model proposed by coding agents and by the code maps. Nothing is written until you accept it, one operation at a time.',
+    loadFailed: 'The proposals could not be loaded.',
+    retry: 'Retry',
+    none: 'Nothing to review.',
+    counter: (count: number) => (count === 1 ? '1 to review' : `${enNumber(count)} to review`),
+    counterLabel: (count: number) =>
+      count === 1 ? '1 change to review' : `${enNumber(count)} changes to review`,
+    decisionsWaiting: (count: number) =>
+      count === 1
+        ? 'A coding agent proposed a decision: it waits on the Design tab.'
+        : `Coding agents proposed ${enNumber(count)} decisions: they wait on the Design tab.`,
+    openDesign: 'Review on the Design tab',
+    viaMcp: (name: string) => `${name} via MCP`,
+    unknownAgent: 'A coding agent',
+    fromCode: 'Code map',
+    fromCodeAt: (sha: string, branch: string) => `Code map · commit ${sha} on ${branch}`,
+    fromCodeCommit: (sha: string) => `Code map · commit ${sha}`,
+    fromCodeBranch: (branch: string) => `Code map · ${branch}`,
+    ops: {
+      create_element: 'Create element',
+      update_element: 'Change element',
+      deprecate_element: 'Deprecate element',
+      create_relation: 'Create relation',
+      update_relation: 'Change relation',
+      remove_relation: 'Remove relation',
+      add_to_view: 'Add to view',
+      remove_from_view: 'Remove from view',
+      link_code: 'Link to code',
+    },
+    relationTarget: (from: string, to: string, label: string) =>
+      label ? `${from} → ${to}: ${label}` : `${from} → ${to}`,
+    viewTarget: (element: string, view: string) => `${element} in ${view}`,
+    unknownView: (id: number) => `view #${String(id)}`,
+    operationRef: (position: number, name: string) => `#${String(position)} ${name}`,
+    codeKeyPattern: 'Code',
+    match: 'Match',
+    matches: { exact: 'Exactly', prefix: 'Everything under it' },
+    yes: 'Yes',
+    no: 'No',
+    linkCodeUnavailable:
+      'Links between the model and the code are not available yet: refuse it, or leave it pending.',
+    superseded: 'Replaced by a newer proposal of the same branch.',
+    notBlocking: 'Not kept out of new proposals: a source may send it again.',
+    failures: {
+      not_found: 'What it changes is gone.',
+      invalid: 'It would break the model or the view.',
+      conflict:
+        'Its architecture is no longer linked to the model, or a step of the sequence still names the participant.',
+    },
+    errors: {
+      notPending: 'This operation was already decided.',
+      dependsOn: (list: string) => `Accept first the operations it needs: ${list}.`,
+      stale: 'What this operation changes was edited since it was proposed: nothing was written.',
+      failed: 'This operation cannot be applied: nothing was written.',
+      notRejected: 'Only a refused operation can be proposed again.',
+      nothingToEdit: 'This operation has no text to edit.',
+      invalidEdit: 'These texts cannot be kept.',
+      gone: 'This proposal is no longer there.',
+      generic: 'That could not be saved.',
+    },
+    edit: {
+      title: 'Edit the proposed texts',
+      description: 'Only its texts change: what the operation does stays as it was proposed.',
+      save: 'Save',
+      cancel: 'Cancel',
+      saved: 'Texts saved.',
+      labelRequired: 'Give it a name.',
+      tooLong: 'This is too long.',
+    },
+    preview: {
+      label: (view: string) => `Preview of ${view}`,
+      added: 'Added by this operation',
+      removed: 'Removed by this operation',
+      unavailable: 'The view could not be read.',
+    },
+    deprecation: {
+      views: 'Views that still draw it',
+      viewsHint: 'A deprecation leaves them as they are.',
+      none: 'No view draws it.',
+      more: (count: number) =>
+        count === 1 ? 'and 1 more view' : `and ${String(count)} more views`,
+    },
+    history: {
+      title: 'History',
+      hint: 'Proposals with nothing left to decide. A refused operation stays out of new proposals until you propose it again.',
+      origin: 'Origin',
+      allOrigins: 'All origins',
+      origins: { agent: 'Coding agents', code: 'Code maps' },
+      status: 'Status',
+      statuses: { settled: 'Settled', superseded: 'Replaced' },
+      empty: 'No proposal here yet.',
+      page: (page: number, last: number) => `Page ${String(page)} of ${String(last)}`,
+    },
+    sheet: {
+      title: 'Proposed changes',
+      hint: 'Operations waiting for you that are about this element.',
+    },
+  },
   webhooks: {
     title: 'Webhooks',
     description:
@@ -4749,6 +4850,110 @@ export const fr: Messages = {
   },
   projectSettings: {
     tab: 'Réglages',
+  },
+  proposals: {
+    toReview: 'À revoir',
+    toReviewHint:
+      'Les modifications du modèle proposées par les agents de code et par les cartes du code. Rien n’est écrit tant que vous ne l’acceptez pas, une opération à la fois.',
+    loadFailed: 'Les propositions n’ont pas pu être chargées.',
+    retry: 'Réessayer',
+    none: 'Rien à revoir.',
+    counter: (count: number) => `${frNumber(count)} à revoir`,
+    counterLabel: (count: number) =>
+      count <= 1
+        ? `${frNumber(count)} modification à revoir`
+        : `${frNumber(count)} modifications à revoir`,
+    decisionsWaiting: (count: number) =>
+      count === 1
+        ? 'Un agent de code a proposé une décision : elle attend dans l’onglet Conception.'
+        : `Des agents de code ont proposé ${frNumber(count)} décisions : elles attendent dans l’onglet Conception.`,
+    openDesign: 'Les revoir dans l’onglet Conception',
+    viaMcp: (name: string) => `${name} via MCP`,
+    unknownAgent: 'Un agent de code',
+    fromCode: 'Carte du code',
+    fromCodeAt: (sha: string, branch: string) => `Carte du code · commit ${sha} sur ${branch}`,
+    fromCodeCommit: (sha: string) => `Carte du code · commit ${sha}`,
+    fromCodeBranch: (branch: string) => `Carte du code · ${branch}`,
+    ops: {
+      create_element: 'Créer l’élément',
+      update_element: 'Modifier l’élément',
+      deprecate_element: 'Déprécier l’élément',
+      create_relation: 'Créer la relation',
+      update_relation: 'Modifier la relation',
+      remove_relation: 'Supprimer la relation',
+      add_to_view: 'Ajouter à la vue',
+      remove_from_view: 'Retirer de la vue',
+      link_code: 'Lier au code',
+    },
+    relationTarget: (from: string, to: string, label: string) =>
+      label ? `${from} → ${to} : ${label}` : `${from} → ${to}`,
+    viewTarget: (element: string, view: string) => `${element} dans ${view}`,
+    unknownView: (id: number) => `vue n° ${String(id)}`,
+    operationRef: (position: number, name: string) => `n° ${String(position)} ${name}`,
+    codeKeyPattern: 'Code',
+    match: 'Correspondance',
+    matches: { exact: 'Exacte', prefix: 'Tout ce qui est dessous' },
+    yes: 'Oui',
+    no: 'Non',
+    linkCodeUnavailable:
+      'Les liens entre le modèle et le code ne sont pas encore disponibles : refusez-la, ou laissez-la en attente.',
+    superseded: 'Remplacée par une proposition plus récente de la même branche.',
+    notBlocking:
+      'Pas tenue à l’écart des nouvelles propositions : une source peut l’envoyer à nouveau.',
+    failures: {
+      not_found: 'Ce qu’elle modifie n’existe plus.',
+      invalid: 'Elle casserait le modèle ou la vue.',
+      conflict:
+        'Son architecture n’est plus liée au modèle, ou une étape de la séquence nomme encore le participant.',
+    },
+    errors: {
+      notPending: 'Cette opération a déjà été tranchée.',
+      dependsOn: (list: string) => `Acceptez d’abord les opérations dont elle a besoin : ${list}.`,
+      stale: 'Ce que cette opération modifie a changé depuis la proposition : rien n’a été écrit.',
+      failed: 'Cette opération ne peut pas être appliquée : rien n’a été écrit.',
+      notRejected: 'Seule une opération refusée peut être proposée à nouveau.',
+      nothingToEdit: 'Cette opération n’a aucun texte à modifier.',
+      invalidEdit: 'Ces textes ne peuvent pas être gardés.',
+      gone: 'Cette proposition n’existe plus.',
+      generic: 'Enregistrement impossible.',
+    },
+    edit: {
+      title: 'Modifier les textes proposés',
+      description:
+        'Seuls ses textes changent : ce que fait l’opération reste tel qu’il a été proposé.',
+      save: 'Enregistrer',
+      cancel: 'Annuler',
+      saved: 'Textes enregistrés.',
+      labelRequired: 'Donnez-lui un nom.',
+      tooLong: 'C’est trop long.',
+    },
+    preview: {
+      label: (view: string) => `Aperçu de ${view}`,
+      added: 'Ajouté par cette opération',
+      removed: 'Retiré par cette opération',
+      unavailable: 'La vue n’a pas pu être lue.',
+    },
+    deprecation: {
+      views: 'Vues qui le dessinent encore',
+      viewsHint: 'Une dépréciation les laisse telles qu’elles sont.',
+      none: 'Aucune vue ne le dessine.',
+      more: (count: number) => (count === 1 ? 'et 1 autre vue' : `et ${String(count)} autres vues`),
+    },
+    history: {
+      title: 'Historique',
+      hint: 'Les propositions où il ne reste rien à trancher. Une opération refusée reste à l’écart des nouvelles propositions tant que vous ne la proposez pas à nouveau.',
+      origin: 'Origine',
+      allOrigins: 'Toutes les origines',
+      origins: { agent: 'Agents de code', code: 'Cartes du code' },
+      status: 'Statut',
+      statuses: { settled: 'Tranchées', superseded: 'Remplacées' },
+      empty: 'Aucune proposition ici pour l’instant.',
+      page: (page: number, last: number) => `Page ${String(page)} sur ${String(last)}`,
+    },
+    sheet: {
+      title: 'Modifications proposées',
+      hint: 'Les opérations qui vous attendent et concernent cet élément.',
+    },
   },
   webhooks: {
     title: 'Webhooks',
