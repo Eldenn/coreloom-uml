@@ -105,4 +105,56 @@ test.group('Webhooks - payload', () => {
       'https://a.example/projects/1',
     )
   })
+
+  test("links to the proposal on the Model tab for a proposal's events", ({ assert }) => {
+    assert.equal(
+      webhookLink('https://a.example/', 1, WebhookEvent.ProposalCreated, 9),
+      'https://a.example/projects/1?tab=model&proposal=9',
+    )
+    assert.equal(
+      webhookLink('https://a.example', 1, WebhookEvent.ProposalSettled, 9),
+      'https://a.example/projects/1?tab=model&proposal=9',
+    )
+    assert.equal(
+      webhookLink('https://a.example', 1, WebhookEvent.DecisionReviewed, 9),
+      'https://a.example/projects/1?tab=design',
+    )
+  })
+
+  test("a proposal's event carries its id, enums and counts only", ({ assert }) => {
+    const proposal = {
+      id: 9,
+      origin: 'agent',
+      status: 'settled',
+      counts: { pending: 0, accepted: 2, rejected: 1, stale: 0, failed: 0, extra: 5 },
+      summary: 'Quorvexa payments',
+      agentLabel: 'Private agent',
+    } as const
+    const raw = buildWebhookBody({
+      deliveryUuid: UUID,
+      event: WebhookEvent.ProposalSettled,
+      createdAt: CREATED,
+      projectId: 7,
+      proposal,
+      frontendUrl: 'https://app.example.com',
+    })
+    const body = JSON.parse(raw)
+    assert.sameMembers(Object.keys(body), [
+      'id',
+      'event',
+      'createdAt',
+      'project',
+      'proposal',
+      'url',
+    ])
+    assert.deepEqual(body.proposal, {
+      id: 9,
+      origin: 'agent',
+      status: 'settled',
+      counts: { pending: 0, accepted: 2, rejected: 1, stale: 0, failed: 0 },
+    })
+    assert.equal(body.url, 'https://app.example.com/projects/7?tab=model&proposal=9')
+    assert.notInclude(raw, 'Quorvexa')
+    assert.notInclude(raw, 'Private')
+  })
 })
