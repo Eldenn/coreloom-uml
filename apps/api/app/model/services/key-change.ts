@@ -80,7 +80,7 @@ const keyProblem = (code: 'invalid_key' | 'duplicate_key', key: string): ModelPr
  * merges two names (the lists differ in length), no part is renamed and the design review reports
  * the ones left behind.
  */
-function partLines(
+export function partLines(
   before: UmlSpec,
   after: UmlSpec,
   models: { before: ArchitectureModel; after: ArchitectureModel },
@@ -161,11 +161,12 @@ async function rewrites(
 }
 
 /**
- * The code links and review findings of the rewritten views follow the element's new id. Known
- * gap: `replaceDiagramLinks` (code maps) does not lock the view, so links it writes at the same
- * moment as a key change can stay under the old id; the owner re-links them.
+ * The code links and review findings of the rewritten views follow the element's new id (also
+ * called by the adoption's rename in one view). Known gap: `replaceDiagramLinks` (code maps) does
+ * not lock the view, so links it writes at the same moment as a key change can stay under the old
+ * id; the owner re-links them.
  */
-async function renameElementIds(
+export async function renameElementIds(
   diagramIds: number[],
   oldKey: string,
   newKey: string,

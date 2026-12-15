@@ -1201,6 +1201,32 @@ router
 
 /*
 |--------------------------------------------------------------------------
+| Architecture model: adoption of the existing views (behind `architecture-model`)
+|--------------------------------------------------------------------------
+|
+| An architecture of a project that is not linked yet joins the model only here. The analysis
+| (`adoptionPlan` of `packages/uml`) writes nothing; an item creates one element, links one box or
+| renames an id in one view; the link refuses (409) an architecture that still draws an id as
+| different things, then writes its views back and indexes them. Session only.
+*/
+const modelAdoptionController = () => import('#app/model/controllers/model-adoption-controller')
+router
+  .group(() => {
+    router
+      .get('/projects/:id/model/adoption', [modelAdoptionController, 'show'])
+      .as('model.adoption.show')
+    router
+      .post('/projects/:id/model/adoption/items', [modelAdoptionController, 'storeItem'])
+      .as('model.adoption.items.store')
+    router
+      .post('/architectures/:id/model-link', [modelAdoptionController, 'link'])
+      .as('model.adoption.link')
+  })
+  .where('id', router.matchers.number())
+  .use(middleware.auth())
+
+/*
+|--------------------------------------------------------------------------
 | UML: check a diagram (text or JSON) the way a save would, without storing it
 |--------------------------------------------------------------------------
 */

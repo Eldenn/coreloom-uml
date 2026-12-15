@@ -159,6 +159,23 @@ export {
   modelLinkSchema,
   modelRelationSchema,
 } from './uml-model.ts'
+export {
+  type AdoptionArchitectureInput,
+  type AdoptionCollision,
+  type AdoptionDifference,
+  type AdoptionDifferenceField,
+  type AdoptionDifferenceValue,
+  type AdoptionElement,
+  type AdoptionInput,
+  type AdoptionInvalidId,
+  type AdoptionParticipant,
+  type AdoptionPlan,
+  type AdoptionRelation,
+  type AdoptionVariant,
+  type AdoptionViewInput,
+  type AdoptionViewRef,
+  adoptionPlan,
+} from './uml-model-adoption.ts'
 export { checkModel } from './uml-model-check.ts'
 export {
   extractFromView,

@@ -45,6 +45,7 @@ import { branchIds, TreeView, type TreeViewNode } from '@/components/ui/tree-vie
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useT } from '@/lib/locale'
 import { type ModelElement, useProjectModel } from '@/lib/model'
+import { AdoptionPanel } from '@/model/adoption-panel'
 import { ElementForm } from '@/model/element-form'
 import { ElementSheet } from '@/model/element-sheet'
 import {
@@ -111,6 +112,7 @@ export function ModelTab({ projectId }: ModelTabProps) {
           <PlusIcon /> {t.newElement}
         </Button>
       </div>
+      <AdoptionPanel projectId={projectId} modelKeys={elements.map((element) => element.key)} />
       {elements.length === 0 ? (
         <Empty className="border py-10">
           <EmptyHeader>

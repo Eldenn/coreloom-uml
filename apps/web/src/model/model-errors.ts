@@ -5,6 +5,7 @@ import { MODEL_PROBLEM_CODES, type ModelProblemCode } from '@coreloom-uml/uml'
 import { getErrorMessage, TuyauError } from '@/lib/client'
 import { UnsavedViewsError } from '@/lib/use-diagram-autosave'
 import type { Messages } from '@/messages'
+import { adoptionErrorCode } from '@/model/adoption'
 
 const isProblemCode = (code: unknown): code is ModelProblemCode =>
   typeof code === 'string' && (MODEL_PROBLEM_CODES as readonly string[]).includes(code)
@@ -21,6 +22,17 @@ export function modelErrorMessage(error: unknown, t: Messages['model']): string 
   if (error instanceof UnsavedViewsError) return t.saveFirstFailed
   const problems = problemsOf(error, t)
   return problems.length > 0 ? problems.join(' ') : getErrorMessage(error, t.failed)
+}
+
+/**
+ * What a refused adoption item or architecture link says: its adoption code in the owner's
+ * language (`collisions`: the architecture still draws ids as different things), else what
+ * `modelErrorMessage` says of it.
+ */
+export function adoptionErrorMessage(error: unknown, t: Messages['model']): string {
+  const code = error instanceof TuyauError ? adoptionErrorCode(error.response) : null
+  if (code === 'collisions') return t.adoption.linkRefused
+  return code ? t.adoption.refusals[code] : modelErrorMessage(error, t)
 }
 
 /** A write refused because of one view (409 `in_use`, `key_in_use`): what it says, and the view. */
