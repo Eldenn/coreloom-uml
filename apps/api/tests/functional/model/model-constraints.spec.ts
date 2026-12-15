@@ -9,6 +9,8 @@ import Project from '#app/projects/models/project'
 import { PgErrorCode } from '#app/shared/database/pg-error'
 import User from '#app/users/models/user'
 import ProjectConstraints from '#database/migrations/1736100000004_add-model-project-constraints'
+import ProposalItems from '#database/migrations/1736200000001_create-architecture-proposal-items-table'
+import ProposalRefusals from '#database/migrations/1736200000002_create-architecture-proposal-refusals-table'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
 
 /*
@@ -110,13 +112,23 @@ test.group('Model constraints', (group) => {
     const { project, other } = await setup('constraints-down@example.com')
     const erp = await element(other, 'erp')
     const migration = () => new ProjectConstraints(db.connection(), 'add-model-project-constraints')
+    /*
+     * Later migrations reference `(project_id, id)` of `model_elements`: they go down first and
+     * up again after, in the order a real rollback and migration would run them.
+     */
+    const later = [
+      () => new ProposalRefusals(db.connection(), 'create-architecture-proposal-refusals-table'),
+      () => new ProposalItems(db.connection(), 'create-architecture-proposal-items-table'),
+    ]
 
+    for (const dependent of later) await dependent().execDown()
     await migration().execDown()
     // Back to single-column keys: a parent of another project gets through.
     assert.isUndefined(await errorCode(() => element(project, 'web', erp.id)))
     await ModelElement.query().where('projectId', project.id).delete()
 
     await migration().execUp()
+    for (const dependent of [...later].reverse()) await dependent().execUp()
     assert.equal(
       await errorCode(() => element(project, 'web', erp.id)),
       PgErrorCode.ForeignKeyViolation,

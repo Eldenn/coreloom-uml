@@ -811,6 +811,102 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhook-deliveries-controller').default['resend']>>>
     }
   }
+  'projects.proposals.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/projects/:id/proposals'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQueryForGet<InferInput<(typeof import('#app/architecture-proposals/validators/architecture-proposals-input').listProposalsInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/architecture-proposals-controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/architecture-proposals-controller').default['index']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'projects.proposals.count': {
+    methods: ["GET","HEAD"]
+    pattern: '/projects/:id/proposals/count'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/architecture-proposals-controller').default['count']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/architecture-proposals-controller').default['count']>>>
+    }
+  }
+  'proposals.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/proposals/:id'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/architecture-proposals-controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/architecture-proposals-controller').default['show']>>>
+    }
+  }
+  'proposals.reject_rest': {
+    methods: ["POST"]
+    pattern: '/proposals/:id/reject-rest'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/architecture-proposals-controller').default['rejectRest']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/architecture-proposals-controller').default['rejectRest']>>>
+    }
+  }
+  'proposal_items.accept': {
+    methods: ["POST"]
+    pattern: '/proposal-items/:id/accept'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/proposal-items-controller').default['accept']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/proposal-items-controller').default['accept']>>>
+    }
+  }
+  'proposal_items.reject': {
+    methods: ["POST"]
+    pattern: '/proposal-items/:id/reject'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/proposal-items-controller').default['reject']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/proposal-items-controller').default['reject']>>>
+    }
+  }
+  'proposal_items.update': {
+    methods: ["PATCH"]
+    pattern: '/proposal-items/:id'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/architecture-proposals/validators/architecture-proposals-input').editProposalItemInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/architecture-proposals/validators/architecture-proposals-input').editProposalItemInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/proposal-items-controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/proposal-items-controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'proposal_items.propose_again': {
+    methods: ["POST"]
+    pattern: '/proposal-items/:id/propose-again'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/proposal-items-controller').default['proposeAgain']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/proposal-items-controller').default['proposeAgain']>>>
+    }
+  }
   'projects.code_reviews.index': {
     methods: ["GET","HEAD"]
     pattern: '/projects/:id/code-reviews'

@@ -22,7 +22,11 @@ import {
 import WebhookDelivery from '#app/webhooks/models/webhook-delivery'
 import WebhookEndpoint from '#app/webhooks/models/webhook-endpoint'
 import { webhookAttemptsFor } from '#app/webhooks/services/webhook-failures'
-import { buildWebhookBody, type WebhookDecisionRef } from '#app/webhooks/services/webhook-payload'
+import {
+  buildWebhookBody,
+  type WebhookDecisionRef,
+  type WebhookProposalRef,
+} from '#app/webhooks/services/webhook-payload'
 import env from '#start/env'
 
 /*
@@ -37,7 +41,7 @@ import env from '#start/env'
 type ProjectRef = Pick<Project, 'id' | 'userId'>
 
 /** What an event is about, beyond its project. */
-type EventSubject = { decision?: WebhookDecisionRef }
+type EventSubject = { decision?: WebhookDecisionRef; proposal?: WebhookProposalRef }
 
 /** Why Test or Resend queued nothing, each a 409 of its own. */
 export type SendRefusal = 'busy' | 'in_progress' | 'account_busy'
@@ -64,6 +68,7 @@ async function createDelivery(
         createdAt: new Date(),
         projectId: endpoint.projectId,
         decision: subject.decision,
+        proposal: subject.proposal,
         frontendUrl: env.get('FRONTEND_URL'),
       }),
       status: failure ? WebhookDeliveryStatus.Failed : WebhookDeliveryStatus.Queued,

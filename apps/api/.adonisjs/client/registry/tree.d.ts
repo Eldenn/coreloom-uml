@@ -67,6 +67,10 @@ export interface ApiDefinition {
         resend: typeof routes['projects.webhooks.deliveries.resend']
       }
     }
+    proposals: {
+      index: typeof routes['projects.proposals.index']
+      count: typeof routes['projects.proposals.count']
+    }
     codeReviews: {
       index: typeof routes['projects.code_reviews.index']
     }
@@ -229,6 +233,16 @@ export interface ApiDefinition {
   }
   designFindings: {
     update: typeof routes['design_findings.update']
+  }
+  proposals: {
+    show: typeof routes['proposals.show']
+    rejectRest: typeof routes['proposals.reject_rest']
+  }
+  proposalItems: {
+    accept: typeof routes['proposal_items.accept']
+    reject: typeof routes['proposal_items.reject']
+    update: typeof routes['proposal_items.update']
+    proposeAgain: typeof routes['proposal_items.propose_again']
   }
   codeReviews: {
     store: typeof routes['code_reviews.store']
