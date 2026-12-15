@@ -10,6 +10,7 @@ import {
   MILESTONE_NOT_FOUND,
   restoreMilestone,
 } from '#app/milestones/services/milestone-writes'
+import { loadViewLink } from '#app/model/services/linked-views'
 
 /**
  * `POST /architectures/:id/milestones/:milestoneId/restore`: the architecture's views become the
@@ -17,15 +18,18 @@ import {
  */
 export default class RestoreMilestoneController {
   async handle({ params, auth, response }: HttpContext) {
-    const architecture = await findOwnedArchitecture(params.id, auth.getUserOrFail())
+    const user = auth.getUserOrFail()
+    const architecture = await findOwnedArchitecture(params.id, user)
     if (!architecture) return response.notFound(ARCHITECTURE_NOT_FOUND)
     const milestone = await findArchitectureMilestone(architecture, params.milestoneId)
     if (!milestone) return response.notFound(MILESTONE_NOT_FOUND)
 
+    // Restores views, never the shared model: the views read the model as it is now.
     const restored = await restoreMilestone(architecture, milestone)
     if ('problems' in restored) {
       return response.unprocessableEntity(invalidDiagram(restored.problems))
     }
-    return response.ok({ architecture: serializeArchitectureDetail(restored) })
+    const link = await loadViewLink(restored, { owner: user })
+    return response.ok({ architecture: serializeArchitectureDetail(restored, link) })
   }
 }

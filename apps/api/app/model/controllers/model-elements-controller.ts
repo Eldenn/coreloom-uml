@@ -1,5 +1,8 @@
 import type { HttpContext } from '@adonisjs/core/http'
+import { invalidDiagram } from '#app/diagrams/services/diagram-content'
+import { ModelKeyChangeErrorCode } from '#app/model/constants/model'
 import { serializeModelElement } from '#app/model/serializers/model-serializer'
+import { changeElementKey } from '#app/model/services/key-change'
 import { MODEL_NOT_FOUND, modelEnabled } from '#app/model/services/model-flag'
 import {
   createElement,
@@ -9,7 +12,12 @@ import {
   MODEL_ELEMENTS_FULL,
   updateElement,
 } from '#app/model/services/model-writes'
-import { createElementInput, updateElementInput } from '#app/model/validators/model-input'
+import {
+  createElementInput,
+  updateElementInput,
+  updateElementKeyInput,
+} from '#app/model/validators/model-input'
+import type { ModelKeyChangeOutput, ModelKeyInUseOutput } from '#app/model/validators/model-output'
 import { findOwnedProject, PROJECT_NOT_FOUND } from '#app/projects/services/owned-project'
 
 /**
@@ -53,6 +61,46 @@ export default class ModelElementsController {
       return response.notFound(MODEL_ELEMENT_NOT_FOUND)
     }
     return response.ok({ element: serializeModelElement(result.value) })
+  }
+
+  /**
+   * `PUT /projects/:id/model/elements/:elementId/key`: the element's new key, rewritten in one
+   * transaction into every view of the project's linked architectures that names it (with their
+   * code links, review findings and decision parts, `version + 1`). Answers the element and the
+   * views rewritten with their new versions.
+   */
+  async updateKey({ params, request, auth, response }: HttpContext) {
+    const user = auth.getUserOrFail()
+    if (!(await modelEnabled(user))) return response.notFound(MODEL_NOT_FOUND)
+    const { key } = await request.validateUsing(updateElementKeyInput)
+    const project = await findOwnedProject(params.id, user)
+    if (!project) return response.notFound(PROJECT_NOT_FOUND)
+
+    const result = await changeElementKey(project, params.elementId, key)
+    if (result.ok) {
+      const output: ModelKeyChangeOutput = {
+        element: serializeModelElement(result.element),
+        views: result.views,
+      }
+      return response.ok(output)
+    }
+    if (result.reason === 'invalid') {
+      return response.unprocessableEntity(invalidModel(result.problems))
+    }
+    if (result.reason === 'invalid_view') {
+      return response.unprocessableEntity(invalidDiagram(result.problems))
+    }
+    if (result.reason === 'key_in_use') {
+      const conflict: ModelKeyInUseOutput = {
+        error: {
+          code: ModelKeyChangeErrorCode.KeyInUse,
+          message: `The view "${result.view.title}" already uses ${key} for another element.`,
+          diagramId: result.view.id,
+        },
+      }
+      return response.conflict(conflict)
+    }
+    return response.notFound(MODEL_ELEMENT_NOT_FOUND)
   }
 
   /** `DELETE /projects/:id/model/elements/:elementId`: its relations and code links go with it. */

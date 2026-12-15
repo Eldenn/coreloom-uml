@@ -2383,6 +2383,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/model/controllers/model-elements-controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'model.elements.key_update': {
+    methods: ["PUT"]
+    pattern: '/projects/:id/model/elements/:elementId/key'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/model/validators/model-input').updateElementKeyInput)>>
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; elementId: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/model/validators/model-input').updateElementKeyInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/model/controllers/model-elements-controller').default['updateKey']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/model/controllers/model-elements-controller').default['updateKey']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'model.elements.destroy': {
     methods: ["DELETE"]
     pattern: '/projects/:id/model/elements/:elementId'

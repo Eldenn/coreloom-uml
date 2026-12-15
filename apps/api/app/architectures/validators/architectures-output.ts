@@ -10,6 +10,11 @@ export type ArchitectureOutput = {
   title: string
   description: string | null
   visibility: ArchitectureVisibility
+  /**
+   * Whether its views are linked to its project's architecture model (they are read through it
+   * and written back to it while `architecture-model` is on for its owner).
+   */
+  modelLinked: boolean
   createdAt: string
   updatedAt: string
 }

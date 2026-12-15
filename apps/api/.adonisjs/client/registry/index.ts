@@ -1194,6 +1194,12 @@ const routes = {
     tokens: [{"old":"/projects/:id/model/elements/:elementId","type":0,"val":"projects","end":""},{"old":"/projects/:id/model/elements/:elementId","type":1,"val":"id","end":""},{"old":"/projects/:id/model/elements/:elementId","type":0,"val":"model","end":""},{"old":"/projects/:id/model/elements/:elementId","type":0,"val":"elements","end":""},{"old":"/projects/:id/model/elements/:elementId","type":1,"val":"elementId","end":""}],
     types: placeholder as Registry['model.elements.update']['types'],
   },
+  'model.elements.key_update': {
+    methods: ["PUT"],
+    pattern: '/projects/:id/model/elements/:elementId/key',
+    tokens: [{"old":"/projects/:id/model/elements/:elementId/key","type":0,"val":"projects","end":""},{"old":"/projects/:id/model/elements/:elementId/key","type":1,"val":"id","end":""},{"old":"/projects/:id/model/elements/:elementId/key","type":0,"val":"model","end":""},{"old":"/projects/:id/model/elements/:elementId/key","type":0,"val":"elements","end":""},{"old":"/projects/:id/model/elements/:elementId/key","type":1,"val":"elementId","end":""},{"old":"/projects/:id/model/elements/:elementId/key","type":0,"val":"key","end":""}],
+    types: placeholder as Registry['model.elements.key_update']['types'],
+  },
   'model.elements.destroy': {
     methods: ["DELETE"],
     pattern: '/projects/:id/model/elements/:elementId',

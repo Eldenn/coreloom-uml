@@ -380,6 +380,7 @@ export interface ApiDefinition {
     elements: {
       store: typeof routes['model.elements.store']
       update: typeof routes['model.elements.update']
+      keyUpdate: typeof routes['model.elements.key_update']
       destroy: typeof routes['model.elements.destroy']
     }
     relations: {

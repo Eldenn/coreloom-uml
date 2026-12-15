@@ -8,6 +8,7 @@ import {
   type ModelElementShape,
   type ModelElement as ModelElementSpec,
   type ModelElementStatus,
+  type ModelExtraction,
   type ModelLink,
   type ModelProblem,
   type ModelProblemCode,
@@ -455,6 +456,14 @@ function modelWith(
   }
 }
 
+/** The model of `packages/uml` built from a project's rows: parents and ends by key. */
+export function modelFromRows(
+  elements: readonly ModelElement[],
+  relations: readonly ModelRelation[],
+): ArchitectureModel {
+  return modelWith(elements, relations.map(relationValues))
+}
+
 /** Adds a relation between two elements of an owned project's model. */
 export function createRelation(
   project: Project,
@@ -547,6 +556,205 @@ export function deleteRelation(
       if (!relation) return NOT_FOUND
       await relation.delete()
       return { ok: true, value: null }
+    },
+    client,
+  )
+}
+
+/**
+ * Changes the key of an element of an owned project's model, with a new revision. Only the key
+ * change of `key-change.ts` calls it, in the transaction that rewrites the views: on its own it
+ * would leave every view that names the old key pointing at nothing.
+ */
+export function renameElementKey(
+  project: Project,
+  elementId: number,
+  key: string,
+  client?: TransactionClientContract,
+): Promise<ModelWriteResult<ModelElement>> {
+  return lockedWrite(
+    project.id,
+    DUPLICATE_KEY,
+    async (trx) => {
+      const elements = await projectElements(project.id, trx)
+      const element = elements.find((candidate) => candidate.id === elementId)
+      if (!element) return NOT_FOUND
+      if (element.key === key) return { ok: true, value: element }
+      const keyById = keysById(elements)
+      keyById.set(element.id, key)
+      const relations = await projectRelations(project.id, trx)
+      const model = {
+        elements: elements.map((candidate) =>
+          elementSpec(
+            candidate === element ? { ...elementValues(candidate), key } : elementValues(candidate),
+            keyById,
+          ),
+        ),
+        relations: relations.map((relation) => relationSpec(relationValues(relation), keyById)),
+      }
+      const problems = blockingProblems(model)
+      if (problems.length) return invalid(problems)
+
+      element.useTransaction(trx)
+      element.key = key
+      element.revision = await nextModelRevision(trx)
+      await element.save()
+      return { ok: true, value: element }
+    },
+    client,
+  )
+}
+
+/**
+ * What saving a linked view writes, computed (by `extractFromView`) from the model as it is under
+ * the project's lock, inside the write's transaction.
+ */
+export type ViewExtractor = (
+  model: ArchitectureModel,
+  trx: TransactionClientContract,
+  /** The rows the model was built from, with their revisions. */
+  rows: { elements: readonly ModelElement[] },
+) => Promise<ModelExtraction>
+
+/**
+ * What `writeViewChanges` wrote: the warnings, and the model as it is after the write with its
+ * revision (0 for an empty model), built from the rows in hand rather than read again.
+ */
+export type ViewChangesWritten = {
+  problems: ModelProblem[]
+  model: ArchitectureModel
+  modelRevision: number
+}
+
+const hasError = (problems: readonly ModelProblem[]) =>
+  problems.some((problem) => problem.severity === 'error')
+
+/** The fields of a new element from the model's spec of it, its parent set afterwards. */
+function createdFields(spec: ModelElementSpec): ElementFields {
+  return {
+    key: spec.key,
+    kind: spec.kind,
+    label: spec.label,
+    description: spec.description ?? null,
+    technology: spec.technology ?? null,
+    external: spec.external ?? false,
+    shape: spec.shape ?? null,
+    status: spec.status,
+    tags: spec.tags,
+    links: spec.links,
+  }
+}
+
+/**
+ * Writes what a save of a linked view changed, in one batch: the model is loaded once under the
+ * project's lock, `extract` reads it (its problems come from one `checkModel` of the model as it
+ * would be after), and an error refuses the whole write. Otherwise every element created and
+ * updated takes one new revision, then relations are created and updated. Answers the warnings
+ * and the model after the write.
+ */
+export function writeViewChanges(
+  project: Project,
+  extract: ViewExtractor,
+  client?: TransactionClientContract,
+): Promise<ModelWriteResult<ViewChangesWritten>> {
+  return lockedWrite(
+    project.id,
+    DUPLICATE_KEY,
+    async (trx) => {
+      const elements = await projectElements(project.id, trx)
+      const relations = await projectRelations(project.id, trx)
+      const extraction = await extract(modelFromRows(elements, relations), trx, { elements })
+      if (hasError(extraction.problems)) return invalid(extraction.problems)
+      const { createElements, updateElements, createRelations, updateRelations } = extraction
+      const writesElements = createElements.length > 0 || updateElements.length > 0
+      const revision = writesElements ? await nextModelRevision(trx) : null
+
+      const byKey = new Map(elements.map((element) => [element.key, element]))
+      const idOf = (key: string | null | undefined) =>
+        key === null || key === undefined ? null : (byKey.get(key)?.id ?? null)
+      for (const spec of createElements) {
+        const created = await ModelElement.create(
+          {
+            ...newElement(createdFields(spec)),
+            projectId: project.id,
+            userId: project.userId,
+            ...(revision !== null ? { revision } : {}),
+          },
+          { client: trx },
+        )
+        byKey.set(created.key, created)
+      }
+      // Parents last: a new box may sit in a boundary created by the same save.
+      for (const spec of createElements) {
+        const created = byKey.get(spec.key)
+        const parentId = idOf(spec.parentKey)
+        if (!created || parentId === null) continue
+        created.useTransaction(trx)
+        created.parentId = parentId
+        await created.save()
+      }
+      for (const { key, changes } of updateElements) {
+        const element = byKey.get(key)
+        if (!element) continue
+        const { parentKey, ...rest } = changes
+        const values = changedElement(elementValues(element), rest)
+        if (parentKey !== undefined) values.parentId = idOf(parentKey)
+        element.useTransaction(trx)
+        element.merge(values)
+        if (element.$isDirty && revision !== null) element.revision = revision
+        await element.save()
+      }
+
+      const relationKey = (fromId: number, toId: number, label: string) =>
+        JSON.stringify([fromId, toId, label])
+      const relationByKey = new Map(
+        relations.map((relation) => [
+          relationKey(relation.fromId, relation.toId, relation.label),
+          relation,
+        ]),
+      )
+      const createdRelations: ModelRelation[] = []
+      for (const spec of createRelations) {
+        const fromId = idOf(spec.fromKey)
+        const toId = idOf(spec.toKey)
+        if (fromId === null || toId === null) continue
+        const created = await ModelRelation.create(
+          {
+            fromId,
+            toId,
+            label: spec.label,
+            technology: textOrNull(spec.technology),
+            interaction: spec.interaction ?? null,
+            projectId: project.id,
+            userId: project.userId,
+          },
+          { client: trx },
+        )
+        createdRelations.push(created)
+      }
+      for (const { fromKey, toKey, label, changes } of updateRelations) {
+        const fromId = idOf(fromKey)
+        const toId = idOf(toKey)
+        const relation =
+          fromId === null || toId === null
+            ? undefined
+            : relationByKey.get(relationKey(fromId, toId, label))
+        if (!relation) continue
+        relation.useTransaction(trx)
+        if (changes.technology !== undefined) relation.technology = textOrNull(changes.technology)
+        if (changes.interaction !== undefined) relation.interaction = changes.interaction
+        await relation.save()
+      }
+      // The rows in hand are the model after the write: no second read under the lock.
+      const after = [...byKey.values()].sort((a, b) => a.id - b.id)
+      return {
+        ok: true,
+        value: {
+          problems: extraction.problems,
+          model: modelFromRows(after, [...relations, ...createdRelations]),
+          modelRevision: after.reduce((highest, element) => Math.max(highest, element.revision), 0),
+        },
+      }
     },
     client,
   )

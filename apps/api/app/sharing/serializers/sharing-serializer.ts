@@ -1,4 +1,5 @@
 import type Architecture from '#app/architectures/models/architecture'
+import { hydrateContent, type ViewLink } from '#app/model/services/linked-views'
 import { readAccessCode, shareLink } from '#app/sharing/services/sharing'
 import type {
   SharedArchitectureOutput,
@@ -13,8 +14,14 @@ export function serializeSharing(architecture: Architecture): SharingOutput {
   }
 }
 
-/** Expects `diagrams` preloaded, ordered by position. */
-export function serializeSharedArchitecture(architecture: Architecture): SharedArchitectureOutput {
+/**
+ * Expects `diagrams` preloaded, ordered by position. `link`: the model its views are read
+ * through, evaluated for the owner (a visitor has no account), null when they are not linked.
+ */
+export function serializeSharedArchitecture(
+  architecture: Architecture,
+  link: ViewLink | null,
+): SharedArchitectureOutput {
   return {
     title: architecture.title,
     description: architecture.description,
@@ -23,7 +30,7 @@ export function serializeSharedArchitecture(architecture: Architecture): SharedA
       id: diagram.id,
       title: diagram.title,
       kind: diagram.kind,
-      content: diagram.content,
+      content: hydrateContent(diagram.content, link),
       position: diagram.position,
     })),
   }

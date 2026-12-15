@@ -5,6 +5,7 @@ import type {
   ModelLink,
   ModelRelationInteraction,
 } from '@coreloom-uml/uml'
+import type { ModelKeyChangeErrorCode } from '#app/model/constants/model'
 
 /** JSON shape of an element of the model: its database `id` and its `key` both. */
 export type ModelElementOutput = {
@@ -50,4 +51,22 @@ export type ModelOutput = {
   modelRevision: number | null
   elements: ModelElementOutput[]
   relations: ModelRelationOutput[]
+}
+
+/**
+ * Shape returned by `PUT /projects/:id/model/elements/:elementId/key`: the element with its new
+ * key, and every view rewritten with its new `version`.
+ */
+export type ModelKeyChangeOutput = {
+  element: ModelElementOutput
+  views: { id: number; version: number }[]
+}
+
+/** The body of the 409 of a key change: the view that already uses the new key, named. */
+export type ModelKeyInUseOutput = {
+  error: {
+    code: typeof ModelKeyChangeErrorCode.KeyInUse
+    message: string
+    diagramId: number
+  }
 }

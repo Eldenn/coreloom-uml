@@ -1165,6 +1165,10 @@ router
     router
       .patch('/elements/:elementId', [modelElementsController, 'update'])
       .as('model.elements.update')
+    // Rewrites the views of the project's linked architectures that name the element.
+    router
+      .put('/elements/:elementId/key', [modelElementsController, 'updateKey'])
+      .as('model.elements.key_update')
     router
       .delete('/elements/:elementId', [modelElementsController, 'destroy'])
       .as('model.elements.destroy')

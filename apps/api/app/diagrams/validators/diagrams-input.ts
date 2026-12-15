@@ -27,6 +27,12 @@ export const createDiagramInput = vine.create(
 )
 
 /**
+ * The `modelRevision` a linked view was read at (its `DiagramOutput`), sent back with a content
+ * save so the model's newer values are not reverted by a tab that read an older model.
+ */
+const modelRevisionInput = () => vine.number().withoutDecimals().min(0).nullable().optional()
+
+/**
  * `PATCH /architectures/:id/diagrams/:diagramId`. Saving `content` must name
  * the `version` it was based on; a stale version is a 409 unless `force`.
  * The content must match the UML schema of `@coreloom-uml/uml` (a 422 lists
@@ -41,6 +47,7 @@ export const updateDiagramInput = vine.create(
     content: vine.any().optional(),
     version: vine.number().withoutDecimals().min(1).optional().requiredIfExists('content'),
     force: vine.boolean().optional(),
+    modelRevision: modelRevisionInput(),
   }),
 )
 
@@ -69,6 +76,7 @@ export const updateDiagramSourceInput = vine.create(
     format: vine.enum(DIAGRAM_FORMATS).optional(),
     version: vine.number().withoutDecimals().min(1),
     force: vine.boolean().optional(),
+    modelRevision: modelRevisionInput(),
   }),
 )
 

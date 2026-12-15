@@ -5,6 +5,7 @@ import type {
   ArchitectureSummaryOutput,
 } from '#app/architectures/validators/architectures-output'
 import { serializeDiagram } from '#app/diagrams/serializers/diagram-serializer'
+import type { ViewLink } from '#app/model/services/linked-views'
 
 export function serializeArchitecture(architecture: Architecture): ArchitectureOutput {
   return {
@@ -13,6 +14,7 @@ export function serializeArchitecture(architecture: Architecture): ArchitectureO
     title: architecture.title,
     description: architecture.description,
     visibility: architecture.visibility,
+    modelLinked: architecture.projectId !== null && architecture.modelLinkedAt !== null,
     createdAt: architecture.createdAt.toISO() ?? '',
     updatedAt: architecture.updatedAt.toISO() ?? '',
   }
@@ -30,10 +32,16 @@ export function serializeArchitectureSummary(
   }
 }
 
-/** Expects `diagrams` preloaded, ordered by position. */
-export function serializeArchitectureDetail(architecture: Architecture): ArchitectureDetailOutput {
+/**
+ * Expects `diagrams` preloaded, ordered by position. `link`: the model its views are read
+ * through (`loadViewLink`), null when they are not linked.
+ */
+export function serializeArchitectureDetail(
+  architecture: Architecture,
+  link: ViewLink | null,
+): ArchitectureDetailOutput {
   return {
     ...serializeArchitecture(architecture),
-    diagrams: architecture.diagrams.map(serializeDiagram),
+    diagrams: architecture.diagrams.map((diagram) => serializeDiagram(diagram, link)),
   }
 }

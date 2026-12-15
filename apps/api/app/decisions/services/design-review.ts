@@ -4,8 +4,10 @@ import Decision from '#app/decisions/models/decision'
 import { reviewed } from '#app/decisions/services/agent-proposals'
 import { withLinks } from '#app/decisions/services/decision-writes'
 import Diagram from '#app/diagrams/models/diagram'
+import { hydrateStoredViews } from '#app/model/services/linked-views'
 import { RequirementPriority } from '#app/requirements/constants/requirement'
 import Requirement from '#app/requirements/models/requirement'
+import type User from '#app/users/models/user'
 
 /** What the records of a project say against themselves, read without any model. */
 export const DesignFindingKind = {
@@ -82,15 +84,21 @@ export function reviewDesign(
   ]
 }
 
-/** The findings of the project with this id, from its stored requirements and decisions. */
-export async function projectDesignFindings(projectId: number): Promise<DesignFinding[]> {
+/**
+ * The findings of the project with this id, from its stored requirements and decisions. `owner`,
+ * the project's owner when the caller has it, saves reading it again to hydrate linked views.
+ */
+export async function projectDesignFindings(
+  projectId: number,
+  owner?: User,
+): Promise<DesignFinding[]> {
   const [requirements, decisions] = await Promise.all([
     Requirement.query().where('projectId', projectId).orderBy('id', 'asc'),
     withLinks(reviewed(Decision.query().where('projectId', projectId))).orderBy('id', 'asc'),
   ])
   const viewIds = [...new Set(decisions.flatMap((d) => d.parts.map((part) => part.diagramId)))]
   const views = viewIds.length
-    ? await Diagram.query().whereIn('id', viewIds).select('id', 'content')
+    ? await Diagram.query().whereIn('id', viewIds).select('id', 'architectureId', 'content')
     : []
   return reviewDesign(
     requirements,
@@ -102,6 +110,7 @@ export async function projectDesignFindings(projectId: number): Promise<DesignFi
       diagramIds: decision.diagrams.map((diagram) => diagram.id),
       parts: decision.parts,
     })),
-    new Map(views.map((view) => [view.id, view.content])),
+    // Parts are named as the owner sees them: a linked view as the model names its elements.
+    await hydrateStoredViews(views, owner),
   )
 }

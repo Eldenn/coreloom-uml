@@ -225,7 +225,7 @@ export class ArchitectureMilestoneSchema extends BaseModel {
 }
 
 export class ArchitectureSchema extends BaseModel {
-  static $columns = ['accessCode', 'accessVersion', 'createdAt', 'description', 'id', 'projectId', 'shareToken', 'title', 'updatedAt', 'userId', 'visibility'] as const
+  static $columns = ['accessCode', 'accessVersion', 'createdAt', 'description', 'id', 'modelLinkedAt', 'projectId', 'shareToken', 'title', 'updatedAt', 'userId', 'visibility'] as const
   $columns = ArchitectureSchema.$columns
   @column()
   declare accessCode: string | null
@@ -237,6 +237,8 @@ export class ArchitectureSchema extends BaseModel {
   declare description: string | null
   @column({ isPrimary: true })
   declare id: number
+  @column.dateTime()
+  declare modelLinkedAt: DateTime | null
   @column()
   declare projectId: number | null
   @column()

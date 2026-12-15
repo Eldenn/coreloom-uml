@@ -88,6 +88,16 @@ export const updateElementInput = vine.create(
 )
 
 /**
+ * `PUT /projects/:id/model/elements/:elementId/key`: the element's new key, written into every
+ * linked view that names it. Its shape is a rule of the model, checked by the key change (422).
+ */
+export const updateElementKeyInput = vine.create(
+  vine.object({
+    key: vine.string().trim(),
+  }),
+)
+
+/**
  * A relation's label: `null` (what the body parser makes of `''`) and `''` both mean no label,
  * stored as `''`.
  */
