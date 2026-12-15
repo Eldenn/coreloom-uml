@@ -9,6 +9,7 @@
 import {
   applyChange,
   type ArchitectureModel,
+  MODEL_CHANGE_PROBLEM_CODES,
   MODEL_LIMITS,
   MODEL_PROBLEM_CODES,
   type ModelChange,
@@ -18,7 +19,13 @@ import {
   type ModelProblemCode,
   type ModelRelation as ModelRelationSpec,
 } from '@coreloom-uml/uml'
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 
 import type { ChangeEvidence, ChangeOperation } from '@/components/ui/change-proposal-card'
 import type { FieldChange } from '@/components/ui/field-diff'
@@ -56,7 +63,11 @@ export const proposalKeys = {
   history: (projectId: number, filters: HistoryFilters) =>
     ['proposals', projectId, 'history', filters] as const,
   count: (projectId: number) => ['proposals', projectId, 'count'] as const,
+  detail: (projectId: number, id: number) => ['proposals', projectId, 'detail', id] as const,
 }
+
+/** How often the counter is read again while the review is shown (it moves without the owner). */
+const COUNT_POLL_MS = 60_000
 
 export interface HistoryFilters {
   status: EndedProposalStatus
@@ -71,18 +82,35 @@ export function useProposalsShown(): boolean {
   return agents && model
 }
 
-/** The proposals still waiting for the owner, newest first, each with its operations. */
+/**
+ * The proposals still waiting for the owner, newest first, each with its operations; `total`
+ * says how many wait in all, more than `data` holds past one page.
+ */
 export function usePendingProposals(projectId: number, enabled: boolean) {
   return useQuery({
     queryKey: proposalKeys.pending(projectId),
-    queryFn: async () =>
-      (
-        await client.api.projects.proposals.index({
-          params: { id: projectId },
-          query: { status: 'pending', perPage: PENDING_PER_PAGE },
-        })
-      ).data,
+    queryFn: async () => {
+      const page = await client.api.projects.proposals.index({
+        params: { id: projectId },
+        query: { status: 'pending', perPage: PENDING_PER_PAGE },
+      })
+      return { data: page.data, total: page.meta.total }
+    },
     enabled,
+  })
+}
+
+/**
+ * Proposals read one by one: those the owner decided an operation of during this visit, kept on
+ * screen once they leave the pending list (a decision that ends a proposal must not take its card,
+ * the focus and the announcement with it). Read again with every other proposal query.
+ */
+export function useProposalDetails(projectId: number, ids: readonly number[]) {
+  return useQueries({
+    queries: ids.map((id) => ({
+      queryKey: proposalKeys.detail(projectId, id),
+      queryFn: async () => (await client.api.proposals.show({ params: { id } })).proposal,
+    })),
   })
 }
 
@@ -111,6 +139,7 @@ export function useProposalsCount(projectId: number, enabled: boolean) {
     queryKey: proposalKeys.count(projectId),
     queryFn: () => client.api.projects.proposals.count({ params: { id: projectId } }),
     enabled,
+    refetchInterval: enabled ? COUNT_POLL_MS : false,
   })
 }
 
@@ -204,8 +233,9 @@ export type ItemRead = Pick<
 >
 
 /**
- * The operations of the same proposal this one needs accepted first and that are not: the
- * dependencies the API would answer `depends_on` for. Empty once it is no longer pending.
+ * The operations of the same proposal this one needs accepted first and that still wait: they
+ * block it until they are accepted. Empty once it is no longer pending. A dependency that ended
+ * otherwise (stale, failed, refused) never will be accepted: see `deadDependencies`.
  */
 export function blockingItems<T extends Pick<ItemRead, 'id' | 'status' | 'dependsOn'>>(
   item: T,
@@ -213,7 +243,22 @@ export function blockingItems<T extends Pick<ItemRead, 'id' | 'status' | 'depend
 ): T[] {
   if (item.status !== 'pending') return []
   const needed = new Set(item.dependsOn)
-  return items.filter((other) => needed.has(other.id) && other.status !== 'accepted')
+  return items.filter((other) => needed.has(other.id) && other.status === 'pending')
+}
+
+/**
+ * The dependencies of a pending operation that ended without being accepted (stale, failed,
+ * refused): it can no longer be accepted, only refused.
+ */
+export function deadDependencies<T extends Pick<ItemRead, 'id' | 'status' | 'dependsOn'>>(
+  item: T,
+  items: readonly T[],
+): T[] {
+  if (item.status !== 'pending') return []
+  const needed = new Set(item.dependsOn)
+  return items.filter(
+    (other) => needed.has(other.id) && other.status !== 'pending' && other.status !== 'accepted',
+  )
 }
 
 /** The first seven characters of a commit, as Git shows it short; null for one not a commit. */
@@ -514,30 +559,77 @@ const CARD_STATUS = {
 const isModelProblem = (code: unknown): code is ModelProblemCode =>
   typeof code === 'string' && (MODEL_PROBLEM_CODES as readonly string[]).includes(code)
 
-/** Why an operation failed, in the owner's language when the problem is the model's. */
+/**
+ * The codes of the problems the proposals' routes attach to an operation besides the model's
+ * (`MODEL_PROBLEM_CODES`): the change set's rules (`checkChangeSet`, a secret-like value) and the
+ * review's own (`proposal-reviews.ts`). Each has a sentence in `messages.proposals.problems`.
+ */
+export const PROPOSAL_PROBLEM_CODES = [
+  ...MODEL_CHANGE_PROBLEM_CODES,
+  'target_missing',
+  'model_full',
+  'view_not_linked',
+  'view_unreadable',
+  'link_code_unavailable',
+  'invalid_input',
+] as const
+export type ProposalProblemCode = (typeof PROPOSAL_PROBLEM_CODES)[number]
+
+const isProposalProblem = (code: unknown): code is ProposalProblemCode =>
+  typeof code === 'string' && (PROPOSAL_PROBLEM_CODES as readonly string[]).includes(code)
+
+/**
+ * A problem the API attached, in the owner's language: the model's or the review's sentence for a
+ * known code; the API's own message only for a code this screen does not know.
+ */
+export function problemText(
+  problem: { code?: unknown; message?: unknown },
+  t: ProposalText,
+  tm: ModelText,
+): string | null {
+  if (isModelProblem(problem.code)) return tm.problems[problem.code]
+  if (isProposalProblem(problem.code)) return t.problems[problem.code]
+  return typeof problem.message === 'string' ? problem.message : null
+}
+
+/** The problems' sentences, each once. */
+function problemTexts(
+  problems: readonly { code?: unknown; message?: unknown }[],
+  t: ProposalText,
+  tm: ModelText,
+): string[] {
+  const said = problems.map((problem) => problemText(problem, t, tm))
+  return [...new Set(said.filter((text): text is string => text !== null))]
+}
+
+/** Why an operation failed, in the owner's language. */
 function failureReason(
   item: Pick<ItemRead, 'failure' | 'problems'>,
   t: ProposalText,
   tm: ModelText,
 ) {
-  const problems = (item.problems ?? []).map((problem) =>
-    isModelProblem(problem.code) ? tm.problems[problem.code] : problem.message,
-  )
-  const unique = [...new Set(problems)]
-  if (unique.length > 0) return unique.join(' ')
+  const said = problemTexts(item.problems ?? [], t, tm)
+  if (said.length > 0) return said.join(' ')
   return item.failure ? t.failures[item.failure] : undefined
 }
 
 /** The sentence under an operation's status, when there is one to say. */
-function operationReason(
-  item: ItemRead,
-  proposalStatus: Proposal['status'],
-  t: ProposalText,
-  tm: ModelText,
-): string | undefined {
+function operationReason(item: ItemRead, context: OperationContext): string | undefined {
+  const { t, tm } = context
   if (item.status === 'failed') return failureReason(item, t, tm)
-  if (item.status === 'stale' && proposalStatus === 'superseded') return t.superseded
-  if (item.status === 'pending' && item.op === 'link_code') return t.linkCodeUnavailable
+  if (item.status === 'stale' && context.proposalStatus === 'superseded') return t.superseded
+  if (item.status === 'pending') {
+    const dead = deadDependencies(item, context.items)
+    if (dead.length > 0)
+      return t.cannotAccept(
+        dead
+          .map((other) =>
+            t.deadDependency(t.position(other.position + 1), t.itemStatuses[other.status]),
+          )
+          .join(', '),
+      )
+    if (item.op === 'link_code') return t.linkCodeUnavailable
+  }
   if (item.status === 'rejected' && !item.blocksResend) return t.notBlocking
   return undefined
 }
@@ -565,11 +657,11 @@ export function operationName(item: Pick<ItemRead, 'op' | 'change'>, context: Op
  * and whether its texts can be edited. The diff and the preview are the screen's.
  */
 export function cardOperation(item: ItemRead, context: OperationContext): ChangeOperation {
-  const { t, tm } = context
+  const { t } = context
   const blockedBy = blockingItems(item, context.items).map((other) =>
-    t.operationRef(other.position + 1, operationName(other, context)),
+    t.operationRef(t.position(other.position + 1), operationName(other, context)),
   )
-  const reason = operationReason(item, context.proposalStatus, t, tm)
+  const reason = operationReason(item, context)
   const evidence = evidenceOf(item.change, context.follow, context.commitSha)
   return {
     id: String(item.id),
@@ -616,21 +708,12 @@ const isErrorCode = (code: unknown): code is ProposalErrorCode =>
 type Refusal = NonNullable<RefusalBody['error']>
 
 /** "#1, #3": the operations a refused accept needs first, by their place from 1. */
-function neededPositions(refusal: Refusal): string {
+function neededPositions(refusal: Refusal, t: ProposalText): string {
   const positions = Array.isArray(refusal.positions) ? (refusal.positions as unknown[]) : []
   return positions
     .filter((p): p is number => typeof p === 'number')
-    .map((p) => `#${String(p + 1)}`)
+    .map((p) => t.position(p + 1))
     .join(', ')
-}
-
-/** A refusal's problems, each once: the model's in the owner's language, others as said. */
-function refusalProblems(refusal: Refusal, tm: ModelText): string[] {
-  const said = (refusal.problems ?? []).map((problem) => {
-    if (isModelProblem(problem.code)) return tm.problems[problem.code]
-    return typeof problem.message === 'string' ? problem.message : null
-  })
-  return [...new Set(said.filter((p): p is string => p !== null))]
 }
 
 /** Why an accept could not apply: its failure in words, or the general sentence. */
@@ -663,11 +746,11 @@ export function proposalErrorMessage(error: unknown, t: ProposalText, tm: ModelT
   if (!refusal || !isErrorCode(code)) return getErrorMessage(error, t.errors.generic)
   switch (code) {
     case 'depends_on':
-      return t.errors.dependsOn(neededPositions(refusal))
+      return t.errors.dependsOn(neededPositions(refusal, t))
     case 'failed':
-      return [failedLead(refusal, t), ...refusalProblems(refusal, tm)].join(' ')
+      return [failedLead(refusal, t), ...problemTexts(refusal.problems ?? [], t, tm)].join(' ')
     case 'invalid_edit':
-      return [t.errors.invalidEdit, ...refusalProblems(refusal, tm)].join(' ')
+      return [t.errors.invalidEdit, ...problemTexts(refusal.problems ?? [], t, tm)].join(' ')
     default:
       return t.errors[PLAIN_REFUSALS[code]]
   }

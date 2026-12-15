@@ -1,4 +1,4 @@
-import type { ModelChange } from '@coreloom-uml/uml'
+import { MODEL_PROBLEM_CODES, type ModelChange } from '@coreloom-uml/uml'
 import { TuyauError } from '@tuyau/core/client'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -15,11 +15,14 @@ const {
   blockingItems,
   cardOperation,
   concernsElement,
+  deadDependencies,
   editBody,
   editableTexts,
   evidenceHref,
   itemFields,
   modelBefore,
+  PROPOSAL_PROBLEM_CODES,
+  problemText,
   proposalErrorMessage,
 } = await import('@/lib/architecture-proposals')
 
@@ -69,7 +72,7 @@ const context = (items: ItemRead[], extra: Partial<OperationContext> = {}): Oper
 })
 
 describe('blockingItems', () => {
-  it('lists the operations it needs that are not accepted yet', () => {
+  it('is blocked only by a dependency that still waits', () => {
     const create = item(1, createPayments)
     const add = item(2, addToView, { dependsOn: [1] })
     expect(blockingItems(add, [create, add])).toEqual([create])
@@ -77,10 +80,22 @@ describe('blockingItems', () => {
     expect(blockingItems(add, [accepted, add])).toEqual([])
   })
 
-  it('keeps a dependency that went stale or failed: it can never be accepted', () => {
-    const create = item(1, createPayments, { status: 'stale' })
+  it('says a dependency that ended otherwise means it can no longer be accepted', () => {
+    for (const status of ['stale', 'failed', 'rejected'] as const) {
+      const create = item(1, createPayments, { status })
+      const add = item(2, addToView, { dependsOn: [1] })
+      expect(blockingItems(add, [create, add])).toEqual([])
+      expect(deadDependencies(add, [create, add])).toEqual([create])
+      const operation = cardOperation(add, context([create, add]))
+      expect(operation.blockedBy).toBeUndefined()
+      expect(operation.status).toBe('pending')
+      expect(operation.reason).toBe(t.cannotAccept(t.deadDependency('#1', t.itemStatuses[status])))
+    }
+    const stale = item(1, createPayments, { status: 'stale' })
     const add = item(2, addToView, { dependsOn: [1] })
-    expect(blockingItems(add, [create, add])).toEqual([create])
+    expect(cardOperation(add, context([stale, add], { t: fr.proposals })).reason).toBe(
+      'Ne peut plus être acceptée : n° 1 est périmée. Refusez-la ; une source pourra la proposer à nouveau.',
+    )
   })
 
   it('blocks nothing once the operation is decided', () => {
@@ -360,6 +375,33 @@ describe('concernsElement', () => {
   })
 })
 
+describe('problemText', () => {
+  it('has a sentence of its own, in each language, for every code the review can attach', () => {
+    for (const code of PROPOSAL_PROBLEM_CODES) {
+      const said = problemText({ code, message: 'The API’s English.' }, fr.proposals, fr.model)
+      expect(said).not.toBe('The API’s English.')
+      expect(said).toBe(fr.proposals.problems[code])
+      expect(problemText({ code }, t, tm)).toBe(t.problems[code])
+    }
+  })
+
+  it('never reads a code of the model’s as one of the review’s', () => {
+    const model = new Set<string>(MODEL_PROBLEM_CODES)
+    expect(PROPOSAL_PROBLEM_CODES.filter((code) => model.has(code))).toEqual([])
+  })
+
+  it('says a failed operation’s problems in words, not as the API sent them', () => {
+    const failed = item(1, createPayments, {
+      status: 'failed',
+      failure: 'not_found',
+      problems: [{ code: 'target_missing', message: 'What this operation changes is gone.' }],
+    })
+    expect(cardOperation(failed, context([failed], { t: fr.proposals })).reason).toBe(
+      fr.proposals.problems.target_missing,
+    )
+  })
+})
+
 describe('proposalErrorMessage', () => {
   const refusal = (status: number, body: unknown) =>
     Object.assign(new TuyauError(`Request failed with status ${String(status)}`), {
@@ -375,7 +417,7 @@ describe('proposalErrorMessage', () => {
         fr.proposals,
         fr.model,
       ),
-    ).toBe(fr.proposals.errors.dependsOn('#1, #3'))
+    ).toBe(fr.proposals.errors.dependsOn('n° 1, n° 3'))
     expect(
       proposalErrorMessage(refusal(409, { error: { code: 'stale', message: 'x' } }), t, tm),
     ).toBe(t.errors.stale)
@@ -392,24 +434,51 @@ describe('proposalErrorMessage', () => {
       error: {
         code: 'failed',
         message: 'x',
-        failure: 'invalid',
+        failure: 'conflict',
         problems: [
           { code: 'duplicate_key', message: 'Duplicate.' },
-          { code: 'other', message: 'Other.' },
+          { code: 'model_full', message: 'The model holds as many elements as it may.' },
+          { code: 'view_not_linked', message: 'Not linked.' },
         ],
       },
     })
-    expect(proposalErrorMessage(failed, t, tm)).toBe(
-      `${t.failures.invalid} ${tm.problems.duplicate_key} Other.`,
+    expect(proposalErrorMessage(failed, fr.proposals, fr.model)).toBe(
+      [
+        fr.proposals.failures.conflict,
+        fr.model.problems.duplicate_key,
+        fr.proposals.problems.model_full,
+        fr.proposals.problems.view_not_linked,
+      ].join(' '),
     )
     const invalid = refusal(422, {
       error: {
         code: 'invalid_edit',
         message: 'x',
-        problems: [{ code: 'secret_like', message: 'Looks like a key.' }],
+        problems: [
+          { code: 'secret_like', message: 'changes[0].label looks like a key.' },
+          { code: 'invalid_input', message: 'label: Too long' },
+        ],
       },
     })
-    expect(proposalErrorMessage(invalid, t, tm)).toBe(`${t.errors.invalidEdit} Looks like a key.`)
+    expect(proposalErrorMessage(invalid, fr.proposals, fr.model)).toBe(
+      [
+        fr.proposals.errors.invalidEdit,
+        fr.proposals.problems.secret_like,
+        fr.proposals.problems.invalid_input,
+      ].join(' '),
+    )
+  })
+
+  it('keeps the API’s sentence only for a problem code it does not know', () => {
+    const failed = refusal(422, {
+      error: {
+        code: 'failed',
+        message: 'x',
+        failure: 'invalid',
+        problems: [{ code: 'some_new_code', message: 'Something new.' }],
+      },
+    })
+    expect(proposalErrorMessage(failed, t, tm)).toBe(`${t.failures.invalid} Something new.`)
   })
 
   it('falls back on the API’s message for anything else', () => {

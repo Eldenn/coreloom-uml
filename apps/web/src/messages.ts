@@ -1,6 +1,7 @@
 // The app's own copy, in English and French. The Coreloom components bring their own strings
 // (buttons, placeholders, screen-reader text…); these are the ones this app adds.
 // Add a language: copy `en`, translate it, and register it in src/lib/locale.tsx.
+import type { ProposalProblemCode } from '@/lib/architecture-proposals'
 import type { CliCommandKey } from '@/lib/cli-commands'
 import type { CodeMapStatus } from '@/lib/code-maps'
 
@@ -1653,8 +1654,8 @@ export const en = {
     retry: 'Retry',
     none: 'Nothing to review.',
     counter: (count: number) => (count === 1 ? '1 to review' : `${enNumber(count)} to review`),
-    counterLabel: (count: number) =>
-      count === 1 ? '1 change to review' : `${enNumber(count)} changes to review`,
+    truncated: (shown: number, total: number) =>
+      `Showing the newest ${enNumber(shown)} of ${enNumber(total)} proposals waiting: decide these to see the others.`,
     decisionsWaiting: (count: number) =>
       count === 1
         ? 'A coding agent proposed a decision: it waits on the Design tab.'
@@ -1681,7 +1682,45 @@ export const en = {
       label ? `${from} → ${to}: ${label}` : `${from} → ${to}`,
     viewTarget: (element: string, view: string) => `${element} in ${view}`,
     unknownView: (id: number) => `view #${String(id)}`,
-    operationRef: (position: number, name: string) => `#${String(position)} ${name}`,
+    /** An operation by its place in its proposal, from 1. */
+    position: (position: number) => `#${enNumber(position)}`,
+    operationRef: (position: string, name: string) => `${position} ${name}`,
+    itemStatuses: {
+      pending: 'pending',
+      accepted: 'accepted',
+      rejected: 'refused',
+      stale: 'stale',
+      failed: 'failed',
+    },
+    deadDependency: (position: string, status: string) => `${position} is ${status}`,
+    cannotAccept: (list: string) =>
+      `Can no longer be accepted: ${list}. Refuse it; a source may propose it again.`,
+    problems: {
+      invalid_change: 'The operation is not one the model can take.',
+      empty_batch: 'The proposal holds no change.',
+      too_many_changes: 'The proposal holds more changes than it may.',
+      op_not_allowed: 'This kind of operation cannot come from this source.',
+      duplicate_change: 'The same operation was sent twice.',
+      dependency_cycle: 'Operations of the proposal each need the other first.',
+      key_case: 'A new key differs from another only by its case.',
+      element_missing: 'An element it names is not in the model.',
+      element_deprecated: 'The element is deprecated: only you can bring it back.',
+      relation_missing: 'The relation is not in the model.',
+      view_missing: 'The view is no longer in the project.',
+      view_kind: 'The view is not of a kind this operation applies to.',
+      view_level: 'The element does not belong at this view’s level.',
+      view_parent: 'This component view is not about the component’s container.',
+      view_box_kind: 'The view draws a box with this id as something else.',
+      participant_in_use:
+        'A step of the sequence still names this participant: change the scenario first.',
+      secret_like: 'A text looks like a key or a token: it cannot be kept.',
+      target_missing: 'What this operation changes is no longer in the project.',
+      model_full: 'The model holds as many elements or relations as it may.',
+      view_not_linked: 'The view’s architecture is no longer linked to the model.',
+      view_unreadable: 'The view no longer reads: save it again first.',
+      link_code_unavailable: 'Links between the model and the code are not available yet.',
+      invalid_input: 'A text is not one the operation can take (too long, or not allowed).',
+    } satisfies Record<ProposalProblemCode, string>,
     codeKeyPattern: 'Code',
     match: 'Match',
     matches: { exact: 'Exactly', prefix: 'Everything under it' },
@@ -1730,7 +1769,7 @@ export const en = {
       viewsHint: 'A deprecation leaves them as they are.',
       none: 'No view draws it.',
       more: (count: number) =>
-        count === 1 ? 'and 1 more view' : `and ${String(count)} more views`,
+        count === 1 ? 'and 1 more view' : `and ${enNumber(count)} more views`,
     },
     history: {
       title: 'History',
@@ -1741,7 +1780,7 @@ export const en = {
       status: 'Status',
       statuses: { settled: 'Settled', superseded: 'Replaced' },
       empty: 'No proposal here yet.',
-      page: (page: number, last: number) => `Page ${String(page)} of ${String(last)}`,
+      page: (page: number, last: number) => `Page ${enNumber(page)} of ${enNumber(last)}`,
     },
     sheet: {
       title: 'Proposed changes',
@@ -4859,10 +4898,8 @@ export const fr: Messages = {
     retry: 'Réessayer',
     none: 'Rien à revoir.',
     counter: (count: number) => `${frNumber(count)} à revoir`,
-    counterLabel: (count: number) =>
-      count <= 1
-        ? `${frNumber(count)} modification à revoir`
-        : `${frNumber(count)} modifications à revoir`,
+    truncated: (shown: number, total: number) =>
+      `Les ${frNumber(shown)} propositions les plus récentes sur ${frNumber(total)} en attente : tranchez-les pour voir les autres.`,
     decisionsWaiting: (count: number) =>
       count === 1
         ? 'Un agent de code a proposé une décision : elle attend dans l’onglet Conception.'
@@ -4889,7 +4926,44 @@ export const fr: Messages = {
       label ? `${from} → ${to} : ${label}` : `${from} → ${to}`,
     viewTarget: (element: string, view: string) => `${element} dans ${view}`,
     unknownView: (id: number) => `vue n° ${String(id)}`,
-    operationRef: (position: number, name: string) => `n° ${String(position)} ${name}`,
+    position: (position: number) => `n° ${frNumber(position)}`,
+    operationRef: (position: string, name: string) => `${position} ${name}`,
+    itemStatuses: {
+      pending: 'en attente',
+      accepted: 'acceptée',
+      rejected: 'refusée',
+      stale: 'périmée',
+      failed: 'en échec',
+    },
+    deadDependency: (position: string, status: string) => `${position} est ${status}`,
+    cannotAccept: (list: string) =>
+      `Ne peut plus être acceptée : ${list}. Refusez-la ; une source pourra la proposer à nouveau.`,
+    problems: {
+      invalid_change: 'Le modèle ne peut pas recevoir cette opération.',
+      empty_batch: 'La proposition ne contient aucune modification.',
+      too_many_changes: 'La proposition contient plus de modifications qu’elle ne peut.',
+      op_not_allowed: 'Cette source ne peut pas envoyer ce type d’opération.',
+      duplicate_change: 'La même opération a été envoyée deux fois.',
+      dependency_cycle: 'Des opérations de la proposition ont chacune besoin de l’autre d’abord.',
+      key_case: 'Une nouvelle clé ne diffère d’une autre que par la casse.',
+      element_missing: 'Un élément qu’elle nomme n’est pas dans le modèle.',
+      element_deprecated: 'L’élément est déprécié : vous seul pouvez le rétablir.',
+      relation_missing: 'La relation n’est pas dans le modèle.',
+      view_missing: 'La vue n’est plus dans le projet.',
+      view_kind: 'La vue n’est pas d’un type auquel cette opération s’applique.',
+      view_level: 'L’élément n’a pas sa place au niveau de cette vue.',
+      view_parent: 'Cette vue de composants ne porte pas sur le conteneur du composant.',
+      view_box_kind: 'La vue dessine une boîte de cet identifiant comme autre chose.',
+      participant_in_use:
+        'Une étape de la séquence nomme encore ce participant : modifiez d’abord le scénario.',
+      secret_like: 'Un texte ressemble à une clé ou à un jeton : il ne peut pas être gardé.',
+      target_missing: 'Ce que modifie cette opération n’est plus dans le projet.',
+      model_full: 'Le modèle contient autant d’éléments ou de relations qu’il le peut.',
+      view_not_linked: 'L’architecture de la vue n’est plus liée au modèle.',
+      view_unreadable: 'La vue ne se lit plus : enregistrez-la d’abord à nouveau.',
+      link_code_unavailable: 'Les liens entre le modèle et le code ne sont pas encore disponibles.',
+      invalid_input: 'Un texte ne convient pas à l’opération (trop long, ou non autorisé).',
+    },
     codeKeyPattern: 'Code',
     match: 'Correspondance',
     matches: { exact: 'Exacte', prefix: 'Tout ce qui est dessous' },
@@ -4939,7 +5013,8 @@ export const fr: Messages = {
       views: 'Vues qui le dessinent encore',
       viewsHint: 'Une dépréciation les laisse telles qu’elles sont.',
       none: 'Aucune vue ne le dessine.',
-      more: (count: number) => (count === 1 ? 'et 1 autre vue' : `et ${String(count)} autres vues`),
+      more: (count: number) =>
+        count === 1 ? 'et 1 autre vue' : `et ${frNumber(count)} autres vues`,
     },
     history: {
       title: 'Historique',
@@ -4950,7 +5025,7 @@ export const fr: Messages = {
       status: 'Statut',
       statuses: { settled: 'Tranchées', superseded: 'Remplacées' },
       empty: 'Aucune proposition ici pour l’instant.',
-      page: (page: number, last: number) => `Page ${String(page)} sur ${String(last)}`,
+      page: (page: number, last: number) => `Page ${frNumber(page)} sur ${frNumber(last)}`,
     },
     sheet: {
       title: 'Modifications proposées',
