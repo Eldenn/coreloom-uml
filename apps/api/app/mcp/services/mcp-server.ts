@@ -18,6 +18,7 @@ import { reviewed, waitingProposals } from '#app/decisions/services/agent-propos
 import { createDecision, DECISIONS_FULL, withLinks } from '#app/decisions/services/decision-writes'
 import Diagram from '#app/diagrams/models/diagram'
 import { MCP_LIST_MAX, MCP_SERVER_NAME, MCP_SERVER_VERSION, McpTool } from '#app/mcp/constants/mcp'
+import { type McpToken, registerArchitectureTools } from '#app/mcp/services/mcp-architecture'
 import {
   getCodeConformance,
   listUndocumentedProcesses,
@@ -69,12 +70,19 @@ export type McpServerOptions = {
   write: boolean
   /** The `architecture-model` flag: lists the model tools (`MODEL_TOOLS`). */
   model: boolean
+  /**
+   * `architecture-model` and `architecture-agents` (`proposalsEnabled`): lists the architecture
+   * agents' tools (`ARCHITECTURE_TOOLS`).
+   */
+  architectureAgents: boolean
+  /** The access token of the request: its id and name, stored with a proposal; never its value. */
+  token: McpToken
 }
 
 /**
  * The MCP server of one request, with the tools bound to the account the API token belongs to.
- * Every tool reads only what `user` owns; the one that writes (`propose_decision`, with `write`)
- * stores a proposal the owner reviews, never applies it.
+ * Every tool reads only what `user` owns; those that write (`propose_decision` and
+ * `propose_architecture_change`, with `write`) store a proposal the owner reviews, never apply it.
  */
 export function buildMcpServer(user: User, options: McpServerOptions): McpServer {
   const server = new McpServer({ name: MCP_SERVER_NAME, version: MCP_SERVER_VERSION })
@@ -215,6 +223,8 @@ export function buildMcpServer(user: User, options: McpServerOptions): McpServer
   if (options.designRecords) registerDesignTools(server, user)
   if (options.designRecords && options.write) registerDesignProposalTool(server, user)
   if (options.model) registerModelTools(server, user)
+  if (options.architectureAgents)
+    registerArchitectureTools(server, user, { write: options.write, token: options.token })
 
   return server
 }

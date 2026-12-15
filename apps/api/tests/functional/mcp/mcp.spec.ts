@@ -6,6 +6,7 @@ import Architecture from '#app/architectures/models/architecture'
 import Diagram from '#app/diagrams/models/diagram'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
 import {
+  ARCHITECTURE_TOOLS,
   CODE_MAP_TOOLS,
   DESIGN_TOOLS,
   McpTool,
@@ -144,7 +145,8 @@ test.group('MCP server', (group) => {
           !CODE_MAP_TOOLS.includes(tool) &&
           !DESIGN_TOOLS.includes(tool) &&
           !WRITE_TOOLS.includes(tool) &&
-          !MODEL_TOOLS.includes(tool),
+          !MODEL_TOOLS.includes(tool) &&
+          !ARCHITECTURE_TOOLS.includes(tool),
       ),
     )
     assert.sameMembers(
@@ -153,7 +155,8 @@ test.group('MCP server', (group) => {
         (tool) =>
           !DESIGN_TOOLS.includes(tool) &&
           !WRITE_TOOLS.includes(tool) &&
-          !MODEL_TOOLS.includes(tool),
+          !MODEL_TOOLS.includes(tool) &&
+          !ARCHITECTURE_TOOLS.includes(tool),
       ),
     )
   })

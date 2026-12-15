@@ -12,7 +12,7 @@ import { designReviewSource } from '#app/decisions/services/model-design-review'
 import { agentContextDesign, projectDesign } from '#app/decisions/services/project-design'
 import Diagram from '#app/diagrams/models/diagram'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
-import { McpTool, WRITE_TOOLS } from '#app/mcp/constants/mcp'
+import { McpTool } from '#app/mcp/constants/mcp'
 import Project from '#app/projects/models/project'
 import User from '#app/users/models/user'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
@@ -120,7 +120,7 @@ test.group('MCP propose_decision', (group) => {
     const writer = await createToken(client, user, ['read', 'write'])
 
     assert.notInclude(await toolNames(client, reader), McpTool.ProposeDecision)
-    assert.includeMembers(await toolNames(client, writer), [...WRITE_TOOLS])
+    assert.include(await toolNames(client, writer), McpTool.ProposeDecision)
 
     // A read token calling it anyway gets a tool error and nothing is stored.
     const refused = await callTool(client, reader, McpTool.ProposeDecision, proposal(project.id))

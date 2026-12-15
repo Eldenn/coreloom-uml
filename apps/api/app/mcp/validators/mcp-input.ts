@@ -1,4 +1,6 @@
+import { agentModelChangeSchema, MODEL_CHANGE_LIMITS } from '@coreloom-uml/uml'
 import { z } from 'zod'
+import { PROPOSAL_LIMITS } from '#app/architecture-proposals/constants/proposal'
 import { DECISION_LIMITS } from '#app/decisions/constants/decision'
 import { DIAGRAM_FORMATS } from '#app/diagrams/constants/diagram'
 
@@ -87,4 +89,59 @@ export const proposeDecisionInput = {
     .describe(
       'A decision of the project (list_decisions) this one says no longer holds. Only named for the owner: it stays as it is.',
     ),
+}
+
+/**
+ * The JSON Schema of one operation an agent can send, published as the items of `changes`. The
+ * SDK does not check them against it: `createProposal` reads the batch as sent (secrets first,
+ * then the schema), so that no message of a check before it repeats a value.
+ */
+const changeJsonSchema = (() => {
+  const { $schema: _dialect, ...schema } = z.toJSONSchema(agentModelChangeSchema, {
+    io: 'input',
+    target: 'draft-7',
+    unrepresentable: 'any',
+  })
+  return schema
+})()
+
+/** No space and no control or format character (a bidi mark): a Git branch name. */
+const BRANCH_PATTERN = /^[^\s\p{Cc}\p{Cf}]+$/u
+/** A commit id, short or whole, SHA-1 or SHA-256. */
+const COMMIT_PATTERN = new RegExp(`^[0-9a-fA-F]{7,${PROPOSAL_LIMITS.commitSha}}$`)
+
+/**
+ * `propose_architecture_change`'s arguments. `summary` and `changes` are only checked for their
+ * type here: the batch is `createProposal`'s to read, as the agent sent it.
+ */
+export const proposeArchitectureChangeInput = {
+  projectId: id().describe('A project id from list_projects.'),
+  summary: z
+    .string()
+    .describe(
+      `What the batch does and why, in one line of at most ${String(MODEL_CHANGE_LIMITS.summary)} characters: the owner reads it first.`,
+    ),
+  changes: z.array(z.unknown()).meta({
+    description:
+      `The operations, at most ${String(MODEL_CHANGE_LIMITS.changesPerBatch)}, in the order they apply. ` +
+      'Name elements by their key (get_model); a new element gets a new key, which the next ' +
+      'operations of the batch may name. An element is never deleted: deprecate it.',
+    items: changeJsonSchema,
+  }),
+  branch: z
+    .string()
+    .min(1)
+    .max(PROPOSAL_LIMITS.branch)
+    .regex(BRANCH_PATTERN)
+    .optional()
+    .describe('The Git branch the change was made on, if any.'),
+  commit: z
+    .string()
+    .regex(COMMIT_PATTERN)
+    .optional()
+    .describe('The commit id the change was made in, if any.'),
+}
+
+export const listArchitectureProposalsInput = {
+  projectId: id().describe('A project id from list_projects.'),
 }
