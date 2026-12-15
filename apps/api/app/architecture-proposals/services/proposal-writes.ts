@@ -1,12 +1,12 @@
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import {
-  checkChangeSet,
+  type ChangeSetCheck,
+  checkProposal,
   type ModelChange,
+  type ModelChangeBatch,
   type ModelChangeOp,
   type ModelChangeProblem,
-  modelChangeBatchSchema,
-  secretLikeProblem,
   type UmlSpec,
 } from '@coreloom-uml/uml'
 import { DateTime } from 'luxon'
@@ -21,27 +21,41 @@ import ArchitectureProposal from '#app/architecture-proposals/models/architectur
 import ArchitectureProposalItem, {
   type ProposalItemBefore,
 } from '#app/architecture-proposals/models/architecture-proposal-item'
+import { proposalsEnabled } from '#app/architecture-proposals/services/owned-proposal'
+import { blockingRefusals } from '#app/architecture-proposals/services/proposal-refusals'
+import {
+  cutCodePoints,
+  type SourceProblem,
+  sourceProblems,
+} from '#app/architecture-proposals/services/proposal-source'
 import {
   fingerprintHash,
   keysOf,
+  type LinkedProjectView,
   linkedProjectViews,
+  type ProjectModelState,
   pruneEndedProposals,
   readModelState,
+  relationIdOf,
+  relationSpecs,
   webhookProposalRef,
 } from '#app/architecture-proposals/services/proposal-state'
 import Diagram from '#app/diagrams/models/diagram'
 import Project from '#app/projects/models/project'
+import User from '#app/users/models/user'
 import { WebhookEvent } from '#app/webhooks/constants/webhooks'
 import { emitWebhookEvent } from '#app/webhooks/services/webhook-events'
 
 /*
  * The only way a proposal is stored. A coding agent (the MCP tool, `origin: agent`) and the drift
- * of a code map (`origin: code`) both call `createProposal`, which parses the batch with
- * `packages/uml`'s schema, refuses one holding a value that looks like a secret, checks the whole
- * batch with `checkChangeSet` on the model as it is (and the project's linked views, as stored),
- * then drops what would change nothing, what already waits in the project and what the owner
- * refused (until "Propose again"), with what needs a dropped operation; all of it under a lock on
- * the project row. Nothing here writes the model: proposals live in their own tables.
+ * of a code map (`origin: code`) both call `createProposal` with the batch as the source sent it.
+ * It refuses a source whose branch or commit is not one, then judges the batch with
+ * `checkProposal` of `packages/uml` alone (a value or a field name that looks like a secret
+ * first, then the schema of the origin, then `checkChangeSet` on the model and the project's
+ * linked views as stored), once without a lock, so a batch that cannot be stored never waits on
+ * the project's lock, then again under it; then drops what would change nothing, what already
+ * waits in the project and what the owner refused (until "Propose again"), with what needs a
+ * dropped operation. Nothing here writes the model: proposals live in their own tables.
  */
 
 /** Who sent the batch, as stored with it; never a token's value. */
@@ -51,6 +65,7 @@ export type ProposalSource =
       /** The access token the agent used, and its name, kept after the token is revoked. */
       apiTokenId: number | null
       agentLabel: string
+      /** The Git branch and commit the agent says it worked on: checked, refused when not one. */
       branch?: string | null
       commitSha?: string | null
     }
@@ -63,10 +78,10 @@ export type ProposalSource =
       commitSha: string | null
     }
 
-/** A problem of a refused batch: the batch's or the model's, with the position it is about. */
-export type ProposalProblem =
-  | ModelChangeProblem
-  | { code: string; message: string; index?: number; path?: (string | number)[] }
+/** A problem of a refused batch: the batch's, the model's or the source's, never a value. */
+export type ProposalProblem = ModelChangeProblem | SourceProblem | ViewNotLinkedProblem
+
+type ViewNotLinkedProblem = { code: 'view_not_linked'; index: number; message: string }
 
 /** An operation that was stored, by its position in the batch as sent. */
 export type KeptChange = { position: number; itemId: number; op: ModelChangeOp }
@@ -87,12 +102,13 @@ export type CreateProposalResult =
       kept: KeptChange[]
       dropped: DroppedChange[]
     }
-  /** The batch does not parse, holds a secret-looking value, or `checkChangeSet` refuses it. */
+  /** The source or the batch cannot be stored: why, by position, never repeating a value. */
   | { ok: false; reason: 'invalid'; problems: ProposalProblem[] }
   /** Every operation was dropped: nothing to propose. */
   | { ok: false; reason: 'empty'; dropped: DroppedChange[] }
   /** The project already has `PROPOSAL_LIMITS.agentPending` agent proposals waiting. */
   | { ok: false; reason: 'full' }
+  /** No such project, or `architecture-agents` or `architecture-model` is off for its owner. */
   | { ok: false; reason: 'not_found' }
 
 /** Refused inside the transaction, so nothing written before survives. */
@@ -113,19 +129,18 @@ async function unlinkedViewProblems(
   projectId: number,
   changes: readonly ModelChange[],
   linked: ReadonlyMap<number, unknown>,
-  trx: TransactionClientContract,
-): Promise<ProposalProblem[]> {
+  client?: TransactionClientContract,
+): Promise<ViewNotLinkedProblem[]> {
   const asked = changes.flatMap((change, index) =>
     (change.op === 'add_to_view' || change.op === 'remove_from_view') && !linked.has(change.viewId)
-      ? [{ index, change }]
+      ? [{ index, op: change.op, viewId: change.viewId }]
       : [],
   )
   if (!asked.length) return []
   // A view of an unlinked architecture of this project: say why. Any other id stays
   // `checkChangeSet`'s `view_missing`.
-  const ids = [...new Set(asked.map(({ change }) => ('viewId' in change ? change.viewId : 0)))]
-  const unlinked = await Diagram.query({ client: trx })
-    .whereIn('id', ids)
+  const unlinked = await Diagram.query({ client })
+    .whereIn('id', [...new Set(asked.map(({ viewId }) => viewId))])
     .whereIn('architectureId', (architectures) =>
       architectures
         .from('architectures')
@@ -135,17 +150,53 @@ async function unlinkedViewProblems(
     )
     .select('id')
   const unlinkedIds = new Set(unlinked.map((diagram) => diagram.id))
-  return asked.flatMap(({ index, change }) =>
-    'viewId' in change && unlinkedIds.has(change.viewId)
+  return asked.flatMap(({ index, op, viewId }) =>
+    unlinkedIds.has(viewId)
       ? [
           {
-            code: 'view_not_linked',
+            code: 'view_not_linked' as const,
             index,
-            message: `changes[${index}] (${change.op}): ${NOT_LINKED_MESSAGE}`,
+            message: `changes[${index}] (${op}): ${NOT_LINKED_MESSAGE}`,
           },
         ]
       : [],
   )
+}
+
+/** A batch `checkProposal` read and checked, with every problem to refuse it for. */
+type Judged =
+  | { ok: true; batch: ModelChangeBatch; check: ChangeSetCheck }
+  | { ok: false; problems: ProposalProblem[] }
+
+/**
+ * `checkProposal` on the model and the linked views as read: a view operation on a view of an
+ * unlinked architecture of the project says so, instead of `view_missing`. A batch whose every
+ * operation changes nothing is not refused here: it is answered `empty`, each `no_op`.
+ */
+async function judge(
+  projectId: number,
+  input: unknown,
+  origin: ProposalSource['origin'],
+  state: ProjectModelState,
+  views: ReadonlyMap<number, LinkedProjectView>,
+  client?: TransactionClientContract,
+): Promise<Judged> {
+  const contents = new Map<number, UmlSpec>([...views].map(([id, view]) => [id, view.content]))
+  const judged = checkProposal(state.model, input, { origin, views: contents })
+  if (!judged.batch || !judged.check) return { ok: false, problems: judged.problems }
+  const { batch, check } = judged
+  const unlinked = await unlinkedViewProblems(projectId, batch.changes, views, client)
+  const notLinked = new Set(unlinked.map((problem) => problem.index))
+  const allNoOps = check.noOps.length === batch.changes.length
+  const problems: ProposalProblem[] = [
+    ...unlinked,
+    ...check.problems.filter(
+      (problem) =>
+        !(problem.code === 'view_missing' && notLinked.has(problem.index ?? -1)) &&
+        !(problem.code === 'empty_batch' && allNoOps),
+    ),
+  ]
+  return problems.length ? { ok: false, problems } : { ok: true, batch, check }
 }
 
 /** The target an operation reads its staleness from, as stored with it. */
@@ -159,7 +210,7 @@ type Target = {
 
 function targetOfChange(
   change: ModelChange,
-  state: Awaited<ReturnType<typeof readModelState>>,
+  state: ProjectModelState,
   views: ReadonlyMap<number, { diagram: Diagram }>,
 ): Target {
   const none: Target = {
@@ -189,17 +240,11 @@ function targetOfChange(
       return { ...none, elementId: elementOf(change.key)?.id ?? null }
     case 'update_relation':
     case 'remove_relation': {
-      const index = state.model.relations.findIndex(
-        (relation) =>
-          relation.fromKey === change.fromKey &&
-          relation.toKey === change.toKey &&
-          relation.label === change.label,
-      )
-      const row = index === -1 ? undefined : state.relations[index]
+      const id = relationIdOf(state, change)
       return {
         ...none,
-        relationId: row?.id ?? null,
-        before: index === -1 ? null : (state.model.relations[index] ?? null),
+        relationId: id,
+        before: id === null ? null : (relationSpecs(state).get(id) ?? null),
       }
     }
     case 'add_to_view':
@@ -280,62 +325,43 @@ async function supersedeCodeProposal(
   return old
 }
 
-/** The fingerprints pending, and refused by the owner without "Propose again", in the project. */
-async function projectFingerprints(projectId: number, trx: TransactionClientContract) {
+/** The fingerprints of the operations pending in the project. */
+async function pendingFingerprints(projectId: number, trx: TransactionClientContract) {
   const rows = await ArchitectureProposalItem.query({ client: trx })
     .where('projectId', projectId)
-    .where((query) =>
-      query
-        .where('status', ProposalItemStatus.Pending)
-        .orWhere((refused) =>
-          refused.where('status', ProposalItemStatus.Rejected).where('blocksResend', true),
-        ),
-    )
-    .select('fingerprintHash', 'status')
-  const pending = new Set<string>()
-  const refused = new Set<string>()
-  for (const row of rows) {
-    if (row.status === ProposalItemStatus.Pending) pending.add(row.fingerprintHash)
-    else refused.add(row.fingerprintHash)
-  }
-  return { pending, refused }
-}
-
-/** The zod issues of a batch that does not parse, as problems with the position they are about. */
-function parseProblems(issues: readonly { path: PropertyKey[]; message: string }[]) {
-  return issues.map((issue): ProposalProblem => {
-    const path = issue.path.filter(
-      (part): part is string | number => typeof part === 'string' || typeof part === 'number',
-    )
-    const index = path[0] === 'changes' && typeof path[1] === 'number' ? path[1] : undefined
-    return {
-      code: 'invalid_input',
-      message: `${path.join('.') || 'batch'}: ${issue.message}`,
-      path,
-      ...(index === undefined ? {} : { index }),
-    }
-  })
+    .where('status', ProposalItemStatus.Pending)
+    .select('fingerprintHash')
+  return new Set(rows.map((row) => row.fingerprintHash))
 }
 
 /**
  * Stores a batch of changes proposed to the project's model, for the owner to review one by one.
- * `batch` is what the source sent (`{ summary, changes }`), parsed here. Answers the proposal
- * with what was kept and what was dropped, or why nothing was stored. Once stored, the project's
+ * `input` is the batch as the source sent it (`{ summary, changes }`, any JSON), judged here by
+ * `checkProposal` alone. Answers the proposal with what was kept and what was dropped, or why
+ * nothing was stored (`not_found` while `architecture-agents` or `architecture-model` is off for
+ * the project's owner: this door fails closed whoever calls it). Once stored, the project's
  * webhooks are told (`proposal.created`, and `proposal.settled` for a code proposal it
- * superseded). The caller checked that the project is the account's and the flags are on.
+ * superseded). The caller checked that the project is the account's.
  */
 export async function createProposal(
   project: Project,
-  batch: unknown,
+  input: unknown,
   source: ProposalSource,
 ): Promise<CreateProposalResult> {
-  const parsed = modelChangeBatchSchema(source.origin).safeParse(batch)
-  if (!parsed.success)
-    return { ok: false, reason: 'invalid', problems: parseProblems(parsed.error.issues) }
-  const { summary } = parsed.data
-  const changes: ModelChange[] = parsed.data.changes
-  const secret = secretLikeProblem(changes, summary)
-  if (secret) return { ok: false, reason: 'invalid', problems: [secret] }
+  const owner = await User.find(project.userId)
+  if (!owner || !(await proposalsEnabled(owner))) return { ok: false, reason: 'not_found' }
+  const badSource = sourceProblems(source)
+  if (badSource.length) return { ok: false, reason: 'invalid', problems: badSource }
+
+  // Judged once without the lock: a batch that cannot be stored never waits on it.
+  const first = await judge(
+    project.id,
+    input,
+    source.origin,
+    await readModelState(project.id),
+    await linkedProjectViews(project.id),
+  )
+  if (!first.ok) return { ok: false, reason: 'invalid', problems: first.problems }
 
   let stored: {
     superseded: ArchitectureProposal | null
@@ -359,25 +385,14 @@ export async function createProposal(
           throw new ProposalRefused({ ok: false, reason: 'full' })
       }
 
+      // Judged again on the model as the lock holds it.
       const state = await readModelState(project.id, trx)
       const views = await linkedProjectViews(project.id, trx)
-      const unlinked = await unlinkedViewProblems(project.id, changes, views, trx)
-      const contents = new Map<number, UmlSpec>([...views].map(([id, view]) => [id, view.content]))
-      const check = checkChangeSet(state.model, changes, {
-        origin: source.origin,
-        views: contents,
-      })
-      const notLinked = new Set(unlinked.map((problem) => problem.index))
-      const problems: ProposalProblem[] = [
-        ...unlinked,
-        ...check.problems.filter(
-          (problem) => !(problem.code === 'view_missing' && notLinked.has(problem.index)),
-        ),
-      ]
-      const noOps = new Set(check.noOps)
-      const allNoOps = noOps.size === changes.length
-      if (problems.length && !(allNoOps && problems.every((p) => p.code === 'empty_batch')))
-        throw new ProposalRefused({ ok: false, reason: 'invalid', problems })
+      const judged = await judge(project.id, input, source.origin, state, views, trx)
+      if (!judged.ok)
+        throw new ProposalRefused({ ok: false, reason: 'invalid', problems: judged.problems })
+      const { batch, check } = judged
+      const changes = batch.changes
 
       // A new code proposal replaces the one pending for its branch first, so what it proposes
       // again is not dropped as already pending.
@@ -387,8 +402,15 @@ export async function createProposal(
           : null
       const idByKey = new Map(state.elements.map((element) => [element.key, element.id]))
       const hashes = changes.map((change) => fingerprintHash(change, idByKey))
-      const { pending, refused } = await projectFingerprints(project.id, trx)
-      const sorted = sortOut(changes, check.order, check.dependsOn, noOps, hashes, pending, refused)
+      const sorted = sortOut(
+        changes,
+        check.order,
+        check.dependsOn,
+        new Set(check.noOps),
+        hashes,
+        await pendingFingerprints(project.id, trx),
+        await blockingRefusals(project.id, state, trx),
+      )
       if (!sorted.kept.length)
         throw new ProposalRefused({ ok: false, reason: 'empty', dropped: sorted.dropped })
 
@@ -398,16 +420,16 @@ export async function createProposal(
           userId: locked.userId,
           origin: source.origin,
           status: ProposalStatus.Pending,
-          summary,
+          summary: batch.summary,
           apiTokenId: source.origin === ProposalOrigin.Agent ? source.apiTokenId : null,
           agentLabel:
             source.origin === ProposalOrigin.Agent
-              ? source.agentLabel.slice(0, PROPOSAL_LIMITS.agentLabel)
+              ? cutCodePoints(source.agentLabel, PROPOSAL_LIMITS.agentLabel)
               : null,
           codeMapId: source.origin === ProposalOrigin.Code ? source.codeMapId : null,
           baseCodeMapId: source.origin === ProposalOrigin.Code ? source.baseCodeMapId : null,
-          branch: source.branch?.slice(0, PROPOSAL_LIMITS.branch) ?? null,
-          commitSha: source.commitSha?.slice(0, PROPOSAL_LIMITS.commitSha) ?? null,
+          branch: source.branch ?? null,
+          commitSha: source.commitSha ?? null,
           modelRevision: state.modelRevision,
           settledAt: null,
         },
@@ -434,6 +456,7 @@ export async function createProposal(
             keyRefs,
             ...targetOfChange(change, state, views),
             dependsOn: [],
+            writtenViews: [],
             status: ProposalItemStatus.Pending,
             failure: null,
             problems: null,

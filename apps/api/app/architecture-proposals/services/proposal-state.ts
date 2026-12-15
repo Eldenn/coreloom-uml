@@ -4,6 +4,7 @@ import {
   type ArchitectureModel,
   changeFingerprint,
   type ModelChange,
+  type ModelRelation as ModelRelationSpec,
   type UmlSpec,
 } from '@coreloom-uml/uml'
 import { DateTime } from 'luxon'
@@ -46,7 +47,7 @@ export type ProjectModelState = {
 
 export async function readModelState(
   projectId: number,
-  trx: TransactionClientContract,
+  trx?: TransactionClientContract,
 ): Promise<ProjectModelState> {
   const elements = await projectElements(projectId, trx)
   const relations = await projectRelations(projectId, trx)
@@ -59,6 +60,42 @@ export async function readModelState(
   }
 }
 
+const relationRef = (fromKey: string, toKey: string, label: string) =>
+  JSON.stringify([fromKey, toKey, label])
+
+/** Each relation row of the model by id, as `packages/uml` reads it (its ends by key). */
+export function relationSpecs(state: ProjectModelState): Map<number, ModelRelationSpec> {
+  const keyOf = new Map(state.elements.map((element) => [element.id, element.key]))
+  const specOf = new Map(
+    state.model.relations.map((spec) => [relationRef(spec.fromKey, spec.toKey, spec.label), spec]),
+  )
+  const out = new Map<number, ModelRelationSpec>()
+  for (const row of state.relations) {
+    const from = keyOf.get(row.fromId)
+    const to = keyOf.get(row.toId)
+    const spec = from && to ? specOf.get(relationRef(from, to, row.label)) : undefined
+    if (spec) out.set(row.id, spec)
+  }
+  return out
+}
+
+/** The id of the relation `(fromKey, toKey, label)` of the model, if there is one. */
+export function relationIdOf(
+  state: ProjectModelState,
+  ref: { fromKey: string; toKey: string; label: string },
+): number | null {
+  const wanted = relationRef(ref.fromKey, ref.toKey, ref.label)
+  for (const [id, spec] of relationSpecs(state)) {
+    if (relationRef(spec.fromKey, spec.toKey, spec.label) === wanted) return id
+  }
+  return null
+}
+
+/** What a refused or proposed update of a relation compares: its label, technology, interaction. */
+export function relationState(spec: ModelRelationSpec): string {
+  return JSON.stringify([spec.label, spec.technology ?? null, spec.interaction ?? null])
+}
+
 /**
  * The C4 and sequence views of the project's architectures that are linked to the model
  * (`model_linked_at` set), by id, as stored; a view whose content no longer reads is left out.
@@ -66,7 +103,7 @@ export async function readModelState(
  */
 export async function linkedProjectViews(
   projectId: number,
-  trx: TransactionClientContract,
+  trx?: TransactionClientContract,
 ): Promise<Map<number, LinkedProjectView>> {
   const diagrams = await Diagram.query({ client: trx })
     .whereIn('architectureId', (architectures) =>
@@ -182,7 +219,8 @@ export async function webhookProposalRef(
 
 /**
  * Deletes the oldest ended proposals of the project past `PROPOSAL_LIMITS.settledKept` (their
- * operations go with them).
+ * operations go with them). The owner's refusals are kept apart (`proposal-refusals.ts`): pruning
+ * never lifts one.
  */
 export async function pruneEndedProposals(projectId: number, trx: TransactionClientContract) {
   await trx

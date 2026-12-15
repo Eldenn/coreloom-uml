@@ -6,10 +6,11 @@ import {
   keepLayout,
   type ModelChange,
   type ModelChangeOf,
+  type ModelRelation as ModelRelationSpec,
   ModelRemoveError,
   modelChangeSchema,
   removeElementFromView,
-  secretLikeProblem,
+  secretLikeInput,
   type UmlProblem,
   type UmlSpec,
 } from '@coreloom-uml/uml'
@@ -24,9 +25,13 @@ import ArchitectureProposal from '#app/architecture-proposals/models/architectur
 import ArchitectureProposalItem, {
   type ProposalItemProblem,
 } from '#app/architecture-proposals/models/architecture-proposal-item'
+import { liftRefusal, recordRefusal } from '#app/architecture-proposals/services/proposal-refusals'
 import {
+  fingerprintHash,
   type ProjectModelState,
   readModelState,
+  relationSpecs,
+  relationState,
   settleIfDone,
   webhookProposalRef,
   withKeys,
@@ -128,14 +133,17 @@ type LockedView = { architecture: Architecture; diagram: Diagram; content: UmlSp
 /**
  * Locks the view's architecture, then the view (the order of every write under the model, the
  * project being locked already), and checks it can still take the operation: its architecture
- * is still linked in this project, and its version is the one the operation was computed from.
+ * is still linked in this project, and nobody else wrote it since the sending (every version
+ * after `base` was written by an accepted operation of the same proposal: a batch with two
+ * operations on one view, or a relation's removal that rewrote it, is not stale for that).
  */
 async function lockView(
   project: Project,
   item: ArchitectureProposalItem,
+  siblings: readonly ArchitectureProposalItem[],
   trx: TransactionClientContract,
 ): Promise<LockedView | Applied> {
-  if (item.diagramId === null) return NOT_FOUND
+  if (item.diagramId === null || item.base === null) return NOT_FOUND
   const found = await Diagram.query({ client: trx })
     .where('id', item.diagramId)
     .select('id', 'architectureId')
@@ -154,8 +162,9 @@ async function lockView(
   const diagram = await Diagram.query({ client: trx })
     .where('id', item.diagramId)
     .forUpdate()
-    .firstOrFail()
-  if (diagram.version !== item.base) return STALE
+    .first()
+  if (!diagram) return NOT_FOUND
+  if (!onlyOwnWrites(diagram.id, item.base, diagram.version, siblings)) return STALE
   const content = diagram.content && checkDiagramValue(diagram.content).diagram
   if (!content) {
     return failed(ProposalItemFailure.Invalid, [
@@ -163,6 +172,28 @@ async function lockView(
     ])
   }
   return { architecture, diagram, content }
+}
+
+/** Whether every version of the view after `base`, up to `current`, was written by `siblings`. */
+function onlyOwnWrites(
+  diagramId: number,
+  base: number,
+  current: number,
+  siblings: readonly ArchitectureProposalItem[],
+): boolean {
+  if (current === base) return true
+  const written = new Set(
+    siblings.flatMap((sibling) =>
+      sibling.status === ProposalItemStatus.Accepted
+        ? sibling.writtenViews.filter((w) => w.diagramId === diagramId).map((w) => w.version)
+        : [],
+    ),
+  )
+  if (current < base || current - base > written.size) return false
+  for (let version = base + 1; version <= current; version++) {
+    if (!written.has(version)) return false
+  }
+  return true
 }
 
 /**
@@ -210,24 +241,24 @@ function targetChanged(item: ArchitectureProposalItem, state: ProjectModelState)
     case 'update_relation':
     case 'remove_relation': {
       // Relations carry no revision: the relation as it was sent is compared field by field.
-      const index = state.relations.findIndex((candidate) => candidate.id === item.relationId)
-      const now = state.model.relations[index]
-      if (index === -1 || !now) return NOT_FOUND
-      const before = item.before as Partial<typeof now> | null
-      const same =
-        before?.label === now.label &&
-        before?.technology === now.technology &&
-        before?.interaction === now.interaction
-      return same ? null : STALE
+      if (item.relationId === null) return NOT_FOUND
+      const now = relationSpecs(state).get(item.relationId)
+      if (!now) return NOT_FOUND
+      const before = item.before as ModelRelationSpec | null
+      return before && relationState(before) === relationState(now) ? null : STALE
     }
     default:
       return null
   }
 }
 
-/** Writes a view operation's view: checked, synced into the model, `version + 1`, indexed. */
+/**
+ * Writes a view operation's view: checked, synced into the model, `version + 1`, indexed; the
+ * version it wrote is recorded on the item.
+ */
 async function writeView(
   project: Project,
+  item: ArchitectureProposalItem,
   view: LockedView,
   after: UmlSpec,
   trx: TransactionClientContract,
@@ -242,6 +273,7 @@ async function writeView(
   await view.diagram.save()
   await indexViews(project.id, [view.diagram], trx)
   await touchArchitecture(view.architecture)
+  item.writtenViews = [{ diagramId: view.diagram.id, version: view.diagram.version }]
   return ACCEPTED
 }
 
@@ -260,7 +292,6 @@ function elementChanges(
   state: ProjectModelState,
 ): ElementChanges | null {
   const changes: ElementChanges = {}
-  if (change.kind !== undefined) changes.kind = change.kind
   if (change.label !== undefined) changes.label = change.label
   if (change.description !== undefined) changes.description = change.description
   if (change.technology !== undefined) changes.technology = change.technology
@@ -350,7 +381,13 @@ async function write(
       if (item.relationId === null) return NOT_FOUND
       // Out of the linked views that draw it too, or their next save would bring it back.
       const result = await deleteRelationEverywhere(project, item.relationId, trx)
-      if (result.ok) return ACCEPTED
+      if (result.ok) {
+        item.writtenViews = result.views.map((view) => ({
+          diagramId: view.id,
+          version: view.version,
+        }))
+        return ACCEPTED
+      }
       if (result.reason === 'invalid_view') {
         return failed(ProposalItemFailure.Invalid, result.problems.map(umlProblem))
       }
@@ -361,7 +398,7 @@ async function write(
       if (!view) return NOT_FOUND
       const after = applyViewChange(view.content, change, state.model)
       // The new box gets no position: the editor places it; the others keep theirs.
-      return writeView(project, view, keepLayout(view.content, after, false).diagram, trx)
+      return writeView(project, item, view, keepLayout(view.content, after, false).diagram, trx)
     }
     case 'remove_from_view': {
       if (!view) return NOT_FOUND
@@ -369,7 +406,13 @@ async function write(
       if (!element) return NOT_FOUND
       try {
         // Removing a box from a view never changes the model.
-        return await writeView(project, view, removeElementFromView(view.content, element), trx)
+        return await writeView(
+          project,
+          item,
+          view,
+          removeElementFromView(view.content, element),
+          trx,
+        )
       } catch (error) {
         if (!(error instanceof ModelRemoveError)) throw error
         return failed(ProposalItemFailure.Conflict, [
@@ -396,7 +439,7 @@ async function applyItem(
 ): Promise<Applied> {
   if (item.change.op === 'link_code') return LINK_CODE_FAILED
   const isView = item.change.op === 'add_to_view' || item.change.op === 'remove_from_view'
-  const locked = isView ? await lockView(project, item, trx) : null
+  const locked = isView ? await lockView(project, item, siblings, trx) : null
   if (locked && 'status' in locked) return locked
   const view = locked as LockedView | null
 
@@ -500,7 +543,8 @@ function dependants(
 
 /**
  * Refuses one operation and, with it, the pending operations that need it. The owner's refusal
- * keeps the same operation out of later batches of the project until "Propose again"; the
+ * keeps the same operation out of later batches of the project until "Propose again"
+ * (`recordRefusal`; a text-only update only while its target stays as it is now); the
  * operations refused with it do not.
  */
 export async function rejectItem(project: Project, itemId: number): Promise<RejectOutcome> {
@@ -521,6 +565,7 @@ export async function rejectItem(project: Project, itemId: number): Promise<Reje
       refused.decidedAt = now
       await refused.save()
     }
+    await recordRefusal(item, await readModelState(project.id, trx), trx)
     const settled = await settleIfDone(proposal, trx)
     return {
       outcome: 'rejected',
@@ -551,14 +596,19 @@ export async function rejectRest(
       .first()
     if (!proposal) return null
     if (proposal.status !== ProposalStatus.Pending) return 'not_pending' as const
-    await ArchitectureProposalItem.query({ client: trx })
-      .where('architectureProposalId', proposal.id)
+    const pending = await siblingsOf(proposal, trx)
       .where('status', ProposalItemStatus.Pending)
-      .update({
-        status: ProposalItemStatus.Rejected,
-        blocksResend: true,
-        decidedAt: DateTime.now().toJSDate(),
-      })
+      .forUpdate()
+    const state = await readModelState(project.id, trx)
+    const now = DateTime.now()
+    for (const item of pending) {
+      item.useTransaction(trx)
+      item.status = ProposalItemStatus.Rejected
+      item.blocksResend = true
+      item.decidedAt = now
+      await item.save()
+      await recordRefusal(item, state, trx)
+    }
     await settleIfDone(proposal, trx)
     return proposal
   })
@@ -573,12 +623,23 @@ export type ItemTextEdit = {
   technology?: string | null
 }
 
+/**
+ * The texts of a creation may be set or left out; an update's only where it sends them already,
+ * since the names of the texts it sends are part of its fingerprint and of what it writes.
+ */
 const EDITABLE: Partial<Record<ModelChange['op'], readonly (keyof ItemTextEdit)[]>> = {
   create_element: ['label', 'description', 'technology'],
   update_element: ['label', 'description', 'technology'],
   // Never a relation's label: it is its identity.
   create_relation: ['technology'],
   update_relation: ['technology'],
+}
+
+/** The texts of this operation the owner may edit. */
+function editableFields(change: ModelChange): (keyof ItemTextEdit)[] {
+  const fields = EDITABLE[change.op] ?? []
+  if (change.op !== 'update_element' && change.op !== 'update_relation') return [...fields]
+  return fields.filter((field) => (change as Partial<Record<string, unknown>>)[field] !== undefined)
 }
 
 export type EditOutcome =
@@ -591,8 +652,9 @@ export type EditOutcome =
 
 /**
  * Edits the free texts of a pending operation (an element's label, description and technology; a
- * relation's technology): its structure, and so its fingerprint, never moves. `null` clears a
- * text; on a creation, it leaves the text out.
+ * relation's technology; for an update, only those it sends): its structure, and so its
+ * fingerprint, never moves. `null` or `''` clears a text; on a creation, it leaves the text out.
+ * A text that looks like a secret is refused before the schema reads it.
  */
 export async function editItem(
   project: Project,
@@ -604,18 +666,20 @@ export async function editItem(
     if (!locked) return { outcome: 'not_found' }
     const { item } = locked
     if (item.status !== ProposalItemStatus.Pending) return { outcome: 'not_pending', item }
-    const allowed = EDITABLE[item.change.op] ?? []
+    const allowed = editableFields(item.change)
     const sent = (Object.keys(edit) as (keyof ItemTextEdit)[]).filter(
       (field) => edit[field] !== undefined,
     )
     const refused = sent.filter((field) => !allowed.includes(field))
     if (!sent.length || refused.length) {
-      return { outcome: 'nothing_to_edit', fields: refused.length ? refused : [...allowed] }
+      return { outcome: 'nothing_to_edit', fields: allowed }
     }
+    const secret = secretLikeInput(edit)
+    if (secret) return { outcome: 'invalid', problems: [secret] }
     const next: Record<string, unknown> = { ...item.change }
     const creates = item.change.op === 'create_element' || item.change.op === 'create_relation'
     for (const field of sent) {
-      const value = edit[field]
+      const value = edit[field] === '' ? null : edit[field]
       if (value === null && creates) delete next[field]
       else next[field] = value
     }
@@ -623,14 +687,17 @@ export async function editItem(
     if (!parsed.success) {
       return {
         outcome: 'invalid',
-        problems: parsed.error.issues.map((issue) => ({
+        problems: parsed.error.issues.slice(0, 10).map((issue) => ({
           code: 'invalid_input',
-          message: `${issue.path.join('.')}: ${issue.message}`,
+          message: `${issue.path.filter((part) => typeof part !== 'symbol').join('.')}: ${issue.message}`,
         })),
       }
     }
-    const secret = secretLikeProblem([parsed.data])
-    if (secret) return { outcome: 'invalid', problems: [secret] }
+    // The structure never moves: the fingerprint is the one stored.
+    const idByKey = new Map(Object.entries(item.keyRefs))
+    if (fingerprintHash(parsed.data, idByKey) !== item.fingerprintHash) {
+      return { outcome: 'nothing_to_edit', fields: allowed }
+    }
     item.useTransaction(trx)
     item.change = parsed.data
     await item.save()
@@ -645,8 +712,8 @@ export type ProposeAgainOutcome =
 
 /**
  * "Propose again" on a refused operation: lifts the owner's refusal of the same operation (same
- * fingerprint) everywhere in the project, so a source may send it again. The operation itself
- * stays refused in the history.
+ * fingerprint) in the project, so a source may send it again. The operation itself stays refused
+ * in the history.
  */
 export async function proposeAgain(project: Project, itemId: number): Promise<ProposeAgainOutcome> {
   return db.transaction(async (trx): Promise<ProposeAgainOutcome> => {
@@ -654,6 +721,7 @@ export async function proposeAgain(project: Project, itemId: number): Promise<Pr
     if (!locked) return { outcome: 'not_found' }
     const { item } = locked
     if (item.status !== ProposalItemStatus.Rejected) return { outcome: 'not_rejected', item }
+    await liftRefusal(project.id, item.fingerprintHash, trx)
     await ArchitectureProposalItem.query({ client: trx })
       .where('projectId', project.id)
       .where('fingerprintHash', item.fingerprintHash)

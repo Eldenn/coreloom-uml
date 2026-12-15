@@ -40,7 +40,11 @@ export type ProposalItemOutput = {
   base: number | null
   /** The target element or relation as it was at the sending, for the before → after. */
   before: ProposalItemBefore | null
-  /** A refusal of the owner still keeping the same operation out of new batches. */
+  /**
+   * Refused by the owner itself (not with what it needed), and not proposed again: "Propose
+   * again" applies to it. A refused update that only sends texts stops blocking new batches once
+   * its target changes.
+   */
   blocksResend: boolean
   decidedAt: string | null
 }
