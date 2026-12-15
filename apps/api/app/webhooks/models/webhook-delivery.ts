@@ -41,6 +41,13 @@ export default class WebhookDelivery extends BaseModel {
   @column()
   declare attempts: number
 
+  /**
+   * How many times it was handed to the queue (0 when never queued). The job of send `n` is
+   * `webhook-delivery-<id>-<n>` and writes the row only while this is still `n`.
+   */
+  @column()
+  declare sends: number
+
   @column()
   declare lastStatusCode: number | null
 

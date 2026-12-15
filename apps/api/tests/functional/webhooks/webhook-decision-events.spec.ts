@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { setTimeout as sleep } from 'node:timers/promises'
 import app from '@adonisjs/core/services/app'
 import db from '@adonisjs/lucid/services/db'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
@@ -11,9 +12,20 @@ import DeliverWebhookJob from '#app/jobs/deliver-webhook_job'
 import { McpTool } from '#app/mcp/constants/mcp'
 import Project from '#app/projects/models/project'
 import User from '#app/users/models/user'
-import { WEBHOOK_DELIVERY, WEBHOOK_LIMITS } from '#app/webhooks/constants/webhooks'
+import {
+  WEBHOOK_ACCOUNT_BUSY,
+  WEBHOOK_ACCOUNT_LOCK_SPACE,
+  WEBHOOK_DELIVERY,
+  WEBHOOK_LIMITS,
+  WebhookEvent,
+} from '#app/webhooks/constants/webhooks'
 import WebhookDelivery from '#app/webhooks/models/webhook-delivery'
 import WebhookEndpoint from '#app/webhooks/models/webhook-endpoint'
+import {
+  emitWebhookEvent,
+  sendPing,
+  storeEventDeliveries,
+} from '#app/webhooks/services/webhook-events'
 import WebhookResolver from '#app/webhooks/services/webhook-resolver'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
 import { createTestWebhook, FakeWebhookResolver, stubDispatch } from '#tests/helpers/webhooks'
@@ -163,7 +175,7 @@ test.group('Webhooks - decision events', (group) => {
     assert.notInclude(delivery.row.body, 'Quorvexa')
     assert.notInclude(delivery.row.body, 'Private')
     assert.notInclude(delivery.row.body, 'Shop')
-    assert.deepEqual(dispatched.sent, [{ deliveryId: delivery.row.id }])
+    assert.deepEqual(dispatched.sent, [{ deliveryId: delivery.row.id, send: 1 }])
   })
 
   test('nothing is emitted while the flag is off for the owner', async ({ client, assert }) => {
@@ -338,21 +350,120 @@ test.group('Webhooks - decision events', (group) => {
       attempts: 0,
     })
     assert.equal(refused.body.event, 'decision.proposed')
-    assert.deepEqual(dispatched.sent, [{ deliveryId: queued.row.id }])
+    assert.deepEqual(dispatched.sent, [{ deliveryId: queued.row.id, send: 1 }])
+    assert.equal(refused.row.sends, 0)
     // Says nothing of the endpoint: not counted against it.
     await second.endpoint.refresh()
     assert.equal(second.endpoint.consecutiveFailures, 0)
     assert.isTrue(second.endpoint.active)
 
-    // The owner can resend it.
-    const resent = await client
-      .post(
-        `/projects/${project.id}/webhooks/${second.endpoint.id}/deliveries/${refused.row.id}/resend`,
-      )
-      .headers(json)
-      .loginAs(user)
+    // Test and Resend count in the same cap: refused while the account is full.
+    const base = `/projects/${project.id}/webhooks/${second.endpoint.id}`
+    const resend = () =>
+      client.post(`${base}/deliveries/${refused.row.id}/resend`).headers(json).loginAs(user)
+    const full = await resend()
+    full.assertStatus(409)
+    assert.deepEqual(full.body(), WEBHOOK_ACCOUNT_BUSY)
+    const pinged = await client.post(`${base}/ping`).headers(json).loginAs(user)
+    pinged.assertStatus(409)
+    assert.deepEqual(pinged.body(), WEBHOOK_ACCOUNT_BUSY)
+    assert.lengthOf(dispatched.sent, 1)
+    assert.lengthOf(await deliveriesOf(second.endpoint), 1)
+
+    // Once one of them ended, the owner can resend it: its first send.
+    await WebhookDelivery.query().where('id', queued.row.id).update({ status: 'delivered' })
+    const resent = await resend()
     resent.assertStatus(202)
     assert.include(resent.body().delivery, { id: refused.row.id, status: 'queued', failure: null })
-    assert.deepEqual(dispatched.sent.at(-1), { deliveryId: refused.row.id })
+    assert.deepEqual(dispatched.sent.at(-1), { deliveryId: refused.row.id, send: 1 })
+  })
+
+  test('an event waits while a write of the same account holds its turn', async ({ assert }) => {
+    const { user, project } = await setup('ev-account-lock@example.com')
+    const { endpoint } = await createTestWebhook(project, { events: ['decision.reviewed'] })
+    /*
+     * Holds the account's lock in a transaction, as another event, Test or Resend of the account
+     * in flight would. Inside the global transaction both share one connection, so what makes the
+     * event wait here is knex running sibling transactions in turn (as in the specs of the
+     * architecture lock); the next group checks the lock itself, on connections of their own.
+     */
+    const holder = await db.transaction()
+    await holder.rawQuery('select pg_advisory_xact_lock(?, ?)', [
+      WEBHOOK_ACCOUNT_LOCK_SPACE,
+      user.id,
+    ])
+
+    let settled = false
+    const emitted = emitWebhookEvent(WebhookEvent.DecisionReviewed, project, {
+      decision: { id: 1, origin: 'owner', status: 'proposed', outcome: 'kept' },
+    }).then((queued) => {
+      settled = true
+      return queued
+    })
+    await sleep(300)
+    assert.isFalse(settled)
+    assert.lengthOf(await deliveriesOf(endpoint), 0)
+
+    // The holder filled the account before letting go: the event counts what it left.
+    await seedDeliveries(endpoint, WEBHOOK_LIMITS.inFlightPerAccount, 'queued')
+    await holder.commit()
+    assert.equal(await emitted, 0)
+    const rows = await deliveriesOf(endpoint)
+    assert.include(rows.at(-1)?.row.toJSON(), { status: 'failed', failure: 'account_busy' })
+    assert.lengthOf(dispatched.sent, 0)
+  })
+})
+
+/*
+ * Real concurrency needs connections of their own: inside the global transaction every query
+ * shares one connection, where knex runs sibling transactions in turn whatever the lock. This
+ * group commits its rows, so it removes them itself (the account, and everything of it with it).
+ * It stores deliveries through `storeEventDeliveries` (what `emitWebhookEvent` does once the
+ * flag allowed it) so that no flag state of the instance is written outside a transaction.
+ */
+test.group('Webhooks - account cap under concurrent writes', (group) => {
+  let dispatched: ReturnType<typeof stubDispatch>
+  const emails: string[] = []
+  group.each.setup(() => {
+    dispatched = stubDispatch(DeliverWebhookJob)
+    return async () => {
+      dispatched.restore()
+      await User.query().whereIn('email', emails.splice(0)).delete()
+    }
+  })
+
+  test('events and a ping of one account at once never pass its cap together', async ({
+    assert,
+  }) => {
+    const email = `ev-concurrent-${randomUUID()}@example.com`
+    emails.push(email)
+    const user = await User.create({ email, password: 'a-very-strong-passphrase' })
+    const project = await Project.create({ userId: user.id, name: 'Shop', description: null })
+    const events = (await createTestWebhook(project)).endpoint
+    const pinged = (await createTestWebhook(project)).endpoint
+    // Two places left.
+    await seedDeliveries(events, WEBHOOK_LIMITS.inFlightPerAccount - 2, 'retrying')
+
+    const writes = 8
+    const answers = await Promise.all([
+      ...Array.from({ length: writes }, (_, index) =>
+        storeEventDeliveries(user.id, [events], WebhookEvent.DecisionProposed, {
+          decision: { id: index + 1, origin: 'agent', status: 'proposed' },
+        }),
+      ),
+      sendPing(pinged),
+    ])
+
+    const inFlight = await WebhookDelivery.query()
+      .whereIn('webhookEndpointId', [events.id, pinged.id])
+      .whereIn('status', ['queued', 'retrying'])
+    assert.lengthOf(inFlight, WEBHOOK_LIMITS.inFlightPerAccount)
+    const stored = answers.slice(0, writes).flat() as WebhookDelivery[]
+    const busy = stored.filter((delivery) => delivery.failure === 'account_busy')
+    const ping = answers[writes]
+    // Whichever came first: two of the nine writes got a place, the others were refused.
+    const pingQueued = typeof ping !== 'string' && !Array.isArray(ping)
+    assert.lengthOf(busy, writes - (pingQueued ? 1 : 2))
+    if (!pingQueued) assert.equal(ping, 'account_busy')
   })
 })

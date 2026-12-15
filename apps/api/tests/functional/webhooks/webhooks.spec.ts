@@ -307,9 +307,11 @@ test.group('Webhooks - routes', (group) => {
       attempts: 0,
     })
     assert.notProperty(answer.body().delivery, 'body')
-    assert.deepEqual(dispatched.sent, [{ deliveryId: delivery.id }])
-    // A ping is attempted once: the owner can send another.
-    assert.deepEqual(dispatched.options, [{ attempts: 1 }])
+    assert.deepEqual(dispatched.sent, [{ deliveryId: delivery.id, send: 1 }])
+    // A ping is attempted once: the owner can send another. Each send is its own job.
+    assert.deepEqual(dispatched.options, [
+      { attempts: 1, jobId: `webhook-delivery-${delivery.id}-1` },
+    ])
     const body = JSON.parse(delivery.body)
     assert.deepEqual(body, {
       id: delivery.uuid,
@@ -485,7 +487,9 @@ test.group('Webhooks - routes', (group) => {
     const stuck = await resend()
     stuck.assertStatus(202)
     assert.include(stuck.body().delivery, { id: delivery.id, status: 'queued' })
-    assert.deepEqual(dispatched.sent.at(-1), { deliveryId: delivery.id })
+    // A new send, a job of its own; the earlier send's job is taken out of the queue.
+    assert.deepEqual(dispatched.sent.at(-1), { deliveryId: delivery.id, send: 2 })
+    assert.deepEqual(dispatched.withdrawn, [`webhook-delivery-${delivery.id}-1`])
 
     await delivery.refresh()
     await delivery.merge({ status: 'failed', failure: 'http_status', attempts: 6 }).save()
@@ -498,7 +502,9 @@ test.group('Webhooks - routes', (group) => {
       attempts: 0,
       failure: null,
     })
-    assert.deepEqual(dispatched.sent.at(-1), { deliveryId: delivery.id })
+    assert.deepEqual(dispatched.sent.at(-1), { deliveryId: delivery.id, send: 3 })
+    // A settled delivery has no job left to withdraw.
+    assert.lengthOf(dispatched.withdrawn, 1)
 
     await delivery.refresh()
     await delivery.merge({ status: 'delivered' }).save()

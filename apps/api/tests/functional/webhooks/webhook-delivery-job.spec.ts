@@ -18,7 +18,10 @@ import WebhookDelivery from '#app/webhooks/models/webhook-delivery'
 import WebhookEndpoint from '#app/webhooks/models/webhook-endpoint'
 import { sendPing } from '#app/webhooks/services/webhook-events'
 import WebhookResolver from '#app/webhooks/services/webhook-resolver'
-import WebhookSender from '#app/webhooks/services/webhook-sender'
+import WebhookSender, {
+  type WebhookCall,
+  type WebhookCallResult,
+} from '#app/webhooks/services/webhook-sender'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
 import {
   createTestWebhook,
@@ -43,12 +46,12 @@ async function setup(email: string) {
 /** A ping's delivery, queued to the stubbed `dispatch`: the spec runs the job itself. */
 async function pingOf(endpoint: WebhookEndpoint) {
   const delivery = await sendPing(endpoint)
-  if (delivery === 'busy') throw new Error('A delivery of this endpoint is still being attempted')
+  if (typeof delivery === 'string') throw new Error(`The ping was refused: ${delivery}`)
   return delivery
 }
 
 /** A `decision.proposed` delivery to `endpoint`, stored as the emitting service stores one. */
-function eventDelivery(endpoint: WebhookEndpoint) {
+function eventDelivery(endpoint: WebhookEndpoint, sends = 1) {
   return WebhookDelivery.create({
     webhookEndpointId: endpoint.id,
     uuid: randomUUID(),
@@ -57,9 +60,22 @@ function eventDelivery(endpoint: WebhookEndpoint) {
     status: 'queued',
     failure: null,
     attempts: 0,
+    sends,
     lastStatusCode: null,
     durationMs: null,
   })
+}
+
+/** A sender that, during the call, lets `meanwhile` write the delivery's row first. */
+class InterruptedSender extends FakeWebhookSender {
+  constructor(private readonly meanwhile: () => Promise<unknown>) {
+    super([{ status: 500 }])
+  }
+
+  override async send(call: WebhookCall): Promise<WebhookCallResult> {
+    await this.meanwhile()
+    return super.send(call)
+  }
 }
 
 test.group('Webhooks - delivery job', (group) => {
@@ -89,7 +105,7 @@ test.group('Webhooks - delivery job', (group) => {
       url: `http://hooks.test:${server.port}/receive?team=7`,
     })
     const delivery = await pingOf(endpoint)
-    assert.deepEqual(dispatched.sent, [{ deliveryId: delivery.id }])
+    assert.deepEqual(dispatched.sent, [{ deliveryId: delivery.id, send: 1 }])
 
     const run = await runDeliveryJob(delivery.id)
 
@@ -185,7 +201,9 @@ test.group('Webhooks - delivery job', (group) => {
       url: `http://hooks.test:${server.port}/receive`,
     })
     const delivery = await pingOf(endpoint)
-    assert.deepEqual(dispatched.options, [{ attempts: 1 }])
+    assert.deepEqual(dispatched.options, [
+      { attempts: 1, jobId: `webhook-delivery-${delivery.id}-1` },
+    ])
 
     // Even run as a job queued with every attempt, the ping is not retried.
     const run = await runDeliveryJob(delivery.id, 0)
@@ -322,6 +340,65 @@ test.group('Webhooks - delivery job', (group) => {
     assert.include(delivery.toJSON(), { status: 'failed', failure: 'secret_unreadable' })
     assert.lengthOf(sender.calls, 0)
   })
+
+  test('a job of an earlier send neither calls nor writes: a Resend came after it', async ({
+    assert,
+  }) => {
+    const sender = new FakeWebhookSender([{ status: 500 }])
+    app.container.swap(WebhookSender, () => sender)
+    const { project } = await setup('job-stale-send@example.com')
+    const { endpoint } = await createTestWebhook(project)
+    // Resent once: its second send is the one in the queue now.
+    const delivery = await eventDelivery(endpoint, 2)
+
+    const run = await runDeliveryJob(delivery.id, WEBHOOK_DELIVERY.attempts - 1, 1)
+
+    assert.isNull(run.error)
+    assert.lengthOf(sender.calls, 0)
+    await delivery.refresh()
+    assert.include(delivery.toJSON(), { status: 'queued', attempts: 0, sends: 2 })
+    await endpoint.refresh()
+    assert.equal(endpoint.consecutiveFailures, 0)
+  })
+
+  for (const [label, meanwhile] of [
+    ['resent during the call', { sends: 2 }],
+    [
+      'failed for want of a queue during the call',
+      { status: 'failed', failure: 'queue_unavailable' },
+    ],
+  ] as const) {
+    test(`a job whose delivery was ${label} writes nothing and counts nothing`, async ({
+      assert,
+    }) => {
+      const { project } = await setup(`job-superseded-${label.length}@example.com`)
+      const { endpoint } = await createTestWebhook(project)
+      const delivery = await eventDelivery(endpoint)
+      const sender = new InterruptedSender(() =>
+        db.from('webhook_deliveries').where('id', delivery.id).update(meanwhile),
+      )
+      app.container.swap(WebhookSender, () => sender)
+
+      // Its last attempt fails: it would end the delivery and count against the endpoint.
+      const last = await runDeliveryJob(delivery.id, WEBHOOK_DELIVERY.attempts - 1, 1)
+      // An earlier attempt fails: it would leave the delivery retrying and throw for a retry.
+      await db
+        .from('webhook_deliveries')
+        .where('id', delivery.id)
+        .update({ status: 'queued', failure: null, sends: 1 })
+      const earlier = await runDeliveryJob(delivery.id, 0, 1)
+
+      assert.lengthOf(sender.calls, 2)
+      assert.isNull(last.error)
+      assert.isNull(earlier.error)
+      await delivery.refresh()
+      assert.equal(delivery.attempts, 0)
+      assert.isNull(delivery.lastStatusCode)
+      assert.notEqual(delivery.status, 'retrying')
+      await endpoint.refresh()
+      assert.equal(endpoint.consecutiveFailures, 0)
+    })
+  }
 
   test('the prune deletes the deliveries past their retention only', async ({ assert }) => {
     const { project } = await setup('job-prune@example.com')

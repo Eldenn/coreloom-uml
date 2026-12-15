@@ -180,7 +180,7 @@ test.group('Webhooks acceptance - AC1 signature', (group) => {
     const pinged = await client.post(`${base}/${webhook.id}/ping`).headers(json).loginAs(user)
     pinged.assertStatus(202)
     const deliveryId = pinged.body().delivery.id
-    assert.deepEqual(fakes.dispatched.sent, [{ deliveryId }])
+    assert.deepEqual(fakes.dispatched.sent, [{ deliveryId, send: 1 }])
     assert.isNull((await runDeliveryJob(deliveryId)).error)
 
     const row = await WebhookDelivery.findOrFail(deliveryId)
@@ -678,7 +678,10 @@ test.group('Webhooks acceptance - AC7 the secret is never returned or logged', (
         deliveryIds,
       )
       for (const job of ours) {
-        assert.deepEqual(Object.keys(job.data), ['deliveryId'])
+        // Ids only: the delivery and its send, also the job's own id.
+        assert.deepEqual(Object.keys(job.data), ['deliveryId', 'send'])
+        const { deliveryId, send } = job.data as { deliveryId: number; send: number }
+        assert.equal(job.id, `webhook-delivery-${deliveryId}-${send}`)
         const stored = JSON.stringify(job.asJSON())
         for (const hidden of [secret, 'whsec_', 'sha256=', 'Urlmark', 'hooks.test', PROJECT_NAME]) {
           assert.notInclude(stored, hidden)
@@ -933,7 +936,7 @@ test.group('Webhooks acceptance - AC10 events', (group) => {
     )
     assert.deepEqual(
       fakes.dispatched.sent,
-      rows.map((row) => ({ deliveryId: row.id })),
+      rows.map((row) => ({ deliveryId: row.id, send: 1 })),
     )
     const outcomes: (string | undefined)[] = []
     for (const row of rows) {
