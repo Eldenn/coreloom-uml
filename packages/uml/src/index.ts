@@ -203,6 +203,13 @@ export {
   modelChangeBatchSchema,
   modelChangeSchema,
 } from './uml-model-change.ts'
+export {
+  applyViewChange,
+  MODEL_VIEW_FIT,
+  type ModelViewFit,
+  type ModelViewFitTable,
+  viewChangeProblem,
+} from './uml-model-change-views.ts'
 export { checkModel } from './uml-model-check.ts'
 export {
   MODEL_ELEMENT_ATTRIBUTES,

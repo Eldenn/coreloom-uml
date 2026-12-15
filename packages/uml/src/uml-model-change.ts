@@ -292,6 +292,10 @@ interface ModelChangeProblem {
   viewId?: number
 }
 
+/** What an agent reads when a key names nothing: where to find it, or what to send. */
+const missingElementMessage = (key: string) =>
+  `${key} does not exist in the model: create it in the batch or read it with get_model.`
+
 // ── Fingerprint ─────────────────────────────────────────────────────────────────────────────────
 
 interface ChangeFingerprintOptions {
@@ -543,6 +547,7 @@ export {
   type ModelChangeRuleCode,
   type ModelRelationChange,
   type ModelViewChange,
+  missingElementMessage,
   modelChangeBatchSchema,
   modelChangeSchema,
   targetOf,
