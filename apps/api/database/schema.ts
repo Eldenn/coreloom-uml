@@ -226,6 +226,90 @@ export class ArchitectureMilestoneSchema extends BaseModel {
   declare userId: number
 }
 
+export class ArchitectureProposalItemSchema extends BaseModel {
+  static $columns = ['architectureProposalId', 'base', 'before', 'blocksResend', 'change', 'createdAt', 'decidedAt', 'dependsOn', 'diagramId', 'elementId', 'failure', 'fingerprintHash', 'id', 'keyRefs', 'op', 'position', 'problems', 'projectId', 'relationId', 'status', 'updatedAt'] as const
+  $columns = ArchitectureProposalItemSchema.$columns
+  @column()
+  declare architectureProposalId: number
+  @column()
+  declare base: bigint | number | null
+  @column()
+  declare before: any | null
+  @column()
+  declare blocksResend: boolean
+  @column()
+  declare change: any
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column.dateTime()
+  declare decidedAt: DateTime | null
+  @column()
+  declare dependsOn: any
+  @column()
+  declare diagramId: number | null
+  @column()
+  declare elementId: number | null
+  @column()
+  declare failure: string | null
+  @column()
+  declare fingerprintHash: string
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare keyRefs: any
+  @column()
+  declare op: string
+  @column()
+  declare position: number
+  @column()
+  declare problems: any | null
+  @column()
+  declare projectId: number
+  @column()
+  declare relationId: number | null
+  @column()
+  declare status: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+}
+
+export class ArchitectureProposalSchema extends BaseModel {
+  static $columns = ['agentLabel', 'apiTokenId', 'baseCodeMapId', 'branch', 'codeMapId', 'commitSha', 'createdAt', 'id', 'modelRevision', 'origin', 'projectId', 'settledAt', 'status', 'summary', 'updatedAt', 'userId'] as const
+  $columns = ArchitectureProposalSchema.$columns
+  @column()
+  declare agentLabel: string | null
+  @column()
+  declare apiTokenId: number | null
+  @column()
+  declare baseCodeMapId: number | null
+  @column()
+  declare branch: string | null
+  @column()
+  declare codeMapId: number | null
+  @column()
+  declare commitSha: string | null
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare modelRevision: bigint | number | null
+  @column()
+  declare origin: string
+  @column()
+  declare projectId: number
+  @column.dateTime()
+  declare settledAt: DateTime | null
+  @column()
+  declare status: string
+  @column()
+  declare summary: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare userId: number
+}
+
 export class ArchitectureSchema extends BaseModel {
   static $columns = ['accessCode', 'accessVersion', 'createdAt', 'description', 'id', 'modelLinkedAt', 'projectId', 'shareToken', 'title', 'updatedAt', 'userId', 'visibility'] as const
   $columns = ArchitectureSchema.$columns
