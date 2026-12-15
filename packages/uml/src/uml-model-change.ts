@@ -314,12 +314,23 @@ function sentValues<T extends object>(change: T, fields: readonly (keyof T & str
 }
 
 /**
+ * The names of the free texts an update sends, sorted, never their values: an update of a
+ * description is not the same proposal as one of a technology, whatever either says.
+ */
+function sentTexts<T extends object>(change: T, fields: readonly (keyof T & string)[]) {
+  const names = fields.filter((field) => change[field] !== undefined).sort()
+  return names.length ? [['texts', names]] : []
+}
+
+const ELEMENT_TEXT_FIELDS = ['label', 'description', 'technology'] as const
+
+/**
  * What makes two changes the same proposal: the operation, its target (an element's key; a
- * relation's ends and label; a view's id) and its structural values (a kind, a parent, a status,
- * the external flag, a shape, an interaction, a code pattern). Never a free text (a label, a
- * description, a technology) nor the rationale and the evidence: drafting the texts or editing them
- * does not move it, and a change refused once stays refused whatever its texts. Plain JSON, the
- * same for the same change.
+ * relation's ends and label; a view's id), its structural values (a kind, a parent, a status,
+ * the external flag, a shape, an interaction, a code pattern) and, for an update, the names of the
+ * free texts it sends. Never the value of a free text (a label, a description, a technology) nor
+ * the rationale and the evidence: drafting the texts or editing them does not move it, and a
+ * change refused once stays refused whatever its texts. Plain JSON, the same for the same change.
  */
 function changeFingerprint(change: ModelChange, options: ChangeFingerprintOptions = {}): string {
   const ref = options.keyRef ?? ((k: string) => k)
@@ -342,6 +353,7 @@ function changeFingerprint(change: ModelChange, options: ChangeFingerprintOption
         ref(change.key),
         ...(parentKey === undefined ? [] : [['parentKey', parent(parentKey)]]),
         ...sentValues(rest, ['kind', 'status', 'external', 'shape']),
+        ...sentTexts(rest, ELEMENT_TEXT_FIELDS),
       ])
     }
     case 'deprecate_element':
@@ -362,6 +374,7 @@ function changeFingerprint(change: ModelChange, options: ChangeFingerprintOption
         ref(change.toKey),
         change.label,
         ...sentValues(change, ['interaction']),
+        ...sentTexts(change, ['technology']),
       ])
     case 'add_to_view':
     case 'remove_from_view':

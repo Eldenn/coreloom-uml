@@ -227,6 +227,39 @@ describe('changeFingerprint', () => {
     expect(changeFingerprint(create({ key: 'billing' }))).not.toBe(base)
   })
 
+  it('names the text fields an update sends, never their values', () => {
+    const update = (input: Partial<ModelChangeInput>) =>
+      changeFingerprint(parse({ op: 'update_element', key: 'api', ...input } as ModelChangeInput))
+    expect(update({ description: 'One text.' })).toBe(update({ description: 'Another text.' }))
+    expect(update({ description: 'Takes orders.' })).not.toBe(update({ technology: 'Go' }))
+    expect(update({ label: 'A', technology: 'Go' })).toBe(
+      update({ technology: 'Rust', label: 'B' }),
+    )
+    expect(update({ description: 'x' })).not.toContain('x"')
+    const relation = (technology: string | null) =>
+      changeFingerprint(
+        parse({
+          op: 'update_relation',
+          fromKey: 'api',
+          toKey: 'stripe',
+          label: 'Charges',
+          technology,
+        }),
+      )
+    expect(relation('HTTPS')).toBe(relation('gRPC'))
+    expect(relation('HTTPS')).not.toBe(
+      changeFingerprint(
+        parse({
+          op: 'update_relation',
+          fromKey: 'api',
+          toKey: 'stripe',
+          label: 'Charges',
+          interaction: 'sync',
+        }),
+      ),
+    )
+  })
+
   it('follows a relation label, but not its technology', () => {
     const relation = (label: string, technology: string) =>
       changeFingerprint(

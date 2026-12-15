@@ -342,6 +342,17 @@ describe('checkChangeSet: the batch’s own rules', () => {
     ])
   })
 
+  it('takes two updates of the same element that send different fields', () => {
+    const check = checkChangeSet(
+      SHOP,
+      batch(
+        { op: 'update_element', key: 'api', description: 'Takes orders.' },
+        { op: 'update_element', key: 'api', technology: 'Go' },
+      ),
+    )
+    expect(check.problems).toEqual([])
+  })
+
   it('refuses a new key that differs from another only by case', () => {
     const check = checkChangeSet(
       SHOP,
