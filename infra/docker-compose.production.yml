@@ -84,6 +84,8 @@ services:
       # Keys of the encrypter that seals every stored LLM secret (keys, subscriptions).
       LLM_KEYS_ENCRYPTION_KEYS: '${LLM_KEYS_ENCRYPTION_KEYS:-}'
       AGENT_SECRETS_ENCRYPTION_KEYS: '${AGENT_SECRETS_ENCRYPTION_KEYS:-}'
+      # Keys of the encrypter that seals the webhooks' secrets (503 on their routes without it).
+      WEBHOOK_SECRETS_ENCRYPTION_KEYS: '${WEBHOOK_SECRETS_ENCRYPTION_KEYS:-}'
       # Short-lived folders of the `claude` binary's launches (subscriptions are in the DB).
       CLAUDE_CODE_HOME: /data/claude
       FRONTEND_URL: '${SERVICE_URL_WEB}'
@@ -168,6 +170,7 @@ services:
       # skill-scanner, the skill-tagger and the convention-evals worker below can run.
       - '--queues=default'
       - '--queues=code-maps'
+      - '--queues=webhooks'
     environment:
       NODE_ENV: production
       HOST: 0.0.0.0
@@ -181,6 +184,8 @@ services:
       FRONTEND_URL: '${SERVICE_URL_WEB}'
       # Keys of the encrypter that seals every stored LLM secret (keys, subscriptions).
       LLM_KEYS_ENCRYPTION_KEYS: '${LLM_KEYS_ENCRYPTION_KEYS:-}'
+      # Keys of the encrypter that seals the webhooks' secrets: this worker signs each delivery.
+      WEBHOOK_SECRETS_ENCRYPTION_KEYS: '${WEBHOOK_SECRETS_ENCRYPTION_KEYS:-}'
       DB_HOST: '${DB_HOST}'
       DB_PORT: '${DB_PORT:-5432}'
       DB_USER: '${DB_USER}'

@@ -4,6 +4,7 @@ import { CODE_MAPS_QUEUE } from '#app/code-maps/constants/code-map'
 import { CONVENTION_EVALS_QUEUE } from '#app/convention-evals/constants/queue'
 import { SKILL_SCANS_QUEUE } from '#app/skills/constants/skill-scan'
 import { SKILL_TOPICS_QUEUE } from '#app/skills/constants/skill-topics'
+import { WEBHOOKS_QUEUE } from '#app/webhooks/constants/webhooks'
 
 const queueConfig = defineConfig({
   /**
@@ -98,6 +99,14 @@ const queueConfig = defineConfig({
      * a time, each with at most three trials at once.
      */
     [CONVENTION_EVALS_QUEUE]: { globalConcurrency: 2 },
+
+    /**
+     * Outbound webhooks (`DeliverWebhookJob`): listened to by the default `queue-worker`, the one
+     * that has `WEBHOOK_SECRETS_ENCRYPTION_KEYS` to sign; never by the skill-scanner,
+     * skill-tagger or convention-evals workers. Kept apart from `default` so that a slow
+     * endpoint (10 s a call) never delays a mail or a prune.
+     */
+    [WEBHOOKS_QUEUE]: { globalConcurrency: 5 },
 
     /**
      * Example of a queue with specific connection and options

@@ -21,6 +21,7 @@ export const FeatureFlagKey = {
   ComputedSkillAffinities: 'computed-skill-affinities',
   AgentTools: 'agent-tools',
   CodeGraph: 'code-graph',
+  ArchitectureAgents: 'architecture-agents',
 } as const
 
 export type FeatureFlagKey = (typeof FeatureFlagKey)[keyof typeof FeatureFlagKey]
@@ -170,6 +171,14 @@ export const FEATURE_FLAGS: readonly FeatureFlagDeclaration[] = [
     description:
       'Reads routes, tables, models, validators, jobs and outside services from the code when a map is imported from GitHub (our extractor, in the import sandbox), besides the structure graphify reads.',
     tags: ['code'],
+    defaultState: OFF,
+  },
+  {
+    key: FeatureFlagKey.ArchitectureAgents,
+    name: 'Architecture agents',
+    description:
+      "Outbound webhooks of a project: signed calls to the owner's own URLs when a coding agent proposes a decision or the owner reviews one. Needs WEBHOOK_SECRETS_ENCRYPTION_KEYS in production.",
+    tags: ['agents'],
     defaultState: OFF,
   },
 ]
