@@ -206,7 +206,7 @@ export class AgentConfigSchema extends BaseModel {
 }
 
 export class ArchitectureMilestoneSchema extends BaseModel {
-  static $columns = ['architectureId', 'createdAt', 'diagramCount', 'diagrams', 'id', 'name', 'userId'] as const
+  static $columns = ['architectureId', 'createdAt', 'diagramCount', 'diagrams', 'id', 'model', 'name', 'userId'] as const
   $columns = ArchitectureMilestoneSchema.$columns
   @column()
   declare architectureId: number
@@ -218,6 +218,8 @@ export class ArchitectureMilestoneSchema extends BaseModel {
   declare diagrams: any
   @column({ isPrimary: true })
   declare id: number
+  @column()
+  declare model: any | null
   @column()
   declare name: string
   @column()

@@ -640,6 +640,7 @@ function createdFields(spec: ModelElementSpec): ElementFields {
     external: spec.external ?? false,
     shape: spec.shape ?? null,
     status: spec.status,
+    owner: spec.owner ?? null,
     tags: spec.tags,
     links: spec.links,
   }
@@ -755,6 +756,80 @@ export function writeViewChanges(
           modelRevision: after.reduce((highest, element) => Math.max(highest, element.revision), 0),
         },
       }
+    },
+    client,
+  )
+}
+
+/**
+ * Adds a whole model to an owned project (the import of an export file): its elements, their
+ * parents, then its relations, under one check of the model as it would be after (with what the
+ * project already holds) and one new revision. Answers the elements created by key.
+ */
+export function createModel(
+  project: Project,
+  model: ArchitectureModel,
+  client?: TransactionClientContract,
+): Promise<ModelWriteResult<Map<string, ModelElement>>> {
+  return lockedWrite(
+    project.id,
+    DUPLICATE_KEY,
+    async (trx) => {
+      const elements = await projectElements(project.id, trx)
+      const relations = await projectRelations(project.id, trx)
+      if (elements.length + model.elements.length > MODEL_LIMITS.elements) return FULL
+      if (relations.length + model.relations.length > MODEL_LIMITS.relations) return FULL
+      const current = modelFromRows(elements, relations)
+      const problems = blockingProblems({
+        elements: [...current.elements, ...model.elements],
+        relations: [...current.relations, ...model.relations],
+      })
+      if (problems.length) return invalid(problems)
+
+      const created = new Map<string, ModelElement>()
+      if (model.elements.length === 0 && model.relations.length === 0)
+        return { ok: true, value: created }
+      const revision = await nextModelRevision(trx)
+      const byKey = new Map(elements.map((element) => [element.key, element]))
+      for (const spec of model.elements) {
+        const element = await ModelElement.create(
+          {
+            ...newElement(createdFields(spec)),
+            projectId: project.id,
+            userId: project.userId,
+            revision,
+          },
+          { client: trx },
+        )
+        byKey.set(element.key, element)
+        created.set(element.key, element)
+      }
+      for (const spec of model.elements) {
+        const element = created.get(spec.key)
+        const parent = spec.parentKey === undefined ? undefined : byKey.get(spec.parentKey)
+        if (!element || !parent) continue
+        element.useTransaction(trx)
+        element.parentId = parent.id
+        await element.save()
+      }
+      for (const spec of model.relations) {
+        const from = byKey.get(spec.fromKey)
+        const to = byKey.get(spec.toKey)
+        if (!from || !to) continue
+        await ModelRelation.create(
+          {
+            fromId: from.id,
+            toId: to.id,
+            label: spec.label,
+            technology: textOrNull(spec.technology),
+            interaction: spec.interaction ?? null,
+            projectId: project.id,
+            userId: project.userId,
+          },
+          { client: trx },
+        )
+      }
+      return { ok: true, value: created }
     },
     client,
   )

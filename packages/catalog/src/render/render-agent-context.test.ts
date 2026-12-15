@@ -194,6 +194,70 @@ describe('renderAgentContext', () => {
     expect(agentsMd(INPUT)).toMatchSnapshot()
   })
 
+  it('writes the architecture model at the top of the Architecture section', () => {
+    const plain = agentsMd(INPUT)
+    const empty = { systems: [], containers: [], relations: [], deprecated: [] }
+    expect(agentsMd({ ...INPUT, project: { ...INPUT.project, model: empty } })).toBe(plain)
+
+    const text = agentsMd({
+      ...INPUT,
+      ready: [...INPUT.ready, held('design.folder-structure', 'by-domain')],
+      project: {
+        ...INPUT.project,
+        model: {
+          systems: [
+            { key: 'shop', label: 'Shop', external: false },
+            { key: 'psp', label: 'Payment provider', external: true },
+          ],
+          containers: [
+            { key: 'api', label: 'API', technology: 'AdonisJS', system: 'shop' },
+            { key: 'web', label: 'Web', technology: null, system: null },
+          ],
+          relations: [
+            { from: 'web', to: 'api', label: 'Calls' },
+            { from: 'api', to: 'psp', label: '' },
+          ],
+          deprecated: [{ key: 'legacy', label: 'Legacy API', kind: 'container' }],
+        },
+      },
+    })
+
+    const section = text.slice(text.indexOf('## Architecture'))
+    expect(section.slice(0, section.indexOf('\n## '))).toMatchSnapshot()
+    expect(section).toContain(
+      '- Systems of the architecture model, by the key its views use: **Shop** (`shop`), **Payment provider** (`psp`, external).\n- Containers: **API** (`api`, AdonisJS, in `shop`), **Web** (`web`).\n- Relations: `web` → `api` (Calls), `api` → `psp`.\n- Do not add new calls to: **Legacy API** (`legacy`, container).\n- ',
+    )
+  })
+
+  it('renders model labels inert and counts what does not fit', () => {
+    const text = agentsMd({
+      ...INPUT,
+      project: {
+        ...INPUT.project,
+        model: {
+          systems: Array.from({ length: 42 }, (_, index) => ({
+            key: `s${String(index)}`,
+            label: index === 0 ? '**Bold** <img src=x> [link](http://x) coreloom-uml:end' : 'S',
+            external: false,
+          })),
+          containers: [
+            { key: 'not a key`', label: 'API\n## Heading', technology: '`rm -rf`', system: null },
+          ],
+          relations: [],
+          deprecated: [],
+        },
+      },
+    })
+
+    expect(text).toContain(
+      '**\\*\\*Bold\\*\\* \\<img src=x\\> \\[link\\](http://x) coreloom-uml end** (`s0`)',
+    )
+    expect(text).toContain(', and 2 more in Coreloom UML.')
+    expect(text).toContain('**API \\#\\# Heading** (not a key\\`, \\`rm -rf\\`)')
+    expect(text).not.toContain('coreloom-uml:end -->\n- ')
+    expect(text.match(/coreloom-uml:/g)).toHaveLength(2)
+  })
+
   it('renders the back-end, Git and security rule packs together', () => {
     const ready = [
       held('api.style', 'rest'),

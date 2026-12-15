@@ -2,13 +2,15 @@ import AgentConfig from '#app/agent-configs/models/agent-config'
 import { agentRolesEnabled } from '#app/agent-configs/services/roles-flag'
 import Architecture from '#app/architectures/models/architecture'
 import Decision from '#app/decisions/models/decision'
-import { partsWithElements } from '#app/decisions/services/decision-element-parts'
 import { withLinks } from '#app/decisions/services/decision-writes'
 import Milestone from '#app/milestones/models/milestone'
+import { hydrateStoredViews, viewsLinked } from '#app/model/services/linked-views'
+import { modelEnabled } from '#app/model/services/model-flag'
 import Project from '#app/projects/models/project'
 import Requirement from '#app/requirements/models/requirement'
 import { designRecordsEnabled } from '#app/requirements/services/design-records-flag'
 import { TRANSFER_FORMAT, TRANSFER_VERSION } from '#app/transfers/constants/transfer'
+import { bundleOfModel, exportModel } from '#app/transfers/services/model-bundle'
 import type {
   AgentConfigBundle,
   ArchitectureBundle,
@@ -23,20 +25,28 @@ export type ExportSelection = {
   agentConfigIds?: number[]
 }
 
-async function architectureBundle(architecture: Architecture): Promise<ArchitectureBundle> {
+/** `withModel`: `architecture-model` is on for the caller, so a milestone's kept model comes. */
+async function architectureBundle(
+  architecture: Architecture,
+  withModel: boolean,
+): Promise<ArchitectureBundle> {
   const diagrams = await architecture.related('diagrams').query().orderBy('position', 'asc')
   const milestones = await Milestone.query()
     .where('architectureId', architecture.id)
     .orderBy('id', 'asc')
+  // A linked view as it reads (hydrated), so the file reads the same where the model is off.
+  const linked = await viewsLinked(architecture)
+  const contents = linked ? await hydrateStoredViews(diagrams) : null
   return {
     title: architecture.title,
     description: architecture.description,
+    ...(linked ? { modelLinked: true } : {}),
     diagrams: diagrams.map(({ id, title, kind, format, content }) => ({
       ref: id,
       title,
       kind,
       format,
-      content,
+      content: contents ? (contents.get(id) ?? null) : content,
     })),
     milestones: milestones.map((milestone) => ({
       name: milestone.name,
@@ -48,6 +58,7 @@ async function architectureBundle(architecture: Architecture): Promise<Architect
         format,
         content,
       })),
+      ...(withModel && milestone.model ? { model: bundleOfModel(milestone.model) } : {}),
     })),
   }
 }
@@ -73,7 +84,7 @@ async function agentConfigBundle(config: AgentConfig, withRoles: boolean) {
 
 async function projectBundle(
   project: Project,
-  flags: { records: boolean; roles: boolean },
+  flags: { records: boolean; roles: boolean; model: boolean },
 ): Promise<ProjectBundle> {
   const architectures = await Architecture.query().where('projectId', project.id).orderBy('id')
   const config = await AgentConfig.query().where('projectId', project.id).first()
@@ -83,11 +94,13 @@ async function projectBundle(
   const decisions = flags.records
     ? await withLinks(Decision.query().where('projectId', project.id)).orderBy('id')
     : []
-  const parts = await partsWithElements(project.id, decisions)
+  const model = flags.model ? await exportModel(project.id) : undefined
   return {
     name: project.name,
     description: project.description,
-    architectures: await Promise.all(architectures.map(architectureBundle)),
+    architectures: await Promise.all(
+      architectures.map((architecture) => architectureBundle(architecture, flags.model)),
+    ),
     agentConfig: config ? await agentConfigBundle(config, flags.roles) : null,
     requirements: requirements.map(({ id, category, priority, statement, measure }) => ({
       ref: id,
@@ -109,12 +122,15 @@ async function projectBundle(
       supersedesRef: decision.supersedesId,
       requirementRefs: decision.requirements.map((requirement) => requirement.id),
       diagramRefs: decision.diagrams.map((diagram) => diagram.id),
-      parts: (parts.get(decision.id) ?? []).map(({ diagramId, type, label }) => ({
+      parts: decision.parts.map(({ diagramId, type, label }) => ({
         diagramRef: diagramId,
         type,
         label,
       })),
+      // By the `ref` of the file's model, which only comes with the model.
+      ...(model ? { elementRefs: decision.elements.map((element) => element.id) } : {}),
     })),
+    ...(model ? { model } : {}),
   }
 }
 
@@ -130,6 +146,7 @@ export async function exportBundle(user: User, selection: ExportSelection): Prom
   const flags = {
     records: await designRecordsEnabled(user),
     roles: await agentRolesEnabled(user),
+    model: await modelEnabled(user),
   }
   const projects = await Project.query()
     .where('userId', user.id)
@@ -166,7 +183,9 @@ export async function exportBundle(user: User, selection: ExportSelection): Prom
     version: TRANSFER_VERSION,
     exportedAt: new Date().toISOString(),
     projects: await Promise.all(projects.map((project) => projectBundle(project, flags))),
-    architectures: await Promise.all(architectures.map(architectureBundle)),
+    architectures: await Promise.all(
+      architectures.map((architecture) => architectureBundle(architecture, flags.model)),
+    ),
     agentConfigs: await Promise.all(
       configs.map((config) => agentConfigBundle(config, flags.roles)),
     ),

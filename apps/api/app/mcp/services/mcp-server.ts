@@ -23,6 +23,7 @@ import {
   listUndocumentedProcesses,
   NO_READY_MAP,
 } from '#app/mcp/services/mcp-code-conformance'
+import { registerModelTools } from '#app/mcp/services/mcp-model'
 import {
   getAgentConventionsInput,
   getCodeConformanceInput,
@@ -64,6 +65,8 @@ export type McpServerOptions = {
   designRecords: boolean
   /** The token's `write` ability: lists the tools that store a proposal for the owner. */
   write: boolean
+  /** The `architecture-model` flag: lists the model tools (`MODEL_TOOLS`). */
+  model: boolean
 }
 
 /**
@@ -209,6 +212,7 @@ export function buildMcpServer(user: User, options: McpServerOptions): McpServer
   if (options.codeMaps) registerCodeMapTools(server, user)
   if (options.designRecords) registerDesignTools(server, user)
   if (options.designRecords && options.write) registerDesignProposalTool(server, user)
+  if (options.model) registerModelTools(server, user)
 
   return server
 }

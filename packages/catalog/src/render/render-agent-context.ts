@@ -28,6 +28,7 @@ import {
   type PackageDiagramShape,
   renderDependencyCruiser,
 } from './architecture-boundaries.ts'
+import { type AgentContextModel, modelLines } from './architecture-model.ts'
 import { type GatesInput, renderGates } from './gates.ts'
 import { hashManagedBlock, wrapManagedBlock } from './managed-block.ts'
 import { blockMarkdown, inlineMarkdown, stripMarkers } from './markdown.ts'
@@ -57,6 +58,11 @@ export type AgentContextProject = {
     consequences: string | null
     elements?: string[]
   }[]
+  /**
+   * The project's architecture model, written at the top of the `Architecture` section. Absent
+   * from inputs stored before it existed, and for a project without a model.
+   */
+  model?: AgentContextModel
 }
 
 export type AgentContextInput = {
@@ -148,6 +154,8 @@ export function renderAgentContext(input: AgentContextInput): AgentContextOutput
 
   const fragments = collectFragments(input)
   for (const fragment of fragments) bodies.get(fragment.section)?.push(fragment.text)
+
+  bodies.get(Section.Architecture)?.unshift(...modelLines(input.project.model))
 
   for (const rule of input.rules) {
     if (rule.section === Section.ProjectNotes) continue
