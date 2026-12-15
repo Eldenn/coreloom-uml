@@ -127,12 +127,45 @@ describe('modelChangeSchema', () => {
     })
 
     it('refuses a NUL, a lone surrogate or a bidirectional control in any text', () => {
-      for (const bad of ['a\u0000b', 'a\uD800b', 'a\uDC00', 'a\u202Eb', 'a\u2066b', 'a\u202Ab'])
+      const bad = [
+        'a\u0000b',
+        'a\uD800b',
+        'a\uDC00',
+        'a\u202Eb',
+        'a\u2066b',
+        'a\u202Ab',
+        'a\u200Eb',
+        'a\u200Fb',
+        'a\u061Cb',
+        'a\u0085b',
+        'a\u0080b',
+        'a\u009Fb',
+      ]
+      for (const text of bad)
         for (const field of ['label', 'description', 'technology', 'rationale'])
           expect(
-            modelChangeSchema.safeParse(create({ [field]: bad })).success,
-            `${field} ${JSON.stringify(bad)}`,
+            modelChangeSchema.safeParse(create({ [field]: text })).success,
+            `${field} ${JSON.stringify(text)}`,
           ).toBe(false)
+    })
+
+    it('refuses a line or paragraph separator in a one-line text, not in a paragraph', () => {
+      for (const separator of ['\u2028', '\u2029']) {
+        for (const field of ['label', 'technology'])
+          expect(
+            modelChangeSchema.safeParse(create({ [field]: `a${separator}b` })).success,
+            field,
+          ).toBe(false)
+        const path = {
+          op: 'deprecate_element',
+          key: 'api',
+          evidence: [{ path: `a${separator}b.ts` }],
+        }
+        expect(modelChangeSchema.safeParse(path).success).toBe(false)
+        expect(modelChangeSchema.safeParse(create({ description: `a${separator}b` })).success).toBe(
+          true,
+        )
+      }
     })
 
     it('keeps line breaks in a description and a rationale, not in a label or a technology', () => {

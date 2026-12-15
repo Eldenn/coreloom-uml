@@ -77,14 +77,15 @@ type ModelChangeOrigin = (typeof MODEL_CHANGE_ORIGINS)[number]
 
 // Characters a text a stranger sends never holds: one that Postgres cannot store (NUL, a lone
 // surrogate) and one that makes the review card read otherwise than the text (a bidirectional
-// embedding, override or isolate). A one-line text (a label, a path) holds no control character;
-// a paragraph (a description, a rationale) keeps its tabs and line breaks.
-const BIDI_CONTROLS = /[\u202A-\u202E\u2066-\u2069]/
+// embedding, override, isolate or mark). A one-line text (a label, a path) holds no control
+// character (C0, DEL, C1, whose NEL breaks a line) nor a line or paragraph separator; a paragraph
+// (a description, a rationale) keeps its tabs and line breaks.
+const BIDI_CONTROLS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/
 const LONE_SURROGATE = /\p{Surrogate}/u
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses.
-const LINE_CONTROLS = /[\u0000-\u001f\u007f]/
+const LINE_CONTROLS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses.
-const PARAGRAPH_CONTROLS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/
+const PARAGRAPH_CONTROLS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/
 
 const isPlain = (text: string, controls: RegExp) =>
   !controls.test(text) && !LONE_SURROGATE.test(text) && !BIDI_CONTROLS.test(text)
