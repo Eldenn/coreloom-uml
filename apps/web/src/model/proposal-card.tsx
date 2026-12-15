@@ -23,9 +23,11 @@ import { FieldDiff } from '@/components/ui/field-diff'
 import { useAppForm } from '@/components/ui/form'
 import { toast } from '@/components/ui/sonner'
 import { UmlDiagram } from '@/components/ui/uml-diagram'
+import { proposalErrorMessage } from '@/lib/architecture-proposal-errors'
 import {
   authorLine,
   cardOperation,
+  decisionShown,
   EDIT_LIMITS,
   editableTexts,
   editBody,
@@ -34,7 +36,6 @@ import {
   itemFields,
   modelBefore,
   type Proposal,
-  proposalErrorMessage,
   type ProposalItem,
   useAcceptProposalItem,
   useEditProposalItem,
@@ -44,7 +45,28 @@ import {
 import { useT } from '@/lib/locale'
 import { useElementSheet } from '@/lib/model'
 import type { ProjectDiagram } from '@/lib/project-diagrams'
+import { ShownWaiters } from '@/lib/shown-waiters'
 import type { ReviewReads } from '@/model/use-review-reads'
+
+/** How long a decision waits for its card to render the outcome before it settles anyway. */
+const SHOWN_WAIT_MS = 3_000
+
+/**
+ * `shown(until)` resolves once this component has rendered (and its children committed) a
+ * proposal for which `until` holds, or after `SHOWN_WAIT_MS`. Fed from an effect: by then the
+ * card below has the new operations in its props, so its own focus effect, run when the handler's
+ * promise resolves, reads the decision.
+ */
+function useWhenRendered(proposal: Proposal) {
+  const [waiters] = React.useState(() => new ShownWaiters(proposal, SHOWN_WAIT_MS))
+  React.useEffect(() => {
+    waiters.shown(proposal)
+  }, [waiters, proposal])
+  return React.useCallback(
+    (until: (proposal: Proposal) => boolean) => waiters.wait(until),
+    [waiters],
+  )
+}
 
 /**
  * One proposal to review: Accept, Refuse and Edit on each pending operation, one at a time;
@@ -74,18 +96,26 @@ export function ReviewCard({
   const reject = useRejectProposalItem(projectId)
   const rejectRest = useRejectRest(projectId)
   const [editing, setEditing] = React.useState<ProposalItem | null>(null)
+  const shown = useWhenRendered(proposal)
   const context = reads.context(proposal)
   const items = only ? proposal.items.filter(only) : proposal.items
 
   /**
-   * Runs a decision and settles once the new state is read: a refusal is said in words, and the
-   * card announces that it failed.
+   * Runs a decision and resolves only once this card renders its outcome: the card settles focus
+   * when the promise resolves, and a button that goes away after that would drop focus on the page.
+   * The answer is written into the queries before the mutation resolves (`useAfterDecision`), but
+   * their observers tell React later; so this waits for the render that shows the decision (or,
+   * after a refusal by the API, the proposal read again), at most `SHOWN_WAIT_MS`. A refusal is
+   * said in words, and the card announces that it failed.
    */
   const run = async (itemIds: readonly number[], gesture: () => Promise<unknown>) => {
     onDecide?.(proposal.id, itemIds)
+    const before = proposal
     try {
       await gesture()
+      await shown((now) => decisionShown(now, itemIds))
     } catch (error) {
+      await shown((now) => now !== before)
       toast.error(proposalErrorMessage(error, t, messages.model))
       throw error
     }

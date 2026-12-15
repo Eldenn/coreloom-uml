@@ -2,7 +2,7 @@ import { MODEL_PROBLEM_CODES, type ModelChange } from '@coreloom-uml/uml'
 import { TuyauError } from '@tuyau/core/client'
 import { describe, expect, it, vi } from 'vitest'
 
-import type { ItemRead, OperationContext } from '@/lib/architecture-proposals'
+import type { ItemRead, OperationContext, Proposal } from '@/lib/architecture-proposals'
 import { en, fr } from '@/messages'
 
 // The client reads the deployment's settings on `window` when it loads; Node has no `window`.
@@ -16,6 +16,7 @@ const {
   cardOperation,
   concernsElement,
   deadDependencies,
+  decisionShown,
   editBody,
   editableTexts,
   evidenceHref,
@@ -23,8 +24,9 @@ const {
   modelBefore,
   PROPOSAL_PROBLEM_CODES,
   problemText,
-  proposalErrorMessage,
+  withProposal,
 } = await import('@/lib/architecture-proposals')
+const { proposalErrorMessage } = await import('@/lib/architecture-proposal-errors')
 
 const t = en.proposals
 const tm = en.model
@@ -372,6 +374,32 @@ describe('concernsElement', () => {
         element,
       ),
     ).toBe(false)
+  })
+})
+
+describe('after a decision', () => {
+  const proposal = (id: number, statuses: ItemRead['status'][]) =>
+    ({
+      id,
+      items: statuses.map((status, index) => item(index + 1, createPayments, { status })),
+    }) as unknown as Proposal
+
+  it('puts the answered proposal in place in the pending list, keeping the others', () => {
+    const before = { data: [proposal(1, ['pending']), proposal(2, ['pending'])], total: 2 }
+    const answered = proposal(2, ['accepted'])
+    const after = withProposal(before, answered)
+    expect(after?.data.map((p) => p.id)).toEqual([1, 2])
+    expect(after?.data[1]).toBe(answered)
+    expect(after?.data[0]).toBe(before.data[0])
+    expect(after?.total).toBe(2)
+    expect(withProposal(undefined, answered)).toBeUndefined()
+  })
+
+  it('says whether the decided operations show decided', () => {
+    expect(decisionShown(proposal(1, ['pending', 'pending']), [1])).toBe(false)
+    expect(decisionShown(proposal(1, ['accepted', 'pending']), [1])).toBe(true)
+    expect(decisionShown(proposal(1, ['rejected', 'pending']), [1, 2])).toBe(false)
+    expect(decisionShown(proposal(1, ['rejected', 'rejected']), [1, 2])).toBe(true)
   })
 })
 

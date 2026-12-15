@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/components/ui/sonner'
+import { proposalErrorMessage } from '@/lib/architecture-proposal-errors'
 import {
   authorLine,
   cardOperation,
@@ -28,7 +29,6 @@ import {
   type EndedProposalStatus,
   type Proposal,
   PROPOSAL_ORIGINS,
-  proposalErrorMessage,
   type ProposalItem,
   type ProposalOrigin,
   usePendingProposals,

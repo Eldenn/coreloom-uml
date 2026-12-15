@@ -30,7 +30,7 @@ import {
 import type { ChangeEvidence, ChangeOperation } from '@/components/ui/change-proposal-card'
 import type { FieldChange } from '@/components/ui/field-diff'
 import { architectureKeys } from '@/lib/architectures'
-import { client, getErrorMessage, TuyauError } from '@/lib/client'
+import { client } from '@/lib/client'
 import { useFeature } from '@/lib/feature-flags'
 import { modelKeys } from '@/lib/model-keys'
 import { projectKeys } from '@/lib/projects'
@@ -163,21 +163,79 @@ function useRefresh(projectId: number, { model }: { model: boolean }) {
     ])
 }
 
-/** Writes one operation into the model (and its view); settles once the new state is read. */
+/** The pending list as `usePendingProposals` keeps it. */
+export interface PendingRead {
+  data: Proposal[]
+  total: number
+}
+
+/**
+ * The pending list with `proposal` as the API answered it after a decision, in place: it stays
+ * listed (settled or not) until the list is read again, so the card the owner acted on never
+ * shows the operation as it was before.
+ */
+export function withProposal(
+  pending: PendingRead | undefined,
+  proposal: Proposal,
+): PendingRead | undefined {
+  if (!pending) return pending
+  return {
+    ...pending,
+    data: pending.data.map((listed) => (listed.id === proposal.id ? proposal : listed)),
+  }
+}
+
+/** Whether the proposal, as read, shows every operation of `itemIds` decided. */
+export function decisionShown(
+  proposal: { items: readonly Pick<ItemRead, 'id' | 'status'>[] },
+  itemIds: readonly number[],
+): boolean {
+  const ids = new Set(itemIds)
+  return proposal.items.every((item) => !ids.has(item.id) || item.status !== 'pending')
+}
+
+/**
+ * After a decision succeeded: the proposal the API answered (`{ proposal }` of accept, reject and
+ * reject-rest) is written into what the cards read (the pending list and the proposal read one by
+ * one) before the mutation resolves, so the card already holds the decision when it settles focus.
+ * The reads under way are cancelled first, so an older answer cannot overwrite it; the background
+ * refresh then reads everything again.
+ */
+function useAfterDecision(projectId: number, model: boolean) {
+  const queryClient = useQueryClient()
+  const refresh = useRefresh(projectId, { model })
+  return {
+    onSuccess: async ({ proposal }: { proposal: Proposal }) => {
+      const detail = proposalKeys.detail(projectId, proposal.id)
+      const pending = proposalKeys.pending(projectId)
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: detail }),
+        queryClient.cancelQueries({ queryKey: pending }),
+      ])
+      queryClient.setQueryData(detail, proposal)
+      queryClient.setQueryData<PendingRead>(pending, (read) => withProposal(read, proposal))
+    },
+    // A refusal by the API (stale, failed…) changed what is stored: read it before the card
+    // settles; a success is read again in the background.
+    onSettled: (_data: unknown, error: Error | null) => (error ? refresh() : void refresh()),
+  }
+}
+
+/** Writes one operation into the model (and its view). */
 export function useAcceptProposalItem(projectId: number) {
-  const refresh = useRefresh(projectId, { model: true })
+  const after = useAfterDecision(projectId, true)
   return useMutation({
     mutationFn: (itemId: number) => client.api.proposalItems.accept({ params: { id: itemId } }),
-    onSettled: refresh,
+    ...after,
   })
 }
 
 /** Refuses one operation, and the pending operations that need it. */
 export function useRejectProposalItem(projectId: number) {
-  const refresh = useRefresh(projectId, { model: false })
+  const after = useAfterDecision(projectId, false)
   return useMutation({
     mutationFn: (itemId: number) => client.api.proposalItems.reject({ params: { id: itemId } }),
-    onSettled: refresh,
+    ...after,
   })
 }
 
@@ -193,11 +251,11 @@ export function useEditProposalItem(projectId: number) {
 
 /** Refuses every operation of a proposal still pending. */
 export function useRejectRest(projectId: number) {
-  const refresh = useRefresh(projectId, { model: false })
+  const after = useAfterDecision(projectId, false)
   return useMutation({
     mutationFn: (proposalId: number) =>
       client.api.proposals.rejectRest({ params: { id: proposalId } }),
-    onSettled: refresh,
+    ...after,
   })
 }
 
@@ -593,7 +651,7 @@ export function problemText(
 }
 
 /** The problems' sentences, each once. */
-function problemTexts(
+export function problemTexts(
   problems: readonly { code?: unknown; message?: unknown }[],
   t: ProposalText,
   tm: ModelText,
@@ -678,80 +736,3 @@ export function cardOperation(item: ItemRead, context: OperationContext): Change
 
 /** The ops whose card shows a view, small, with the element marked. */
 export const VIEW_OPS: ReadonlySet<ModelChangeOp> = new Set(['add_to_view', 'remove_from_view'])
-
-// ── Refusals ────────────────────────────────────────────────────────────────────────────────────
-
-/** The `code` of a refused gesture (the API's `ProposalErrorCode`). */
-const ERROR_CODES = [
-  'not_pending',
-  'depends_on',
-  'stale',
-  'failed',
-  'not_rejected',
-  'nothing_to_edit',
-  'invalid_edit',
-] as const
-type ProposalErrorCode = (typeof ERROR_CODES)[number]
-
-interface RefusalBody {
-  error?: {
-    code?: unknown
-    positions?: unknown
-    failure?: unknown
-    problems?: { code?: unknown; message?: unknown }[]
-  }
-}
-
-const isErrorCode = (code: unknown): code is ProposalErrorCode =>
-  typeof code === 'string' && (ERROR_CODES as readonly string[]).includes(code)
-
-type Refusal = NonNullable<RefusalBody['error']>
-
-/** "#1, #3": the operations a refused accept needs first, by their place from 1. */
-function neededPositions(refusal: Refusal, t: ProposalText): string {
-  const positions = Array.isArray(refusal.positions) ? (refusal.positions as unknown[]) : []
-  return positions
-    .filter((p): p is number => typeof p === 'number')
-    .map((p) => t.position(p + 1))
-    .join(', ')
-}
-
-/** Why an accept could not apply: its failure in words, or the general sentence. */
-function failedLead(refusal: Refusal, t: ProposalText): string {
-  const { failure } = refusal
-  if (typeof failure === 'string' && Object.hasOwn(t.failures, failure))
-    return t.failures[failure as keyof ProposalText['failures']]
-  return t.errors.failed
-}
-
-/** What each refusal without details says. */
-const PLAIN_REFUSALS = {
-  not_pending: 'notPending',
-  stale: 'stale',
-  not_rejected: 'notRejected',
-  nothing_to_edit: 'nothingToEdit',
-} as const satisfies Partial<Record<ProposalErrorCode, keyof ProposalText['errors']>>
-
-/**
- * Why the API refused a gesture, in the owner's language: an operation decided meanwhile, the
- * operations to accept first (by their place in the proposal, from 1), a target edited since the
- * sending, an operation that cannot apply (with the model's problems), texts it cannot keep; the
- * API's message for anything else.
- */
-export function proposalErrorMessage(error: unknown, t: ProposalText, tm: ModelText): string {
-  if (!(error instanceof TuyauError)) return getErrorMessage(error, t.errors.generic)
-  if (error.status === 404) return t.errors.gone
-  const refusal = (error.response as RefusalBody | undefined)?.error
-  const code = refusal?.code
-  if (!refusal || !isErrorCode(code)) return getErrorMessage(error, t.errors.generic)
-  switch (code) {
-    case 'depends_on':
-      return t.errors.dependsOn(neededPositions(refusal, t))
-    case 'failed':
-      return [failedLead(refusal, t), ...problemTexts(refusal.problems ?? [], t, tm)].join(' ')
-    case 'invalid_edit':
-      return [t.errors.invalidEdit, ...problemTexts(refusal.problems ?? [], t, tm)].join(' ')
-    default:
-      return t.errors[PLAIN_REFUSALS[code]]
-  }
-}
