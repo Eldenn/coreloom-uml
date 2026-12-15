@@ -74,7 +74,7 @@ async function createDelivery(
  * Queues a stored delivery; false (the delivery marked failed) when the queue cannot take it
  * within `WEBHOOK_DELIVERY.queueTimeoutMs`. A job that reaches Redis after that finds the
  * delivery failed and sends nothing; if the owner resent it meanwhile, it may be sent twice
- * under the same `X-Coreloom-Delivery`, which receivers dedupe on.
+ * under the same `X-Coreloom-Delivery`, as a retry after a timeout already can be.
  */
 export async function queueDelivery(delivery: WebhookDelivery): Promise<boolean> {
   try {
