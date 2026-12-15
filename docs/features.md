@@ -152,6 +152,14 @@ silently.
   while its target is unchanged). An agent never deletes an element,
   changes a key or relabels a relation. At most ten agents' proposals wait per project, 200 ended
   ones are kept.
+- **When agents propose.** With both flags on for the owner, the generated AGENTS.md of a
+  project's agent conventions that hold the built-in Coreloom UML tool tells the coding agent, in
+  its `Architecture` section, that if its Coreloom UML server lists `propose_architecture_change`
+  (its key has the `write` ability) it calls it (after reading the model with `get_model`) before
+  opening a pull request that adds, removes or rewires a service, a module, a data store or an
+  external system, and never repeats what `list_architecture_proposals` shows as waiting or
+  refused. With a `read` key, the rule asks nothing of the agent. With either flag off, or without
+  the tool, the files are the bytes they were.
 
 The business rules (RM-xx, referenced in the code) are in the scoping document. The monorepo comes
 from [lightloom](https://github.com/eldenn/lightloom) (itself [coreloom](https://github.com/eldenn/coreloom)

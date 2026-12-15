@@ -16,11 +16,13 @@ import type { Recommendation, TargetContext } from '../targets/types.ts'
 import { AGENTS_FILE, AgentFileKind, TARGETS, Target } from '../targets.ts'
 import {
   type AgentTool,
+  CORELOOM_UML_TOOL,
   MCP_RUN_COMMAND,
   mcpServers,
   needsValues,
   parseTools,
   ToolKind,
+  ToolSource,
   toolHosts,
 } from '../tools.ts'
 import {
@@ -28,7 +30,7 @@ import {
   type PackageDiagramShape,
   renderDependencyCruiser,
 } from './architecture-boundaries.ts'
-import { type AgentContextModel, modelLines } from './architecture-model.ts'
+import { type AgentContextModel, modelLines, proposalLines } from './architecture-model.ts'
 import { type GatesInput, renderGates } from './gates.ts'
 import { hashManagedBlock, wrapManagedBlock } from './managed-block.ts'
 import { blockMarkdown, inlineMarkdown, stripMarkers } from './markdown.ts'
@@ -63,6 +65,13 @@ export type AgentContextProject = {
    * from inputs stored before it existed, and for a project without a model.
    */
   model?: AgentContextModel
+  /**
+   * Whether coding agents may propose changes to the architecture model, set by the API from the
+   * owner's flags (the catalog reads none). With the built-in Coreloom UML tool attached, the
+   * `Architecture` section then says when to propose one. Absent otherwise, so the inputs of every
+   * other configuration stay what they were.
+   */
+  architectureAgents?: true
 }
 
 export type AgentContextInput = {
@@ -155,7 +164,16 @@ export function renderAgentContext(input: AgentContextInput): AgentContextOutput
   const fragments = collectFragments(input)
   for (const fragment of fragments) bodies.get(fragment.section)?.push(fragment.text)
 
-  bodies.get(Section.Architecture)?.unshift(...modelLines(input.project.model))
+  const tools = parseTools(input.tools ?? [])
+  const builtin = tools.some(
+    (tool) => tool.source === ToolSource.Builtin && tool.slug === CORELOOM_UML_TOOL.slug,
+  )
+  bodies
+    .get(Section.Architecture)
+    ?.unshift(
+      ...modelLines(input.project.model),
+      ...proposalLines(input.project.architectureAgents, builtin),
+    )
 
   for (const rule of input.rules) {
     if (rule.section === Section.ProjectNotes) continue
@@ -176,7 +194,6 @@ export function renderAgentContext(input: AgentContextInput): AgentContextOutput
       )
   }
 
-  const tools = parseTools(input.tools ?? [])
   const targets = TARGETS.filter((target) => input.targets.includes(target))
   const declared = targets.some((target) => target !== Target.Generic)
   const markdown = sections
