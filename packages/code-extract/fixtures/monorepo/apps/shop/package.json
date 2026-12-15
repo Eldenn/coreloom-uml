@@ -1,0 +1,5 @@
+{
+  "name": "shop",
+  "private": true,
+  "dependencies": { "@nestjs/common": "11.1.6", "@nestjs/core": "11.1.6" }
+}

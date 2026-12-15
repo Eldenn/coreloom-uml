@@ -545,7 +545,7 @@ describe('with the extractors', () => {
     const map = JSON.parse(gunzipSync(Buffer.from(await file.arrayBuffer())).toString())
     expect(map.header).toMatchObject({
       version: 2,
-      extractor: { name: 'graphify+code-extract', version: '0.9.108+1' },
+      extractor: { name: 'graphify+code-extract', version: '0.9.108+2' },
       commit: COMMIT,
     })
     const keys = map.nodes.map((node: { key: string }) => node.key)

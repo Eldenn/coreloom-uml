@@ -1,5 +1,6 @@
 import { type ImportAlias, importAliasesFrom } from '@coreloom-uml/codemap'
 import { compare } from './compare.ts'
+import { type Framework, frameworksOf } from './frameworks.ts'
 import { field, isRecord, parseJsonc } from './jsonc.ts'
 import { EXTRACT_LIMITS, type ExtractLimits } from './limits.ts'
 import type { RepositoryFile } from './repository.ts'
@@ -27,6 +28,11 @@ export type ProjectLayout = {
   packageOf(path: string): string
   /** The application `path` belongs to, or undefined (a root script of a monorepo). */
   appOf(path: string): string | undefined
+  /**
+   * The frameworks the package `path` belongs to declares (`frameworks.ts`): the readers its
+   * files get beyond the generic level. Empty for a package that declares none.
+   */
+  frameworksOf(path: string): ReadonlySet<Framework>
   /** The file of the repository an import names, or undefined for a package or a miss. */
   resolve(importer: string, specifier: string): string | undefined
 }
@@ -195,6 +201,23 @@ export function readLayout(
   const byDepth = (list: string[]) => [...list].sort((a, b) => b.length - a.length || compare(a, b))
   const packagesByDepth = byDepth(packages)
   const appsByDepth = byDepth(apps)
+  const declared = new Map(manifests.map((entry) => [entry.folder, frameworksOf(entry.manifest)]))
+  const none: ReadonlySet<Framework> = new Set()
+  const packageOf = (path: string) => packagesByDepth.find((folder) => within(path, folder)) ?? ''
+  // A package that declares none inherits its nearest ancestor's that declares one: the root
+  // manifest of a workspace whose dependencies are hoisted, or an app around a nested manifest.
+  // Found by walking up the folders (at most `folderDepth`), never by comparing every pair.
+  const frameworks = new Map<string, ReadonlySet<Framework>>()
+  for (const folder of packages) {
+    let found = declared.get(folder) ?? none
+    let parent = folder
+    while (found.size === 0 && parent !== '') {
+      const slash = parent.lastIndexOf('/')
+      parent = slash === -1 ? '' : parent.slice(0, slash)
+      found = declared.get(parent) ?? none
+    }
+    frameworks.set(folder, found)
+  }
 
   return {
     packages,
@@ -206,8 +229,9 @@ export function readLayout(
     },
     aliases,
     dependencies,
-    packageOf: (path) => packagesByDepth.find((folder) => within(path, folder)) ?? '',
+    packageOf,
     appOf: (path) => appsByDepth.find((folder) => within(path, folder)),
+    frameworksOf: (path) => frameworks.get(packageOf(path)) ?? none,
     resolve: (importer, specifier) => {
       for (const candidate of targetsOf(importer, specifier, aliases)) {
         const file = existingFile(candidate, known)
