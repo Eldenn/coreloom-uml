@@ -34,10 +34,18 @@ export type Declaration = {
 export type FileSymbols = {
   /** Local name → where it is imported from (runtime imports only, never `import type`). */
   imports: Map<string, ImportBinding>
+  /** `export { A } from './a'`, `export { A as B } from './a'`: exported name → its source. */
+  reexports: Map<string, ImportBinding>
+  /** `export * from './a'`: the specifiers whose exports the file passes on, in order. */
+  starExports: string[]
   /** `const ctrl = () => import('#app/x')`: local name → specifier. */
   lazyImports: Map<string, string>
   /** Top-level classes (with their methods), functions and variables, in source order. */
   declarations: Declaration[]
+  /** `declarations` by name (the first of each name), for lookups in constant time. */
+  declared: Map<string, Declaration>
+  /** The names of the file's classes. */
+  classes: Set<string>
   /** The name of the class the file exports by default, when it is a named class. */
   defaultClass: string | undefined
 }
@@ -72,6 +80,21 @@ function readImport(statement: SyntaxNode, imports: Map<string, ImportBinding>) 
     } else {
       const imported = propertyName(child(specifierNode, 'imported')) ?? local
       imports.set(local, { specifier, imported })
+    }
+  }
+}
+
+/** `export { A, B as C } from './x'`: each exported name → the name it has in its source. */
+function readReexports(statement: SyntaxNode, reexports: Map<string, ImportBinding>) {
+  if (statement.exportKind === 'type') return
+  const specifier = stringValue(child(statement, 'source'))
+  if (specifier === undefined) return
+  for (const specifierNode of children(statement, 'specifiers')) {
+    if (specifierNode.exportKind === 'type') continue
+    const local = propertyName(child(specifierNode, 'local'))
+    const exported = propertyName(child(specifierNode, 'exported')) ?? local
+    if (local !== undefined && exported !== undefined) {
+      reexports.set(exported, { specifier, imported: local })
     }
   }
 }
@@ -121,6 +144,20 @@ function addDeclaration(node: SyntaxNode, declarations: Declaration[]): string[]
     })
     return [name]
   }
+  if (is(node, 'TSEnumDeclaration')) {
+    // An enum is a value with a name, like a variable: what `@IsEnum` and enum columns name.
+    const name = identifierName(child(node, 'id'))
+    if (name === undefined) return []
+    declarations.push({
+      name,
+      kind: 'variable',
+      line: lineOf(node),
+      start: node.start,
+      end: node.end,
+      node,
+    })
+    return [name]
+  }
   if (is(node, 'VariableDeclaration')) {
     const names: string[] = []
     for (const declarator of children(node, 'declarations')) {
@@ -159,6 +196,8 @@ function addDeclaration(node: SyntaxNode, declarations: Declaration[]): string[]
 
 export function readSymbols(program: SyntaxNode): FileSymbols {
   const imports = new Map<string, ImportBinding>()
+  const reexports = new Map<string, ImportBinding>()
+  const starExports: string[] = []
   const lazyImports = new Map<string, string>()
   const declarations: Declaration[] = []
   let defaultClass: string | undefined
@@ -166,6 +205,16 @@ export function readSymbols(program: SyntaxNode): FileSymbols {
   for (const statement of children(program, 'body')) {
     if (is(statement, 'ImportDeclaration')) {
       readImport(statement, imports)
+      continue
+    }
+    if (is(statement, 'ExportAllDeclaration')) {
+      const specifier = stringValue(child(statement, 'source'))
+      // `export * as ns from` names a namespace, not the exports themselves.
+      if (specifier !== undefined && !child(statement, 'exported')) starExports.push(specifier)
+      continue
+    }
+    if (is(statement, 'ExportNamedDeclaration') && child(statement, 'source')) {
+      readReexports(statement, reexports)
       continue
     }
     if (is(statement, 'ExportDefaultDeclaration')) {
@@ -194,7 +243,22 @@ export function readSymbols(program: SyntaxNode): FileSymbols {
     const known = declarations.find((item) => item.name === defaultName && item.kind === 'class')
     if (known) defaultClass = known.name
   }
-  return { imports, lazyImports, declarations, defaultClass }
+  const declared = new Map<string, Declaration>()
+  const classes = new Set<string>()
+  for (const item of declarations) {
+    if (!declared.has(item.name)) declared.set(item.name, item)
+    if (item.kind === 'class') classes.add(item.name)
+  }
+  return {
+    imports,
+    reexports,
+    starExports,
+    lazyImports,
+    declarations,
+    declared,
+    classes,
+    defaultClass,
+  }
 }
 
 /** The innermost declaration whose span holds `offset` (a method rather than its class). */

@@ -110,6 +110,63 @@ export function heldBySlot(held: readonly HeldRule[]): Map<string, Choice[]> {
   return bySlot
 }
 
+/** A ready-made rule a configuration holds, with everything its group holds. */
+export interface HeldRuleRow {
+  pack: RulePack
+  group: RuleGroup
+  rule: ReadyRule
+  value: string | null
+  choices: Choice[]
+}
+
+/** The rules held, under the packs that have some, in the catalog's order. */
+export function heldByPack(
+  packs: readonly RulePack[],
+  held: readonly HeldRule[],
+): { pack: RulePack; rows: HeldRuleRow[] }[] {
+  const bySlot = heldBySlot(held)
+  return packs
+    .map((pack) => ({
+      pack,
+      rows: pack.groups.flatMap((group) => {
+        const choices = bySlot.get(group.slot) ?? []
+        return group.rules.flatMap((rule) => {
+          const choice = choices.find((item) => item.rule === rule.id)
+          return choice ? [{ pack, group, rule, value: choice.value, choices }] : []
+        })
+      }),
+    }))
+    .filter(({ rows }) => rows.length > 0)
+}
+
+/**
+ * Whether a held rule has every word of a search, and whether one of them is only in the lines it
+ * writes, which its row hides until it is opened.
+ */
+export function searchHeldRule(
+  { pack, group, rule, value, choices }: HeldRuleRow,
+  terms: readonly string[],
+  locale: Locale,
+): { matches: boolean; inLines: boolean } {
+  const shown = fold(
+    [
+      pack.title[locale],
+      group.section,
+      group.label[locale],
+      fillValue(rule.title[locale], rule, value),
+      value ?? '',
+    ].join('\n'),
+  )
+  const lines = fold(
+    [
+      ...extraLines(rule, locale).map((line) => fillValue(line, rule, value)),
+      ...groupLines(group, choices),
+    ].join('\n'),
+  )
+  const matches = matchesTerms(`${shown}\n${lines}`, terms)
+  return { matches, inLines: matches && !matchesTerms(shown, terms) }
+}
+
 /** Lower case, without accents or code marks: how the search compares texts. */
 export function fold(text: string): string {
   return text.normalize('NFD').replace(/\p{M}/gu, '').replaceAll('`', '').toLowerCase()

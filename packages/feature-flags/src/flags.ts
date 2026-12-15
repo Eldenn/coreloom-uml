@@ -14,12 +14,14 @@ export const FeatureFlagKey = {
   AssistantActions: 'assistant-actions',
   AssistantRepository: 'assistant-repository',
   DesignRecords: 'design-records',
+  ArchitectureModel: 'architecture-model',
   ConventionEvals: 'convention-evals',
   WebSearch: 'web-search',
   TechWatch: 'tech-watch',
   ComputedSkillAffinities: 'computed-skill-affinities',
   AgentTools: 'agent-tools',
   CodeGraph: 'code-graph',
+  ArchitectureAgents: 'architecture-agents',
   RequirementExtraction: 'requirement-extraction',
 } as const
 
@@ -117,6 +119,14 @@ export const FEATURE_FLAGS: readonly FeatureFlagDeclaration[] = [
     defaultState: OFF,
   },
   {
+    key: FeatureFlagKey.ArchitectureModel,
+    name: 'Architecture model',
+    description:
+      "Lets people keep one model of a project's people, systems, containers and components, and the relations between them, shared by its views.",
+    tags: ['design'],
+    defaultState: OFF,
+  },
+  {
     key: FeatureFlagKey.ConventionEvals,
     name: 'Convention tests',
     description:
@@ -162,6 +172,14 @@ export const FEATURE_FLAGS: readonly FeatureFlagDeclaration[] = [
     description:
       'Reads routes, tables, models, validators, jobs and outside services from the code when a map is imported from GitHub (our extractor, in the import sandbox), besides the structure graphify reads.',
     tags: ['code'],
+    defaultState: OFF,
+  },
+  {
+    key: FeatureFlagKey.ArchitectureAgents,
+    name: 'Architecture agents',
+    description:
+      "Outbound webhooks of a project: signed calls to the owner's own URLs when a coding agent proposes a decision or the owner reviews one. Needs WEBHOOK_SECRETS_ENCRYPTION_KEYS in production.",
+    tags: ['agents'],
     defaultState: OFF,
   },
   {

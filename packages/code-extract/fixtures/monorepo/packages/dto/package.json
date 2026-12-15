@@ -1,0 +1,6 @@
+{
+  "name": "@monorepo/dto",
+  "private": true,
+  "main": "src/index.ts",
+  "dependencies": { "class-validator": "0.14.2" }
+}

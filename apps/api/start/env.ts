@@ -188,6 +188,14 @@ export default await Env.create(new URL('../', import.meta.url), {
   | or reading a value answers 503; nothing else needs it.
   */
   AGENT_SECRETS_ENCRYPTION_KEYS: Env.schema.string.optional(),
+  /*
+  | The keys of the encrypter that seals the secrets signing the outbound
+  | webhooks, comma-separated: the first encrypts, all decrypt. Separate from
+  | APP_KEY and the other encrypters. Development and test fall back to
+  | APP_KEY. In production without it, every webhook route answers 503 and no
+  | delivery is sent; the API and the default queue worker (which signs) need it.
+  */
+  WEBHOOK_SECRETS_ENCRYPTION_KEYS: Env.schema.string.optional(),
 
   /*
   | Claude subscriptions are kept in the database; the `claude` binary (Claude

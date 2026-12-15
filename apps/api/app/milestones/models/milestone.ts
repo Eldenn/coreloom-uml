@@ -1,4 +1,5 @@
 import { BaseModel, column } from '@adonisjs/lucid/orm'
+import type { ArchitectureModel } from '@coreloom-uml/uml'
 import type { DateTime } from 'luxon'
 import type { DiagramFormat, DiagramKind } from '#app/diagrams/constants/diagram'
 import type { DiagramContent } from '#app/diagrams/models/diagram'
@@ -35,6 +36,14 @@ export default class Milestone extends BaseModel {
 
   @column()
   declare diagramCount: number
+
+  /**
+   * The project's architecture model when the milestone was taken (linked architecture,
+   * `architecture-model` on); null otherwise. Compared with `modelDelta`, never restored. Not
+   * selected by the list.
+   */
+  @column({ prepare: (value: ArchitectureModel | null) => (value ? JSON.stringify(value) : null) })
+  declare model: ArchitectureModel | null
 
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime

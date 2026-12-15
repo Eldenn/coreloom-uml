@@ -42,6 +42,8 @@ const partsInput = () =>
       }),
     )
     .maxLength(DECISION_LIMITS.parts)
+/** Elements of the project's architecture model, by id (only with `architecture-model` on). */
+const elementIdsInput = () => vine.array(idInput()).maxLength(DECISION_LIMITS.elements).distinct()
 
 /** `POST /projects/:id/decisions` — `proposed` unless a status is given. */
 export const createDecisionInput = vine.create(
@@ -56,12 +58,13 @@ export const createDecisionInput = vine.create(
     requirementIds: idsInput().optional(),
     diagramIds: idsInput().optional(),
     parts: partsInput().optional(),
+    elements: elementIdsInput().optional(),
   }),
 )
 
 /**
- * `PATCH /decisions/:id` — omitted fields are left as-is; `requirementIds`, `diagramIds` and
- * `parts` replace the whole set when given. `origin: owner` keeps a coding agent's proposal: it
+ * `PATCH /decisions/:id` — omitted fields are left as-is; `requirementIds`, `diagramIds`,
+ * `parts` and `elements` replace the whole set when given. `origin: owner` keeps a coding agent's proposal: it
  * becomes the owner's and counts from then on. Nothing sets `agent` back.
  */
 export const updateDecisionInput = vine.create(
@@ -76,6 +79,7 @@ export const updateDecisionInput = vine.create(
     requirementIds: idsInput().optional(),
     diagramIds: idsInput().optional(),
     parts: partsInput().optional(),
+    elements: elementIdsInput().optional(),
     origin: vine.enum([DecisionOrigin.Owner]).optional(),
   }),
 )

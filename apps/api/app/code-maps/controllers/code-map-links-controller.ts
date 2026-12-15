@@ -67,6 +67,8 @@ export default class CodeMapLinksController {
       })
     }
 
+    // Takes no lock on the view: a model key change at the same moment (`app/model/services/
+    // key-change.ts`) can leave these links under the element's old id. Rare; noted, not locked.
     const stored = await replaceDiagramLinks(diagram, links)
 
     return response.ok(await linksOutput(codeMap, diagram, stored))

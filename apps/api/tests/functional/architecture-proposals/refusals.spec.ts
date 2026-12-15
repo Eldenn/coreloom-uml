@@ -1,0 +1,177 @@
+import { test } from '@japa/runner'
+import { DateTime } from 'luxon'
+import { PROPOSAL_LIMITS } from '#app/architecture-proposals/constants/proposal'
+import ArchitectureProposal from '#app/architecture-proposals/models/architecture-proposal'
+import ArchitectureProposalItem from '#app/architecture-proposals/models/architecture-proposal-item'
+import type User from '#app/users/models/user'
+import { itemsOf, proposalSetup, propose, tryPropose } from '#tests/helpers/architecture-proposals'
+import { withDefaultFlags } from '#tests/helpers/feature-flags'
+import { json, renameInModel } from '#tests/helpers/model-views'
+
+type Client = Parameters<typeof proposalSetup>[0]
+
+const reject = (client: Client, user: User, itemId: number) =>
+  client.post(`/proposal-items/${itemId}/reject`).headers(json).loginAs(user)
+
+/** Proposes `changes` once, refuses its only operation, and answers that operation. */
+async function proposeAndRefuse(
+  client: Client,
+  user: User,
+  project: Parameters<typeof propose>[0],
+  changes: unknown[],
+) {
+  const { proposal } = await propose(project, changes)
+  const [item] = await itemsOf(proposal)
+  ;(await reject(client, user, item.id)).assertStatus(200)
+  return item
+}
+
+/** Whether the batch is answered `empty` with its only operation dropped as `refused`. */
+async function droppedAsRefused(project: Parameters<typeof propose>[0], changes: unknown[]) {
+  const result = await tryPropose(project, changes)
+  return !result.ok && result.reason === 'empty' && result.dropped[0]?.reason === 'refused'
+}
+
+test.group('Architecture proposals - refusals', (group) => {
+  group.each.setup(() => withDefaultFlags())
+
+  test('a refusal outlives the pruning of its proposal', async ({ client, assert }) => {
+    const { user, project } = await proposalSetup(client, 'proposals-refusal-prune@example.com')
+    const refusedBatch = [
+      { op: 'create_element', key: 'worker', kind: 'container', label: 'Worker' },
+    ]
+    const refused = await proposeAndRefuse(client, user, project, refusedBatch)
+    // The refused proposal is the oldest ended one, the others ended after it and before now.
+    await ArchitectureProposal.query()
+      .where('id', refused.architectureProposalId)
+      .update({ settledAt: DateTime.fromISO('2020-01-01T00:00:00Z').toJSDate() })
+    const later = DateTime.now().minus({ hours: 1 })
+    await ArchitectureProposal.createMany(
+      Array.from({ length: PROPOSAL_LIMITS.settledKept }, (_, i) => ({
+        projectId: project.id,
+        userId: user.id,
+        origin: 'agent' as const,
+        status: 'settled' as const,
+        summary: `Later ${i}`,
+        apiTokenId: null,
+        agentLabel: 'Claude',
+        codeMapId: null,
+        baseCodeMapId: null,
+        branch: null,
+        commitSha: null,
+        modelRevision: null,
+        settledAt: later.plus({ seconds: i }),
+      })),
+    )
+    // One more proposal ends: the oldest ended one, the refused one, is pruned.
+    await proposeAndRefuse(client, user, project, [
+      { op: 'create_element', key: 'queue', kind: 'container', label: 'Queue' },
+    ])
+    assert.isNull(await ArchitectureProposalItem.find(refused.id))
+
+    assert.isTrue(await droppedAsRefused(project, refusedBatch))
+  })
+
+  test('the proposal a gesture just ended is never pruned with the oldest', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await proposalSetup(client, 'proposals-prune-keep@example.com')
+    const { proposal } = await propose(project, [
+      { op: 'create_element', key: 'worker', kind: 'container', label: 'Worker' },
+    ])
+    const [item] = await itemsOf(proposal)
+    // 200 proposals that read as ended after it (clocks are not monotonic across hosts).
+    const after = DateTime.now().plus({ hours: 1 })
+    await ArchitectureProposal.createMany(
+      Array.from({ length: PROPOSAL_LIMITS.settledKept }, (_, i) => ({
+        projectId: project.id,
+        userId: user.id,
+        origin: 'agent' as const,
+        status: 'settled' as const,
+        summary: `After ${i}`,
+        apiTokenId: null,
+        agentLabel: 'Claude',
+        codeMapId: null,
+        baseCodeMapId: null,
+        branch: null,
+        commitSha: null,
+        modelRevision: null,
+        settledAt: after.plus({ seconds: i }),
+      })),
+    )
+
+    const refused = await reject(client, user, item.id)
+    refused.assertStatus(200)
+    assert.equal(refused.body().proposal.status, 'settled')
+    assert.isNotNull(await ArchitectureProposal.find(proposal.id))
+  })
+
+  test('refusing a text-only update blocks it while the element stays as it was', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await proposalSetup(client, 'proposals-refusal-text@example.com')
+    const texts = [{ op: 'update_element', key: 'api', technology: 'Go' }]
+    await proposeAndRefuse(client, user, project, texts)
+
+    assert.isTrue(await droppedAsRefused(project, texts))
+    await renameInModel(project, 'api', 'Backend API')
+    const again = await propose(project, texts)
+    assert.lengthOf(again.kept, 1)
+  })
+
+  test('refusing a structural update blocks it even after the element changed', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await proposalSetup(client, 'proposals-refusal-structure@example.com')
+    const structural = [{ op: 'update_element', key: 'api', status: 'planned' }]
+    await proposeAndRefuse(client, user, project, structural)
+
+    await renameInModel(project, 'api', 'Backend API')
+    assert.isTrue(await droppedAsRefused(project, structural))
+  })
+
+  test("refusing a relation's technology blocks it while the relation stays as it was", async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await proposalSetup(client, 'proposals-refusal-relation@example.com')
+    const texts = [
+      {
+        op: 'update_relation',
+        fromKey: 'api',
+        toKey: 'stripe',
+        label: 'Calls',
+        technology: 'HTTPS',
+      },
+    ]
+    await proposeAndRefuse(client, user, project, texts)
+    assert.isTrue(await droppedAsRefused(project, texts))
+
+    const relations = await client.get(`/projects/${project.id}/model`).headers(json).loginAs(user)
+    const relation = relations.body().relations[0] as { id: number }
+    ;(
+      await client
+        .patch(`/projects/${project.id}/model/relations/${relation.id}`)
+        .headers(json)
+        .loginAs(user)
+        .json({ technology: 'gRPC' })
+    ).assertStatus(200)
+    const again = await propose(project, texts)
+    assert.lengthOf(again.kept, 1)
+  })
+
+  test('"Propose again" lifts a refusal for good', async ({ client, assert }) => {
+    const { user, project } = await proposalSetup(client, 'proposals-refusal-lift@example.com')
+    const structural = [{ op: 'update_element', key: 'api', status: 'planned' }]
+    const refused = await proposeAndRefuse(client, user, project, structural)
+
+    ;(
+      await client.post(`/proposal-items/${refused.id}/propose-again`).headers(json).loginAs(user)
+    ).assertStatus(200)
+    const again = await propose(project, structural)
+    assert.lengthOf(again.kept, 1)
+  })
+})

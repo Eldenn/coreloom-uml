@@ -40,6 +40,13 @@ export default class Architecture extends BaseModel {
   @column({ serializeAs: null })
   declare accessVersion: number
 
+  /**
+   * When its views were linked to the project's architecture model; null while they are not (see
+   * `app/model/services/linked-views.ts`).
+   */
+  @column.dateTime()
+  declare modelLinkedAt: DateTime | null
+
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
 

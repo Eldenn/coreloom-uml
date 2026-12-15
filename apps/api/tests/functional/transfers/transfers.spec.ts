@@ -171,7 +171,7 @@ test.group('Export and import', (group) => {
       projects: 1,
       architectures: 2,
       agentConfigs: 1,
-      skipped: { skills: [], designRecords: 0, roles: 0 },
+      skipped: { skills: [], designRecords: 0, roles: 0, model: 0 },
     })
 
     const project = await Project.query().where('userId', other.id).firstOrFail()
@@ -287,7 +287,12 @@ test.group('Export and import', (group) => {
     await updateFlag(FeatureFlagKey.AgentRoles, OFF, other)
     const imported = await upload(client, other, bundle)
     imported.assertStatus(201)
-    assert.deepEqual(imported.body().imported.skipped, { skills: [], designRecords: 3, roles: 1 })
+    assert.deepEqual(imported.body().imported.skipped, {
+      skills: [],
+      designRecords: 3,
+      roles: 1,
+      model: 0,
+    })
     const project = await Project.query().where('userId', other.id).firstOrFail()
     assert.lengthOf(await Decision.query().where('projectId', project.id), 0)
   })

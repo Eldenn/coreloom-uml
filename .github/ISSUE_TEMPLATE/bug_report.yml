@@ -1,0 +1,44 @@
+name: Bug report
+description: Something in the web app, the API, the CLI or the MCP server doesn't work as it should.
+labels: [bug]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Web app
+        - API
+        - CLI
+        - MCP server
+        - Deployment
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The release (vX.Y.Z) or the commit you run.
+      placeholder: v0.10.0
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: The steps, from a new project. The smaller, the faster it gets fixed. Never paste a key or a token.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: How you run it (pnpm dev, Docker, Coolify), browser and OS.
+      placeholder: Docker images v0.10.0, Firefox 150 on macOS

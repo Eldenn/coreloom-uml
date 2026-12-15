@@ -21,6 +21,7 @@ export async function findOwnedProject(
       .withCount('codeMaps', (counted) => counted.as('code_maps_count'))
       .withCount('requirements')
       .withCount('decisions')
+      .withCount('modelElements', (counted) => counted.as('model_elements_count'))
   }
   const project = await query.first()
   if (!project || !assertOwner(project, user)) return null

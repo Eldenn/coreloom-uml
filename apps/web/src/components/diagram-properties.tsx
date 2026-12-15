@@ -1,3 +1,9 @@
+'use client'
+
+// Coreloom UI — Diagram properties. The diagram editor's panel for what's selected: an element's
+// name, stereotype, members, attributes, description or technology; a relation's kind, label and
+// ends; a sequence step's fields. A text field applies when it loses focus (or on Enter); a
+// choice applies at once.
 import { ArrowLeftRightIcon } from 'lucide-react'
 import * as React from 'react'
 

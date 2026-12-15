@@ -1,3 +1,7 @@
+// Coreloom UI — UML editing. Changes to a diagram as plain functions: add an element or a
+// relation, rename, delete. Each one takes a diagram and gives a new one (nothing is changed in
+// place), so the diagram editor's tools, an app's own form or an assistant's tool calls can all edit
+// the same model, and the text is written again from the result.
 import type {
   C4Diagram,
   C4Element,
@@ -208,6 +212,19 @@ interface AddElementInput {
    * diagram, a note or block goes after the selected step (a block goes round it).
    */
   near?: string
+  /**
+   * Ids the new element must not take though the diagram doesn't use them: the keys of a model
+   * the app shares between views, so a box drawn as “Payments” doesn't silently become the
+   * model's `payments`. The next free id (`payments2`) is taken instead.
+   */
+  reserved?: ReadonlySet<string> | undefined
+}
+
+/** The ids a new element can't take: those in use, and those reserved. */
+function idsFor(d: UmlSpec, input: { reserved?: ReadonlySet<string> | undefined }): Set<string> {
+  const ids = takenIds(d)
+  for (const id of input.reserved ?? []) ids.add(id)
+  return ids
 }
 
 interface EditResult {
@@ -242,7 +259,7 @@ function addToClass(d: ClassDiagram, input: AddElementInput): EditResult {
   const namespace = near.startsWith(NAMESPACE)
     ? near.slice(NAMESPACE.length)
     : d.classes.find((c) => c.id === near)?.namespace
-  const id = uniqueId(toIdentifier(input.name, 'Class'), takenIds(d))
+  const id = uniqueId(toIdentifier(input.name, 'Class'), idsFor(d, input))
   const stereotype = STEREOTYPE[input.type]
   const cls = { id, ...(stereotype ? { stereotype } : {}), ...(namespace ? { namespace } : {}) }
   return { diagram: { ...d, classes: [...d.classes, cls] }, id }
@@ -266,7 +283,7 @@ function addToState(d: StateDiagram, input: AddElementInput): EditResult {
   const parent = composite ? near.id : near?.parent
   // Next to a state, in its region; a composite's first region otherwise.
   const region = composite ? undefined : near?.region
-  const id = uniqueId(toIdentifier(input.name, 'State'), takenIds(d))
+  const id = uniqueId(toIdentifier(input.name, 'State'), idsFor(d, input))
   const kind = STATE_KIND[input.type]
   const state = {
     id,
@@ -278,7 +295,7 @@ function addToState(d: StateDiagram, input: AddElementInput): EditResult {
 }
 
 function addToEr(d: ErDiagram, input: AddElementInput): EditResult {
-  const id = uniqueId(toIdentifier(input.name, 'Entity'), takenIds(d))
+  const id = uniqueId(toIdentifier(input.name, 'Entity'), idsFor(d, input))
   const entity = { id, attributes: [{ type: 'string', name: 'id', keys: ['PK' as const] }] }
   return { diagram: { ...d, entities: [...d.entities, entity] }, id }
 }
@@ -291,7 +308,7 @@ function isBlock(type: UmlElementType): type is SequenceBlockKind {
 function addToSequence(d: SequenceDiagram, input: AddElementInput): EditResult {
   if (input.type === 'note') return insertNote(d, input.name, input.near)
   if (isBlock(input.type)) return insertBlock(d, input.type, input.near)
-  const id = uniqueId(toIdentifier(input.name, 'Participant'), takenIds(d))
+  const id = uniqueId(toIdentifier(input.name, 'Participant'), idsFor(d, input))
   const participant = { id, ...(input.type === 'actor' ? { kind: 'actor' as const } : {}) }
   return { diagram: { ...d, participants: [...d.participants, participant] }, id }
 }
@@ -315,7 +332,7 @@ function addToC4(d: C4Diagram, input: AddElementInput): EditResult {
   const scope = nearBoundary ? { boundary: nearBoundary } : {}
   const id = uniqueId(
     toIdentifier(input.name, 'element').replace(/^[A-Z]/, (c) => c.toLowerCase()),
-    takenIds(d),
+    idsFor(d, input),
   )
   const look = C4_ELEMENT[input.type]
   if (!look) {
@@ -332,7 +349,7 @@ function addToElements(d: ElementDiagram, input: AddElementInput): EditResult {
     return { diagram: { ...d, notes }, id }
   }
   const name = input.name.trim()
-  const id = uniqueId(toIdentifier(name), takenIds(d))
+  const id = uniqueId(toIdentifier(name), idsFor(d, input))
   const near = input.near ? { near: input.near } : {}
   const next = addTo(d, {
     type: input.type,

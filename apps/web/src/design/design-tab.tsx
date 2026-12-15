@@ -28,7 +28,7 @@ import { Popconfirm } from '@/components/ui/popconfirm'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/components/ui/sonner'
 import { AgentProposals } from '@/design/agent-proposals'
-import { DecisionParts } from '@/design/decision-parts'
+import { DecisionElements, DecisionParts } from '@/design/decision-parts'
 import { DesignBrief } from '@/design/design-brief'
 import { DecisionForm, RequirementForm } from '@/design/design-forms'
 import { DesignReview } from '@/design/design-review'
@@ -331,6 +331,7 @@ function DecisionItem({
         {links.length > 0 && (
           <p className="m-0 text-[13px] text-muted-foreground">{links.join(' · ')}</p>
         )}
+        <DecisionElements elements={decision.elements} />
         <DecisionParts parts={decision.parts} diagrams={diagrams} />
       </ItemContent>
       <RowActions

@@ -14,6 +14,7 @@ import { projectKeys } from '@/lib/projects'
 import { queryClient } from '@/lib/query'
 import { skillKeys, skillSourceKeys } from '@/lib/skills'
 import { watchKeys } from '@/lib/watch'
+import { webhookKeys } from '@/lib/webhooks'
 import { endedJobs, isBusy } from '@/queue-jobs/job-tasks'
 
 export type QueueJobs = Awaited<ReturnType<typeof client.api.admin.jobs.index>>
@@ -44,6 +45,10 @@ function refreshedBy(name: string): readonly (readonly unknown[])[] {
       return [codeMapKeys.all, projectKeys.all, githubKeys.follows]
     case 'PruneAssistantSandboxesJob':
       return [assistantKeys.all]
+    // Each attempt changes a delivery log, and its endpoint's failures in a row (or disables it).
+    case 'DeliverWebhookJob':
+    case 'PruneWebhookDeliveriesJob':
+      return [webhookKeys.all]
     default:
       return []
   }

@@ -214,7 +214,11 @@ export default class AssistantMessagesController {
       logger.warn({ ...log, durationMs, reason: error.reason }, 'assistant message failed')
       return response.badGateway(llmFailure(error.reason))
     }
-    const changes = reply.changes.map((change) => storedChange(change, architecture.diagrams))
+    // The views as the model was shown them (hydrated once, by `assistantSource`), never read again.
+    const served = new Map(source.views.map((view) => [view.id, view.content]))
+    const changes = reply.changes.map((change) =>
+      storedChange(change, architecture.diagrams, served),
+    )
     logger.info(
       {
         ...log,

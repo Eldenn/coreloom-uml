@@ -1,0 +1,27 @@
+name: Feature request
+description: A new feature, or a change to how one behaves.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you need
+      description: The problem you are solving and where it shows up in your work, rather than the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+      description: What it would do, or a link to a tool that does it well.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you tried
+      description: Existing features or workarounds you considered, and why they don't fit.
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contributing
+      options:
+        - label: I'd like to open the pull request myself.

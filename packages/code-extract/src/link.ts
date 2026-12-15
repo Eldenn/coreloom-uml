@@ -1,21 +1,45 @@
 import {
   appKey,
-  CODE_MAP_LIMITS,
   type CodeNode,
   cleanName,
   columnKey,
   domainKey,
   externalKey,
-  isControlCharacter,
   routeKey,
   tableKey,
 } from '@coreloom-uml/codemap'
 import { lucidTableName } from './adonis/models.ts'
 import { contentHash } from './content-hash.ts'
-import type { ColumnFact, FileFacts, Span, SymbolRef, TableOperation } from './facts.ts'
+import type { ColumnFact, Span, SymbolRef, TableOperation } from './facts.ts'
+import { EXTRACT_LIMITS } from './limits.ts'
+import {
+  type Context,
+  codeKey,
+  declarationOf,
+  isRoutePath,
+  isSqlName,
+  isValidator,
+  type LinkCounts,
+  late,
+  type ReadFile,
+  resolveRef,
+  spanHash,
+  withHash,
+} from './link-context.ts'
+import { linkEntities, linkPrisma } from './link-orm.ts'
 import type { MapBuilder } from './merge.ts'
+import {
+  collectNestApps,
+  linkNestCode,
+  linkNestRoute,
+  type NestApps,
+  nestDomains,
+  nestRoutePath,
+} from './nest/link.ts'
 import type { ProjectLayout } from './project.ts'
-import type { Declaration, FileSymbols } from './symbols.ts'
+import type { Declaration } from './symbols.ts'
+
+export type { LinkCounts, ReadFile } from './link-context.ts'
 
 /**
  * Links what the readers found file by file into the map: an import specifier becomes the file
@@ -25,137 +49,39 @@ import type { Declaration, FileSymbols } from './symbols.ts'
  * the applications and domains that hold the files, then every content hash.
  */
 
-export type ReadFile = {
-  path: string
-  text: string
-  /** Absent for a file that could not be parsed (it still gets its file hash). */
-  symbols?: FileSymbols
-  facts?: FileFacts
-}
-
-export type LinkCounts = {
-  routes: number
-  tables: number
-  columns: number
-  models: number
-  relations: number
-  validators: number
-  validates: number
-  guards: number
-  dispatches: number
-  externals: number
-  apps: number
-  domains: number
-}
-
-type Context = {
-  builder: MapBuilder
-  layout: ProjectLayout
-  files: ReadonlyMap<string, ReadFile>
-  hashMinBytes: number
-  counts: LinkCounts
-  /** Epoch milliseconds past which the loops stop (`linkFacts`). */
-  deadline: number
-}
-
-/** Loop steps between two looks at the clock in the containers and hashes. */
-const STEPS_PER_CLOCK_CHECK = 1024
-
-/** Whether `step` is one to look at the clock on, and the deadline is past. */
-function late(context: Context, step: number): boolean {
-  return step % STEPS_PER_CLOCK_CHECK === 0 && Date.now() > context.deadline
-}
-
-/** The file and class a reference names, resolved from the file it is written in. */
-function resolveRef(context: Context, from: string, ref: SymbolRef) {
-  if ('local' in ref) return { file: from, name: ref.local }
-  const file = context.layout.resolve(from, ref.specifier)
-  if (file === undefined) return undefined
-  const symbols = context.files.get(file)?.symbols
-  const name =
-    ref.imported === 'default'
-      ? symbols?.defaultClass
-      : ref.imported === '*'
-        ? undefined
-        : ref.imported
-  return name === undefined ? undefined : { file, name }
-}
-
-function declarationOf(context: Context, file: string, name: string): Declaration | undefined {
-  return context.files.get(file)?.symbols?.declarations.find((item) => item.name === name)
-}
-
-/** The node of a declaration of `file`, or of the file itself when `name` is undefined. */
-function codeKey(context: Context, file: string, name: string | undefined): string | undefined {
-  if (name === undefined) return context.builder.file(file)
-  const declaration = declarationOf(context, file, name)
-  return declaration ? context.builder.symbol(file, declaration) : undefined
-}
-
-function spanHash(context: Context, path: string, span: Span | undefined): string | undefined {
-  const text = context.files.get(path)?.text
-  if (text === undefined || span === undefined) return undefined
-  return contentHash(text.slice(span.start, span.end), context.hashMinBytes)
-}
-
-function withHash(node: CodeNode, hash: string | undefined): CodeNode {
-  return hash === undefined ? node : { ...node, contentHash: hash }
-}
-
-/** Whether `text` holds a character a map refuses (`isControlCharacter` of codemap). */
-function hasControlCharacter(text: string): boolean {
-  for (const char of text) if (isControlCharacter(char)) return true
-  return false
-}
-
-function isRoutePath(path: string): boolean {
-  return (
-    path.startsWith('/') &&
-    path.length <= CODE_MAP_LIMITS.routePath &&
-    !/\s/.test(path) &&
-    !hasControlCharacter(path)
-  )
-}
-
-function isSqlName(name: string): boolean {
-  return (
-    name.length > 0 &&
-    name.length <= CODE_MAP_LIMITS.name &&
-    !/[\s.]/.test(name) &&
-    !hasControlCharacter(name)
-  )
-}
-
 function linkRoutes(
   context: Context,
   file: ReadFile,
   middleware: ReadonlyMap<string, Map<string, SymbolRef & { from: string }>>,
+  nest: NestApps,
 ) {
   const scope = context.layout.packageOf(file.path)
   const named = middleware.get(context.layout.appOf(file.path) ?? '') ?? new Map()
   for (const route of file.facts?.routes ?? []) {
-    if (!isRoutePath(route.path)) continue
-    const key = routeKey(route.method, route.path, scope)
+    const path = nestRoutePath(context.layout, nest, file, route)
+    if (path === undefined || !isRoutePath(path)) continue
+    const key = routeKey(route.method, path, scope)
     if (!context.builder.get(key)) context.counts.routes += 1
     context.builder.add(
       withHash(
         {
           key,
-          name: cleanName(`${route.method} ${route.path}`),
+          name: cleanName(`${route.method} ${path}`),
           kind: 'route',
           path: file.path,
           line: route.line,
-          route: { method: route.method, path: route.path },
+          route: { method: route.method, path },
         },
         spanHash(context, file.path, route),
       ),
     )
+    let handler: string | undefined
     if (route.handler) {
       const target = resolveRef(context, file.path, route.handler.controller)
-      const handler =
-        target && codeKey(context, target.file, `${target.name}.${route.handler.method}`)
+      handler = target && codeKey(context, target.file, `${target.name}.${route.handler.method}`)
       if (handler) context.builder.edge(handler, key, 'serves', 'extracted')
     }
+    linkNestRoute(context, nest, file, route, key, handler)
     for (const name of route.middleware) {
       const ref = named.get(name)
       const target = ref && resolveRef(context, ref.from, ref)
@@ -305,6 +231,8 @@ function linkCode(context: Context, file: ReadFile) {
       context.builder.edge(from, key, 'calls', 'extracted')
       continue
     }
+    // Queues are linked by name, once every processor is known (`linkNestCode`).
+    if (usage.kind === 'enqueue') continue
     const target = resolveRef(context, file.path, usage.target)
     if (!target) continue
     if (usage.kind === 'dispatch') {
@@ -316,8 +244,7 @@ function linkCode(context: Context, file: ReadFile) {
       context.builder.edge(from, job, 'dispatches', 'extracted')
       context.counts.dispatches += 1
     } else {
-      const targetFile = context.files.get(target.file)
-      if (!targetFile?.facts?.validators.includes(target.name)) continue
+      if (!isValidator(context, target.file, target.name)) continue
       if (!fromDeclaration || fromDeclaration.kind === 'variable') continue
       const validator = codeKey(context, target.file, target.name)
       if (!validator) continue
@@ -328,8 +255,24 @@ function linkCode(context: Context, file: ReadFile) {
   }
 }
 
-/** Applications hold their domains and the files in none; a domain (`<app>/app/<name>/`) its files. */
-function linkContainers(context: Context) {
+/** A domain's node, held by its application, added once. */
+function domainOf(context: Context, app: string, folder: string): string {
+  const key = domainKey(folder)
+  if (!context.builder.get(key)) {
+    const name = folder.slice(folder.lastIndexOf('/') + 1)
+    context.builder.add({ key, name: cleanName(name), kind: 'domain', path: folder })
+    context.builder.edge(appKey(app), key, 'contains', 'extracted')
+    context.counts.domains += 1
+  }
+  return key
+}
+
+/**
+ * Applications hold their domains and the files in none; a domain its files. A domain is
+ * `<app>/app/<name>/` (AdonisJS, and the generic level), or in a NestJS application the folder
+ * of a `@Module` class (`nestDomains`), the deepest one holding the file.
+ */
+function linkContainers(context: Context, nestFolders: ReadonlyMap<string, string[]>) {
   const { builder, layout } = context
   for (const folder of layout.apps) {
     builder.add({
@@ -350,26 +293,28 @@ function linkContainers(context: Context) {
     const path = file.path as string
     const app = layout.appOf(path)
     if (app === undefined) continue
-    const inApp = app === '' ? path : path.slice(app.length + 1)
-    const match = /^app\/([^/]+)\/./.exec(inApp)
-    const domainName = match?.[1]
-    if (domainName === undefined) {
+    let folder: string | undefined
+    if (layout.frameworksOf(path).has('nestjs')) {
+      folder = (nestFolders.get(app) ?? []).find((item) => path.startsWith(`${item}/`))
+    } else {
+      const inApp = app === '' ? path : path.slice(app.length + 1)
+      const domainName = /^app\/([^/]+)\/./.exec(inApp)?.[1]
+      if (domainName !== undefined) {
+        folder = app === '' ? `app/${domainName}` : `${app}/app/${domainName}`
+      }
+    }
+    if (folder === undefined) {
       builder.edge(appKey(app), file.key, 'contains', 'extracted')
       continue
     }
-    const folder = app === '' ? `app/${domainName}` : `${app}/app/${domainName}`
-    const key = domainKey(folder)
-    if (!builder.get(key)) {
-      builder.add({ key, name: cleanName(domainName), kind: 'domain', path: folder })
-      builder.edge(appKey(app), key, 'contains', 'extracted')
-      context.counts.domains += 1
-    }
-    builder.edge(key, file.key, 'contains', 'extracted')
+    builder.edge(domainOf(context, app, folder), file.key, 'contains', 'extracted')
   }
 }
 
 /** Files get the hash of their text; declarations the readers parsed, of their span. */
 function hashCode(context: Context) {
+  const indexes = new Map<string, DeclarationIndex>()
+  const fileHashes = new Map<string, string | undefined>()
   let step = 0
   for (const node of context.builder.allNodes()) {
     step += 1
@@ -384,16 +329,55 @@ function hashCode(context: Context) {
     }
     if (!['class', 'function', 'method', 'variable', 'validator', 'guard'].includes(node.kind))
       continue
-    const candidates =
-      file.symbols?.declarations.filter((item) => cleanName(item.name) === node.name) ?? []
+    const index = declarationIndex(indexes, file)
+    const sameName = index.count.get(node.name) ?? 0
     const declaration =
-      candidates.find((item) => item.line === node.line) ??
-      (candidates.length === 1 ? candidates[0] : undefined)
+      index.byLine.get(`${node.name}\u0000${node.line}`) ??
+      (sameName === 1 ? index.first.get(node.name) : undefined)
     const hash = declaration
       ? contentHash(file.text.slice(declaration.start, declaration.end), context.hashMinBytes)
-      : contentHash(file.text, context.hashMinBytes)
+      : fileHash(fileHashes, file, context.hashMinBytes)
     if (hash) node.contentHash = hash
   }
+}
+
+/**
+ * A file's declarations by their name in the map: the first on each line, the first of each
+ * name, and how many hold it. Built once per file, so a node is matched in constant time even
+ * when thousands of declarations share a name (`cleanName` cuts a long one).
+ */
+type DeclarationIndex = {
+  byLine: Map<string, Declaration>
+  first: Map<string, Declaration>
+  count: Map<string, number>
+}
+
+function declarationIndex(
+  indexes: Map<string, DeclarationIndex>,
+  file: ReadFile,
+): DeclarationIndex {
+  const known = indexes.get(file.path)
+  if (known) return known
+  const index: DeclarationIndex = { byLine: new Map(), first: new Map(), count: new Map() }
+  for (const item of file.symbols?.declarations ?? []) {
+    const name = cleanName(item.name)
+    const onLine = `${name}\u0000${item.line}`
+    if (!index.byLine.has(onLine)) index.byLine.set(onLine, item)
+    if (!index.first.has(name)) index.first.set(name, item)
+    index.count.set(name, (index.count.get(name) ?? 0) + 1)
+  }
+  indexes.set(file.path, index)
+  return index
+}
+
+/** A file's own hash, computed once however many of its nodes fall back on it. */
+function fileHash(
+  hashes: Map<string, string | undefined>,
+  file: ReadFile,
+  minBytes: number,
+): string | undefined {
+  if (!hashes.has(file.path)) hashes.set(file.path, contentHash(file.text, minBytes))
+  return hashes.get(file.path)
 }
 
 export function emptyLinkCounts(): LinkCounts {
@@ -443,18 +427,22 @@ export function linkFacts(
     }
   }
   const sorted = [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+  const nest = collectNestApps(layout, sorted, EXTRACT_LIMITS.middlewarePerRoute)
   linkTables(context, sorted)
+  linkPrisma(context, sorted)
   let unlinked = 0
   for (const file of sorted) {
     if (Date.now() > deadline) {
       if (file.facts) unlinked += 1
       continue
     }
-    linkRoutes(context, file, middleware)
+    linkRoutes(context, file, middleware, nest)
     linkModels(context, file)
+    linkEntities(context, file)
     linkCode(context, file)
+    linkNestCode(context, nest, file)
   }
-  linkContainers(context)
+  linkContainers(context, nestDomains(layout, sorted))
   hashCode(context)
   return { counts: context.counts, unlinked }
 }

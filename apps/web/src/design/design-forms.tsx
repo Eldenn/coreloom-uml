@@ -165,6 +165,7 @@ function useDecisionSchema() {
       requirementIds: z.array(z.string()),
       diagramIds: z.array(z.string()),
       parts: z.array(z.string()).max(DESIGN_LIMITS.parts),
+      elements: z.array(z.string()),
     })
     .superRefine((value, context) => {
       const names = value.options.map((option) => option.name.trim())
@@ -188,6 +189,7 @@ const EMPTY_DECISION: DecisionValues = {
   requirementIds: [],
   diagramIds: [],
   parts: [],
+  elements: [],
 }
 
 function toValues(decision: Decision | undefined): DecisionValues {
@@ -207,6 +209,7 @@ function toValues(decision: Decision | undefined): DecisionValues {
     requirementIds: decision.requirementIds.map(String),
     diagramIds: decision.diagramIds.map(String),
     parts: decision.parts.map(partKey),
+    elements: decision.elements.map((element) => String(element.id)),
   }
 }
 
@@ -232,6 +235,8 @@ function toBody(value: DecisionValues) {
     parts: value.parts
       .map(parsePartKey)
       .filter((part) => value.diagramIds.includes(String(part.diagramId))),
+    // Only the ones it named already, less those taken off: the form adds none.
+    elements: value.elements.map(Number),
   }
 }
 
@@ -518,6 +523,21 @@ export function DecisionForm({
           </form.AppField>
         )}
         <PartsField form={form} diagrams={diagrams} />
+        {props.decision && props.decision.elements.length > 0 && (
+          <form.AppField name="elements">
+            {(field) => (
+              <field.MultiSelectField
+                label={t.design.modelElements}
+                description={t.design.modelElementsHint}
+                options={(props.decision?.elements ?? []).map((element) => ({
+                  value: String(element.id),
+                  // Two elements may share a label: the key tells which one is taken off.
+                  label: `${element.label} (${element.key})`,
+                }))}
+              />
+            )}
+          </form.AppField>
+        )}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={props.onDone}>
             {t.design.cancel}

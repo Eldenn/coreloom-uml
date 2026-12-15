@@ -12,7 +12,7 @@ import {
 import * as React from 'react'
 
 import { agentConfigKeys } from '@/lib/agent-configs'
-import { architectureKeys } from '@/lib/architectures'
+import { architectureKeys, invalidateLinkedModel } from '@/lib/architectures'
 import { actionDomain } from '@/lib/assistant-actions'
 import type { ChangeAction } from '@/lib/assistant-changes'
 import {
@@ -484,6 +484,8 @@ export function useChangeAction() {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: assistantKeys.conversation(conversationId) }),
         queryClient.invalidateQueries({ queryKey: architectureKeys.detail(architectureId) }),
+        // A change to a linked architecture's view changes what its project's model shows.
+        invalidateLinkedModel(queryClient, architectureId),
         // A view drawn from a code map's process brings links to the code with it.
         queryClient.invalidateQueries({ queryKey: ['code-maps'] }),
       ]),
