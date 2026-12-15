@@ -477,7 +477,7 @@ export async function createProposal(
         item.dependsOn = needs
         await item.save()
       }
-      if (superseded) await pruneEndedProposals(project.id, trx)
+      if (superseded) await pruneEndedProposals(project.id, trx, superseded.id)
 
       return {
         superseded,

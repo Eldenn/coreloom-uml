@@ -220,23 +220,27 @@ export async function webhookProposalRef(
 /**
  * Deletes the oldest ended proposals of the project past `PROPOSAL_LIMITS.settledKept` (their
  * operations go with them). The owner's refusals are kept apart (`proposal-refusals.ts`): pruning
- * never lifts one.
+ * never lifts one. `keep` (the proposal that just ended) is never deleted: a gesture answers it, and
+ * the webhook tells it.
  */
-export async function pruneEndedProposals(projectId: number, trx: TransactionClientContract) {
-  await trx
-    .from('architecture_proposals')
-    .whereIn(
-      'id',
-      trx
-        .from('architecture_proposals')
-        .where('project_id', projectId)
-        .whereIn('status', [...ENDED_PROPOSAL_STATUSES])
-        .orderBy('settled_at', 'desc')
-        .orderBy('id', 'desc')
-        .offset(PROPOSAL_LIMITS.settledKept)
-        .select('id'),
-    )
-    .delete()
+export async function pruneEndedProposals(
+  projectId: number,
+  trx: TransactionClientContract,
+  keep?: number,
+) {
+  const query = trx.from('architecture_proposals').whereIn(
+    'id',
+    trx
+      .from('architecture_proposals')
+      .where('project_id', projectId)
+      .whereIn('status', [...ENDED_PROPOSAL_STATUSES])
+      .orderBy('settled_at', 'desc')
+      .orderBy('id', 'desc')
+      .offset(PROPOSAL_LIMITS.settledKept)
+      .select('id'),
+  )
+  if (keep !== undefined) query.whereNot('id', keep)
+  await query.delete()
 }
 
 /**
@@ -257,6 +261,6 @@ export async function settleIfDone(
   proposal.status = ProposalStatus.Settled
   proposal.settledAt = proposal.settledAt ?? DateTime.now()
   await proposal.save()
-  await pruneEndedProposals(proposal.projectId, trx)
+  await pruneEndedProposals(proposal.projectId, trx, proposal.id)
   return true
 }

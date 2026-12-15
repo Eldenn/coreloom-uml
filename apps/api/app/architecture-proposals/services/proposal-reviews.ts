@@ -429,7 +429,12 @@ async function write(
   }
 }
 
-/** Checks the operation again on the model as it is now, then writes it. */
+/**
+ * Checks the operation again on the model as it is now, then writes it. Only this operation is
+ * checked, not the rest of its batch (the plan said the whole batch): operations are accepted one
+ * by one, so a check of the whole batch would refuse this one for a sibling the owner refused or
+ * has not decided yet. What it needs of the batch is held by `depends_on` instead.
+ */
 async function applyItem(
   project: Project,
   proposal: ArchitectureProposal,

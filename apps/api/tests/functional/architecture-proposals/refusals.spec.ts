@@ -41,7 +41,11 @@ test.group('Architecture proposals - refusals', (group) => {
       { op: 'create_element', key: 'worker', kind: 'container', label: 'Worker' },
     ]
     const refused = await proposeAndRefuse(client, user, project, refusedBatch)
-    const later = DateTime.now().plus({ minutes: 1 })
+    // The refused proposal is the oldest ended one, the others ended after it and before now.
+    await ArchitectureProposal.query()
+      .where('id', refused.architectureProposalId)
+      .update({ settledAt: DateTime.fromISO('2020-01-01T00:00:00Z').toJSDate() })
+    const later = DateTime.now().minus({ hours: 1 })
     await ArchitectureProposal.createMany(
       Array.from({ length: PROPOSAL_LIMITS.settledKept }, (_, i) => ({
         projectId: project.id,
@@ -66,6 +70,41 @@ test.group('Architecture proposals - refusals', (group) => {
     assert.isNull(await ArchitectureProposalItem.find(refused.id))
 
     assert.isTrue(await droppedAsRefused(project, refusedBatch))
+  })
+
+  test('the proposal a gesture just ended is never pruned with the oldest', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await proposalSetup(client, 'proposals-prune-keep@example.com')
+    const { proposal } = await propose(project, [
+      { op: 'create_element', key: 'worker', kind: 'container', label: 'Worker' },
+    ])
+    const [item] = await itemsOf(proposal)
+    // 200 proposals that read as ended after it (clocks are not monotonic across hosts).
+    const after = DateTime.now().plus({ hours: 1 })
+    await ArchitectureProposal.createMany(
+      Array.from({ length: PROPOSAL_LIMITS.settledKept }, (_, i) => ({
+        projectId: project.id,
+        userId: user.id,
+        origin: 'agent' as const,
+        status: 'settled' as const,
+        summary: `After ${i}`,
+        apiTokenId: null,
+        agentLabel: 'Claude',
+        codeMapId: null,
+        baseCodeMapId: null,
+        branch: null,
+        commitSha: null,
+        modelRevision: null,
+        settledAt: after.plus({ seconds: i }),
+      })),
+    )
+
+    const refused = await reject(client, user, item.id)
+    refused.assertStatus(200)
+    assert.equal(refused.body().proposal.status, 'settled')
+    assert.isNotNull(await ArchitectureProposal.find(proposal.id))
   })
 
   test('refusing a text-only update blocks it while the element stays as it was', async ({
