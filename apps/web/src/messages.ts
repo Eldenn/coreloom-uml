@@ -620,6 +620,8 @@ export const en = {
         invalid_key: 'The new id cannot be a key.',
         key_in_use: 'That view already uses this id for another box.',
         not_in_project: 'Only an architecture of a project links to its model.',
+        generated:
+          'This architecture is generated from the code and replaced at each map: it does not link to the model. Duplicate it to link a copy.',
       },
       dismiss: 'Dismiss',
     },
@@ -3694,6 +3696,8 @@ export const fr: Messages = {
         invalid_key: 'Le nouvel identifiant ne peut pas être une clé.',
         key_in_use: 'Cette vue utilise déjà cet identifiant pour une autre boîte.',
         not_in_project: 'Seule une architecture d’un projet se lie à son modèle.',
+        generated:
+          'Cette architecture est générée à partir du code et remplacée à chaque carte : elle ne se lie pas au modèle. Dupliquez-la pour lier une copie.',
       },
       dismiss: 'Fermer',
     },

@@ -74,7 +74,9 @@ export type UpdateArchitectureFields = {
  * Changes an owned architecture; omitted fields are left as is, `projectId` moves it (null takes
  * it out of its project). False when the target project is not the caller's: nothing is saved.
  * A move unlinks its views from the model (`unlinkViews`: they keep what they showed); moving one
- * into a project leaves it unlinked until it is adopted.
+ * into a project leaves it unlinked until it is adopted. A move makes the architecture generated
+ * from the code an ordinary one (`generated_from` cleared): the owner keeps it, and the next map
+ * of its first project generates a new one there.
  */
 export async function updateArchitecture(
   architecture: Architecture,
@@ -88,7 +90,10 @@ export async function updateArchitecture(
   await (client ?? db).transaction(async (trx) => {
     // Read again under the lock by `unlinkViews`: the adoption may have linked it meanwhile.
     if (moving && architecture.projectId !== null) await unlinkViews(architecture, trx)
-    if (moving) architecture.projectId = projectId
+    if (moving) {
+      architecture.projectId = projectId
+      architecture.generatedFrom = null
+    }
     if (title !== undefined) architecture.title = title
     if (description !== undefined) architecture.description = description
     architecture.useTransaction(trx)
