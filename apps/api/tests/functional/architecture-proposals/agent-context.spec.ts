@@ -107,7 +107,8 @@ test.group('Architecture proposals - agent conventions', (group) => {
     // The flags' states are the instance's: each step turns one on or off for everyone.
     const { user, configId } = await setup(client, { agents: false })
     const off = await generate(client, user, configId)
-    assert.deepEqual(Object.keys(off.project), ['name', 'description', 'architectures', 'model'])
+    // A set, not a sequence: `inputs` is `jsonb`, which stores keys in its own order.
+    assert.sameMembers(Object.keys(off.project), ['name', 'description', 'architectures', 'model'])
     assert.notInclude(agentsMd(off), 'propose_architecture_change')
 
     // The agents' flag alone is not enough: the model's must be on too.
