@@ -53,6 +53,16 @@ describe('secretLikeProblem', () => {
     ['a Slack token', 'xoxb-123456789012-abcdefghij'],
     ['a Google API key', `AIza${'b'.repeat(35)}`],
     ['a JWT', `eyJhbGciOiJIUzI1.eyJzdWIiOiIxMjM0.${'s'.repeat(20)}`],
+    ['a GitHub token after an underscore', `API_KEY_ghp_${'a1'.repeat(18)}`],
+    ['an API key after an underscore', `token_clu_${'Z9'.repeat(12)}`],
+    ['an AWS key id after an underscore', 'X_AKIAIOSFODNN7EXAMPLE'],
+    ['a Stripe key inside a model key', `stripe_sk_live_${'4'.repeat(24)}`],
+    ['a GitLab token', `glpat-${'x1Y2'.repeat(5)}`],
+    ['an npm token', `npm_${'a'.repeat(36)}`],
+    ['a webhook signing secret', `whsec_${'k'.repeat(32)}`],
+    ['a Hugging Face token', `hf_${'Q'.repeat(34)}`],
+    ['credentials in a URL', 'postgres://app:s3cret@db.internal:5432/shop'],
+    ['a token as the user of a URL', 'https://oauth2:abc123@gitlab.com/group/repo.git'],
   ])('finds %s', (_, secret) => {
     expect(secretLikeProblem([create(`see ${secret}`)])?.code).toBe('secret_like')
   })
@@ -64,6 +74,10 @@ describe('secretLikeProblem', () => {
       'The clu_ prefix names API keys.',
       'Calls Stripe with sk_live keys kept in the vault.',
       'ghp_ tokens are refused.',
+      'Calls https://api.stripe.com/v1/charges and mails ops@example.com.',
+      'postgres://db.internal:5432/shop',
+      'self_hf_short',
+      'the npm_ prefix',
     ]
     for (const text of texts) expect(secretLikeProblem([create(text)]), text).toBeNull()
   })
