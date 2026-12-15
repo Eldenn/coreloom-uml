@@ -4,6 +4,8 @@ import type { Role } from '../roles/role.ts'
 import { RULE_PACKS } from '../rule-packs/index.ts'
 import type { AcceptedRule } from '../schemas.ts'
 import { TARGETS } from '../targets.ts'
+import { type AgentTool, CORELOOM_UML_TOOL } from '../tools.ts'
+import { PROPOSE_ARCHITECTURE_RULE } from './architecture-model.ts'
 import { yamlString } from './gates.ts'
 import {
   findManagedBlock,
@@ -227,6 +229,62 @@ describe('renderAgentContext', () => {
     expect(section).toContain(
       '- Systems of the architecture model, by the key its views use: **Shop** (`shop`), **Payment provider** (`psp`, external).\n- Containers: **API** (`api`, AdonisJS, in `shop`), **Web** (`web`).\n- Relations: `web` → `api` (Calls), `api` → `psp`.\n- Do not add new calls to: **Legacy API** (`legacy`, container).\n- ',
     )
+  })
+
+  it('says when to propose a change to the model, with the built-in tool and the key only', () => {
+    const tools = [CORELOOM_UML_TOOL]
+    const base: AgentContextInput = {
+      ...INPUT,
+      ready: [...INPUT.ready, held('design.folder-structure', 'by-domain')],
+      project: {
+        ...INPUT.project,
+        model: {
+          systems: [{ key: 'shop', label: 'Shop', external: false }],
+          containers: [],
+          relations: [],
+          deprecated: [],
+        },
+      },
+      tools,
+    }
+    const on: AgentContextInput = {
+      ...base,
+      project: { ...base.project, architectureAgents: true },
+    }
+    const line = `- ${PROPOSE_ARCHITECTURE_RULE}\n`
+
+    const text = agentsMd(on)
+    const section = text.slice(text.indexOf('## Architecture'))
+    // Right after the model, before the rules held.
+    expect(section).toContain(
+      `- Systems of the architecture model, by the key its views use: **Shop** (\`shop\`).\n${line}- `,
+    )
+    expect(section.indexOf(line)).toBeLessThan(section.indexOf('\n## '))
+
+    // Without the key, or without the built-in tool, nothing else of any file changes.
+    const files = (input: AgentContextInput) => renderAgentContext(input).files
+    expect(text.replace(line, '')).toBe(agentsMd(base))
+    expect(files(on).filter((file) => file.path !== 'AGENTS.md')).toEqual(
+      files(base).filter((file) => file.path !== 'AGENTS.md'),
+    )
+    const custom: AgentTool = { ...CORELOOM_UML_TOOL, slug: 'uml', source: 'custom' }
+    for (const input of [
+      base,
+      { ...on, tools: [] },
+      { ...on, tools: [custom] },
+      { ...INPUT, project: { ...INPUT.project, architectureAgents: true as const } },
+    ]) {
+      expect(agentsMd(input)).not.toContain('propose_architecture_change')
+    }
+    expect(agentsMd({ ...on, tools: [] })).toBe(agentsMd({ ...base, tools: [] }))
+
+    // With no model and no rule held, the section holds the rule alone.
+    const alone = agentsMd({
+      ...INPUT,
+      project: { ...INPUT.project, architectureAgents: true },
+      tools,
+    })
+    expect(alone).toContain(`## Architecture\n\n${line}\n## `)
   })
 
   it('renders model labels inert and counts what does not fit', () => {

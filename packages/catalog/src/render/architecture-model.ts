@@ -16,6 +16,14 @@ export type AgentContextModel = {
   deprecated: { key: string; label: string; kind: string }[]
 }
 
+/**
+ * When a coding agent sends the owner a proposal instead of letting the model fall behind the
+ * code. Rendered only with the built-in Coreloom UML tool attached and `architectureAgents` set
+ * (`proposalLines`): the agent has no other way to call these tools.
+ */
+export const PROPOSE_ARCHITECTURE_RULE =
+  'When you add, remove or rewire a service, a module, a data store or an external system, call `propose_architecture_change` with the elements and relations concerned before opening the pull request, after reading the model with `get_model`. Never repeat what `list_architecture_proposals` shows as waiting or refused.'
+
 /** Systems, containers, relations and deprecated elements listed: past it, a count. */
 export const MODEL_ITEMS_MAX = 40
 
@@ -76,4 +84,13 @@ export function modelLines(model: AgentContextModel | undefined): string[] {
       model.deprecated.map((item) => element(item.label, [key(item.key), text(item.kind)])),
     ),
   ]
+}
+
+/**
+ * The rule that tells the agent when to propose a change to the model: only when the input says
+ * proposals are on (`architectureAgents`, set by the API from its flags: the catalog reads none)
+ * and the agent reaches the tools through the built-in server.
+ */
+export function proposalLines(architectureAgents: boolean | undefined, builtin: boolean): string[] {
+  return architectureAgents === true && builtin ? [PROPOSE_ARCHITECTURE_RULE] : []
 }
