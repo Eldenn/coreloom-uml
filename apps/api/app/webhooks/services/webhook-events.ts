@@ -11,6 +11,7 @@ import type Project from '#app/projects/models/project'
 import User from '#app/users/models/user'
 import {
   WEBHOOK_DELIVERY,
+  WEBHOOK_LIMITS,
   WebhookDeliveryStatus,
   WebhookEvent,
   WebhookFailure,
@@ -25,7 +26,8 @@ import env from '#start/env'
  * How an event becomes deliveries: one row per endpoint, then one `DeliverWebhookJob` per row,
  * queued once the row is committed. Callers call it after their own write committed, never
  * inside a transaction, and it never fails their request: a delivery that cannot be queued is
- * left `failed` (`queue_unavailable`) for the owner to resend, and logged by its id only.
+ * left `failed` (`queue_unavailable`) for the owner to resend, and logged by its id only; one
+ * past the account's cap of deliveries in flight is stored `failed` (`account_busy`) unqueued.
  */
 
 type ProjectRef = Pick<Project, 'id' | 'userId'>
@@ -33,12 +35,15 @@ type ProjectRef = Pick<Project, 'id' | 'userId'>
 /** What an event is about, beyond its project. */
 type EventSubject = { decision?: WebhookDecisionRef }
 
-/** Stores one delivery of `event` to `endpoint`, its body built now and never changed after. */
+/**
+ * Stores one delivery of `event` to `endpoint`, its body built now and never changed after:
+ * `queued`, or `failed` with `failure` when it is not to be queued at all.
+ */
 async function createDelivery(
   endpoint: WebhookEndpoint,
   event: WebhookEvent,
   subject: EventSubject,
-  client?: TransactionClientContract,
+  { client, failure }: { client?: TransactionClientContract; failure?: WebhookFailure } = {},
 ): Promise<WebhookDelivery> {
   const uuid = randomUUID()
   return WebhookDelivery.create(
@@ -54,8 +59,8 @@ async function createDelivery(
         decision: subject.decision,
         frontendUrl: env.get('FRONTEND_URL'),
       }),
-      status: WebhookDeliveryStatus.Queued,
-      failure: null,
+      status: failure ? WebhookDeliveryStatus.Failed : WebhookDeliveryStatus.Queued,
+      failure: failure ?? null,
       attempts: 0,
       lastStatusCode: null,
       durationMs: null,
@@ -126,7 +131,7 @@ async function whileIdle(
  */
 export async function sendPing(endpoint: WebhookEndpoint): Promise<WebhookDelivery | 'busy'> {
   const delivery = await whileIdle(endpoint, (trx) =>
-    createDelivery(endpoint, WebhookEvent.Ping, {}, trx),
+    createDelivery(endpoint, WebhookEvent.Ping, {}, { client: trx }),
   )
   // A new delivery is never the one in flight: anything in flight makes the endpoint busy.
   if (typeof delivery === 'string') return 'busy'
@@ -164,10 +169,24 @@ export async function resendDelivery(
   return reset
 }
 
+/** How many deliveries of the account's endpoints are in flight (`whereInFlight`). */
+async function inFlightOfAccount(userId: number): Promise<number> {
+  const counted = await whereInFlight(WebhookDelivery.query())
+    .whereIn('webhookEndpointId', (endpoints) =>
+      endpoints.from('webhook_endpoints').select('id').where('user_id', userId),
+    )
+    .count('* as total')
+  return Number(counted[0].$extras.total)
+}
+
 /**
  * Tells the project's active endpoints that subscribed to `event`, only while the
- * `architecture-agents` flag is on for the project's owner. Never throws: an error is logged
- * (the event and the project id only) and the caller goes on. Answers how many were queued.
+ * `architecture-agents` flag is on for the project's owner. Once the owner's account has
+ * `WEBHOOK_LIMITS.inFlightPerAccount` deliveries in flight, the next ones are stored `failed`
+ * (`account_busy`) and queue nothing, so one account's events never fill the shared queue. The
+ * count is read once, without a lock: two events at once may pass it by a few deliveries.
+ * Never throws: an error is logged (the event and the project id only) and the caller goes on.
+ * Answers how many were queued.
  */
 export async function emitWebhookEvent(
   event: Exclude<WebhookEvent, typeof WebhookEvent.Ping>,
@@ -182,10 +201,25 @@ export async function emitWebhookEvent(
       .where('active', true)
       .whereRaw('events @> ?::jsonb', [JSON.stringify([event])])
       .orderBy('id', 'asc')
+    if (!endpoints.length) return 0
+    let room = WEBHOOK_LIMITS.inFlightPerAccount - (await inFlightOfAccount(owner.id))
     let queued = 0
+    let refused = 0
     for (const endpoint of endpoints) {
+      if (room <= 0) {
+        await createDelivery(endpoint, event, subject, { failure: WebhookFailure.AccountBusy })
+        refused++
+        continue
+      }
+      room--
       const delivery = await createDelivery(endpoint, event, subject)
       if (await queueDelivery(delivery)) queued++
+    }
+    if (refused) {
+      logger.warn(
+        { event, projectId: project.id, refused },
+        'webhook deliveries not queued: too many in flight for the account',
+      )
     }
     return queued
   } catch (error) {

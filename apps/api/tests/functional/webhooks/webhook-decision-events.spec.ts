@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto'
 import app from '@adonisjs/core/services/app'
+import db from '@adonisjs/lucid/services/db'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import { test } from '@japa/runner'
 import type { TestContext } from '@japa/runner/core'
@@ -9,6 +11,7 @@ import DeliverWebhookJob from '#app/jobs/deliver-webhook_job'
 import { McpTool } from '#app/mcp/constants/mcp'
 import Project from '#app/projects/models/project'
 import User from '#app/users/models/user'
+import { WEBHOOK_DELIVERY, WEBHOOK_LIMITS } from '#app/webhooks/constants/webhooks'
 import WebhookDelivery from '#app/webhooks/models/webhook-delivery'
 import WebhookEndpoint from '#app/webhooks/models/webhook-endpoint'
 import WebhookResolver from '#app/webhooks/services/webhook-resolver'
@@ -73,6 +76,29 @@ async function deliveriesOf(endpoint: WebhookEndpoint) {
     .where('webhookEndpointId', endpoint.id)
     .orderBy('id', 'asc')
   return rows.map((row) => ({ row, body: JSON.parse(row.body) }))
+}
+
+/** `count` deliveries of `endpoint` in `status`, last changed `minutesAgo` ago, in one insert. */
+async function seedDeliveries(
+  endpoint: WebhookEndpoint,
+  count: number,
+  status: 'queued' | 'retrying' | 'failed',
+  minutesAgo = 0,
+) {
+  const at = new Date(Date.now() - minutesAgo * 60_000)
+  await db.table('webhook_deliveries').multiInsert(
+    Array.from({ length: count }, () => ({
+      webhook_endpoint_id: endpoint.id,
+      uuid: randomUUID(),
+      event: 'decision.proposed',
+      body: '{}',
+      status,
+      failure: status === 'failed' ? 'http_status' : null,
+      attempts: 0,
+      created_at: at,
+      updated_at: at,
+    })),
+  )
 }
 
 test.group('Webhooks - decision events', (group) => {
@@ -246,5 +272,56 @@ test.group('Webhooks - decision events', (group) => {
     kept.assertStatus(200)
     const [delivery] = await deliveriesOf(endpoint)
     assert.include(delivery.row.toJSON(), { status: 'failed', failure: 'queue_unavailable' })
+  })
+
+  test("an account's events past its deliveries in flight are stored account_busy, unqueued", async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await setup('ev-account-busy@example.com')
+    // The cap is the account's: deliveries of another project of the same owner count.
+    const elsewhere = await Project.create({ userId: user.id, name: 'Other', description: null })
+    const { endpoint: loaded } = await createTestWebhook(elsewhere)
+    await seedDeliveries(loaded, WEBHOOK_LIMITS.inFlightPerAccount - 1, 'retrying')
+    // Neither settled deliveries nor ones that have not moved for long (their job lost) count.
+    await seedDeliveries(loaded, 3, 'failed')
+    await seedDeliveries(loaded, 3, 'queued', WEBHOOK_DELIVERY.inFlightMaxMinutes + 1)
+    // Another account at its cap changes nothing for this one.
+    const stranger = await setup('ev-account-busy-other@example.com')
+    const { endpoint: strangers } = await createTestWebhook(stranger.project)
+    await seedDeliveries(strangers, WEBHOOK_LIMITS.inFlightPerAccount, 'queued')
+    const first = await createTestWebhook(project, { events: ['decision.proposed'] })
+    const second = await createTestWebhook(project, { events: ['decision.proposed'] })
+    const token = await writeToken(client, user)
+
+    await propose(client, token, project.id)
+
+    const [queued, ...moreQueued] = await deliveriesOf(first.endpoint)
+    assert.lengthOf(moreQueued, 0)
+    assert.include(queued.row.toJSON(), { status: 'queued', failure: null })
+    const [refused, ...moreRefused] = await deliveriesOf(second.endpoint)
+    assert.lengthOf(moreRefused, 0)
+    assert.include(refused.row.toJSON(), {
+      status: 'failed',
+      failure: 'account_busy',
+      attempts: 0,
+    })
+    assert.equal(refused.body.event, 'decision.proposed')
+    assert.deepEqual(dispatched.sent, [{ deliveryId: queued.row.id }])
+    // Says nothing of the endpoint: not counted against it.
+    await second.endpoint.refresh()
+    assert.equal(second.endpoint.consecutiveFailures, 0)
+    assert.isTrue(second.endpoint.active)
+
+    // The owner can resend it.
+    const resent = await client
+      .post(
+        `/projects/${project.id}/webhooks/${second.endpoint.id}/deliveries/${refused.row.id}/resend`,
+      )
+      .headers(json)
+      .loginAs(user)
+    resent.assertStatus(202)
+    assert.include(resent.body().delivery, { id: refused.row.id, status: 'queued', failure: null })
+    assert.deepEqual(dispatched.sent.at(-1), { deliveryId: refused.row.id })
   })
 })

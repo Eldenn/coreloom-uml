@@ -70,6 +70,11 @@ export const WebhookFailure = {
   EndpointDisabled: 'endpoint_disabled',
   /** The delivery could not be queued: resend it. */
   QueueUnavailable: 'queue_unavailable',
+  /**
+   * Not queued: the account already had `WEBHOOK_LIMITS.inFlightPerAccount` deliveries in flight.
+   * Says nothing of the endpoint; resend it.
+   */
+  AccountBusy: 'account_busy',
 } as const
 export type WebhookFailure = (typeof WebhookFailure)[keyof typeof WebhookFailure]
 
@@ -95,12 +100,20 @@ export const COUNTED_WEBHOOK_FAILURES: ReadonlySet<WebhookFailure> = new Set([
 
 /**
  * Bounds of the endpoints: at most `perProject` per project, a URL of `urlMaxLength` at most, and
- * an endpoint disabled after `disableAfterFailures` deliveries in a row that ended failed.
+ * an endpoint disabled after `disableAfterFailures` deliveries in a row that ended failed. An
+ * account has at most `inFlightPerAccount` deliveries of events in flight (`whereInFlight`); an
+ * event past it is stored `failed` (`account_busy`) and queues nothing. The `webhooks` queue runs
+ * 5 calls at once, 300 s of calls a minute; a delivery to an endpoint that never answers takes
+ * 6 calls of 10 s over about 15 minutes, so 20 of them in flight hold about a quarter of the
+ * queue: no account can delay the others' deliveries much, while 20 is 4 events at once to a
+ * project's 5 endpoints, more than an owner reviewing proposals keeps in flight against
+ * endpoints that answer.
  */
 export const WEBHOOK_LIMITS = {
   perProject: 5,
   urlMaxLength: 2000,
   disableAfterFailures: 20,
+  inFlightPerAccount: 20,
 } as const
 
 /**
