@@ -35,6 +35,7 @@ import {
   listUndocumentedProcessesInput,
   proposeDecisionInput,
 } from '#app/mcp/validators/mcp-input'
+import ModelElement from '#app/model/models/model-element'
 import { hydrateContent, loadViewLink } from '#app/model/services/linked-views'
 import Project from '#app/projects/models/project'
 import { findOwnedProject } from '#app/projects/services/owned-project'
@@ -347,6 +348,25 @@ function registerDesignTools(server: McpServer, user: User) {
 }
 
 /**
+ * The ids of the project's model elements these keys name (case-sensitive, like the views' ids),
+ * or the positions of the keys that name none: a message names a key by its position only.
+ */
+async function elementIdsByKey(
+  project: Project,
+  keys: readonly string[],
+): Promise<{ ids: number[] } | { unknown: string[] }> {
+  if (!keys.length) return { ids: [] }
+  const rows = await ModelElement.query()
+    .where('projectId', project.id)
+    .whereIn('key', [...new Set(keys)])
+    .select('id', 'key')
+  const idOf = new Map(rows.map((row) => [row.key, row.id]))
+  const unknown = keys.flatMap((key, index) => (idOf.has(key) ? [] : [`elementKeys[${index}]`]))
+  if (unknown.length) return { unknown }
+  return { ids: [...new Set(keys.map((key) => idOf.get(key) as number))] }
+}
+
+/**
  * What a coding agent tells the owner when the recorded design does not hold: a decision stored
  * `proposed` with `origin: agent`, whatever the agent sends, that counts for nothing until the
  * owner keeps it on the project's Design tab. It never marks another decision superseded.
@@ -360,19 +380,26 @@ function registerDesignProposalTool(server: McpServer, user: User) {
         'when a decision (list_decisions) or a diagram (list_diagrams) did not fit the code and ' +
         'you went another way, or when you took a structuring decision nothing records. Give the ' +
         'question, the options you weighed, the one you went with and what it costs; name in ' +
-        'supersedesId the decision that no longer holds, if any. It is stored as a proposal the ' +
+        'supersedesId the decision that no longer holds, if any, and in elementKeys the ' +
+        'elements of the architecture model (get_model) it is about. It is stored as a proposal the ' +
         'owner reviews: until the owner keeps it, it counts for nothing and no tool lists it.',
       inputSchema: proposeDecisionInput,
       annotations: PROPOSES,
     },
-    async ({ projectId, ...fields }) => {
+    async ({ projectId, elementKeys, ...fields }) => {
       const project = await findOwnedProject(projectId, user)
       if (!project) return failure('Project not found')
       // Counted before the insert: two calls at once may pass the cap by one, which is harmless.
       if ((await waitingProposals(project.id)) >= AGENT_PROPOSALS_WAITING_MAX)
         return failure(PROPOSALS_WAITING)
+      const elements = await elementIdsByKey(project, elementKeys ?? [])
+      if ('unknown' in elements)
+        return failure(
+          `${elements.unknown.join(', ')}: not the key of an element of the project's architecture model (get_model).`,
+        )
       const decision = await createDecision(project, {
         ...fields,
+        ...(elements.ids.length ? { elements: elements.ids } : {}),
         status: DecisionStatus.Proposed,
         origin: DecisionOrigin.Agent,
       })

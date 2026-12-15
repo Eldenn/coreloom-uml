@@ -1,4 +1,4 @@
-import { agentModelChangeSchema, MODEL_CHANGE_LIMITS } from '@coreloom-uml/uml'
+import { agentModelChangeSchema, MODEL_CHANGE_LIMITS, MODEL_LIMITS } from '@coreloom-uml/uml'
 import { z } from 'zod'
 import { PROPOSAL_LIMITS } from '#app/architecture-proposals/constants/proposal'
 import { DECISION_LIMITS } from '#app/decisions/constants/decision'
@@ -88,6 +88,13 @@ export const proposeDecisionInput = {
     .optional()
     .describe(
       'A decision of the project (list_decisions) this one says no longer holds. Only named for the owner: it stays as it is.',
+    ),
+  elementKeys: z
+    .array(z.string().min(1).max(MODEL_LIMITS.keyLength))
+    .max(DECISION_LIMITS.elements)
+    .optional()
+    .describe(
+      "Keys of elements of the project's architecture model (get_model) the decision is about. A key that is not one is refused.",
     ),
 }
 

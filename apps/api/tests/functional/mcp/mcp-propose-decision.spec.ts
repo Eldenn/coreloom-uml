@@ -1,3 +1,4 @@
+import db from '@adonisjs/lucid/services/db'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import { AssistantToolKind } from '@coreloom-uml/llm'
 import { test } from '@japa/runner'
@@ -13,6 +14,7 @@ import { agentContextDesign, projectDesign } from '#app/decisions/services/proje
 import Diagram from '#app/diagrams/models/diagram'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
 import { McpTool } from '#app/mcp/constants/mcp'
+import { createElement } from '#app/model/services/model-writes'
 import Project from '#app/projects/models/project'
 import User from '#app/users/models/user'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
@@ -183,6 +185,43 @@ test.group('MCP propose_decision', (group) => {
       await Decision.query().whereIn('projectId', [f.project.id, other.project.id]),
       2,
     )
+  })
+
+  test('names elements of the model by their keys; a key that is not one is refused', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await setup('propose-element-keys@example.com')
+    await updateFlag(FeatureFlagKey.ArchitectureModel, ON, user)
+    const created = await createElement(project, { key: 'api', kind: 'container', label: 'API' })
+    if (!created.ok) throw new Error('model write refused')
+    const writer = await createToken(client, user, ['read', 'write'])
+
+    const unknown = await callTool(
+      client,
+      writer,
+      McpTool.ProposeDecision,
+      proposal(project.id, { elementKeys: ['api', 'API', 'ghost'] }),
+    )
+    assert.isTrue(unknown.isError)
+    assert.equal(
+      unknown.text,
+      "elementKeys[1], elementKeys[2]: not the key of an element of the project's architecture model (get_model).",
+    )
+    assert.lengthOf(await Decision.query().where('projectId', project.id), 1)
+
+    const answer = await callTool(
+      client,
+      writer,
+      McpTool.ProposeDecision,
+      proposal(project.id, { elementKeys: ['api', 'api'] }),
+    )
+    assert.isUndefined(answer.isError)
+    const rows = await db
+      .from('decision_elements')
+      .where('decision_id', JSON.parse(answer.text).id)
+      .select('element_id')
+    assert.deepEqual(rows, [{ element_id: created.value.id }])
   })
 
   test('refuses another proposal while too many wait for the owner', async ({ client, assert }) => {
