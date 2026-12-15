@@ -24,8 +24,15 @@ import { getErrorMessage } from '@/lib/client'
 import { useCoreloomI18n } from '@/lib/i18n'
 import { useLocale, useT } from '@/lib/locale'
 import { jobLaunched } from '@/lib/queue-jobs'
-import { deliveryTone, resendBlock, type Webhook, type WebhookDelivery } from '@/lib/webhook-status'
-import { isThrottled, useResendDelivery, useWebhookDeliveries } from '@/lib/webhooks'
+import { webhookSendRefusal } from '@/lib/webhook-errors'
+import {
+  deliveryTone,
+  resendBlock,
+  type Webhook,
+  WEBHOOK_LIMITS,
+  type WebhookDelivery,
+} from '@/lib/webhook-status'
+import { useResendDelivery, useWebhookDeliveries } from '@/lib/webhooks'
 
 export function WebhookDeliveries({
   projectId,
@@ -64,7 +71,7 @@ export function WebhookDeliveries({
   return (
     <div className="flex flex-col gap-3">
       <span id={pendingHintId} className="sr-only">
-        {t.log.pending}
+        {t.log.pending(WEBHOOK_LIMITS.inFlightMaxMinutes)}
       </span>
       <Table>
         <TableCaption className="sr-only">{t.log.caption(webhook.url)}</TableCaption>
@@ -206,10 +213,10 @@ function DeliveryRow({
                 toast.success(t.log.resent)
                 jobLaunched()
               },
-              onError: (error) =>
-                toast.error(
-                  isThrottled(error) ? t.throttled : getErrorMessage(error, t.log.resendFailed),
-                ),
+              onError: (error) => {
+                const refusal = webhookSendRefusal(error)
+                toast.error(refusal ? t[refusal] : getErrorMessage(error, t.log.resendFailed))
+              },
             })
           }}
         >

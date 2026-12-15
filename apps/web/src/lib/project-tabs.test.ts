@@ -2,8 +2,18 @@ import { describe, expect, it } from 'vitest'
 
 import { PROJECT_TABS, tabShown, visibleTab } from '@/lib/project-tabs'
 
-const OFF = { codeMaps: false, designRecords: false, architectureModel: false, settings: false }
-const ON = { codeMaps: true, designRecords: true, architectureModel: true, settings: true }
+const OFF = {
+  codeMaps: false,
+  designRecords: false,
+  architectureModel: false,
+  architectureAgents: false,
+}
+const ON = {
+  codeMaps: true,
+  designRecords: true,
+  architectureModel: true,
+  architectureAgents: true,
+}
 
 describe('visibleTab', () => {
   it('shows every tab while every flag is on', () => {
@@ -27,5 +37,10 @@ describe('visibleTab', () => {
     expect(visibleTab('model', modelOnly)).toBe('model')
     expect(visibleTab('design', modelOnly)).toBe('architectures')
     expect(tabShown('model', { ...ON, architectureModel: false })).toBe(false)
+
+    const agentsOnly = { ...OFF, architectureAgents: true }
+    expect(visibleTab('settings', agentsOnly)).toBe('settings')
+    expect(visibleTab('model', agentsOnly)).toBe('architectures')
+    expect(tabShown('settings', { ...ON, architectureAgents: false })).toBe(false)
   })
 })

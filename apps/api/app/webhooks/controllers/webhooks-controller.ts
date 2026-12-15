@@ -1,6 +1,11 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { paginate } from '#app/shared/pagination/paginate'
-import { WEBHOOK_BUSY, WEBHOOK_DISABLED, WEBHOOKS_FULL } from '#app/webhooks/constants/webhooks'
+import {
+  WEBHOOK_ACCOUNT_BUSY,
+  WEBHOOK_BUSY,
+  WEBHOOK_DISABLED,
+  WEBHOOKS_FULL,
+} from '#app/webhooks/constants/webhooks'
 import WebhookEndpoint from '#app/webhooks/models/webhook-endpoint'
 import {
   serializeWebhook,
@@ -84,6 +89,7 @@ export default class WebhooksController {
     if (!scope.endpoint.active) return response.conflict(WEBHOOK_DISABLED)
     const delivery = await sendPing(scope.endpoint)
     if (delivery === 'busy') return response.conflict(WEBHOOK_BUSY)
+    if (delivery === 'account_busy') return response.conflict(WEBHOOK_ACCOUNT_BUSY)
     return response.accepted({ delivery: serializeWebhookDelivery(delivery) })
   }
 }

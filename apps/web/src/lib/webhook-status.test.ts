@@ -4,6 +4,7 @@ import {
   canAddWebhook,
   deliveryTone,
   isPendingDelivery,
+  isStalledDelivery,
   isUpcomingEvent,
   orderedEvents,
   resendBlock,
@@ -11,6 +12,10 @@ import {
   WEBHOOK_LIMITS,
   webhookState,
 } from './webhook-status'
+
+const now = Date.parse('2026-12-15T12:00:00.000Z')
+/** The ISO date `minutes` before `now`. */
+const at = (minutes: number) => new Date(now - minutes * 60_000).toISOString()
 
 describe('webhookState', () => {
   it('reads an active webhook with no failure as active', () => {
@@ -72,11 +77,38 @@ describe('deliveries', () => {
   })
 
   it('offers Resend for a settled delivery of an active webhook only', () => {
-    expect(resendBlock({ active: true }, { status: 'failed' })).toBeNull()
-    expect(resendBlock({ active: true }, { status: 'delivered' })).toBeNull()
-    expect(resendBlock({ active: true }, { status: 'retrying' })).toBe('pending')
-    expect(resendBlock({ active: false }, { status: 'failed' })).toBe('endpoint_disabled')
-    expect(resendBlock({ active: false }, { status: 'queued' })).toBe('endpoint_disabled')
+    expect(resendBlock({ active: true }, { status: 'failed', updatedAt: at(0) }, now)).toBeNull()
+    expect(resendBlock({ active: true }, { status: 'delivered', updatedAt: at(0) }, now)).toBeNull()
+    expect(resendBlock({ active: true }, { status: 'retrying', updatedAt: at(0) }, now)).toBe(
+      'pending',
+    )
+    expect(resendBlock({ active: false }, { status: 'failed', updatedAt: at(0) }, now)).toBe(
+      'endpoint_disabled',
+    )
+    expect(resendBlock({ active: false }, { status: 'queued', updatedAt: at(0) }, now)).toBe(
+      'endpoint_disabled',
+    )
+  })
+
+  it('offers Resend for a delivery on its way that has not moved for inFlightMaxMinutes', () => {
+    const limit = WEBHOOK_LIMITS.inFlightMaxMinutes
+    for (const status of ['queued', 'retrying'] as const) {
+      expect(resendBlock({ active: true }, { status, updatedAt: at(limit - 1) }, now)).toBe(
+        'pending',
+      )
+      expect(resendBlock({ active: true }, { status, updatedAt: at(limit) }, now)).toBeNull()
+      expect(resendBlock({ active: false }, { status, updatedAt: at(limit) }, now)).toBe(
+        'endpoint_disabled',
+      )
+    }
+  })
+
+  it('reads only a delivery still on its way as stalled', () => {
+    const old = at(WEBHOOK_LIMITS.inFlightMaxMinutes + 5)
+    expect(isStalledDelivery({ status: 'queued', updatedAt: old }, now)).toBe(true)
+    expect(isStalledDelivery({ status: 'retrying', updatedAt: at(1) }, now)).toBe(false)
+    expect(isStalledDelivery({ status: 'failed', updatedAt: old }, now)).toBe(false)
+    expect(isStalledDelivery({ status: 'queued', updatedAt: 'not a date' }, now)).toBe(false)
   })
 })
 

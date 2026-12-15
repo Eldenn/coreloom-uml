@@ -4,6 +4,21 @@ import { RESEARCH_DENIED_RANGES } from '#app/research/constants/research'
 export const WEBHOOKS_QUEUE = 'webhooks' as const
 
 /**
+ * The BullMQ id of the job of a delivery's send `send` (`webhook_deliveries.sends`): one job per
+ * send, so a dispatch tried twice queues it once, and a Resend can withdraw the earlier send's.
+ */
+export const webhookJobId = (deliveryId: number, send: number) =>
+  `webhook-delivery-${deliveryId}-${send}`
+
+/**
+ * First key of `pg_advisory_xact_lock(space, userId)`, the lock under which an account's
+ * deliveries in flight are counted and new ones stored: events, Test and Resend of one account
+ * take it one at a time, so together they never pass `WEBHOOK_LIMITS.inFlightPerAccount`. No
+ * other code takes an advisory lock in this space.
+ */
+export const WEBHOOK_ACCOUNT_LOCK_SPACE = 246_001
+
+/**
  * What an endpoint can be told. `ping` is sent by the Test route only, whatever the endpoint
  * subscribed to; the others go to the active endpoints that subscribed to them.
  * `proposal.created` and `proposal.settled` are declared, emitted once proposals exist (#241).
@@ -72,7 +87,7 @@ export const WebhookFailure = {
   QueueUnavailable: 'queue_unavailable',
   /**
    * Not queued: the account already had `WEBHOOK_LIMITS.inFlightPerAccount` deliveries in flight.
-   * Says nothing of the endpoint; resend it.
+   * Says nothing of the endpoint; resend it once some ended (Resend counts in the same cap).
    */
   AccountBusy: 'account_busy',
 } as const
@@ -101,8 +116,10 @@ export const COUNTED_WEBHOOK_FAILURES: ReadonlySet<WebhookFailure> = new Set([
 /**
  * Bounds of the endpoints: at most `perProject` per project, a URL of `urlMaxLength` at most, and
  * an endpoint disabled after `disableAfterFailures` deliveries in a row that ended failed. An
- * account has at most `inFlightPerAccount` deliveries of events in flight (`whereInFlight`); an
- * event past it is stored `failed` (`account_busy`) and queues nothing. The `webhooks` queue runs
+ * account has at most `inFlightPerAccount` deliveries in flight (`whereInFlight`), counted and
+ * stored under the account's lock (`WEBHOOK_ACCOUNT_LOCK_SPACE`); an event past it is stored
+ * `failed` (`account_busy`) and queues nothing, Test and Resend past it answer 409
+ * (`WEBHOOK_ACCOUNT_BUSY`). The `webhooks` queue runs
  * 5 calls at once, 300 s of calls a minute; a delivery to an endpoint that never answers takes
  * 6 calls of 10 s over about 15 minutes, so 20 of them in flight hold about a quarter of the
  * queue: no account can delay the others' deliveries much, while 20 is 4 events at once to a
@@ -251,6 +268,13 @@ export const WEBHOOK_DELIVERY_IN_PROGRESS = {
 } as const
 export const WEBHOOK_BUSY = {
   error: { message: 'A delivery of this webhook is still being attempted: wait for it to end.' },
+} as const
+/** Test and Resend past the account's deliveries in flight (`WEBHOOK_LIMITS.inFlightPerAccount`). */
+export const WEBHOOK_ACCOUNT_BUSY = {
+  error: {
+    message: 'Too many deliveries of this account are still being attempted: wait for some to end.',
+    reason: WebhookFailure.AccountBusy,
+  },
 } as const
 export const WEBHOOK_SECRETS_UNAVAILABLE = {
   error: { message: 'Webhooks are not configured on this instance.' },

@@ -18,6 +18,7 @@ import {
 import { useAppForm } from '@/components/ui/form'
 import { getErrorMessage } from '@/lib/client'
 import { useT } from '@/lib/locale'
+import { webhookUrlRefusal } from '@/lib/webhook-errors'
 import {
   isUpcomingEvent,
   orderedEvents,
@@ -25,7 +26,7 @@ import {
   WEBHOOK_LIMITS,
   type WebhookSubscribableEvent,
 } from '@/lib/webhook-status'
-import { type WebhookFields, webhookUrlRefusal } from '@/lib/webhooks'
+import { type WebhookFields } from '@/lib/webhooks'
 
 /** Every event sent today is ticked for a new webhook; the ones not sent yet are left to choose. */
 const DEFAULT_EVENTS = WEBHOOK_EVENTS.filter((event) => !isUpcomingEvent(event))

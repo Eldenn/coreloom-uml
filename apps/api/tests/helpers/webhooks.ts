@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { type AddressInfo, isIP } from 'node:net'
 import type { Logger } from '@adonisjs/core/logger'
 import app from '@adonisjs/core/services/app'
+import db from '@adonisjs/lucid/services/db'
 import DeliverWebhookJob from '#app/jobs/deliver-webhook_job'
 import type Project from '#app/projects/models/project'
 import {
@@ -190,12 +191,24 @@ export function localSender(
 /**
  * Replaces `job.dispatch` so nothing reaches Redis: `sent` holds each job's data, `options` the
  * options set on it with `.with(...)` (in the same order). With `fail`, dispatching throws; with
- * `hang`, it never settles, as with a Redis that does not answer.
+ * `hang`, it never settles, as with a Redis that does not answer. `job.withdraw`, when the job
+ * has one, is replaced too: `withdrawn` holds the job ids it was given.
  */
 export function stubDispatch(job: object, { fail = false, hang = false } = {}) {
   const sent: unknown[] = []
   const options: Record<string, unknown>[] = []
+  const withdrawn: string[] = []
   const own = Object.getOwnPropertyDescriptor(job, 'dispatch')
+  const ownWithdraw = Object.getOwnPropertyDescriptor(job, 'withdraw')
+  if ('withdraw' in job) {
+    Object.defineProperty(job, 'withdraw', {
+      configurable: true,
+      writable: true,
+      value: async (jobId: string) => {
+        withdrawn.push(jobId)
+      },
+    })
+  }
   Object.defineProperty(job, 'dispatch', {
     configurable: true,
     writable: true,
@@ -222,23 +235,32 @@ export function stubDispatch(job: object, { fail = false, hang = false } = {}) {
   const restore = () => {
     if (own) Object.defineProperty(job, 'dispatch', own)
     else delete (job as Record<string, unknown>).dispatch
+    if (ownWithdraw) Object.defineProperty(job, 'withdraw', ownWithdraw)
+    else delete (job as Record<string, unknown>).withdraw
   }
-  return { sent, options, restore }
+  return { sent, options, withdrawn, restore }
 }
 
 /** One line `DeliverWebhookJob` logged. */
 export type LoggedLine = { level: string; merge: Record<string, unknown>; message: string }
 
+/** The send a delivery is at now (`webhook_deliveries.sends`), as its latest job carries it. */
+async function currentSend(deliveryId: number): Promise<number> {
+  const row = await db.from('webhook_deliveries').where('id', deliveryId).select('sends').first()
+  return Number(row?.sends ?? 0)
+}
+
 /**
  * Runs `DeliverWebhookJob.process()` in the test process, as BullMQ's attempt `attemptsMade + 1`
- * of `WEBHOOK_DELIVERY.attempts`. Answers what it logged and the error it threw (a retry), if any.
+ * of `WEBHOOK_DELIVERY.attempts`, for the send `send` (the delivery's current one when not
+ * given). Answers what it logged and the error it threw (a retry), if any.
  */
-export async function runDeliveryJob(deliveryId: number, attemptsMade = 0) {
+export async function runDeliveryJob(deliveryId: number, attemptsMade = 0, send?: number) {
   const logs: LoggedLine[] = []
   const line = (level: string) => (merge: Record<string, unknown>, message: string) =>
     logs.push({ level, merge, message })
   const job = new DeliverWebhookJob()
-  job.data = { deliveryId }
+  job.data = { deliveryId, send: send ?? (await currentSend(deliveryId)) }
   job.job = { attemptsMade, opts: { attempts: WEBHOOK_DELIVERY.attempts } } as never
   job.logger = { info: line('info'), warn: line('warn'), error: line('error') } as unknown as Logger
   try {
@@ -300,6 +322,7 @@ export async function queueTestDelivery(
     status: WebhookDeliveryStatus.Queued,
     failure: null,
     attempts: 0,
+    sends: 1,
     lastStatusCode: null,
     durationMs: null,
   })
