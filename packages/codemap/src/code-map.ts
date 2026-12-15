@@ -82,7 +82,9 @@ const V1_EDGE_KINDS = [
  *   table, and a model and the models it relates to.
  * - `serves`: code (usually a controller method) handles a route.
  * - `reads` / `writes`: code reads from / writes to a table or a column.
- * - `validates`: a validator checks the input of a route, a class, a function or a method.
+ * - `validates`: a validator checks the input of a route, a class, a function or a method. The
+ *   extractor points it at the code that takes the input (the controller method that applies or
+ *   receives it), which `serves` its routes.
  * - `guards`: a guard protects a route, a class (a whole controller), a function or a method.
  * - `dispatches`: code queues a job (a class, function or method with `entry: 'job'`).
  */
