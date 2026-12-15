@@ -30,6 +30,7 @@ import {
   editableTexts,
   editBody,
   editValues,
+  type ElementName,
   itemFields,
   modelBefore,
   type Proposal,
@@ -87,7 +88,7 @@ export function ReviewCard({
 
   const operations: ChangeOperation[] = items.map((item) => ({
     ...cardOperation(item, context),
-    diff: <OperationDiff item={item} />,
+    diff: <OperationDiff item={item} name={context.name} />,
     ...(item.status === 'pending'
       ? {
           preview: (
@@ -124,10 +125,13 @@ export function ReviewCard({
   )
 }
 
-/** What an operation changes, field by field; nothing for an operation that changes none. */
-export function OperationDiff({ item }: { item: ProposalItem }) {
+/**
+ * What an operation changes, field by field, each element named as the rest of the card names it
+ * (`name`, its label); nothing for an operation that changes none.
+ */
+export function OperationDiff({ item, name }: { item: ProposalItem; name: ElementName }) {
   const messages = useT()
-  const fields = itemFields(item, messages.model, messages.proposals)
+  const fields = itemFields(item, name, messages.model, messages.proposals)
   return fields.length === 0 ? null : <FieldDiff fields={fields} />
 }
 

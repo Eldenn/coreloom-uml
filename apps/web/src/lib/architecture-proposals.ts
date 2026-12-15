@@ -395,13 +395,15 @@ type Fields = Record<string, string | null>
 /** An element's fields as the diff shows them, each in words. */
 function elementFields(
   element: ModelElementSpec | undefined,
+  name: ElementName,
   tm: ModelText,
   t: ProposalText,
 ): Fields {
   if (!element) return {}
   return {
     kind: tm.kinds[element.kind],
-    parent: element.parentKey ?? null,
+    // Named like every other element of the card: its label, not its key.
+    parent: element.parentKey === undefined ? null : name(element.parentKey),
     label: element.label,
     description: element.description ?? null,
     technology: element.technology ?? null,
@@ -432,6 +434,7 @@ const isRelation = (
  */
 export function itemFields(
   item: Pick<ItemRead, 'change' | 'before'>,
+  name: ElementName,
   tm: ModelText,
   t: ProposalText,
 ): FieldChange[] {
@@ -466,7 +469,7 @@ export function itemFields(
       const element = before !== null && !isRelation(before) ? before : undefined
       const model: ArchitectureModel = { elements: element ? [element] : [], relations: [] }
       const after = applyChange(model, change).elements.find((e) => e.key === change.key)
-      return diff(elementFields(element, tm, t), elementFields(after, tm, t))
+      return diff(elementFields(element, name, tm, t), elementFields(after, name, tm, t))
     }
     case 'create_relation':
     case 'update_relation':

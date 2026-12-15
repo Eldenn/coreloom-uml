@@ -25,6 +25,10 @@ const {
 
 const t = en.proposals
 const tm = en.model
+/** Names an element by its key, as a model that holds none of them would. */
+const byKey = (key: string) => key
+/** Names the elements by their label, as the card does. */
+const labels = (key: string) => ({ shop: 'Shop', payments: 'Payments' })[key] ?? key
 
 function item(id: number, change: ModelChange, rest: Partial<ItemRead> = {}): ItemRead {
   return {
@@ -55,7 +59,7 @@ const addToView: ModelChange = { op: 'add_to_view', viewId: 7, key: 'payments' }
 const context = (items: ItemRead[], extra: Partial<OperationContext> = {}): OperationContext => ({
   items,
   proposalStatus: 'pending',
-  name: (key) => ({ shop: 'Shop', payments: 'Payments' })[key] ?? key,
+  name: labels,
   viewTitle: (id) => (id === 7 ? 'Containers' : t.unknownView(id)),
   follow: null,
   commitSha: null,
@@ -207,7 +211,9 @@ describe('cardOperation keeps a source’s text as plain text', () => {
       kind: 'system',
       label: hostile,
     }
-    const label = itemFields({ change, before: null }, tm, t).find((f) => f.name === tm.label)
+    const label = itemFields({ change, before: null }, byKey, tm, t).find(
+      (f) => f.name === tm.label,
+    )
     expect(label).toEqual({ name: tm.label, before: null, after: hostile })
   })
 })
@@ -289,21 +295,26 @@ describe('itemFields', () => {
       links: [],
     }
     const change: ModelChange = { op: 'update_element', key: 'payments', technology: 'Go' }
-    expect(itemFields({ change, before }, tm, t)).toEqual([
+    expect(itemFields({ change, before }, byKey, tm, t)).toEqual([
       { name: tm.technology, before: 'Java', after: 'Go' },
     ])
     expect(
-      itemFields({ change: { op: 'deprecate_element', key: 'payments' }, before }, tm, t),
+      itemFields({ change: { op: 'deprecate_element', key: 'payments' }, before }, byKey, tm, t),
     ).toEqual([{ name: tm.status, before: 'Current', after: 'Deprecated' }])
   })
 
   it('shows a creation from nothing and a removed relation to nothing', () => {
-    const created = itemFields({ change: createPayments, before: null }, tm, t)
+    const created = itemFields({ change: createPayments, before: null }, labels, tm, t)
     expect(created).toContainEqual({ name: tm.label, before: null, after: 'Payments' })
-    expect(created).toContainEqual({ name: tm.parent, before: null, after: 'shop' })
+    expect(created).toContainEqual({ name: tm.parent, before: null, after: 'Shop' })
     const relation = { fromKey: 'a', toKey: 'b', label: 'calls', technology: 'HTTP' }
     expect(
-      itemFields({ change: { op: 'remove_relation', ...relation }, before: relation }, tm, t),
+      itemFields(
+        { change: { op: 'remove_relation', ...relation }, before: relation },
+        byKey,
+        tm,
+        t,
+      ),
     ).toEqual([
       { name: tm.label, before: 'calls', after: null },
       { name: tm.technology, before: 'HTTP', after: null },
@@ -311,7 +322,7 @@ describe('itemFields', () => {
   })
 
   it('changes no field for a view operation', () => {
-    expect(itemFields({ change: addToView, before: null }, tm, t)).toEqual([])
+    expect(itemFields({ change: addToView, before: null }, byKey, tm, t)).toEqual([])
   })
 })
 
