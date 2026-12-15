@@ -2,6 +2,7 @@ import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import type { ModelChange } from '@coreloom-uml/uml'
 import type ArchitectureProposalItem from '#app/architecture-proposals/models/architecture-proposal-item'
 import {
+  currentFingerprintHash,
   type ProjectModelState,
   relationSpecs,
   relationState,
@@ -42,10 +43,15 @@ type RefusalRow = {
 /**
  * Records the owner's refusal of `item` (replacing any of the same fingerprint), with the state
  * of its target when it only updates texts. `state` is the model as it is now, read under the
- * project's lock.
+ * project's lock, and `siblings` the operations of its proposal. The refusal is recorded under
+ * the item's fingerprint as the model names its elements now (`currentFingerprintHash`), which
+ * becomes the item's own: one sent before an element it names existed (that element accepted
+ * since, or made by hand) would otherwise name it by a key a later batch never hashes again.
+ * "Propose again" lifts it by the item's fingerprint.
  */
 export async function recordRefusal(
   item: ArchitectureProposalItem,
+  siblings: readonly ArchitectureProposalItem[],
   state: ProjectModelState,
   trx: TransactionClientContract,
 ): Promise<void> {
@@ -71,11 +77,17 @@ export async function recordRefusal(
         }
     }
   }
-  await liftRefusal(item.projectId, item.fingerprintHash, trx)
+  const fingerprint = currentFingerprintHash(item, siblings, state)
+  if (fingerprint !== item.fingerprintHash) {
+    item.useTransaction(trx)
+    item.fingerprintHash = fingerprint
+    await item.save()
+  }
+  await liftRefusal(item.projectId, fingerprint, trx)
   const now = new Date()
   await trx.table(TABLE).insert({
     project_id: item.projectId,
-    fingerprint_hash: item.fingerprintHash,
+    fingerprint_hash: fingerprint,
     ...condition,
     created_at: now,
     updated_at: now,

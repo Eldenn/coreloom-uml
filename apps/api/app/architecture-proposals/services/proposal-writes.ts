@@ -29,7 +29,9 @@ import {
   sourceProblems,
 } from '#app/architecture-proposals/services/proposal-source'
 import {
+  currentFingerprintHash,
   fingerprintHash,
+  fingerprintVariants,
   keysOf,
   type LinkedProjectView,
   linkedProjectViews,
@@ -272,7 +274,8 @@ function sortOut(
   noOps: ReadonlySet<number>,
   hashes: readonly string[],
   pending: ReadonlySet<string>,
-  refused: ReadonlySet<string>,
+  /** The positions of the operations the owner refused. */
+  refused: ReadonlySet<number>,
 ) {
   const dropped = new Map<number, DroppedChange>()
   for (const i of order) {
@@ -281,7 +284,7 @@ function sortOut(
     if (noOps.has(i)) dropped.set(i, { position: i, op, reason: DroppedReason.NoOp })
     else if (pending.has(hash))
       dropped.set(i, { position: i, op, reason: DroppedReason.AlreadyPending })
-    else if (refused.has(hash)) dropped.set(i, { position: i, op, reason: DroppedReason.Refused })
+    else if (refused.has(i)) dropped.set(i, { position: i, op, reason: DroppedReason.Refused })
     else {
       const needs = (dependsOn[i] ?? []).filter(
         (j) => dropped.has(j) && dropped.get(j)?.reason !== DroppedReason.NoOp,
@@ -325,13 +328,32 @@ async function supersedeCodeProposal(
   return old
 }
 
-/** The fingerprints of the operations pending in the project. */
-async function pendingFingerprints(projectId: number, trx: TransactionClientContract) {
-  const rows = await ArchitectureProposalItem.query({ client: trx })
+/**
+ * The fingerprints of the operations pending in the project, as the model names their elements
+ * now (`currentFingerprintHash`): one stored before an element it names existed still matches the
+ * same operation sent once that element is made, under whatever key it has.
+ */
+async function pendingFingerprints(
+  projectId: number,
+  state: ProjectModelState,
+  trx: TransactionClientContract,
+) {
+  const pending = await ArchitectureProposalItem.query({ client: trx })
     .where('projectId', projectId)
     .where('status', ProposalItemStatus.Pending)
-    .select('fingerprintHash')
-  return new Set(rows.map((row) => row.fingerprintHash))
+  if (!pending.length) return new Set<string>()
+  const created = await ArchitectureProposalItem.query({ client: trx })
+    .whereIn('architectureProposalId', [
+      ...new Set(pending.map((item) => item.architectureProposalId)),
+    ])
+    .where('op', 'create_element')
+    .where('status', ProposalItemStatus.Accepted)
+  const createdBy = Map.groupBy(created, (item) => item.architectureProposalId)
+  return new Set(
+    pending.map((item) =>
+      currentFingerprintHash(item, createdBy.get(item.architectureProposalId) ?? [], state),
+    ),
+  )
 }
 
 /**
@@ -402,14 +424,22 @@ export async function createProposal(
           : null
       const idByKey = new Map(state.elements.map((element) => [element.key, element.id]))
       const hashes = changes.map((change) => fingerprintHash(change, idByKey))
+      const pending = await pendingFingerprints(project.id, state, trx)
+      const refused = await blockingRefusals(project.id, state, trx)
+      // A refusal recorded before an element it names existed names that element by its key.
+      const refusedAt = new Set(
+        changes.flatMap((change, i) =>
+          fingerprintVariants(change, idByKey).some((hash) => refused.has(hash)) ? [i] : [],
+        ),
+      )
       const sorted = sortOut(
         changes,
         check.order,
         check.dependsOn,
         new Set(check.noOps),
         hashes,
-        await pendingFingerprints(project.id, trx),
-        await blockingRefusals(project.id, state, trx),
+        pending,
+        refusedAt,
       )
       if (!sorted.kept.length)
         throw new ProposalRefused({ ok: false, reason: 'empty', dropped: sorted.dropped })

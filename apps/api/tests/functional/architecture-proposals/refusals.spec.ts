@@ -1,12 +1,18 @@
 import { test } from '@japa/runner'
 import { DateTime } from 'luxon'
-import { PROPOSAL_LIMITS } from '#app/architecture-proposals/constants/proposal'
+import { type DroppedReason, PROPOSAL_LIMITS } from '#app/architecture-proposals/constants/proposal'
 import ArchitectureProposal from '#app/architecture-proposals/models/architecture-proposal'
 import ArchitectureProposalItem from '#app/architecture-proposals/models/architecture-proposal-item'
 import type User from '#app/users/models/user'
-import { itemsOf, proposalSetup, propose, tryPropose } from '#tests/helpers/architecture-proposals'
+import {
+  itemsOf,
+  paymentsBatch,
+  proposalSetup,
+  propose,
+  tryPropose,
+} from '#tests/helpers/architecture-proposals'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
-import { json, renameInModel } from '#tests/helpers/model-views'
+import { elementOf, json, renameInModel } from '#tests/helpers/model-views'
 
 type Client = Parameters<typeof proposalSetup>[0]
 
@@ -26,11 +32,40 @@ async function proposeAndRefuse(
   return item
 }
 
-/** Whether the batch is answered `empty` with its only operation dropped as `refused`. */
-async function droppedAsRefused(project: Parameters<typeof propose>[0], changes: unknown[]) {
-  const result = await tryPropose(project, changes)
-  return !result.ok && result.reason === 'empty' && result.dropped[0]?.reason === 'refused'
+const accept = (client: Client, user: User, itemId: number) =>
+  client.post(`/proposal-items/${itemId}/accept`).headers(json).loginAs(user)
+
+const proposeAgain = (client: Client, user: User, itemId: number) =>
+  client.post(`/proposal-items/${itemId}/propose-again`).headers(json).loginAs(user)
+
+/** The owner changes an element's key, as its sheet does. */
+async function changeKey(client: Client, user: User, projectId: number, from: string, to: string) {
+  const element = await elementOf(projectId, from)
+  ;(
+    await client
+      .put(`/projects/${projectId}/model/elements/${element.id}/key`)
+      .headers(json)
+      .loginAs(user)
+      .json({ key: to })
+  ).assertStatus(200)
 }
+
+/** The exit criterion's relation, as `paymentsBatch` sends it. */
+const CHARGES = { op: 'create_relation', fromKey: 'payments', toKey: 'stripe', label: 'Charges' }
+
+/** Whether the batch is answered `empty` with its only operation dropped for `reason`. */
+async function droppedAs(
+  project: Parameters<typeof propose>[0],
+  changes: unknown[],
+  reason: DroppedReason,
+) {
+  const result = await tryPropose(project, changes)
+  return !result.ok && result.reason === 'empty' && result.dropped[0]?.reason === reason
+}
+
+/** Whether the batch is answered `empty` with its only operation dropped as `refused`. */
+const droppedAsRefused = (project: Parameters<typeof propose>[0], changes: unknown[]) =>
+  droppedAs(project, changes, 'refused')
 
 test.group('Architecture proposals - refusals', (group) => {
   group.each.setup(() => withDefaultFlags())
@@ -161,6 +196,77 @@ test.group('Architecture proposals - refusals', (group) => {
     ).assertStatus(200)
     const again = await propose(project, texts)
     assert.lengthOf(again.kept, 1)
+  })
+
+  test('a refused relation stays refused once the element it names is accepted', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project, components } = await proposalSetup(
+      client,
+      'proposals-refusal-created@example.com',
+    )
+    const { proposal } = await propose(project, paymentsBatch(components.id))
+    const [create, relation, box] = await itemsOf(proposal)
+    ;(await accept(client, user, create.id)).assertStatus(200)
+    ;(await reject(client, user, relation.id)).assertStatus(200)
+    ;(await accept(client, user, box.id)).assertStatus(200)
+
+    assert.isTrue(await droppedAsRefused(project, [CHARGES]))
+    ;(await proposeAgain(client, user, relation.id)).assertStatus(200)
+    const again = await propose(project, [CHARGES])
+    assert.lengthOf(again.kept, 1)
+  })
+
+  test('a relation refused before its element is accepted stays refused after', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project, components } = await proposalSetup(
+      client,
+      'proposals-refusal-created-later@example.com',
+    )
+    const { proposal } = await propose(project, paymentsBatch(components.id).slice(0, 2))
+    const [create, relation] = await itemsOf(proposal)
+    ;(await reject(client, user, relation.id)).assertStatus(200)
+    ;(await accept(client, user, create.id)).assertStatus(200)
+
+    assert.isTrue(await droppedAsRefused(project, [CHARGES]))
+  })
+
+  test("the owner changing the element's key does not lift the refusal", async ({
+    client,
+    assert,
+  }) => {
+    const { user, project, components } = await proposalSetup(
+      client,
+      'proposals-refusal-created-rename@example.com',
+    )
+    const { proposal } = await propose(project, paymentsBatch(components.id))
+    const [create, relation, box] = await itemsOf(proposal)
+    ;(await accept(client, user, create.id)).assertStatus(200)
+    ;(await reject(client, user, relation.id)).assertStatus(200)
+    ;(await accept(client, user, box.id)).assertStatus(200)
+    await changeKey(client, user, project.id, 'payments', 'billing')
+
+    assert.isTrue(await droppedAsRefused(project, [{ ...CHARGES, fromKey: 'billing' }]))
+  })
+
+  test('an operation stored before its element existed is still pending once it does', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project, components } = await proposalSetup(
+      client,
+      'proposals-pending-created@example.com',
+    )
+    const { proposal } = await propose(project, paymentsBatch(components.id).slice(0, 2))
+    const [create] = await itemsOf(proposal)
+    ;(await accept(client, user, create.id)).assertStatus(200)
+
+    assert.isTrue(await droppedAs(project, [CHARGES], 'already_pending'))
+    await changeKey(client, user, project.id, 'payments', 'billing')
+    assert.isTrue(await droppedAs(project, [{ ...CHARGES, fromKey: 'billing' }], 'already_pending'))
   })
 
   test('"Propose again" lifts a refusal for good', async ({ client, assert }) => {

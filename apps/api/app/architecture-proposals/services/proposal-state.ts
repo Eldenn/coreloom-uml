@@ -186,6 +186,78 @@ export function fingerprintHash(change: ModelChange, idByKey: ReadonlyMap<string
   return createHash('sha256').update(fingerprint, 'utf8').digest('hex')
 }
 
+/** The elements the accepted `create_element` operations among `siblings` made, by the key sent. */
+export function createdElements(
+  siblings: readonly ArchitectureProposalItem[],
+): Map<string, number> {
+  const created = new Map<string, number>()
+  for (const sibling of siblings) {
+    if (
+      sibling.change.op === 'create_element' &&
+      sibling.status === ProposalItemStatus.Accepted &&
+      sibling.elementId !== null
+    ) {
+      created.set(sibling.change.key, sibling.elementId)
+    }
+  }
+  return created
+}
+
+/**
+ * The element each key a stored operation sent names now, by that key: the element it named at
+ * the sending (`key_refs`), else the one an accepted `create_element` of its proposal made, else
+ * the one that holds the key in the model now. A key that names none of them is left out. Ids,
+ * not keys: a key the owner changed since still names the same element.
+ */
+function boundElements(
+  item: Pick<ArchitectureProposalItem, 'change' | 'keyRefs'>,
+  created: ReadonlyMap<string, number>,
+  state: ProjectModelState,
+): Map<string, number> {
+  const idByKey = new Map(state.elements.map((element) => [element.key, element.id]))
+  const bound = new Map<string, number>()
+  for (const key of keysOf(item.change)) {
+    const id = Object.hasOwn(item.keyRefs, key)
+      ? item.keyRefs[key]
+      : (created.get(key) ?? idByKey.get(key))
+    if (id !== undefined) bound.set(key, id)
+  }
+  return bound
+}
+
+/**
+ * The fingerprint of a stored operation as a batch sent now would have it: every element it
+ * names that exists by now (`boundElements`) by id. The hash computed at the sending named an
+ * element that did not exist yet by its key, so it stops matching once that element is made.
+ */
+export function currentFingerprintHash(
+  item: Pick<ArchitectureProposalItem, 'change' | 'keyRefs'>,
+  siblings: readonly ArchitectureProposalItem[],
+  state: ProjectModelState,
+): string {
+  return fingerprintHash(item.change, boundElements(item, createdElements(siblings), state))
+}
+
+/**
+ * Every fingerprint an operation sent now may have been stored under: its own (`fingerprintHash`
+ * with `idByKey`, the model now), then the same with any of the elements it names by key instead
+ * of by id, as a refusal recorded before they existed names them. At most four: an operation
+ * names two elements at most.
+ */
+export function fingerprintVariants(
+  change: ModelChange,
+  idByKey: ReadonlyMap<string, number>,
+): string[] {
+  const named = [...new Set(keysOf(change))].filter((key) => idByKey.has(key))
+  const variants: string[] = []
+  for (let mask = 0; mask < 1 << named.length; mask++) {
+    const byKey = new Set(named.filter((_, index) => mask & (1 << index)))
+    const ids = mask ? new Map([...idByKey].filter(([key]) => !byKey.has(key))) : idByKey
+    variants.push(fingerprintHash(change, ids))
+  }
+  return variants
+}
+
 /** How many operations of a proposal stand where. */
 export function itemCounts(
   items: readonly Pick<ArchitectureProposalItem, 'status'>[],

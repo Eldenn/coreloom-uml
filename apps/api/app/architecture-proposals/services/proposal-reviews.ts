@@ -27,6 +27,7 @@ import ArchitectureProposalItem, {
 } from '#app/architecture-proposals/models/architecture-proposal-item'
 import { liftRefusal, recordRefusal } from '#app/architecture-proposals/services/proposal-refusals'
 import {
+  createdElements,
   fingerprintHash,
   type ProjectModelState,
   readModelState,
@@ -208,16 +209,7 @@ function resolveKeys(
   state: ProjectModelState,
 ): ModelChange | null {
   const byId = new Map(state.elements.map((element) => [element.id, element]))
-  const created = new Map<string, number>()
-  for (const sibling of siblings) {
-    if (
-      sibling.change.op === 'create_element' &&
-      sibling.status === ProposalItemStatus.Accepted &&
-      sibling.elementId !== null
-    ) {
-      created.set(sibling.change.key, sibling.elementId)
-    }
-  }
+  const created = createdElements(siblings)
   let missing = false
   const resolved = withKeys(item.change, (key) => {
     const id = Object.hasOwn(item.keyRefs, key) ? item.keyRefs[key] : created.get(key)
@@ -559,7 +551,8 @@ export async function rejectItem(project: Project, itemId: number): Promise<Reje
     const { item, proposal } = locked
     if (item.status !== ProposalItemStatus.Pending) return { outcome: 'not_pending', item }
     const now = DateTime.now()
-    const cascaded = dependants(item, await siblingsOf(proposal, trx).forUpdate())
+    const siblings = await siblingsOf(proposal, trx).forUpdate()
+    const cascaded = dependants(item, siblings)
     for (const [refused, blocksResend] of [
       [item, true] as const,
       ...cascaded.map((other) => [other, false] as const),
@@ -570,7 +563,7 @@ export async function rejectItem(project: Project, itemId: number): Promise<Reje
       refused.decidedAt = now
       await refused.save()
     }
-    await recordRefusal(item, await readModelState(project.id, trx), trx)
+    await recordRefusal(item, siblings, await readModelState(project.id, trx), trx)
     const settled = await settleIfDone(proposal, trx)
     return {
       outcome: 'rejected',
@@ -601,9 +594,8 @@ export async function rejectRest(
       .first()
     if (!proposal) return null
     if (proposal.status !== ProposalStatus.Pending) return 'not_pending' as const
-    const pending = await siblingsOf(proposal, trx)
-      .where('status', ProposalItemStatus.Pending)
-      .forUpdate()
+    const siblings = await siblingsOf(proposal, trx).forUpdate()
+    const pending = siblings.filter((item) => item.status === ProposalItemStatus.Pending)
     const state = await readModelState(project.id, trx)
     const now = DateTime.now()
     for (const item of pending) {
@@ -612,7 +604,7 @@ export async function rejectRest(
       item.blocksResend = true
       item.decidedAt = now
       await item.save()
-      await recordRefusal(item, state, trx)
+      await recordRefusal(item, siblings, state, trx)
     }
     await settleIfDone(proposal, trx)
     return proposal
