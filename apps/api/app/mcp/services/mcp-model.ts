@@ -1,7 +1,9 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { MCP_MODEL_MAX, McpTool } from '#app/mcp/constants/mcp'
 import { getElementInput, getModelInput } from '#app/mcp/validators/mcp-model-input'
+import ModelElement from '#app/model/models/model-element'
 import { compactModel, elementByKey } from '#app/model/services/model-reads'
+import type Project from '#app/projects/models/project'
 import { findOwnedProject } from '#app/projects/services/owned-project'
 import type User from '#app/users/models/user'
 
@@ -19,6 +21,26 @@ const failure = (message: string) => ({
   content: [{ type: 'text' as const, text: message }],
   isError: true,
 })
+
+/**
+ * The ids of the project's model elements these keys name (case-sensitive, like the views' ids),
+ * or the positions of the keys that name none: a message names a key by its position only (it is
+ * a stranger's text). For `propose_decision`'s `elementKeys`.
+ */
+export async function elementIdsByKey(
+  project: Project,
+  keys: readonly string[],
+): Promise<{ ids: number[] } | { unknown: string[] }> {
+  if (!keys.length) return { ids: [] }
+  const rows = await ModelElement.query()
+    .where('projectId', project.id)
+    .whereIn('key', [...new Set(keys)])
+    .select('id', 'key')
+  const idOf = new Map(rows.map((row) => [row.key, row.id]))
+  const unknown = keys.flatMap((key, index) => (idOf.has(key) ? [] : [`elementKeys[${index}]`]))
+  if (unknown.length) return { unknown }
+  return { ids: [...new Set(keys.map((key) => idOf.get(key) as number))] }
+}
 
 export function registerModelTools(server: McpServer, user: User) {
   server.registerTool(

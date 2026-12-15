@@ -18,12 +18,14 @@ import { reviewed, waitingProposals } from '#app/decisions/services/agent-propos
 import { createDecision, DECISIONS_FULL, withLinks } from '#app/decisions/services/decision-writes'
 import Diagram from '#app/diagrams/models/diagram'
 import { MCP_LIST_MAX, MCP_SERVER_NAME, MCP_SERVER_VERSION, McpTool } from '#app/mcp/constants/mcp'
+import { type McpToken, registerArchitectureTools } from '#app/mcp/services/mcp-architecture'
 import {
   getCodeConformance,
   listUndocumentedProcesses,
   NO_READY_MAP,
 } from '#app/mcp/services/mcp-code-conformance'
-import { registerModelTools } from '#app/mcp/services/mcp-model'
+import { elementIdsByKey, registerModelTools } from '#app/mcp/services/mcp-model'
+import { writeOrFail } from '#app/mcp/services/mcp-write-guard'
 import {
   getAgentConventionsInput,
   getCodeConformanceInput,
@@ -69,12 +71,19 @@ export type McpServerOptions = {
   write: boolean
   /** The `architecture-model` flag: lists the model tools (`MODEL_TOOLS`). */
   model: boolean
+  /**
+   * `architecture-model` and `architecture-agents` (`proposalsEnabled`): lists the architecture
+   * agents' tools (`ARCHITECTURE_TOOLS`).
+   */
+  architectureAgents: boolean
+  /** The access token of the request: its id and name, stored with a proposal; never its value. */
+  token: McpToken
 }
 
 /**
  * The MCP server of one request, with the tools bound to the account the API token belongs to.
- * Every tool reads only what `user` owns; the one that writes (`propose_decision`, with `write`)
- * stores a proposal the owner reviews, never applies it.
+ * Every tool reads only what `user` owns; those that write (`propose_decision` and
+ * `propose_architecture_change`, with `write`) store a proposal the owner reviews, never apply it.
  */
 export function buildMcpServer(user: User, options: McpServerOptions): McpServer {
   const server = new McpServer({ name: MCP_SERVER_NAME, version: MCP_SERVER_VERSION })
@@ -215,6 +224,8 @@ export function buildMcpServer(user: User, options: McpServerOptions): McpServer
   if (options.designRecords) registerDesignTools(server, user)
   if (options.designRecords && options.write) registerDesignProposalTool(server, user)
   if (options.model) registerModelTools(server, user)
+  if (options.architectureAgents)
+    registerArchitectureTools(server, user, { write: options.write, token: options.token })
 
   return server
 }
@@ -350,23 +361,33 @@ function registerDesignProposalTool(server: McpServer, user: User) {
         'when a decision (list_decisions) or a diagram (list_diagrams) did not fit the code and ' +
         'you went another way, or when you took a structuring decision nothing records. Give the ' +
         'question, the options you weighed, the one you went with and what it costs; name in ' +
-        'supersedesId the decision that no longer holds, if any. It is stored as a proposal the ' +
+        'supersedesId the decision that no longer holds, if any, and in elementKeys the ' +
+        'elements of the architecture model (get_model) it is about. It is stored as a proposal the ' +
         'owner reviews: until the owner keeps it, it counts for nothing and no tool lists it.',
       inputSchema: proposeDecisionInput,
       annotations: PROPOSES,
     },
-    async ({ projectId, ...fields }) => {
+    async ({ projectId, elementKeys, ...fields }) => {
       const project = await findOwnedProject(projectId, user)
       if (!project) return failure('Project not found')
       // Counted before the insert: two calls at once may pass the cap by one, which is harmless.
       if ((await waitingProposals(project.id)) >= AGENT_PROPOSALS_WAITING_MAX)
         return failure(PROPOSALS_WAITING)
-      const decision = await createDecision(project, {
-        ...fields,
-        status: DecisionStatus.Proposed,
-        origin: DecisionOrigin.Agent,
-      })
+      const elements = await elementIdsByKey(project, elementKeys ?? [])
+      if ('unknown' in elements)
+        return failure(
+          `${elements.unknown.join(', ')}: not the key of an element of the project's architecture model (get_model).`,
+        )
+      const decision = await writeOrFail(McpTool.ProposeDecision, { projectId: project.id }, () =>
+        createDecision(project, {
+          ...fields,
+          ...(elements.ids.length ? { elements: elements.ids } : {}),
+          status: DecisionStatus.Proposed,
+          origin: DecisionOrigin.Agent,
+        }),
+      )
       if (decision === 'full') return failure(DECISIONS_FULL.error.message)
+      if ('isError' in decision) return decision
       if ('refused' in decision) return failure(decision.refused.error.message)
       await emitWebhookEvent(WebhookEvent.DecisionProposed, project, {
         decision: { id: decision.id, origin: decision.origin, status: decision.status },

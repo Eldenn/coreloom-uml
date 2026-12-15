@@ -2,6 +2,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { ApiTokenAbility } from '#app/api-tokens/constants/api-token'
+import { proposalsEnabled } from '#app/architecture-proposals/services/owned-proposal'
 import { isFeatureEnabled } from '#app/feature-flags/services/feature-flags'
 import { buildMcpServer } from '#app/mcp/services/mcp-server'
 import { modelEnabled } from '#app/model/services/model-flag'
@@ -43,6 +44,12 @@ export default class McpController {
       // one is the SDK's own tool error ("not found"), like a tool behind an off flag.
       write: user.currentAccessToken.allows(ApiTokenAbility.Write),
       model: await modelEnabled(user),
+      architectureAgents: await proposalsEnabled(user),
+      // Its id and name only, stored with a proposal: never its value nor its hash.
+      token: {
+        id: Number(user.currentAccessToken.identifier),
+        name: user.currentAccessToken.name,
+      },
     })
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true })
     await server.connect(transport)
