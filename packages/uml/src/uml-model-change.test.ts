@@ -76,11 +76,93 @@ describe('modelChangeSchema', () => {
     expect(modelChangeSchema.safeParse({ op: 'delete_element', key: 'api' }).success).toBe(false)
   })
 
-  it('has no field that changes a key or a relation label', () => {
+  it('has no field that changes a key, a kind or a relation label', () => {
     const rename = { op: 'update_element', key: 'api', newKey: 'backend' }
+    const rekind = { op: 'update_element', key: 'api', kind: 'system' }
     const relabel = { op: 'update_relation', fromKey: 'api', toKey: 'stripe', newLabel: 'Pays' }
     expect(modelChangeSchema.safeParse(rename).success).toBe(false)
+    expect(modelChangeSchema.safeParse(rekind).success).toBe(false)
     expect(modelChangeSchema.safeParse(relabel).success).toBe(false)
+  })
+
+  it('refuses a relation label with spaces at its start or end', () => {
+    for (const label of ['calls ', ' calls', '\tcalls'])
+      for (const op of ['create_relation', 'remove_relation'])
+        expect(modelChangeSchema.safeParse({ op, fromKey: 'a', toKey: 'b', label }).success).toBe(
+          false,
+        )
+    expect(
+      modelChangeSchema.safeParse({
+        op: 'create_relation',
+        fromKey: 'a',
+        toKey: 'b',
+        label: 'Calls it',
+      }).success,
+    ).toBe(true)
+  })
+
+  it('bounds the integers at the size of a database integer', () => {
+    const max = MODEL_CHANGE_LIMITS.integer
+    expect(max).toBe(2_147_483_647)
+    const view = (viewId: number) => ({ op: 'add_to_view', viewId, key: 'api' })
+    expect(modelChangeSchema.safeParse(view(max)).success).toBe(true)
+    expect(modelChangeSchema.safeParse(view(max + 1)).success).toBe(false)
+    expect(modelChangeSchema.safeParse(view(9e15)).success).toBe(false)
+    const line = (line: number) => ({
+      op: 'deprecate_element',
+      key: 'api',
+      evidence: [{ path: 'a.ts', line }],
+    })
+    expect(modelChangeSchema.safeParse(line(max)).success).toBe(true)
+    expect(modelChangeSchema.safeParse(line(max + 1)).success).toBe(false)
+  })
+
+  describe('free texts', () => {
+    const create = (fields: Record<string, string>) => ({
+      op: 'create_element',
+      key: 'p',
+      kind: 'system',
+      label: 'P',
+      ...fields,
+    })
+
+    it('refuses a NUL, a lone surrogate or a bidirectional control in any text', () => {
+      for (const bad of ['a\u0000b', 'a\uD800b', 'a\uDC00', 'a\u202Eb', 'a\u2066b', 'a\u202Ab'])
+        for (const field of ['label', 'description', 'technology', 'rationale'])
+          expect(
+            modelChangeSchema.safeParse(create({ [field]: bad })).success,
+            `${field} ${JSON.stringify(bad)}`,
+          ).toBe(false)
+    })
+
+    it('keeps line breaks in a description and a rationale, not in a label or a technology', () => {
+      expect(
+        modelChangeSchema.safeParse(create({ description: 'One.\nTwo.\r\n\tThree.' })).success,
+      ).toBe(true)
+      expect(modelChangeSchema.safeParse(create({ rationale: 'One.\nTwo.' })).success).toBe(true)
+      expect(modelChangeSchema.safeParse(create({ label: 'One\nTwo' })).success).toBe(false)
+      expect(modelChangeSchema.safeParse(create({ technology: 'Go\u0007' })).success).toBe(false)
+      expect(modelChangeSchema.safeParse(create({ description: 'Bell\u0007' })).success).toBe(false)
+    })
+
+    it('takes a well-formed pair and right-to-left text', () => {
+      expect(
+        modelChangeSchema.safeParse(create({ label: 'Paiements 💳', description: 'مدفوعات' }))
+          .success,
+      ).toBe(true)
+    })
+
+    it('refuses the same characters in a relation label, a code key and a code pattern', () => {
+      const relation = { op: 'create_relation', fromKey: 'a', toKey: 'b', label: 'a\u0000b' }
+      const pattern = { op: 'link_code', key: 'api', codeKeyPattern: 'app:\u202Ex', match: 'exact' }
+      const codeKey = {
+        op: 'deprecate_element',
+        key: 'api',
+        evidence: [{ path: 'a.ts', codeKey: 'a\nb' }],
+      }
+      for (const input of [relation, pattern, codeKey])
+        expect(modelChangeSchema.safeParse(input).success).toBe(false)
+    })
   })
 
   it('never lets a change deprecate through a creation or an update', () => {
@@ -139,6 +221,12 @@ describe('modelChangeSchema', () => {
 
     it('refuses a path with .., an absolute path and one past the bound', () => {
       const refused = [
+        'a\u0000b',
+        'src/\u202Egnp.ts',
+        'src/a\nb.ts',
+        'src/a\u007f.ts',
+        'src/\uD800.ts',
+        'src/\u2067a.ts',
         '../secrets.txt',
         'apps/../../etc/passwd',
         '/etc/passwd',
@@ -186,6 +274,9 @@ describe('modelChangeSchema', () => {
       expect(batch.safeParse({ summary: 'S', changes: [] }).success).toBe(false)
       const summary = 's'.repeat(MODEL_CHANGE_LIMITS.summary + 1)
       expect(batch.safeParse({ summary, changes: [one] }).success).toBe(false)
+      for (const blank of ['', '   ', '\t'])
+        expect(batch.safeParse({ summary: blank, changes: [one] }).success).toBe(false)
+      expect(batch.safeParse({ summary: 'a\u0000', changes: [one] }).success).toBe(false)
     })
 
     it('reads code links in a batch of the drift only', () => {
@@ -417,6 +508,11 @@ describe('isNoOpChange', () => {
     expect(
       isNoOpChange(SHOP, parse({ op: 'update_element', key: 'stripe', description: null })),
     ).toBe(true)
+    expect(isNoOpChange(SHOP, parse({ op: 'update_element', key: 'api', shape: null }))).toBe(true)
+    expect(isNoOpChange(SHOP, parse({ op: 'update_element', key: 'api', shape: 'box' }))).toBe(true)
+    expect(isNoOpChange(SHOP, parse({ op: 'update_element', key: 'api', shape: 'queue' }))).toBe(
+      false,
+    )
     expect(isNoOpChange(SHOP, parse({ op: 'update_element', key: 'api', technology: 'Go' }))).toBe(
       false,
     )

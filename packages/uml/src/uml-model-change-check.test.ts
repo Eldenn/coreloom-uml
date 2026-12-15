@@ -182,12 +182,14 @@ describe('checkChangeSet: the model’s rules, through a batch', () => {
     ])
   })
 
-  it('names the change that broke a child it does not touch', () => {
-    const check = checkChangeSet(SHOP, batch({ op: 'update_element', key: 'api', kind: 'system' }))
-    expect(check.problems).toEqual([
-      expect.objectContaining({ code: 'parent_kind', index: 0, key: 'api' }),
-      expect.objectContaining({ code: 'parent_kind', index: 0, key: 'orders' }),
-    ])
+  it('names the change that broke an element it does not touch', () => {
+    // The cycle test above: api, untouched, is named with the change that moved its parent. A
+    // kind change, the other way to break a child, is no operation (`update_element` has no kind).
+    const check = checkChangeSet(
+      SHOP,
+      batch({ op: 'update_element', key: 'shop', parentKey: 'api' }),
+    )
+    expect(check.problems[0]).toMatchObject({ code: 'parent_cycle', index: 0, key: 'api' })
   })
 
   it('refuses a relation the model already holds, and one it lacks', () => {
