@@ -5,14 +5,15 @@ import AgentConfig from '#app/agent-configs/models/agent-config'
 import Architecture from '#app/architectures/models/architecture'
 import CodeMap from '#app/code-maps/models/code-map'
 import Decision from '#app/decisions/models/decision'
+import ModelElement from '#app/model/models/model-element'
 import Requirement from '#app/requirements/models/requirement'
 import User from '#app/users/models/user'
 
 /**
  * A project: the container of one piece of design work, owned by one user.
  * It holds the project's artifacts: architectures (sets of UML diagrams), at
- * most one agent configuration, code maps (the structure of its code), requirements and
- * decisions. A new kind of artifact gets its own table
+ * most one agent configuration, code maps (the structure of its code), requirements,
+ * decisions and the elements of its architecture model. A new kind of artifact gets its own table
  * with a `project_id` and a relation here.
  */
 export default class Project extends BaseModel {
@@ -51,4 +52,7 @@ export default class Project extends BaseModel {
 
   @hasMany(() => Decision)
   declare decisions: HasMany<typeof Decision>
+
+  @hasMany(() => ModelElement)
+  declare modelElements: HasMany<typeof ModelElement>
 }

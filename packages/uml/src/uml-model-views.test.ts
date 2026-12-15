@@ -3,6 +3,7 @@ import {
   type ArchitectureModel,
   type C4Diagram,
   hydrateView,
+  linkedKeys,
   type ModelElement,
   type SequenceDiagram,
   type UmlSpec,
@@ -206,5 +207,27 @@ describe('hydrateView', () => {
     expect(c4.layout).not.toBe(frozen.layout)
     expect(c4.elements.at(-1)).not.toBe(frozen.elements.at(-1))
     expect(seq.steps[0]).not.toBe(sequence.steps[0])
+  })
+})
+
+describe('linkedKeys', () => {
+  it('lists the keys a view links, by kind for C4 boxes and boundaries', () => {
+    // `mailer` is drawn as a container but is a system of the model; `cache` and `other` are not
+    // in the model.
+    expect([...linkedKeys(STALE, MODEL)].sort()).toEqual(['api', 'customer', 'db', 'shop'])
+  })
+
+  it('links a sequence participant whose id is a key, of any kind', () => {
+    const view: SequenceDiagram = {
+      kind: 'sequence',
+      participants: [{ id: 'customer' }, { id: 'mailer' }, { id: 'stranger' }],
+      steps: [],
+    }
+    expect([...linkedKeys(view, MODEL)].sort()).toEqual(['customer', 'mailer'])
+  })
+
+  it('links nothing in other kinds of views', () => {
+    const view = { kind: 'class', classes: [], relations: [] } as unknown as UmlSpec
+    expect(linkedKeys(view, MODEL).size).toBe(0)
   })
 })

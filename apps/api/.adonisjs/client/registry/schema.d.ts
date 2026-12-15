@@ -2371,6 +2371,30 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/model/controllers/model-elements-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'model.elements.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/projects/:id/model/elements/:elementId'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; elementId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/model/controllers/model-elements-controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/model/controllers/model-elements-controller').default['show']>>>
+    }
+  }
+  'model.elements.impact': {
+    methods: ["GET","HEAD"]
+    pattern: '/projects/:id/model/elements/:elementId/impact'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; elementId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/model/controllers/model-elements-controller').default['impact']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/model/controllers/model-elements-controller').default['impact']>>>
+    }
+  }
   'model.elements.update': {
     methods: ["PATCH"]
     pattern: '/projects/:id/model/elements/:elementId'
@@ -2417,6 +2441,18 @@ export interface Registry {
       query: ExtractQuery<InferInput<(typeof import('#app/model/validators/model-input').createRelationInput)>>
       response: ExtractResponse<Awaited<ReturnType<import('#app/model/controllers/model-relations-controller').default['store']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/model/controllers/model-relations-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'model.relations.impact': {
+    methods: ["GET","HEAD"]
+    pattern: '/projects/:id/model/relations/:relationId/impact'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; relationId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/model/controllers/model-relations-controller').default['impact']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/model/controllers/model-relations-controller').default['impact']>>>
     }
   }
   'model.relations.update': {

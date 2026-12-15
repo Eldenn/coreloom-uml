@@ -1051,6 +1051,15 @@ export class ModelRelationSchema extends BaseModel {
   declare userId: number
 }
 
+export class ModelViewElementSchema extends BaseModel {
+  static $columns = ['diagramId', 'elementId'] as const
+  $columns = ModelViewElementSchema.$columns
+  @column({ isPrimary: true })
+  declare diagramId: number
+  @column()
+  declare elementId: number
+}
+
 export class ProjectSchema extends BaseModel {
   static $columns = ['createdAt', 'description', 'id', 'name', 'updatedAt', 'userId'] as const
   $columns = ProjectSchema.$columns

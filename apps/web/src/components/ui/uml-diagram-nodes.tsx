@@ -1,15 +1,28 @@
+'use client'
+
+// Coreloom UI — UmlDiagram node pieces: the invisible ends every node has (and the dot to drag a
+// new line from), and the shapes of use case, activity, component and package diagrams: an actor's
+// stick figure, a use case's ellipse, a decision's diamond with its question, an interface's
+// lollipop, a port's square and a package's folder. uml-diagram-parts.tsx draws the rest.
 import { Handle, type Node, type NodeProps, Position, useConnection } from '@xyflow/react'
 import type * as React from 'react'
 
 import type { UmlAnnotation } from '@/components/ui/uml-diagram-annotations'
+import type { UmlDeltaChange } from '@/components/ui/uml-diagram-delta'
 import type { DiagramNode } from '@/lib/uml-graph'
 import { cn } from '@/lib/utils'
 
-/** `connectable`: the node shows a dot to drag a new line from; `annotation`: its badge. */
+/**
+ * `connectable`: the node shows a dot to drag a new line from; `annotation` and `delta`: its
+ * badges.
+ */
 interface NodeData extends Record<string, unknown> {
   node: DiagramNode
   connectable?: boolean
   annotation?: UmlAnnotation | undefined
+  delta?: UmlDeltaChange | undefined
+  /** Linked to the app's model: it carries the mark. */
+  linked?: boolean | undefined
 }
 type ActorNodeType = Node<NodeData, 'actor'>
 type EllipseNodeType = Node<NodeData, 'ellipse'>

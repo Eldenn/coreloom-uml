@@ -24,9 +24,17 @@ import {
   PuzzleIcon,
   UserRoundIcon,
 } from 'lucide-react'
+import type * as React from 'react'
 
 import { type UmlAnnotation, withAnnotation } from '@/components/ui/uml-diagram-annotations'
+import {
+  deltaStroke,
+  EdgeDeltaBadge,
+  type UmlDeltaChange,
+  withDelta,
+} from '@/components/ui/uml-diagram-delta'
 import { DiagramMarkers } from '@/components/ui/uml-diagram-markers'
+import { withLinked } from '@/components/ui/uml-diagram-model'
 import {
   ActorNode,
   DecisionNode,
@@ -39,14 +47,20 @@ import {
 import { type Messages, useCoreloomI18n } from '@/lib/i18n'
 import type { DiagramEdge, DiagramNode, DiagramRow } from '@/lib/uml-graph'
 import type { RegionLines } from '@/lib/uml-layout'
-import { roundedPath, type Route, type RouteSide } from '@/lib/uml-route'
+import { labelSize, roundedPath, type Route, type RouteSide } from '@/lib/uml-route'
 import { cn } from '@/lib/utils'
 
-/** `connectable`: the node shows a dot to drag a new line from; `annotation`: its badge. */
+/**
+ * `connectable`: the node shows a dot to drag a new line from; `annotation` and `delta`: its
+ * badges.
+ */
 interface NodeData extends Record<string, unknown> {
   node: DiagramNode
   connectable?: boolean
   annotation?: UmlAnnotation | undefined
+  delta?: UmlDeltaChange | undefined
+  /** Linked to the app's model: it carries the mark. */
+  linked?: boolean | undefined
   /** A frame with concurrent regions: the dashed lines between them. */
   regions?: RegionLines
 }
@@ -63,8 +77,14 @@ type DiagramFlowNode =
   | Node<NodeData, 'lollipop'>
   | Node<NodeData, 'port'>
   | Node<NodeData, 'folder'>
-/** `route`: the path the line takes round the boxes (none for a line from a box to itself). */
-type DiagramFlowEdge = Edge<{ edge: DiagramEdge; markers: string; route?: Route }, 'uml'>
+/**
+ * `route`: the path the line takes round the boxes (none for a line from a box to itself);
+ * `delta`: what changed about it.
+ */
+type DiagramFlowEdge = Edge<
+  { edge: DiagramEdge; markers: string; route?: Route; delta?: UmlDeltaChange | undefined },
+  'uml'
+>
 
 type DiagramText = Messages['diagram']
 
@@ -409,10 +429,26 @@ function edgeText(edge: DiagramEdge): string {
 const labelClass =
   'nodrag nopan pointer-events-none absolute z-10 rounded-sm bg-background/90 px-1 text-[11.5px] leading-4 text-fg-secondary'
 
+/** A line's stroke: its change's colour over its own, and the selection's over both. */
+function edgeStyle(
+  edge: DiagramEdge,
+  delta: UmlDeltaChange | undefined,
+  selected: boolean | undefined,
+): React.CSSProperties {
+  return {
+    stroke: 'var(--diagram-edge)',
+    strokeWidth: 1.25,
+    ...(edge.dashed ? { strokeDasharray: '5 4' } : {}),
+    ...deltaStroke(delta),
+    // A removed line keeps its dots when selected.
+    ...(selected ? { stroke: 'var(--color-primary)', strokeWidth: 1.75 } : {}),
+  }
+}
+
 function UmlEdge({ source, target, data, selected }: EdgeProps<DiagramFlowEdge>) {
   const a = rectOf(useInternalNode<DiagramFlowNode>(source))
   if (!data) return null
-  const { edge, markers, route } = data
+  const { edge, markers, route, delta } = data
   const self = source === target && a ? loop(a) : null
   const g = self ?? (route ? routed(route) : null)
   if (!g) return null
@@ -424,15 +460,18 @@ function UmlEdge({ source, target, data, selected }: EdgeProps<DiagramFlowEdge>)
     <>
       <BaseEdge
         path={g.path}
-        style={{
-          stroke: selected ? 'var(--color-primary)' : 'var(--diagram-edge)',
-          strokeWidth: selected ? 1.75 : 1.25,
-          ...(edge.dashed ? { strokeDasharray: '5 4' } : {}),
-        }}
+        style={edgeStyle(edge, delta, selected)}
         {...(edge.sourceMarker ? { markerStart: `url(#${markers}-${edge.sourceMarker})` } : {})}
         {...(edge.targetMarker ? { markerEnd: `url(#${markers}-${edge.targetMarker})` } : {})}
       />
       <EdgeLabelRenderer>
+        {delta && (
+          <EdgeDeltaBadge
+            change={delta}
+            at={g.label}
+            label={label ? labelSize(label).width : null}
+          />
+        )}
         {label && (
           <div
             className={cn(labelClass, 'text-center whitespace-pre-line text-foreground')}
@@ -456,17 +495,22 @@ function UmlEdge({ source, target, data, selected }: EdgeProps<DiagramFlowEdge>)
   )
 }
 
-// Every shape carries its annotation's badge, when it has one.
+/** A shape with its marks: an annotation's badge, its change, and its link to the app's model. */
+function marked<P extends NodeProps<Node<NodeData>>>(Shape: React.ComponentType<P>) {
+  return withLinked(withDelta(withAnnotation(Shape)))
+}
+
+// Every shape carries its annotation's badge, its change and its link mark, when it has them.
 const NODE_TYPES = {
-  box: withAnnotation(BoxNode),
-  pseudo: withAnnotation(PseudoNode),
-  frame: withAnnotation(FrameNode),
-  actor: withAnnotation(ActorNode),
-  ellipse: withAnnotation(EllipseNode),
-  decision: withAnnotation(DecisionNode),
-  lollipop: withAnnotation(LollipopNode),
-  port: withAnnotation(PortNode),
-  folder: withAnnotation(FolderNode),
+  box: marked(BoxNode),
+  pseudo: marked(PseudoNode),
+  frame: marked(FrameNode),
+  actor: marked(ActorNode),
+  ellipse: marked(EllipseNode),
+  decision: marked(DecisionNode),
+  lollipop: marked(LollipopNode),
+  port: marked(PortNode),
+  folder: marked(FolderNode),
 }
 const EDGE_TYPES = { uml: UmlEdge }
 

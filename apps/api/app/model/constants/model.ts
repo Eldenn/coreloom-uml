@@ -28,3 +28,6 @@ export const DEFAULT_MODEL_ELEMENT_STATUS = 'current' as const
 
 /** The `code` of the 409 of a key change: a view already uses the new key for another box. */
 export const ModelKeyChangeErrorCode = { KeyInUse: 'key_in_use' } as const
+
+/** Bounds of an element's sheet beyond `MODEL_LIMITS`: the views it lists. */
+export const MODEL_SHEET_LIMITS = { appearances: 200 } as const

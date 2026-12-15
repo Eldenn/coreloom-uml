@@ -16,6 +16,7 @@ import Diagram from '#app/diagrams/models/diagram'
 import { checkDiagramValue } from '#app/diagrams/services/diagram-content'
 import { DIAGRAM_CHANGED, touchArchitecture } from '#app/diagrams/services/owned-diagram'
 import { lockViewSave, syncView } from '#app/model/services/linked-views'
+import { indexViews } from '#app/model/services/view-index'
 import type Project from '#app/projects/models/project'
 
 export const ApplyChangeAction = { Accept: 'accept', Reject: 'reject', Undo: 'undo' } as const
@@ -102,6 +103,9 @@ export async function applyChange(
       index === target.index ? step.change : item,
     )
     await message.save()
+    // A view the change wrote (a deleted one takes its rows with it) is indexed again.
+    if (step.wrote && 'diagram' in step && step.diagram)
+      await indexViews(project?.id ?? null, [step.diagram], trx)
     if (step.wrote) await touchArchitecture(architecture)
     const { wrote: _wrote, ...outcome } = step
     return outcome

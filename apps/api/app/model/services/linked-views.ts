@@ -15,6 +15,7 @@ import { checkDiagramValue } from '#app/diagrams/services/diagram-content'
 import { modelEnabled } from '#app/model/services/model-flag'
 import { projectElements, projectRelations, readProjectModel } from '#app/model/services/model-rows'
 import { modelFromRows, writeViewChanges } from '#app/model/services/model-writes'
+import { unindexArchitecture } from '#app/model/services/view-index'
 import Project from '#app/projects/models/project'
 import User from '#app/users/models/user'
 
@@ -392,6 +393,7 @@ export async function unlinkViews(
       await diagram.save()
     }
   }
+  await unindexArchitecture(architecture.id, trx)
   await Architecture.query({ client: trx })
     .where('id', architecture.id)
     .update({ modelLinkedAt: null })

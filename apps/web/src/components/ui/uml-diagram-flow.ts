@@ -1,3 +1,6 @@
+// Coreloom UI — UmlDiagram flow. Turns the neutral graph of a diagram (uml-graph.ts) and its
+// laid-out boxes into React Flow's nodes and edges, with what a screen reader says for each, and
+// reads React Flow's changes back as positions and a selection. UmlDiagram uses them.
 import type { EdgeChange, NodeChange } from '@xyflow/react'
 
 import {
@@ -5,6 +8,7 @@ import {
   type AnnotationLayer,
   annotationText,
 } from '@/components/ui/uml-diagram-annotations'
+import type { DeltaLayer } from '@/components/ui/uml-diagram-delta'
 import {
   type DiagramFlowEdge,
   type DiagramFlowNode,
@@ -74,18 +78,28 @@ function flowNodes(input: {
   exporting?: boolean
   /** The statuses laid over the elements; each is said after the element's own words. */
   layer?: AnnotationLayer
+  /** What changed about each element; said after its words, before its status. */
+  delta?: DeltaLayer
+  /** Elements linked to the app's model: each has its mark, said after its change. */
+  linked?: readonly string[] | undefined
   t: DiagramText
 }): DiagramFlowNode[] {
-  const { graph, boxes, editable, connectable, selected, highlighted, exporting, layer, t } = input
+  const { graph, boxes, editable, connectable, selected, highlighted, exporting, layer, delta, t } =
+    input
   const lines = regionLines(graph.nodes, boxes, graph.direction)
   const pointedOut = new Set(exporting ? [] : highlighted)
+  const linked = new Set(exporting ? [] : input.linked)
   return byDepth(graph.nodes).map((node) => {
     const box = boxes.get(node.id) ?? { x: 0, y: 0, width: node.width, height: node.height }
     const annotation = layer?.marks.get(node.id)
+    const change = delta?.elements.get(node.id)
     const regions = lines.get(node.id)
     const pointed = pointedOut.has(node.id)
+    const shared = linked.has(node.id)
     // The outline is only seen: the words say it too.
-    const label = pointed ? t.highlighted(nodeLabel(node, t)) : nodeLabel(node, t)
+    const own = pointed ? t.highlighted(nodeLabel(node, t)) : nodeLabel(node, t)
+    const changed = change && delta ? delta.t.described(own, delta.t.change[change]) : own
+    const label = shared ? t.model.described(changed) : changed
     return {
       id: node.id,
       type: NODE_TYPE[node.shape],
@@ -97,7 +111,14 @@ function flowNodes(input: {
       measured: { width: box.width, height: box.height },
       style: { width: box.width, height: box.height },
       ...(node.parent && boxes.has(node.parent) ? { parentId: node.parent } : {}),
-      data: { node, connectable, annotation, ...(regions ? { regions } : {}) },
+      data: {
+        node,
+        connectable,
+        annotation,
+        delta: change,
+        linked: shared,
+        ...(regions ? { regions } : {}),
+      },
       ariaLabel:
         annotation && layer ? layer.t.described(label, annotationText(annotation, layer.t)) : label,
       draggable: editable,
@@ -161,9 +182,11 @@ function flowEdges(input: {
   boxes: Map<string, LayoutBox>
   markers: string
   selected: ReadonlySet<number>
+  /** What changed about each relation, by its index; said after the line's words. */
+  delta?: DeltaLayer
   t: DiagramText
 }): DiagramFlowEdge[] {
-  const { graph, boxes, markers, selected, t } = input
+  const { graph, boxes, markers, selected, delta, t } = input
   const names = new Map(graph.nodes.map((n) => [n.id, n.title || t.roles[n.role]]))
   const valid = graph.edges.filter((e) => names.has(e.source) && names.has(e.target))
   const routes = routeEdges(
@@ -181,14 +204,16 @@ function flowEdges(input: {
   return valid.map((edge) => {
     const index = relationIndexOf(edge.id)
     const route = routes.get(edge.id)
+    const change = index === null ? undefined : delta?.relations.get(index)
+    const label = edgeLabel(edge, names, t)
     return {
       id: edge.id,
       selected: index !== null && selected.has(index),
       source: edge.source,
       target: edge.target,
       type: 'uml',
-      data: { edge, markers, ...(route ? { route } : {}) },
-      ariaLabel: edgeLabel(edge, names, t),
+      data: { edge, markers, delta: change, ...(route ? { route } : {}) },
+      ariaLabel: change && delta ? delta.t.described(label, delta.t.change[change]) : label,
     }
   })
 }

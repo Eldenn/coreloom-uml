@@ -169,12 +169,22 @@ export {
 } from './uml-model-extract.ts'
 export { type ImpliedRelation, impliedRelations } from './uml-model-implied.ts'
 export {
+  drawsKey,
+  type LinkedRelationRef,
+  MODEL_REMOVE_ERROR_CODES,
+  ModelRemoveError,
+  type ModelRemoveErrorCode,
+  relabelRelationInView,
+  removeElementFromView,
+  removeRelationFromView,
+} from './uml-model-remove.ts'
+export {
   MODEL_RENAME_ERROR_CODES,
   ModelRenameError,
   type ModelRenameErrorCode,
   renameKeyInView,
 } from './uml-model-rename.ts'
-export { hydrateView } from './uml-model-views.ts'
+export { hydrateView, linkedKeys } from './uml-model-views.ts'
 export {
   hasUmlPart,
   UML_PART_ROLES,

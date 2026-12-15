@@ -223,13 +223,37 @@ function hydrateView(view: UmlSpec, model: ArchitectureModel): UmlSpec {
   return view
 }
 
+/**
+ * The keys of the model's elements a view draws, by the rules of `hydrateView`: a C4 element or a
+ * system or container boundary whose id is a key of the same kind, a sequence participant whose
+ * id is a key. Empty for every other kind. What the API indexes as the views an element appears in.
+ */
+function linkedKeys(
+  view: UmlSpec,
+  model: { elements: readonly Pick<ModelElement, 'key' | 'kind'>[] },
+): Set<string> {
+  const kindOf = new Map<string, string>()
+  for (const { key, kind } of model.elements) if (!kindOf.has(key)) kindOf.set(key, kind)
+  const keys = new Set<string>()
+  if (view.kind === 'c4') {
+    for (const e of view.elements) if (kindOf.get(e.id) === e.kind) keys.add(e.id)
+    for (const b of view.boundaries ?? [])
+      if (isModelBoundaryKind(b.kind) && kindOf.get(b.id) === b.kind) keys.add(b.id)
+  } else if (view.kind === 'sequence') {
+    for (const p of view.participants) if (kindOf.has(p.id)) keys.add(p.id)
+  }
+  return keys
+}
+
 export {
   boundaryParents,
   type C4Node,
   c4Nodes,
   enclosingModelBoundary,
   hydrateView,
+  isModelBoundaryKind,
   linkedElement,
+  linkedKeys,
   MODEL_BOUNDARY_KINDS,
   modelIndex,
   SHARED_ATTRIBUTES,

@@ -8,8 +8,10 @@ import {
 import { ArchitectureVisibility } from '#app/architectures/constants/visibility'
 import Architecture from '#app/architectures/models/architecture'
 import { DEFAULT_DIAGRAM, type DiagramKind } from '#app/diagrams/constants/diagram'
-import { unlinkViews } from '#app/model/services/linked-views'
+import { unlinkViews, viewsLinked } from '#app/model/services/linked-views'
 import { modelEnabled } from '#app/model/services/model-flag'
+import { indexViews } from '#app/model/services/view-index'
+import Project from '#app/projects/models/project'
 import { findOwnedProject } from '#app/projects/services/owned-project'
 import type User from '#app/users/models/user'
 
@@ -107,6 +109,12 @@ export function duplicateArchitecture(
   const title = `${source.title.slice(0, ARCHITECTURE_TITLE_MAX_LENGTH - ARCHITECTURE_COPY_SUFFIX.length)}${ARCHITECTURE_COPY_SUFFIX}`
 
   return (client ?? db).transaction(async (trx) => {
+    // A linked copy's views are indexed: under the project's lock, taken first (the order of every
+    // write under the model), so no element is deleted meanwhile.
+    const linked = source.projectId !== null && (await viewsLinked(source, user))
+    if (linked && source.projectId !== null) {
+      await Project.query({ client: trx }).where('id', source.projectId).forUpdate().firstOrFail()
+    }
     const created = await Architecture.create(
       {
         userId: user.id,
@@ -118,7 +126,7 @@ export function duplicateArchitecture(
       },
       { client: trx },
     )
-    await created.related('diagrams').createMany(
+    const diagrams = await created.related('diagrams').createMany(
       source.diagrams.map((diagram) => ({
         title: diagram.title,
         kind: diagram.kind,
@@ -127,6 +135,7 @@ export function duplicateArchitecture(
         position: diagram.position,
       })),
     )
+    if (linked && source.projectId !== null) await indexViews(source.projectId, diagrams, trx)
     await created.load('diagrams', (diagrams) => diagrams.orderBy('position', 'asc'))
     return created
   })

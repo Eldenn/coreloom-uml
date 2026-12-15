@@ -30,6 +30,7 @@ import {
   lockViewSave,
   syncView,
 } from '#app/model/services/linked-views'
+import { indexViews } from '#app/model/services/view-index'
 
 /**
  * A diagram read and written as text — Mermaid, PlantUML or JSON — for tools
@@ -113,6 +114,7 @@ export default class DiagramSourceController {
       diagram.format = checked.format
       diagram.version += 1
       await diagram.save()
+      await indexViews(project?.id ?? null, [diagram], trx)
       await touchArchitecture(architecture)
 
       const output: DiagramSourceSavedOutput = {
