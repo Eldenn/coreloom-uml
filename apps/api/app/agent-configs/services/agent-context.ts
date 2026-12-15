@@ -33,6 +33,7 @@ import Architecture from '#app/architectures/models/architecture'
 import { agentContextDesign } from '#app/decisions/services/project-design'
 import { agentContextModel } from '#app/model/services/model-context'
 import Project from '#app/projects/models/project'
+import User from '#app/users/models/user'
 
 /** Everything a configuration's files are rendered from. */
 export type AgentConfigInputs = {
@@ -102,6 +103,7 @@ export async function projectContext(config: AgentConfig): Promise<AgentContextP
     .orderBy('createdAt', 'asc')
     .orderBy('id', 'asc')
     .preload('diagrams', (query) => query.orderBy('position', 'asc').orderBy('id', 'asc'))
+  const owner = project && (await User.findOrFail(config.userId))
   return {
     name: project?.name ?? config.name,
     description: project?.description ?? null,
@@ -115,8 +117,8 @@ export async function projectContext(config: AgentConfig): Promise<AgentContextP
       })),
     })),
     ...(project && (await agentContextDesign(project.id, config.userId))),
-    ...(project && (await agentContextModel(project.id, config.userId))),
-    ...(project && (await agentContextProposals(config.userId))),
+    ...(project && owner && (await agentContextModel(project.id, owner))),
+    ...(owner && (await agentContextProposals(owner))),
   }
 }
 

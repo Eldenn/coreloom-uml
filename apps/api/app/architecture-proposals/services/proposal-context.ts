@@ -1,6 +1,6 @@
 import type { AgentContextProject } from '@coreloom-uml/catalog'
 import { proposalsEnabled } from '#app/architecture-proposals/services/owned-proposal'
-import User from '#app/users/models/user'
+import type User from '#app/users/models/user'
 
 /**
  * Whether a project's generated AGENTS.md may tell coding agents to propose changes to its
@@ -10,9 +10,7 @@ import User from '#app/users/models/user'
  * renders the rule only when the built-in Coreloom UML tool is attached too.
  */
 export async function agentContextProposals(
-  ownerId: number,
+  owner: User,
 ): Promise<Pick<AgentContextProject, 'architectureAgents'>> {
-  return (await proposalsEnabled(await User.findOrFail(ownerId)))
-    ? { architectureAgents: true }
-    : {}
+  return (await proposalsEnabled(owner)) ? { architectureAgents: true } : {}
 }

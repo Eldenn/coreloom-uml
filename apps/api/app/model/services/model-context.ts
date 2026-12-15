@@ -6,7 +6,7 @@ import type ModelRelation from '#app/model/models/model-relation'
 import { modelEnabled } from '#app/model/services/model-flag'
 import { projectElements, projectRelations } from '#app/model/services/model-rows'
 import { modelFromRows } from '#app/model/services/model-writes'
-import User from '#app/users/models/user'
+import type User from '#app/users/models/user'
 
 /*
  * What agents read of a project's architecture model outside the MCP tools: the generated
@@ -68,9 +68,9 @@ function contextModel(
  */
 export async function agentContextModel(
   projectId: number,
-  ownerId: number,
+  owner: User,
 ): Promise<Pick<AgentContextProject, 'model'>> {
-  if (!(await modelEnabled(await User.findOrFail(ownerId)))) return {}
+  if (!(await modelEnabled(owner))) return {}
   // Plain reads, never `readProjectModel`'s transaction: a generation renders inside its own, and
   // a relation whose end is gone meanwhile is left out by `contextModel`.
   const elements = await projectElements(projectId)
