@@ -8,7 +8,7 @@ import {
 } from '#app/webhooks/constants/webhooks'
 import WebhookDelivery from '#app/webhooks/models/webhook-delivery'
 import { serializeWebhookDelivery } from '#app/webhooks/serializers/webhook-serializer'
-import { scopeRefusal, webhookScope } from '#app/webhooks/services/webhook-endpoints'
+import { answerScopeRefusal, webhookScope } from '#app/webhooks/services/webhook-endpoints'
 import { resendDelivery } from '#app/webhooks/services/webhook-events'
 import { listWebhookDeliveriesInput } from '#app/webhooks/validators/webhooks-input'
 
@@ -20,12 +20,7 @@ export default class WebhookDeliveriesController {
   /** `GET /projects/:id/webhooks/:webhookId/deliveries`, newest first. */
   async index({ params, request, auth, response }: HttpContext) {
     const scope = await webhookScope(auth.getUserOrFail(), params.id, params.webhookId)
-    if ('refused' in scope || !scope.endpoint) {
-      const refusal = scopeRefusal(scope)
-      return refusal.status === 503
-        ? response.serviceUnavailable(refusal.body)
-        : response.notFound(refusal.body)
-    }
+    if ('refused' in scope || !scope.endpoint) return answerScopeRefusal(response, scope)
     const { page, perPage } = await request.validateUsing(listWebhookDeliveriesInput)
     const query = WebhookDelivery.query()
       .where('webhookEndpointId', scope.endpoint.id)
@@ -40,12 +35,7 @@ export default class WebhookDeliveriesController {
    */
   async resend({ params, auth, response }: HttpContext) {
     const scope = await webhookScope(auth.getUserOrFail(), params.id, params.webhookId)
-    if ('refused' in scope || !scope.endpoint) {
-      const refusal = scopeRefusal(scope)
-      return refusal.status === 503
-        ? response.serviceUnavailable(refusal.body)
-        : response.notFound(refusal.body)
-    }
+    if ('refused' in scope || !scope.endpoint) return answerScopeRefusal(response, scope)
     const delivery = await WebhookDelivery.query()
       .where('id', params.deliveryId)
       .where('webhookEndpointId', scope.endpoint.id)

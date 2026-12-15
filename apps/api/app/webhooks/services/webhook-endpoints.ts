@@ -1,3 +1,4 @@
+import type { HttpContext } from '@adonisjs/core/http'
 import app from '@adonisjs/core/services/app'
 import db from '@adonisjs/lucid/services/db'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
@@ -5,7 +6,6 @@ import { DateTime } from 'luxon'
 import { isFeatureEnabled } from '#app/feature-flags/services/feature-flags'
 import Project from '#app/projects/models/project'
 import { findOwnedProject } from '#app/projects/services/owned-project'
-import { HttpStatus } from '#app/shared/http/http-status'
 import type User from '#app/users/models/user'
 import {
   WEBHOOK_ADDRESS_REFUSED_MESSAGE,
@@ -55,13 +55,13 @@ export async function webhookScope(
 }
 
 /**
- * What a route answers when `webhookScope` refused, or found no endpoint: 503 while the
- * encrypter is unavailable, 404 otherwise.
+ * Answers a route whose `webhookScope` refused, or found no endpoint: 503 while the encrypter is
+ * unavailable, 404 otherwise, through the typed response helpers.
  */
-export function scopeRefusal(scope: WebhookScope) {
+export function answerScopeRefusal(response: HttpContext['response'], scope: WebhookScope) {
   return 'refused' in scope && scope.refused === 'unavailable'
-    ? { status: HttpStatus.ServiceUnavailable, body: WEBHOOK_SECRETS_UNAVAILABLE }
-    : { status: HttpStatus.NotFound, body: WEBHOOK_NOT_FOUND }
+    ? response.serviceUnavailable(WEBHOOK_SECRETS_UNAVAILABLE)
+    : response.notFound(WEBHOOK_NOT_FOUND)
 }
 
 /** The body of a 422 for a URL a webhook may not call. */
