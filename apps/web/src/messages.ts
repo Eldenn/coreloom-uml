@@ -810,7 +810,9 @@ export const en = {
       emptyText: (rules: number) =>
         `The catalog holds ${rules} rules to add one by one. A good place to start: the ones that also produce a generated file, such as a Git hook or a tool’s settings.`,
       startWith: 'Rules that also produce a generated file',
-      change: 'Change',
+      searchHeld: 'Search your rules',
+      heldCount: (ready: number, own: number) => `${ready} ready-made · ${own} your own`,
+      rules: (count: number) => (count === 1 ? '1 rule' : `${count} rules`),
       changeGroup: (label: string) => `Change in the catalog: ${label}`,
       removeRule: (title: string) => `Remove the rule “${title}”`,
       removed: 'Rule removed.',
@@ -3886,7 +3888,9 @@ export const fr: Messages = {
       emptyText: (rules: number) =>
         `Le catalogue compte ${rules} règles, à ajouter une par une. Un bon point de départ : celles qui produisent aussi un fichier généré, comme un hook Git ou les réglages d’un outil.`,
       startWith: 'Règles qui produisent aussi un fichier généré',
-      change: 'Changer',
+      searchHeld: 'Rechercher dans vos règles',
+      heldCount: (ready: number, own: number) => `${ready} du catalogue · ${own} à vous`,
+      rules: (count: number) => (count <= 1 ? `${count} règle` : `${count} règles`),
       changeGroup: (label: string) => `Changer dans le catalogue : ${label}`,
       removeRule: (title: string) => `Retirer la règle « ${title} »`,
       removed: 'Règle retirée.',
