@@ -176,6 +176,33 @@ export {
   type AdoptionViewRef,
   adoptionPlan,
 } from './uml-model-adoption.ts'
+export {
+  AGENT_MODEL_CHANGE_OPS,
+  agentModelChangeSchema,
+  applyChange,
+  type ChangeFingerprintOptions,
+  changeFingerprint,
+  isNoOpChange,
+  MODEL_CHANGE_CODE_MATCHES,
+  MODEL_CHANGE_LIMITS,
+  MODEL_CHANGE_OPS,
+  MODEL_CHANGE_ORIGINS,
+  MODEL_CHANGE_PROBLEM_CODES,
+  MODEL_CHANGE_STATUSES,
+  type ModelChange,
+  type ModelChangeEvidence,
+  type ModelChangeInput,
+  type ModelChangeOf,
+  type ModelChangeOp,
+  type ModelChangeOrigin,
+  type ModelChangeProblem,
+  type ModelChangeProblemCode,
+  type ModelChangeRuleCode,
+  type ModelRelationChange,
+  type ModelViewChange,
+  modelChangeBatchSchema,
+  modelChangeSchema,
+} from './uml-model-change.ts'
 export { checkModel } from './uml-model-check.ts'
 export {
   MODEL_ELEMENT_ATTRIBUTES,
