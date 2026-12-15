@@ -170,13 +170,17 @@ async function writeRewrites(
   return rewrites.map(({ view }) => ({ id: view.diagram.id, version: view.diagram.version }))
 }
 
-/** Runs `work` under the project's lock; a `RewriteRefused` rolls everything back. */
+/**
+ * Runs `work` under the project's lock; a `RewriteRefused` rolls everything back. Inside
+ * `client` (an accepted proposal's transaction), as a savepoint of it.
+ */
 async function rewritingWrite<T>(
   project: Project,
   work: (trx: TransactionClientContract) => Promise<ViewRewriteResult<T>>,
+  client?: TransactionClientContract,
 ): Promise<ViewRewriteResult<T>> {
   try {
-    return await db.transaction(async (trx) => {
+    return await (client ?? db).transaction(async (trx) => {
       await Project.query({ client: trx }).where('id', project.id).forUpdate().firstOrFail()
       return work(trx)
     })
@@ -238,29 +242,37 @@ export function deleteElementEverywhere(
   })
 }
 
-/** Deletes a relation of an owned project's model and removes it from every view that draws it. */
+/**
+ * Deletes a relation of an owned project's model and removes it from every view that draws it,
+ * in `client` when given (an accepted `remove_relation` of a proposal).
+ */
 export function deleteRelationEverywhere(
   project: Project,
   relationId: number,
+  client?: TransactionClientContract,
 ): Promise<ViewRewriteResult<null>> {
-  return rewritingWrite(project, async (trx) => {
-    const relation = await ModelRelation.query({ client: trx })
-      .where('projectId', project.id)
-      .where('id', relationId)
-      .first()
-    if (!relation) return { ok: false, reason: 'not_found' }
-    const ref = await relationRef(relation, trx)
-    const plan = ref
-      ? planRewrites(await linkedViews(project.id, trx), (content) =>
-          removeRelationFromView(content, ref),
-        )
-      : []
-    if (isRefusal(plan)) return plan
-    const views = await writeRewrites(plan, trx)
-    const deleted = await deleteRelation(project, relation.id, trx)
-    if (!deleted.ok) throw new RewriteRefused(deleted)
-    return { ok: true, value: null, views }
-  })
+  return rewritingWrite(
+    project,
+    async (trx) => {
+      const relation = await ModelRelation.query({ client: trx })
+        .where('projectId', project.id)
+        .where('id', relationId)
+        .first()
+      if (!relation) return { ok: false, reason: 'not_found' }
+      const ref = await relationRef(relation, trx)
+      const plan = ref
+        ? planRewrites(await linkedViews(project.id, trx), (content) =>
+            removeRelationFromView(content, ref),
+          )
+        : []
+      if (isRefusal(plan)) return plan
+      const views = await writeRewrites(plan, trx)
+      const deleted = await deleteRelation(project, relation.id, trx)
+      if (!deleted.ok) throw new RewriteRefused(deleted)
+      return { ok: true, value: null, views }
+    },
+    client,
+  )
 }
 
 /**

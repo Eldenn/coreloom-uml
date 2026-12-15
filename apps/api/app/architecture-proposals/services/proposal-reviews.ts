@@ -1,0 +1,666 @@
+import db from '@adonisjs/lucid/services/db'
+import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
+import {
+  applyViewChange,
+  checkChangeSet,
+  keepLayout,
+  type ModelChange,
+  type ModelChangeOf,
+  ModelRemoveError,
+  modelChangeSchema,
+  removeElementFromView,
+  secretLikeProblem,
+  type UmlProblem,
+  type UmlSpec,
+} from '@coreloom-uml/uml'
+import { DateTime } from 'luxon'
+import {
+  LINK_CODE_UNAVAILABLE,
+  ProposalItemFailure,
+  ProposalItemStatus,
+  ProposalStatus,
+} from '#app/architecture-proposals/constants/proposal'
+import ArchitectureProposal from '#app/architecture-proposals/models/architecture-proposal'
+import ArchitectureProposalItem, {
+  type ProposalItemProblem,
+} from '#app/architecture-proposals/models/architecture-proposal-item'
+import {
+  type ProjectModelState,
+  readModelState,
+  settleIfDone,
+  webhookProposalRef,
+  withKeys,
+} from '#app/architecture-proposals/services/proposal-state'
+import { NOT_LINKED_MESSAGE } from '#app/architecture-proposals/services/proposal-writes'
+import Architecture from '#app/architectures/models/architecture'
+import Diagram from '#app/diagrams/models/diagram'
+import { checkDiagramValue } from '#app/diagrams/services/diagram-content'
+import { touchArchitecture } from '#app/diagrams/services/owned-diagram'
+import { syncView } from '#app/model/services/linked-views'
+import {
+  createElement,
+  createRelation,
+  type ElementChanges,
+  type ModelWriteResult,
+  type RelationChanges,
+  updateElement,
+  updateRelation,
+} from '#app/model/services/model-writes'
+import { indexViews } from '#app/model/services/view-index'
+import { deleteRelationEverywhere } from '#app/model/services/view-rewrites'
+import Project from '#app/projects/models/project'
+import { WebhookEvent } from '#app/webhooks/constants/webhooks'
+import { emitWebhookEvent } from '#app/webhooks/services/webhook-events'
+
+/*
+ * The owner's review of a proposal, one operation at a time (there is no "accept all"). Each
+ * gesture runs in one transaction under the locks of every write under the model, in their order:
+ * the project row, then the item and its proposal, then, for a view operation, its architecture
+ * and its view. An accepted operation writes the model only through `model-writes.ts` (a
+ * relation's removal through `deleteRelationEverywhere`, which takes it out of the linked views
+ * that draw it) and a view only with `syncView` and `indexViews` in the same transaction. An
+ * operation whose target changed since the sending turns `stale` and writes nothing; one that can
+ * no longer apply turns `failed`. When the last pending operation of a proposal is decided, the
+ * proposal settles and the project's webhooks are told, once the transaction has committed.
+ */
+
+/** What one gesture decided, with the proposal as it now is. */
+type Decided = {
+  item: ArchitectureProposalItem
+  proposal: ArchitectureProposal
+  /** The proposal settled with this gesture. */
+  settled: boolean
+}
+
+export type AcceptOutcome =
+  | ({ outcome: 'accepted' } & Decided)
+  /** Its target changed since the sending: stored `stale`, nothing written. */
+  | ({ outcome: 'stale' } & Decided)
+  /** It could not apply: stored `failed` with why, nothing written. */
+  | ({ outcome: 'failed' } & Decided)
+  | { outcome: 'not_found' }
+  | { outcome: 'not_pending'; item: ArchitectureProposalItem }
+  /** Operations it needs are not accepted yet: their positions in the batch. */
+  | { outcome: 'depends_on'; item: ArchitectureProposalItem; positions: number[] }
+
+export type RejectOutcome =
+  | ({ outcome: 'rejected'; cascaded: number[] } & Decided)
+  | { outcome: 'not_found' }
+  | { outcome: 'not_pending'; item: ArchitectureProposalItem }
+
+type Applied =
+  | { status: typeof ProposalItemStatus.Accepted }
+  | { status: typeof ProposalItemStatus.Stale }
+  | {
+      status: typeof ProposalItemStatus.Failed
+      failure: ProposalItemFailure
+      problems: ProposalItemProblem[]
+    }
+
+const ACCEPTED: Applied = { status: ProposalItemStatus.Accepted }
+const STALE: Applied = { status: ProposalItemStatus.Stale }
+const failed = (failure: ProposalItemFailure, problems: ProposalItemProblem[] = []): Applied => ({
+  status: ProposalItemStatus.Failed,
+  failure,
+  problems,
+})
+const NOT_FOUND = failed(ProposalItemFailure.NotFound, [
+  { code: 'target_missing', message: 'What this operation changes is no longer in the project.' },
+])
+/** Code links have no service yet (#244): a `link_code` can only fail, and none is sent today. */
+const LINK_CODE_FAILED = failed(ProposalItemFailure.Invalid, [
+  { code: 'link_code_unavailable', message: LINK_CODE_UNAVAILABLE },
+])
+
+/** A model write refused: why, as an operation's failure. */
+function writeFailure(result: Exclude<ModelWriteResult<unknown>, { ok: true }>): Applied {
+  if (result.reason === 'invalid') return failed(ProposalItemFailure.Invalid, result.problems)
+  if (result.reason === 'full')
+    return failed(ProposalItemFailure.Conflict, [
+      { code: 'model_full', message: 'The model holds as many elements or relations as it may.' },
+    ])
+  return NOT_FOUND
+}
+
+/** A locked view of a linked architecture of the project, for a view operation. */
+type LockedView = { architecture: Architecture; diagram: Diagram; content: UmlSpec }
+
+/**
+ * Locks the view's architecture, then the view (the order of every write under the model, the
+ * project being locked already), and checks it can still take the operation: its architecture
+ * is still linked in this project, and its version is the one the operation was computed from.
+ */
+async function lockView(
+  project: Project,
+  item: ArchitectureProposalItem,
+  trx: TransactionClientContract,
+): Promise<LockedView | Applied> {
+  if (item.diagramId === null) return NOT_FOUND
+  const found = await Diagram.query({ client: trx })
+    .where('id', item.diagramId)
+    .select('id', 'architectureId')
+    .first()
+  if (!found) return NOT_FOUND
+  const architecture = await Architecture.query({ client: trx })
+    .where('id', found.architectureId)
+    .forUpdate()
+    .first()
+  if (!architecture) return NOT_FOUND
+  if (architecture.projectId !== project.id || architecture.modelLinkedAt === null) {
+    return failed(ProposalItemFailure.Conflict, [
+      { code: 'view_not_linked', message: NOT_LINKED_MESSAGE },
+    ])
+  }
+  const diagram = await Diagram.query({ client: trx })
+    .where('id', item.diagramId)
+    .forUpdate()
+    .firstOrFail()
+  if (diagram.version !== item.base) return STALE
+  const content = diagram.content && checkDiagramValue(diagram.content).diagram
+  if (!content) {
+    return failed(ProposalItemFailure.Invalid, [
+      { code: 'view_unreadable', message: 'This view no longer reads: save it again first.' },
+    ])
+  }
+  return { architecture, diagram, content }
+}
+
+/**
+ * The operation with the keys it names read as the model names them now: a key that named an
+ * element at the sending (`key_refs`), or one an accepted `create_element` of the same proposal
+ * made, is that element's key today, so a key the owner changed since does not break it. `null`
+ * when one of those elements is gone.
+ */
+function resolveKeys(
+  item: ArchitectureProposalItem,
+  siblings: readonly ArchitectureProposalItem[],
+  state: ProjectModelState,
+): ModelChange | null {
+  const byId = new Map(state.elements.map((element) => [element.id, element]))
+  const created = new Map<string, number>()
+  for (const sibling of siblings) {
+    if (
+      sibling.change.op === 'create_element' &&
+      sibling.status === ProposalItemStatus.Accepted &&
+      sibling.elementId !== null
+    ) {
+      created.set(sibling.change.key, sibling.elementId)
+    }
+  }
+  let missing = false
+  const resolved = withKeys(item.change, (key) => {
+    const id = Object.hasOwn(item.keyRefs, key) ? item.keyRefs[key] : created.get(key)
+    if (id === undefined) return key
+    const element = byId.get(id)
+    if (!element) missing = true
+    return element?.key ?? key
+  })
+  return missing ? null : resolved
+}
+
+/** Whether the target of an element or relation operation changed since the sending. */
+function targetChanged(item: ArchitectureProposalItem, state: ProjectModelState): Applied | null {
+  switch (item.change.op) {
+    case 'update_element':
+    case 'deprecate_element': {
+      const element = state.elements.find((candidate) => candidate.id === item.elementId)
+      if (!element) return NOT_FOUND
+      return element.revision === item.base ? null : STALE
+    }
+    case 'update_relation':
+    case 'remove_relation': {
+      // Relations carry no revision: the relation as it was sent is compared field by field.
+      const index = state.relations.findIndex((candidate) => candidate.id === item.relationId)
+      const now = state.model.relations[index]
+      if (index === -1 || !now) return NOT_FOUND
+      const before = item.before as Partial<typeof now> | null
+      const same =
+        before?.label === now.label &&
+        before?.technology === now.technology &&
+        before?.interaction === now.interaction
+      return same ? null : STALE
+    }
+    default:
+      return null
+  }
+}
+
+/** Writes a view operation's view: checked, synced into the model, `version + 1`, indexed. */
+async function writeView(
+  project: Project,
+  view: LockedView,
+  after: UmlSpec,
+  trx: TransactionClientContract,
+): Promise<Applied> {
+  const checked = checkDiagramValue(after)
+  if (!checked.diagram) return failed(ProposalItemFailure.Invalid, checked.problems.map(umlProblem))
+  const synced = await syncView(project, { view: checked.diagram, base: view.content }, trx)
+  if (!synced.ok) return failed(ProposalItemFailure.Invalid, synced.problems)
+  view.diagram.useTransaction(trx)
+  view.diagram.content = checked.diagram
+  view.diagram.version += 1
+  await view.diagram.save()
+  await indexViews(project.id, [view.diagram], trx)
+  await touchArchitecture(view.architecture)
+  return ACCEPTED
+}
+
+const umlProblem = (problem: UmlProblem): ProposalItemProblem => ({
+  code: problem.code,
+  message: problem.text ?? 'This view would not pass the diagram schema.',
+})
+
+/** The element of the model of that key, as a row. */
+const rowOf = (state: ProjectModelState, key: string | null | undefined) =>
+  typeof key === 'string' ? state.elements.find((element) => element.key === key) : undefined
+
+/** The fields an `update_element` sends, as `model-writes.ts` takes them. */
+function elementChanges(
+  change: ModelChangeOf<'update_element'>,
+  state: ProjectModelState,
+): ElementChanges | null {
+  const changes: ElementChanges = {}
+  if (change.kind !== undefined) changes.kind = change.kind
+  if (change.label !== undefined) changes.label = change.label
+  if (change.description !== undefined) changes.description = change.description
+  if (change.technology !== undefined) changes.technology = change.technology
+  if (change.external !== undefined) changes.external = change.external
+  if (change.shape !== undefined) changes.shape = change.shape
+  if (change.status !== undefined) changes.status = change.status
+  if (change.parentKey === null) changes.parentId = null
+  else if (change.parentKey !== undefined) {
+    const parent = rowOf(state, change.parentKey)
+    if (!parent) return null
+    changes.parentId = parent.id
+  }
+  return changes
+}
+
+/** Applies a checked, resolved operation; records what it created on the item. */
+async function write(
+  project: Project,
+  item: ArchitectureProposalItem,
+  change: ModelChange,
+  state: ProjectModelState,
+  view: LockedView | null,
+  trx: TransactionClientContract,
+): Promise<Applied> {
+  switch (change.op) {
+    case 'create_element': {
+      const parent = change.parentKey === undefined ? null : rowOf(state, change.parentKey)
+      if (parent === undefined) return NOT_FOUND
+      const result = await createElement(
+        project,
+        {
+          key: change.key,
+          kind: change.kind,
+          parentId: parent?.id ?? null,
+          label: change.label,
+          description: change.description ?? null,
+          technology: change.technology ?? null,
+          external: change.external ?? false,
+          shape: change.shape ?? null,
+          status: change.status ?? 'current',
+        },
+        trx,
+      )
+      if (!result.ok) return writeFailure(result)
+      item.elementId = result.value.id
+      return ACCEPTED
+    }
+    case 'update_element':
+    case 'deprecate_element': {
+      const element = rowOf(state, change.key)
+      if (!element) return NOT_FOUND
+      const changes: ElementChanges | null =
+        change.op === 'deprecate_element' ? { status: 'deprecated' } : elementChanges(change, state)
+      if (!changes) return NOT_FOUND
+      const result = await updateElement(project, element.id, changes, trx)
+      return result.ok ? ACCEPTED : writeFailure(result)
+    }
+    case 'create_relation': {
+      const from = rowOf(state, change.fromKey)
+      const to = rowOf(state, change.toKey)
+      if (!from || !to) return NOT_FOUND
+      const result = await createRelation(
+        project,
+        {
+          fromId: from.id,
+          toId: to.id,
+          label: change.label,
+          technology: change.technology ?? null,
+          interaction: change.interaction ?? null,
+        },
+        trx,
+      )
+      if (!result.ok) return writeFailure(result)
+      item.relationId = result.value.id
+      return ACCEPTED
+    }
+    case 'update_relation': {
+      if (item.relationId === null) return NOT_FOUND
+      // Never the label: it is the relation's identity.
+      const changes: RelationChanges = {}
+      if (change.technology !== undefined) changes.technology = change.technology
+      if (change.interaction !== undefined) changes.interaction = change.interaction
+      const result = await updateRelation(project, item.relationId, changes, trx)
+      return result.ok ? ACCEPTED : writeFailure(result)
+    }
+    case 'remove_relation': {
+      if (item.relationId === null) return NOT_FOUND
+      // Out of the linked views that draw it too, or their next save would bring it back.
+      const result = await deleteRelationEverywhere(project, item.relationId, trx)
+      if (result.ok) return ACCEPTED
+      if (result.reason === 'invalid_view') {
+        return failed(ProposalItemFailure.Invalid, result.problems.map(umlProblem))
+      }
+      if (result.reason === 'in_use') return failed(ProposalItemFailure.Conflict)
+      return writeFailure(result)
+    }
+    case 'add_to_view': {
+      if (!view) return NOT_FOUND
+      const after = applyViewChange(view.content, change, state.model)
+      // The new box gets no position: the editor places it; the others keep theirs.
+      return writeView(project, view, keepLayout(view.content, after, false).diagram, trx)
+    }
+    case 'remove_from_view': {
+      if (!view) return NOT_FOUND
+      const element = state.model.elements.find((candidate) => candidate.key === change.key)
+      if (!element) return NOT_FOUND
+      try {
+        // Removing a box from a view never changes the model.
+        return await writeView(project, view, removeElementFromView(view.content, element), trx)
+      } catch (error) {
+        if (!(error instanceof ModelRemoveError)) throw error
+        return failed(ProposalItemFailure.Conflict, [
+          {
+            code: 'participant_in_use',
+            message:
+              'A step of the sequence still names this participant: change the scenario first.',
+          },
+        ])
+      }
+    }
+    case 'link_code':
+      return LINK_CODE_FAILED
+  }
+}
+
+/** Checks the operation again on the model as it is now, then writes it. */
+async function applyItem(
+  project: Project,
+  proposal: ArchitectureProposal,
+  item: ArchitectureProposalItem,
+  siblings: readonly ArchitectureProposalItem[],
+  trx: TransactionClientContract,
+): Promise<Applied> {
+  if (item.change.op === 'link_code') return LINK_CODE_FAILED
+  const isView = item.change.op === 'add_to_view' || item.change.op === 'remove_from_view'
+  const locked = isView ? await lockView(project, item, trx) : null
+  if (locked && 'status' in locked) return locked
+  const view = locked as LockedView | null
+
+  const state = await readModelState(project.id, trx)
+  const resolved = resolveKeys(item, siblings, state)
+  if (!resolved) return NOT_FOUND
+  const changed = targetChanged(item, state)
+  if (changed) return changed
+
+  const check = checkChangeSet(state.model, [resolved], {
+    origin: proposal.origin,
+    ...(view ? { views: new Map([[view.diagram.id, view.content]]) } : {}),
+  })
+  // Already true of the model (or the view): accepted, nothing to write.
+  if (check.noOps.includes(0)) return ACCEPTED
+  if (check.problems.length) return failed(ProposalItemFailure.Invalid, check.problems)
+  return write(project, item, resolved, state, view, trx)
+}
+
+/** Locks the project row, then the item of the project and its proposal. */
+async function lockItem(projectId: number, itemId: number, trx: TransactionClientContract) {
+  await Project.query({ client: trx }).where('id', projectId).forUpdate().firstOrFail()
+  const item = await ArchitectureProposalItem.query({ client: trx })
+    .where('projectId', projectId)
+    .where('id', itemId)
+    .forUpdate()
+    .first()
+  if (!item) return null
+  const proposal = await ArchitectureProposal.query({ client: trx })
+    .where('id', item.architectureProposalId)
+    .forUpdate()
+    .firstOrFail()
+  return { item, proposal }
+}
+
+const siblingsOf = (proposal: ArchitectureProposal, trx: TransactionClientContract) =>
+  ArchitectureProposalItem.query({ client: trx })
+    .where('architectureProposalId', proposal.id)
+    .orderBy('position', 'asc')
+
+/** Tells the project's webhooks a proposal settled, once its transaction committed. */
+async function emitSettled(project: Project, proposal: ArchitectureProposal) {
+  await emitWebhookEvent(WebhookEvent.ProposalSettled, project, {
+    proposal: await webhookProposalRef(proposal),
+  })
+}
+
+/**
+ * Accepts one operation of a proposal of the owned project: it needs the operations it depends
+ * on accepted (`depends_on`), turns `stale` when its target changed since the sending, and is
+ * checked again on the model as it is (`checkChangeSet`) before it is written.
+ */
+export async function acceptItem(project: Project, itemId: number): Promise<AcceptOutcome> {
+  const outcome = await db.transaction(async (trx): Promise<AcceptOutcome> => {
+    const locked = await lockItem(project.id, itemId, trx)
+    if (!locked) return { outcome: 'not_found' }
+    const { item, proposal } = locked
+    if (item.status !== ProposalItemStatus.Pending) return { outcome: 'not_pending', item }
+    const siblings = await siblingsOf(proposal, trx)
+    const waiting = siblings.filter(
+      (sibling) =>
+        item.dependsOn.includes(sibling.id) && sibling.status !== ProposalItemStatus.Accepted,
+    )
+    if (waiting.length) {
+      return { outcome: 'depends_on', item, positions: waiting.map((s) => s.position) }
+    }
+
+    const applied = await applyItem(project, proposal, item, siblings, trx)
+    item.useTransaction(trx)
+    item.status = applied.status
+    item.failure = applied.status === ProposalItemStatus.Failed ? applied.failure : null
+    item.problems = applied.status === ProposalItemStatus.Failed ? applied.problems : null
+    item.decidedAt = DateTime.now()
+    await item.save()
+    const settled = await settleIfDone(proposal, trx)
+    return { outcome: applied.status, item, proposal, settled }
+  })
+  if ('settled' in outcome && outcome.settled) await emitSettled(project, outcome.proposal)
+  return outcome
+}
+
+/** The pending operations of `siblings` that need `rejected`, directly or not. */
+function dependants(
+  rejected: ArchitectureProposalItem,
+  siblings: readonly ArchitectureProposalItem[],
+): ArchitectureProposalItem[] {
+  const out = new Set<number>([rejected.id])
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const sibling of siblings) {
+      if (out.has(sibling.id) || sibling.status !== ProposalItemStatus.Pending) continue
+      if (sibling.dependsOn.some((id) => out.has(id))) {
+        out.add(sibling.id)
+        grew = true
+      }
+    }
+  }
+  return siblings.filter((sibling) => sibling.id !== rejected.id && out.has(sibling.id))
+}
+
+/**
+ * Refuses one operation and, with it, the pending operations that need it. The owner's refusal
+ * keeps the same operation out of later batches of the project until "Propose again"; the
+ * operations refused with it do not.
+ */
+export async function rejectItem(project: Project, itemId: number): Promise<RejectOutcome> {
+  const outcome = await db.transaction(async (trx): Promise<RejectOutcome> => {
+    const locked = await lockItem(project.id, itemId, trx)
+    if (!locked) return { outcome: 'not_found' }
+    const { item, proposal } = locked
+    if (item.status !== ProposalItemStatus.Pending) return { outcome: 'not_pending', item }
+    const now = DateTime.now()
+    const cascaded = dependants(item, await siblingsOf(proposal, trx).forUpdate())
+    for (const [refused, blocksResend] of [
+      [item, true] as const,
+      ...cascaded.map((other) => [other, false] as const),
+    ]) {
+      refused.useTransaction(trx)
+      refused.status = ProposalItemStatus.Rejected
+      refused.blocksResend = blocksResend
+      refused.decidedAt = now
+      await refused.save()
+    }
+    const settled = await settleIfDone(proposal, trx)
+    return {
+      outcome: 'rejected',
+      item,
+      proposal,
+      settled,
+      cascaded: cascaded.map((other) => other.id),
+    }
+  })
+  if ('settled' in outcome && outcome.settled) await emitSettled(project, outcome.proposal)
+  return outcome
+}
+
+/**
+ * "Refuse the rest": refuses every pending operation of the proposal, as the owner's refusals.
+ * Answers null when the proposal is not the project's, `not_pending` when nothing waits.
+ */
+export async function rejectRest(
+  project: Project,
+  proposalId: number,
+): Promise<ArchitectureProposal | 'not_pending' | null> {
+  const outcome = await db.transaction(async (trx) => {
+    await Project.query({ client: trx }).where('id', project.id).forUpdate().firstOrFail()
+    const proposal = await ArchitectureProposal.query({ client: trx })
+      .where('projectId', project.id)
+      .where('id', proposalId)
+      .forUpdate()
+      .first()
+    if (!proposal) return null
+    if (proposal.status !== ProposalStatus.Pending) return 'not_pending' as const
+    await ArchitectureProposalItem.query({ client: trx })
+      .where('architectureProposalId', proposal.id)
+      .where('status', ProposalItemStatus.Pending)
+      .update({
+        status: ProposalItemStatus.Rejected,
+        blocksResend: true,
+        decidedAt: DateTime.now().toJSDate(),
+      })
+    await settleIfDone(proposal, trx)
+    return proposal
+  })
+  if (outcome instanceof ArchitectureProposal) await emitSettled(project, outcome)
+  return outcome
+}
+
+/** The free texts the owner may edit, by operation; the others are the operation's structure. */
+export type ItemTextEdit = {
+  label?: string
+  description?: string | null
+  technology?: string | null
+}
+
+const EDITABLE: Partial<Record<ModelChange['op'], readonly (keyof ItemTextEdit)[]>> = {
+  create_element: ['label', 'description', 'technology'],
+  update_element: ['label', 'description', 'technology'],
+  // Never a relation's label: it is its identity.
+  create_relation: ['technology'],
+  update_relation: ['technology'],
+}
+
+export type EditOutcome =
+  | { outcome: 'edited'; item: ArchitectureProposalItem }
+  | { outcome: 'not_found' }
+  | { outcome: 'not_pending'; item: ArchitectureProposalItem }
+  /** A field this operation has no free text for, or none to edit at all. */
+  | { outcome: 'nothing_to_edit'; fields: string[] }
+  | { outcome: 'invalid'; problems: ProposalItemProblem[] }
+
+/**
+ * Edits the free texts of a pending operation (an element's label, description and technology; a
+ * relation's technology): its structure, and so its fingerprint, never moves. `null` clears a
+ * text; on a creation, it leaves the text out.
+ */
+export async function editItem(
+  project: Project,
+  itemId: number,
+  edit: ItemTextEdit,
+): Promise<EditOutcome> {
+  return db.transaction(async (trx): Promise<EditOutcome> => {
+    const locked = await lockItem(project.id, itemId, trx)
+    if (!locked) return { outcome: 'not_found' }
+    const { item } = locked
+    if (item.status !== ProposalItemStatus.Pending) return { outcome: 'not_pending', item }
+    const allowed = EDITABLE[item.change.op] ?? []
+    const sent = (Object.keys(edit) as (keyof ItemTextEdit)[]).filter(
+      (field) => edit[field] !== undefined,
+    )
+    const refused = sent.filter((field) => !allowed.includes(field))
+    if (!sent.length || refused.length) {
+      return { outcome: 'nothing_to_edit', fields: refused.length ? refused : [...allowed] }
+    }
+    const next: Record<string, unknown> = { ...item.change }
+    const creates = item.change.op === 'create_element' || item.change.op === 'create_relation'
+    for (const field of sent) {
+      const value = edit[field]
+      if (value === null && creates) delete next[field]
+      else next[field] = value
+    }
+    const parsed = modelChangeSchema.safeParse(next)
+    if (!parsed.success) {
+      return {
+        outcome: 'invalid',
+        problems: parsed.error.issues.map((issue) => ({
+          code: 'invalid_input',
+          message: `${issue.path.join('.')}: ${issue.message}`,
+        })),
+      }
+    }
+    const secret = secretLikeProblem([parsed.data])
+    if (secret) return { outcome: 'invalid', problems: [secret] }
+    item.useTransaction(trx)
+    item.change = parsed.data
+    await item.save()
+    return { outcome: 'edited', item }
+  })
+}
+
+export type ProposeAgainOutcome =
+  | { outcome: 'lifted'; item: ArchitectureProposalItem }
+  | { outcome: 'not_found' }
+  | { outcome: 'not_rejected'; item: ArchitectureProposalItem }
+
+/**
+ * "Propose again" on a refused operation: lifts the owner's refusal of the same operation (same
+ * fingerprint) everywhere in the project, so a source may send it again. The operation itself
+ * stays refused in the history.
+ */
+export async function proposeAgain(project: Project, itemId: number): Promise<ProposeAgainOutcome> {
+  return db.transaction(async (trx): Promise<ProposeAgainOutcome> => {
+    const locked = await lockItem(project.id, itemId, trx)
+    if (!locked) return { outcome: 'not_found' }
+    const { item } = locked
+    if (item.status !== ProposalItemStatus.Rejected) return { outcome: 'not_rejected', item }
+    await ArchitectureProposalItem.query({ client: trx })
+      .where('projectId', project.id)
+      .where('fingerprintHash', item.fingerprintHash)
+      .where('status', ProposalItemStatus.Rejected)
+      .where('blocksResend', true)
+      .update({ blocksResend: false })
+    item.blocksResend = false
+    return { outcome: 'lifted', item }
+  })
+}
