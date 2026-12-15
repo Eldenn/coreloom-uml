@@ -4,7 +4,7 @@ import type { CommandOptions } from '@adonisjs/core/types/ace'
 export default class AssistantSetup extends BaseCommand {
   static commandName = 'assistant:setup'
   static description =
-    'Schedule the sandbox prunes (idle assistant sandboxes, convention test sandboxes) and build the sandbox templates'
+    'Schedule the prunes (idle assistant sandboxes, convention test sandboxes, old webhook deliveries) and build the sandbox templates'
 
   static options: CommandOptions = {
     startApp: true,
@@ -36,6 +36,21 @@ export default class AssistantSetup extends BaseCommand {
       data: {},
     })
     this.logger.success(`convention test sweep scheduled (${EVAL_SWEEP_SCHEDULE.pattern} UTC)`)
+
+    // The delivery log of the outbound webhooks: what is past its retention, daily.
+    const { WEBHOOK_PRUNE_SCHEDULE } = await import('#app/webhooks/constants/webhooks')
+    const { default: PruneWebhookDeliveriesJob } = await import(
+      '#app/jobs/prune-webhook-deliveries_job'
+    )
+    await JobScheduler.schedule({
+      key: WEBHOOK_PRUNE_SCHEDULE.key,
+      repeat: { pattern: WEBHOOK_PRUNE_SCHEDULE.pattern, tz: 'UTC' },
+      job: PruneWebhookDeliveriesJob,
+      data: {},
+    })
+    this.logger.success(
+      `webhook deliveries prune scheduled (${WEBHOOK_PRUNE_SCHEDULE.pattern} UTC)`,
+    )
 
     // The template repository sandboxes start from (git, graphify, Node and our extractor's
     // bundle): built once per install and per bundle. A failure is logged, never fatal: the API

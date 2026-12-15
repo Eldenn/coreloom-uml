@@ -1,7 +1,14 @@
 // The tabs of a project's page, and which one shows for a requested `?tab=`: a tab behind a
 // feature flag falls back to the architectures while its flag is off (or still loading).
 
-export const PROJECT_TABS = ['architectures', 'agents', 'code', 'design', 'model'] as const
+export const PROJECT_TABS = [
+  'architectures',
+  'agents',
+  'code',
+  'design',
+  'model',
+  'settings',
+] as const
 export type ProjectTab = (typeof PROJECT_TABS)[number]
 
 export function isProjectTab(tab: string): tab is ProjectTab {
@@ -13,12 +20,15 @@ export interface ProjectTabFlags {
   codeMaps: boolean
   designRecords: boolean
   architectureModel: boolean
+  /** The project's settings (its webhooks). */
+  architectureAgents: boolean
 }
 
 const FLAG_OF = {
   code: 'codeMaps',
   design: 'designRecords',
   model: 'architectureModel',
+  settings: 'architectureAgents',
 } as const satisfies Partial<Record<ProjectTab, keyof ProjectTabFlags>>
 
 /** Whether a tab can be shown: those behind a flag only while it is on. */

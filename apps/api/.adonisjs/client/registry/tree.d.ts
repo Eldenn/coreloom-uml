@@ -55,6 +55,18 @@ export interface ApiDefinition {
     designReview: {
       show: typeof routes['projects.design_review.show']
     }
+    webhooks: {
+      index: typeof routes['projects.webhooks.index']
+      store: typeof routes['projects.webhooks.store']
+      update: typeof routes['projects.webhooks.update']
+      destroy: typeof routes['projects.webhooks.destroy']
+      secret: typeof routes['projects.webhooks.secret']
+      ping: typeof routes['projects.webhooks.ping']
+      deliveries: {
+        index: typeof routes['projects.webhooks.deliveries.index']
+        resend: typeof routes['projects.webhooks.deliveries.resend']
+      }
+    }
     codeReviews: {
       index: typeof routes['projects.code_reviews.index']
     }

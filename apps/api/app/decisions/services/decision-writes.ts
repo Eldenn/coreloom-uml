@@ -61,18 +61,38 @@ const refuse = (field: keyof DecisionFields, message: string): DecisionRefusal =
 
 /** The decision with its links if `user` owns it, else null: callers answer 404 either way. */
 export async function findOwnedDecision(id: number, user: User): Promise<Decision | null> {
-  const decision = await withLinks(Decision.query().where('id', id)).first()
-  if (!decision || !assertOwner(decision, user)) return null
-  return decision
+  const found = await Decision.query().where('id', id).first()
+  if (!found || !assertOwner(found, user)) return null
+  return loadLinks(found)
 }
+
+/** The relations a decision's output lists. */
+type LinkName = 'requirements' | 'diagrams' | 'parts' | 'elements'
+type LinkScope<Name extends LinkName> = (builder: NonNullable<Decision[Name]>['builder']) => void
+
+/**
+ * What a decision is linked to, each relation with what is read of it: the one list `withLinks`
+ * and `loadLinks` both read, so the two never load different links.
+ */
+const LINKS: { [Name in LinkName]: LinkScope<Name> } = {
+  requirements: (requirements) => requirements.select('id'),
+  diagrams: (diagrams) => diagrams.select('id'),
+  parts: (parts) => parts.orderBy('id', 'asc'),
+  elements: (elements) => elements.select('id', 'key', 'label', 'kind'),
+}
+const LINK_NAMES = Object.keys(LINKS) as LinkName[]
 
 /** Loads what a decision is linked to (requirements, diagrams, parts, elements), which its output lists. */
 export function withLinks(query: ModelQueryBuilderContract<typeof Decision>) {
+  for (const name of LINK_NAMES) preloadLink(query, name)
   return query
-    .preload('requirements', (requirements) => requirements.select('id'))
-    .preload('diagrams', (diagrams) => diagrams.select('id'))
-    .preload('parts', (parts) => parts.orderBy('id', 'asc'))
-    .preload('elements', (elements) => elements.select('id', 'key', 'label', 'kind'))
+}
+
+function preloadLink<Name extends LinkName>(
+  query: ModelQueryBuilderContract<typeof Decision>,
+  name: Name,
+) {
+  query.preload(name, LINKS[name])
 }
 
 /**
@@ -216,7 +236,20 @@ async function save(
     if (elements) await decision.related('elements').sync(elements, true, trx)
   }
   await (client ? write(client) : db.transaction(write))
-  return withLinks(Decision.query({ client }).where('id', decision.id)).firstOrFail()
+  return loadLinks(await Decision.query({ client }).where('id', decision.id).firstOrFail())
+}
+
+/**
+ * Loads the links `withLinks` preloads, one relation after the other: `preload` runs them at
+ * once, which on one connection (a transaction's) overlaps queries on the same client.
+ */
+async function loadLinks(decision: Decision): Promise<Decision> {
+  for (const name of LINK_NAMES) await loadLink(decision, name)
+  return decision
+}
+
+function loadLink<Name extends LinkName>(decision: Decision, name: Name) {
+  return decision.load(name, LINKS[name])
 }
 
 /**
