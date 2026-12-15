@@ -66,13 +66,33 @@ export async function findOwnedDecision(id: number, user: User): Promise<Decisio
   return loadLinks(found)
 }
 
+/** The relations a decision's output lists. */
+type LinkName = 'requirements' | 'diagrams' | 'parts' | 'elements'
+type LinkScope<Name extends LinkName> = (builder: NonNullable<Decision[Name]>['builder']) => void
+
+/**
+ * What a decision is linked to, each relation with what is read of it: the one list `withLinks`
+ * and `loadLinks` both read, so the two never load different links.
+ */
+const LINKS: { [Name in LinkName]: LinkScope<Name> } = {
+  requirements: (requirements) => requirements.select('id'),
+  diagrams: (diagrams) => diagrams.select('id'),
+  parts: (parts) => parts.orderBy('id', 'asc'),
+  elements: (elements) => elements.select('id', 'key', 'label', 'kind'),
+}
+const LINK_NAMES = Object.keys(LINKS) as LinkName[]
+
 /** Loads what a decision is linked to (requirements, diagrams, parts, elements), which its output lists. */
 export function withLinks(query: ModelQueryBuilderContract<typeof Decision>) {
+  for (const name of LINK_NAMES) preloadLink(query, name)
   return query
-    .preload('requirements', (requirements) => requirements.select('id'))
-    .preload('diagrams', (diagrams) => diagrams.select('id'))
-    .preload('parts', (parts) => parts.orderBy('id', 'asc'))
-    .preload('elements', (elements) => elements.select('id', 'key', 'label', 'kind'))
+}
+
+function preloadLink<Name extends LinkName>(
+  query: ModelQueryBuilderContract<typeof Decision>,
+  name: Name,
+) {
+  query.preload(name, LINKS[name])
 }
 
 /**
@@ -224,10 +244,12 @@ async function save(
  * once, which on one connection (a transaction's) overlaps queries on the same client.
  */
 async function loadLinks(decision: Decision): Promise<Decision> {
-  await decision.load('requirements', (requirements) => requirements.select('id'))
-  await decision.load('diagrams', (diagrams) => diagrams.select('id'))
-  await decision.load('parts', (parts) => parts.orderBy('id', 'asc'))
+  for (const name of LINK_NAMES) await loadLink(decision, name)
   return decision
+}
+
+function loadLink<Name extends LinkName>(decision: Decision, name: Name) {
+  return decision.load(name, LINKS[name])
 }
 
 /**
