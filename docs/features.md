@@ -148,7 +148,8 @@ silently.
   for the texts, `…/propose-again`, `POST /proposals/:id/reject-rest`; no "accept all"): an accept
   waits for what the operation needs, turns it `stale` when its target changed since, and writes
   the model and the view as a hand edit would; a refusal takes what needs it along and keeps the
-  same operation out of later batches until "Propose again". An agent never deletes an element,
+  same operation out of later batches until "Propose again" (an update that only sends texts, only
+  while its target is unchanged). An agent never deletes an element,
   changes a key or relabels a relation. At most ten agents' proposals wait per project, 200 ended
   ones are kept.
 
