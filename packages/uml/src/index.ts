@@ -203,6 +203,7 @@ export {
   modelChangeBatchSchema,
   modelChangeSchema,
 } from './uml-model-change.ts'
+export { SECRET_LIKE_PATTERNS, secretLikeProblem } from './uml-model-change-secrets.ts'
 export {
   applyViewChange,
   MODEL_VIEW_FIT,
