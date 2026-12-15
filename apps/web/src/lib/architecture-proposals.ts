@@ -34,6 +34,7 @@ import { client } from '@/lib/client'
 import { useFeature } from '@/lib/feature-flags'
 import { modelKeys } from '@/lib/model-keys'
 import { projectKeys } from '@/lib/projects'
+import { refusalDecides } from '@/lib/proposal-decisions'
 import type { Messages } from '@/messages'
 
 export type ProposalsPage = Awaited<ReturnType<typeof client.api.projects.proposals.index>>
@@ -133,11 +134,22 @@ export function useProposalHistory(projectId: number, filters: HistoryFilters, e
   })
 }
 
-/** What waits for the owner: the header's counter and the coding agents' decisions. */
+/**
+ * What waits for the owner. Read again every minute while shown; when it moved, the pending list
+ * is read again too, so the header's count and the "To review" list agree.
+ */
 export function useProposalsCount(projectId: number, enabled: boolean) {
+  const queryClient = useQueryClient()
+  const queryKey = proposalKeys.count(projectId)
   return useQuery({
-    queryKey: proposalKeys.count(projectId),
-    queryFn: () => client.api.projects.proposals.count({ params: { id: projectId } }),
+    queryKey,
+    queryFn: async () => {
+      const before = queryClient.getQueryData<ProposalsCount>(queryKey)
+      const after = await client.api.projects.proposals.count({ params: { id: projectId } })
+      if (before && before.operations !== after.operations)
+        void queryClient.invalidateQueries({ queryKey: proposalKeys.pending(projectId) })
+      return after
+    },
     enabled,
     refetchInterval: enabled ? COUNT_POLL_MS : false,
   })
@@ -215,9 +227,11 @@ function useAfterDecision(projectId: number, model: boolean) {
       queryClient.setQueryData(detail, proposal)
       queryClient.setQueryData<PendingRead>(pending, (read) => withProposal(read, proposal))
     },
-    // A refusal by the API (stale, failed…) changed what is stored: read it before the card
-    // settles; a success is read again in the background.
-    onSettled: (_data: unknown, error: Error | null) => (error ? refresh() : void refresh()),
+    // A refusal that stored a status (stale, failed, decided elsewhere) is read before the card
+    // settles; anything else (a success, a refusal that changed nothing) in the background, so
+    // the card says it at once.
+    onSettled: (_data: unknown, error: Error | null) =>
+      refusalDecides(error) ? refresh() : void refresh(),
   }
 }
 

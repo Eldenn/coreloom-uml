@@ -45,6 +45,7 @@ import {
 import { useT } from '@/lib/locale'
 import { useElementSheet } from '@/lib/model'
 import type { ProjectDiagram } from '@/lib/project-diagrams'
+import { type Decision, decisionPlan, refusalDecides } from '@/lib/proposal-decisions'
 import { ShownWaiters } from '@/lib/shown-waiters'
 import type { ReviewReads } from '@/model/use-review-reads'
 
@@ -62,6 +63,13 @@ function useWhenRendered(proposal: Proposal) {
   React.useEffect(() => {
     waiters.shown(proposal)
   }, [waiters, proposal])
+  // A card taken off screen (its proposal gone, the page left) never keeps a handler waiting.
+  React.useEffect(() => {
+    waiters.attach()
+    return () => {
+      waiters.detach()
+    }
+  }, [waiters])
   return React.useCallback(
     (until: (proposal: Proposal) => boolean) => waiters.wait(until),
     [waiters],
@@ -104,23 +112,24 @@ export function ReviewCard({
    * Runs a decision and resolves only once this card renders its outcome: the card settles focus
    * when the promise resolves, and a button that goes away after that would drop focus on the page.
    * The answer is written into the queries before the mutation resolves (`useAfterDecision`), but
-   * their observers tell React later; so this waits for the render that shows the decision (or,
-   * after a refusal by the API, the proposal read again), at most `SHOWN_WAIT_MS`. A refusal is
-   * said in words, and the card announces that it failed.
+   * their observers tell React later; so this waits for the render that shows the operations the
+   * API surely decided (`decisionPlan`), at most `SHOWN_WAIT_MS`. A refusal that stores a status
+   * (`refusalDecides`) waits the same way for the proposal read again; any other refusal changes
+   * nothing shown and is said at once. The card announces that it failed.
    */
-  const run = async (itemIds: readonly number[], gesture: () => Promise<unknown>) => {
-    onDecide?.(proposal.id, itemIds)
-    const before = proposal
+  const run = async (decision: Decision, gesture: () => Promise<unknown>) => {
+    const plan = decisionPlan(decision, proposal.items)
+    onDecide?.(proposal.id, plan.keep)
+    const decided = (now: Proposal) => decisionShown(now, plan.waitFor)
     try {
       await gesture()
-      await shown((now) => decisionShown(now, itemIds))
+      await shown(decided)
     } catch (error) {
-      await shown((now) => now !== before)
+      if (refusalDecides(error)) await shown(decided)
       toast.error(proposalErrorMessage(error, t, messages.model))
       throw error
     }
   }
-  const pendingIds = proposal.items.filter((item) => item.status === 'pending').map((i) => i.id)
 
   const operations: ChangeOperation[] = items.map((item) => ({
     ...cardOperation(item, context),
@@ -142,17 +151,22 @@ export function ReviewCard({
         summary={proposal.summary}
         operations={operations}
         onAccept={(operation) =>
-          run([Number(operation.id)], () => accept.mutateAsync(Number(operation.id)))
+          run({ kind: 'accept', itemId: Number(operation.id) }, () =>
+            accept.mutateAsync(Number(operation.id)),
+          )
         }
         onRefuse={(operation) =>
-          // A refusal also refuses the pending operations that need it: keep them all shown.
-          run(pendingIds, () => reject.mutateAsync(Number(operation.id)))
+          run({ kind: 'refuse', itemId: Number(operation.id) }, () =>
+            reject.mutateAsync(Number(operation.id)),
+          )
         }
         onEdit={(operation) => {
           setEditing(proposal.items.find((item) => String(item.id) === operation.id) ?? null)
         }}
         {...(refuseRest
-          ? { onRefuseRest: () => run(pendingIds, () => rejectRest.mutateAsync(proposal.id)) }
+          ? {
+              onRefuseRest: () => run({ kind: 'rest' }, () => rejectRest.mutateAsync(proposal.id)),
+            }
           : {})}
       />
       <EditDialog

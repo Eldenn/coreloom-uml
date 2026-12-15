@@ -21,6 +21,7 @@ interface Waiter<T> {
 
 export class ShownWaiters<T> {
   #latest: T
+  #detached = false
   #waiters: Waiter<T>[] = []
   readonly #maxWaitMs: number
   readonly #startTimer: StartTimer
@@ -43,11 +44,12 @@ export class ShownWaiters<T> {
   }
 
   /**
-   * Resolves once a value shown satisfies `until` (at once when the one on screen does), or after
-   * the longest wait: never rejects, so a handler never hangs on a render that does not come.
+   * Resolves once a value shown satisfies `until` (at once when the one on screen does, or when
+   * nothing is on screen any more), or after the longest wait: never rejects, so a handler never
+   * hangs on a render that does not come.
    */
   wait(until: (value: T) => boolean): Promise<void> {
-    if (until(this.#latest)) return Promise.resolve()
+    if (this.#detached || until(this.#latest)) return Promise.resolve()
     return new Promise<void>((resolve) => {
       const waiter: Waiter<T> = { until, resolve, stop: () => undefined }
       waiter.stop = this.#startTimer(this.#maxWaitMs, () => {
@@ -56,6 +58,24 @@ export class ShownWaiters<T> {
       })
       this.#waiters.push(waiter)
     })
+  }
+
+  /** The component that renders the value is mounted (again). */
+  attach(): void {
+    this.#detached = false
+  }
+
+  /**
+   * The component is gone: nothing it renders can satisfy a waiter any more, so every one resolves
+   * now, and so does every later wait until it is attached again.
+   */
+  detach(): void {
+    this.#detached = true
+    for (const waiter of this.#waiters) {
+      waiter.stop()
+      waiter.resolve()
+    }
+    this.#waiters = []
   }
 
   /** How many still wait (for the tests). */

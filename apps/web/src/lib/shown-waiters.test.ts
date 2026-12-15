@@ -68,6 +68,18 @@ describe('ShownWaiters', () => {
     expect(waiters.waiting).toBe(0)
   })
 
+  it('never keeps a handler waiting on a card that is gone', async () => {
+    const timer = manualTimer()
+    const waiters = new ShownWaiters('pending', 3000, timer.start)
+    const wait = waiters.wait((v) => v === 'accepted')
+    waiters.detach()
+    expect(await settled(wait)).toBe(true)
+    expect(timer.running).toBe(0)
+    expect(await settled(waiters.wait((v) => v === 'accepted'))).toBe(true)
+    waiters.attach()
+    expect(await settled(waiters.wait((v) => v === 'accepted'))).toBe(false)
+  })
+
   it('keeps the waiters a render does not satisfy', async () => {
     const timer = manualTimer()
     const waiters = new ShownWaiters(0, 3000, timer.start)
