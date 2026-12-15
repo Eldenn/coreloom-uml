@@ -189,9 +189,10 @@ export function localSender(
 
 /**
  * Replaces `job.dispatch` so nothing reaches Redis: `sent` holds each job's data, `options` the
- * options set on it with `.with(...)` (in the same order). With `fail`, dispatching throws.
+ * options set on it with `.with(...)` (in the same order). With `fail`, dispatching throws; with
+ * `hang`, it never settles, as with a Redis that does not answer.
  */
-export function stubDispatch(job: object, { fail = false } = {}) {
+export function stubDispatch(job: object, { fail = false, hang = false } = {}) {
   const sent: unknown[] = []
   const options: Record<string, unknown>[] = []
   const own = Object.getOwnPropertyDescriptor(job, 'dispatch')
@@ -209,6 +210,7 @@ export function stubDispatch(job: object, { fail = false } = {}) {
         then(resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) {
           if (fail)
             return Promise.reject(new Error('The queue cannot be reached')).then(resolve, reject)
+          if (hang) return new Promise(() => {}).then(resolve, reject)
           sent.push(data)
           options.push(set)
           return Promise.resolve({ id: String(sent.length) }).then(resolve, reject)

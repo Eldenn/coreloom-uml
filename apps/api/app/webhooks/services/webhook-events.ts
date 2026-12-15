@@ -18,6 +18,7 @@ import {
 } from '#app/webhooks/constants/webhooks'
 import WebhookDelivery from '#app/webhooks/models/webhook-delivery'
 import WebhookEndpoint from '#app/webhooks/models/webhook-endpoint'
+import { TIMED_OUT, within } from '#app/webhooks/services/webhook-address'
 import { webhookAttemptsFor } from '#app/webhooks/services/webhook-failures'
 import { buildWebhookBody, type WebhookDecisionRef } from '#app/webhooks/services/webhook-payload'
 import env from '#start/env'
@@ -69,21 +70,35 @@ async function createDelivery(
   )
 }
 
-/** Queues a stored delivery; false (the delivery marked failed) when the queue cannot take it. */
+/**
+ * Queues a stored delivery; false (the delivery marked failed) when the queue cannot take it
+ * within `WEBHOOK_DELIVERY.queueTimeoutMs`. A job that reaches Redis after that finds the
+ * delivery failed and sends nothing; if the owner resent it meanwhile, it may be sent twice
+ * under the same `X-Coreloom-Delivery`, which receivers dedupe on.
+ */
 export async function queueDelivery(delivery: WebhookDelivery): Promise<boolean> {
   try {
-    await DeliverWebhookJob.dispatch({ deliveryId: delivery.id }).with(
-      'attempts',
-      webhookAttemptsFor(delivery.event),
+    const dispatched = await within(
+      Promise.resolve(
+        DeliverWebhookJob.dispatch({ deliveryId: delivery.id }).with(
+          'attempts',
+          webhookAttemptsFor(delivery.event),
+        ),
+      ),
+      WEBHOOK_DELIVERY.queueTimeoutMs,
     )
-    return true
+    if (dispatched !== TIMED_OUT) return true
+    logger.error(
+      { deliveryId: delivery.id, timedOut: true },
+      'webhook delivery could not be queued',
+    )
   } catch {
     logger.error({ deliveryId: delivery.id }, 'webhook delivery could not be queued')
-    delivery.status = WebhookDeliveryStatus.Failed
-    delivery.failure = WebhookFailure.QueueUnavailable
-    await delivery.save()
-    return false
   }
+  delivery.status = WebhookDeliveryStatus.Failed
+  delivery.failure = WebhookFailure.QueueUnavailable
+  await delivery.save()
+  return false
 }
 
 /**
@@ -205,15 +220,24 @@ export async function emitWebhookEvent(
     let room = WEBHOOK_LIMITS.inFlightPerAccount - (await inFlightOfAccount(owner.id))
     let queued = 0
     let refused = 0
+    // Once the queue failed to take one, the others are not tried: each would wait as long.
+    let queueDown = false
     for (const endpoint of endpoints) {
       if (room <= 0) {
         await createDelivery(endpoint, event, subject, { failure: WebhookFailure.AccountBusy })
         refused++
         continue
       }
+      if (queueDown) {
+        await createDelivery(endpoint, event, subject, {
+          failure: WebhookFailure.QueueUnavailable,
+        })
+        continue
+      }
       room--
       const delivery = await createDelivery(endpoint, event, subject)
       if (await queueDelivery(delivery)) queued++
+      else queueDown = true
     }
     if (refused) {
       logger.warn(

@@ -274,6 +274,37 @@ test.group('Webhooks - decision events', (group) => {
     assert.include(delivery.row.toJSON(), { status: 'failed', failure: 'queue_unavailable' })
   })
 
+  test('a queue that never answers holds the caller once, for queueTimeoutMs at most', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await setup('ev-queue-hangs@example.com')
+    const first = await createTestWebhook(project, { events: ['decision.reviewed'] })
+    const second = await createTestWebhook(project, { events: ['decision.reviewed'] })
+    const token = await writeToken(client, user)
+    const decision = await propose(client, token, project.id)
+    dispatched.restore()
+    dispatched = stubDispatch(DeliverWebhookJob, { hang: true })
+
+    const started = Date.now()
+    const kept = await client
+      .patch(`/decisions/${decision.id}`)
+      .headers(json)
+      .loginAs(user)
+      .json({ origin: 'owner' })
+    const took = Date.now() - started
+
+    kept.assertStatus(200)
+    // One wait for the first delivery; the second is not tried once the queue failed.
+    assert.isAtLeast(took, WEBHOOK_DELIVERY.queueTimeoutMs)
+    assert.isBelow(took, 2 * WEBHOOK_DELIVERY.queueTimeoutMs)
+    for (const endpoint of [first.endpoint, second.endpoint]) {
+      const [delivery, ...more] = await deliveriesOf(endpoint)
+      assert.lengthOf(more, 0)
+      assert.include(delivery.row.toJSON(), { status: 'failed', failure: 'queue_unavailable' })
+    }
+  })
+
   test("an account's events past its deliveries in flight are stored account_busy, unqueued", async ({
     client,
     assert,

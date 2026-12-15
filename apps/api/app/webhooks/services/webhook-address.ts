@@ -133,10 +133,10 @@ export function isDeniedHostName(host: string): boolean {
   )
 }
 
-const TIMED_OUT = Symbol('timed out')
+export const TIMED_OUT = Symbol('timed out')
 
 /** `promise`, or `TIMED_OUT` once `ms` have passed; the timer never keeps the process alive. */
-async function within<T>(promise: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> {
+export async function within<T>(promise: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> {
   let timer: NodeJS.Timeout | undefined
   const deadline = new Promise<typeof TIMED_OUT>((resolve) => {
     timer = setTimeout(() => resolve(TIMED_OUT), Math.max(ms, 0))

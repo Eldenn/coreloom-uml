@@ -123,7 +123,9 @@ export const WEBHOOK_LIMITS = {
  * the resolution alone after `resolveTimeoutMs` (at registration too). The answer is read on
  * `answerMaxBytes` at most and thrown away. Test and Resend wait while a delivery of the same
  * endpoint is still `queued` or `retrying`, unless it has not moved for `inFlightMaxMinutes` (a
- * job lost with Redis). Deliveries are kept `retentionDays` days.
+ * job lost with Redis). Queuing a delivery waits `queueTimeoutMs` at most: the shared Redis
+ * connection retries forever and holds commands meanwhile, so without it a request that emits an
+ * event would wait for Redis to come back. Deliveries are kept `retentionDays` days.
  */
 export const WEBHOOK_DELIVERY = {
   attempts: 6,
@@ -132,6 +134,7 @@ export const WEBHOOK_DELIVERY = {
   timeoutMs: 10_000,
   resolveTimeoutMs: 3000,
   inFlightMaxMinutes: 30,
+  queueTimeoutMs: 2000,
   answerMaxBytes: 4096,
   retentionDays: 30,
 } as const
