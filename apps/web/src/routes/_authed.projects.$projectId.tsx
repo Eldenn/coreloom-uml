@@ -1,7 +1,8 @@
 // One project: its architectures as cards, its agent conventions in a second tab, its code (maps
 // of the repository, matched against the diagrams) in a third when `code-maps` is on, its
 // requirements and decisions in another when `design-records` is on, its architecture model in
-// another when `architecture-model` is on, its settings (webhooks) when `architecture-agents` is
+// another when `architecture-model` is on (with the count of proposed changes waiting for review
+// when `architecture-agents` is on too), its settings (webhooks) when `architecture-agents` is
 // on, and the project's own actions (rename, delete).
 import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
 import { PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
@@ -36,6 +37,7 @@ import { useT } from '@/lib/locale'
 import { isProjectTab, PROJECT_TABS, visibleTab } from '@/lib/project-tabs'
 import { type Project, projectQueryOptions, useProject } from '@/lib/projects'
 import { ModelTab } from '@/model/model-tab'
+import { ProposalsCounter } from '@/model/proposals-review'
 import { DeleteProjectDialog, EditProjectDialog } from '@/projects/project-dialogs'
 import { WebhooksSection } from '@/webhooks/webhooks-section'
 
@@ -174,7 +176,12 @@ function ProjectView({ project }: { project: Project }) {
             </TabsTrigger>
           )}
           {designRecords && <TabsTrigger value="design">{t.design.tab}</TabsTrigger>}
-          {architectureModel && <TabsTrigger value="model">{t.model.tab}</TabsTrigger>}
+          {architectureModel && (
+            <TabsTrigger value="model">
+              {t.model.tab}
+              <ProposalsCounter projectId={project.id} />
+            </TabsTrigger>
+          )}
           {architectureAgents && (
             <TabsTrigger value="settings">{t.projectSettings.tab}</TabsTrigger>
           )}

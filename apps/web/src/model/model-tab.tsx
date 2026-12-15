@@ -1,7 +1,8 @@
 // A project's Model tab (behind the `architecture-model` flag): the elements of its architecture
 // model as a tree, searched and filtered in the browser, and the sheet of the one picked, beside
 // the tree on a wide screen and in a side sheet on a phone. New elements are created here without
-// drawing them; the sheet adds their relations.
+// drawing them; the sheet adds their relations. With `architecture-agents` too, the changes coding
+// agents and the code maps propose wait above the tree ("To review"), and the ended ones below.
 import {
   MODEL_ELEMENT_KIND_LIST,
   MODEL_ELEMENT_STATUSES,
@@ -56,6 +57,7 @@ import {
   type ModelTreeItem,
   NO_FILTER,
 } from '@/model/model-tree'
+import { ProposalHistory, ProposalsToReview } from '@/model/proposals-review'
 
 const KIND_ICON: Record<ModelElementKind, LucideIcon> = {
   person: UserIcon,
@@ -112,6 +114,7 @@ export function ModelTab({ projectId }: ModelTabProps) {
           <PlusIcon /> {t.newElement}
         </Button>
       </div>
+      <ProposalsToReview projectId={projectId} />
       <AdoptionPanel projectId={projectId} modelKeys={elements.map((element) => element.key)} />
       {elements.length === 0 ? (
         <Empty className="border py-10">
@@ -139,6 +142,7 @@ export function ModelTab({ projectId }: ModelTabProps) {
           />
         </div>
       )}
+      <ProposalHistory projectId={projectId} />
       <Dialog open={creating} onOpenChange={setCreating}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
