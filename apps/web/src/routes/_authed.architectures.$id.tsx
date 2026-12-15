@@ -1,5 +1,6 @@
 // One architecture in the Coreloom diagram workspace: its views on the side, the open one in the
-// editor, saved automatically, and the Share dialog for its link and access code.
+// editor, saved automatically, and the Share dialog for its link and access code; for one linked
+// to its project's model, that model's marks, palette and sheets (`useEditorModel`).
 import {
   parseDiagramText,
   stateToXState,
@@ -52,6 +53,8 @@ import { useCoreloomI18n } from '@/lib/i18n'
 import { useT } from '@/lib/locale'
 import { type Project, projectQueryOptions } from '@/lib/projects'
 import { useDiagramAutosave } from '@/lib/use-diagram-autosave'
+import { useEditorModel } from '@/model/use-editor-model'
+import { viewTrailSearch } from '@/model/view-trail-search'
 
 export const Route = createFileRoute('/_authed/architectures/$id')({
   params: {
@@ -64,6 +67,8 @@ export const Route = createFileRoute('/_authed/architectures/$id')({
     assistant: z.number().int().optional().catch(undefined),
     /** A code map the assistant draws from: opens it with "Draw from the code" switched on. */
     code: z.number().int().optional().catch(undefined),
+    /** The views a drill-down left, to climb back (`model/view-trail.tsx`). */
+    trail: viewTrailSearch,
   }),
   // Its project (if any) and title, for the breadcrumbs; the page shows its own error if it can't load.
   loader: async ({ context: { queryClient }, params: { id } }): Promise<CrumbData | null> => {
@@ -216,7 +221,6 @@ function Workspace({ architecture }: { architecture: ArchitectureDetail }) {
   const active = diagrams.find((d) => d.id === selected) ?? diagrams.at(0)
   const select = (diagramId: number) =>
     void navigate({ search: { diagram: diagramId }, replace: true })
-  const byId = (viewId: string) => diagrams.find((d) => String(d.id) === viewId)
   const failed = (error: unknown) => toast.error(getErrorMessage(error, t.editor.failed))
   const open = active && { ...active, ...autosave.draftOf(active) }
   const side = useSidePanel(open)
@@ -230,14 +234,18 @@ function Workspace({ architecture }: { architecture: ArchitectureDetail }) {
     conversationId,
   )
   const contextActions = useWorkspaceContextActions(architecture.id)
+  // The project's model, for a linked architecture: marks, palette, its sheet over the editor.
+  const { holdCanvas, ...model } = useEditorModel(architecture, autosave)
   const reviewed = useOpenViewFindings(architecture.projectId, active?.id)
+  const views = workspaceViews({ diagrams, autosave, active: active?.id, reviewed, t, model })
 
   return (
     <div className="flex flex-col gap-3">
       <ConflictAlert architectureId={architecture.id} autosave={autosave} />
       <div className="flex flex-col gap-3 lg:flex-row">
-        <div className="min-w-0 lg:flex-1">
+        <div ref={holdCanvas} className="min-w-0 lg:flex-1">
           <DiagramWorkspace
+            {...model.workspace}
             title={architecture.title}
             onTitleChange={(title) => {
               updateArchitecture.mutate(
@@ -246,7 +254,7 @@ function Workspace({ architecture }: { architecture: ArchitectureDetail }) {
                 { onSuccess: () => void router.invalidate(), onError: failed },
               )
             }}
-            diagrams={workspaceViews({ diagrams, autosave, active: active?.id, reviewed, t })}
+            diagrams={views}
             onAnnotationSelect={(element) => {
               side.review(true, element)
             }}
@@ -255,10 +263,7 @@ function Workspace({ architecture }: { architecture: ArchitectureDetail }) {
             onActiveChange={(viewId) => {
               select(Number(viewId))
             }}
-            onDiagramChange={(viewId, value, result, format) => {
-              const diagram = byId(viewId)
-              if (diagram) autosave.onDiagramChange(diagram, value, result, format)
-            }}
+            onDiagramChange={model.onDiagramChange}
             onAdd={(kind) => {
               if (!isKind(kind)) return
               add.mutate(
@@ -350,32 +355,41 @@ function Workspace({ architecture }: { architecture: ArchitectureDetail }) {
         )}
       </div>
       <ShareArchitecture architecture={architecture} open={sharing} onOpenChange={setSharing} />
+      {model.sheet}
     </div>
   )
 }
 
-/** The views as the workspace takes them: each one's draft, and the open one's findings. */
+/**
+ * The views as the workspace takes them: each one's draft, the open one's findings, and, for a
+ * linked architecture, each one's elements of the project's model (`model.views`).
+ */
 function workspaceViews({
   diagrams,
   autosave,
   active,
   reviewed,
   t,
+  model,
 }: {
   diagrams: ArchitectureDetail['diagrams']
   autosave: ReturnType<typeof useDiagramAutosave>
   active: number | undefined
   reviewed: DiagramFindings | null
   t: ReturnType<typeof useT>
+  model: Pick<ReturnType<typeof useEditorModel>, 'views'>
 }) {
   // Only the open view's review is fetched: the workspace draws no other view.
   const annotations = reviewed && annotationsOf(reviewed.findings, t)
-  return diagrams.map((d) => ({
-    id: String(d.id),
-    title: d.title,
-    ...autosave.draftOf(d),
-    ...(annotations && d.id === active ? { annotations } : {}),
-  }))
+  return model.views(
+    diagrams.map((d) => ({
+      id: String(d.id),
+      title: d.title,
+      ...autosave.draftOf(d),
+      ...(annotations && d.id === active ? { annotations } : {}),
+    })),
+    active === undefined ? undefined : String(active),
+  )
 }
 
 /** What is docked beside the workspace, apart from the assistant (which wraps it). */

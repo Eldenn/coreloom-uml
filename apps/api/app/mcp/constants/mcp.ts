@@ -19,6 +19,17 @@ export const McpTool = {
   ListDecisions: 'list_decisions',
   /** Behind the `design-records` flag and the token's `write` ability: stores a proposal. */
   ProposeDecision: 'propose_decision',
+  /** Behind the `architecture-model` flag too. */
+  GetModel: 'get_model',
+  /** Behind the `architecture-model` flag too. */
+  GetElement: 'get_element',
+  /**
+   * Behind the `architecture-model` and `architecture-agents` flags and the token's `write`
+   * ability: stores a proposal of changes to the model.
+   */
+  ProposeArchitectureChange: 'propose_architecture_change',
+  /** Behind the `architecture-model` and `architecture-agents` flags too. */
+  ListArchitectureProposals: 'list_architecture_proposals',
 } as const
 export type McpTool = (typeof McpTool)[keyof typeof McpTool]
 
@@ -32,11 +43,41 @@ export const CODE_MAP_TOOLS: readonly McpTool[] = [
 export const DESIGN_TOOLS: readonly McpTool[] = [McpTool.ListRequirements, McpTool.ListDecisions]
 
 /**
- * The tools that write, only listed to a token with the `write` ability (and, being design tools,
- * with requirements and decisions turned on). Each stores a proposal for the owner to review,
- * never applies it.
+ * The tools that write, only listed to a token with the `write` ability (and with the flags of
+ * their domain: requirements and decisions, or the architecture agents). Each stores a proposal
+ * for the owner to review, never applies it.
  */
-export const WRITE_TOOLS: readonly McpTool[] = [McpTool.ProposeDecision]
+export const WRITE_TOOLS: readonly McpTool[] = [
+  McpTool.ProposeDecision,
+  McpTool.ProposeArchitectureChange,
+]
 
 /** Projects, architectures or agent conventions listed by one call, newest first. */
 export const MCP_LIST_MAX = 200
+
+/** The tools only listed to an account with the architecture model turned on. */
+export const MODEL_TOOLS: readonly McpTool[] = [McpTool.GetModel, McpTool.GetElement]
+
+/** Elements, and relations, `get_model` answers in one call: it counts the rest. */
+export const MCP_MODEL_MAX = 40
+
+/**
+ * The tools only listed to an account with the architecture model and the architecture agents
+ * turned on (`proposalsEnabled`); `propose_architecture_change` also needs `write`.
+ */
+export const ARCHITECTURE_TOOLS: readonly McpTool[] = [
+  McpTool.ProposeArchitectureChange,
+  McpTool.ListArchitectureProposals,
+]
+
+/** How far back `list_architecture_proposals` reads the proposals that ended. */
+export const MCP_PROPOSALS_SETTLED_DAYS = 30
+
+/** Proposals `list_architecture_proposals` answers in one call, pending first: it counts the rest. */
+export const MCP_PROPOSALS_MAX = 30
+
+/**
+ * Calls of `propose_architecture_change` an account makes for one project in a minute, refused
+ * batches included, whatever the number of its tokens.
+ */
+export const MCP_PROPOSALS_PER_MINUTE = 10

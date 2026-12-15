@@ -24,6 +24,15 @@ export type RouteFact = Span & {
   handler?: { controller: SymbolRef; method: string }
   /** Names of the router's named middleware the route goes through (`middleware.auth()`). */
   middleware: string[]
+  /**
+   * A NestJS route: its application's global prefix (`setGlobalPrefix`) goes before its path and
+   * its application's global guards guard it.
+   */
+  nest?: boolean
+  /** Guards the route goes through (NestJS `@UseGuards`, its class's then its method's). */
+  guards?: SymbolRef[]
+  /** Classes its handler takes as input (NestJS `@Body()`, `@Query()`, `@Param()`). */
+  inputs?: SymbolRef[]
 }
 
 export type NamedMiddlewareFact = { name: string; target: ImportRef }
@@ -56,11 +65,63 @@ export type Usage =
   | { kind: 'dispatch'; target: SymbolRef }
   | { kind: 'validate'; target: SymbolRef }
   | { kind: 'call'; external: string }
+  /** A job added to a queue by its name (`this.queue.add()`, the queue from `@InjectQueue`). */
+  | { kind: 'enqueue'; queue: string }
 
 export type UsageFact = Usage & {
   /** The declaration of the file it is in (`Class.method`), undefined at the top level. */
   from: string | undefined
 }
+
+/** A TypeORM entity column; `enumRef` names the enum a `type: 'enum'` column takes its values from. */
+export type EntityColumnFact = ColumnFact & { enumRef?: SymbolRef }
+
+/** A TypeORM entity (`@Entity`): its table (written, else undefined), columns and relations. */
+export type EntityFact = Span & {
+  className: string
+  table: string | undefined
+  columns: EntityColumnFact[]
+  relations: SymbolRef[]
+}
+
+/** A field of a Prisma model: a column, or a relation to another model (`type` names it). */
+export type PrismaField = Span & {
+  name: string
+  /** The column's name (`@map`, else the field's). */
+  column: string
+  type: string
+  list: boolean
+  optional: boolean
+  /** The native type (`@db.VarChar(255)` as `VarChar(255)`). */
+  nativeType?: string
+  /** Its `@relation` names the columns it holds (`fields: [...]`). */
+  holdsKey: boolean
+}
+
+export type PrismaModel = Span & {
+  name: string
+  /** The table's name (`@@map`, else the model's). */
+  table: string
+  fields: PrismaField[]
+}
+
+/** What one `.prisma` file declares: its models, and its enums with how many values each has. */
+export type PrismaFacts = { models: PrismaModel[]; enums: { name: string; values: number }[] }
+
+/** NestJS facts of a file that are not routes. */
+export type NestFacts = {
+  /** `app.setGlobalPrefix('api')`, when its argument is a literal a route path can hold. */
+  globalPrefix: string | undefined
+  /** Guards on every route of the application (`APP_GUARD` providers, `useGlobalGuards`). */
+  globalGuards: SymbolRef[]
+  /** `@Module` classes: their folder is a domain. */
+  modules: string[]
+  /** Queue processors (`@Processor('name')` of `@nestjs/bull`, `@nestjs/bullmq`). */
+  processors: { className: string; queue: string }[]
+}
+
+/** A class-validator DTO and the enum one of its `@IsEnum` checks against. */
+export type EnumRefFact = { from: string; target: SymbolRef }
 
 /** Everything one file holds for the readers. */
 export type FileFacts = {
@@ -74,9 +135,16 @@ export type FileFacts = {
   /** Set for a migration: what its `up()` does, in order. */
   migration: TableOperation[] | undefined
   models: ModelFact[]
-  /** Names of the file's top-level validators (`vine.create`, `vine.compile`). */
+  /** Names of the file's top-level validators (`vine.create`, class-validator DTOs). */
   validators: string[]
+  /** The enums the file's DTOs check against (`@IsEnum`). */
+  enumRefs: EnumRefFact[]
   usages: UsageFact[]
+  /** Set for a file of a NestJS package. */
+  nest: NestFacts | undefined
+  entities: EntityFact[]
+  /** Set for a `.prisma` file of a package that declares Prisma. */
+  prisma: PrismaFacts | undefined
 }
 
 export function emptyFacts(): FileFacts {
@@ -87,6 +155,10 @@ export function emptyFacts(): FileFacts {
     migration: undefined,
     models: [],
     validators: [],
+    enumRefs: [],
     usages: [],
+    nest: undefined,
+    entities: [],
+    prisma: undefined,
   }
 }

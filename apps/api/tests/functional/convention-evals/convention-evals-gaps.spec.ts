@@ -383,7 +383,10 @@ test.group('Convention tests (gaps) - the job', (group) => {
       const user = await makeUser()
       await turnOn(user)
       const configId = await makeConfig(client, user, 'both')
-      useModel(tokenModel(2_000_000))
+      // One call alone passes the cap, so the run stops at the first answer whatever the order
+      // the trials under way answer in: none of them reaches its opinion, and no other starts.
+      const perCall = CONVENTION_EVAL_LIMITS.maxTokens + 1
+      useModel(tokenModel(perCall))
       await saveApiKey(user, 'ollama', { apiKey: '', baseUrl: OLLAMA })
       const { refusal, sent } = await start(user, configId, {
         kind: 'ollama',
@@ -394,8 +397,8 @@ test.group('Convention tests (gaps) - the job', (group) => {
       assert.equal(run.status, EvalRunStatus.Cancelled)
       assert.equal(run.failureReason, EvalFailureReason.CapReached)
       assert.isNull(run.costUsd)
-      assert.isBelow(trials.length, 4)
-      assert.isAtMost(run.inputTokens, CONVENTION_EVAL_LIMITS.maxTokens + 3 * 2_000_010)
+      assert.isAtMost(trials.length, CONVENTION_EVAL_LIMITS.concurrency)
+      assert.isAtMost(run.inputTokens, CONVENTION_EVAL_LIMITS.concurrency * perCall)
     } finally {
       llmConfig.allowedOrigins.splice(0, Infinity, ...allowed)
       sandboxes.restore()

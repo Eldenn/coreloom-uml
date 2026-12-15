@@ -55,6 +55,7 @@ import {
   TRANSFER_UPLOAD_EXTENSIONS,
   TRANSFER_VERSION,
 } from '#app/transfers/constants/transfer'
+import { modelBundle } from '#app/transfers/validators/transfers-model-input'
 
 const idInput = () => vine.number().withoutDecimals().min(1)
 const idsInput = () => vine.array(idInput()).maxLength(TRANSFER_LIMITS.items).distinct()
@@ -106,6 +107,8 @@ const architectureBundle = () =>
   vine.object({
     title: architectureTitleInput(),
     description: architectureDescriptionInput(),
+    /** Its views were linked to its project's architecture model; absent otherwise. */
+    modelLinked: vine.boolean().optional(),
     /** In display order. */
     diagrams: diagramsBundle(),
     /** Oldest first. */
@@ -116,6 +119,8 @@ const architectureBundle = () =>
           /** ISO 8601. */
           createdAt: vine.string().maxLength(40),
           diagrams: diagramsBundle(),
+          /** The project's model it kept, in the form of a project's `model`; absent otherwise. */
+          model: modelBundle().optional(),
         }),
       )
       .maxLength(MILESTONES_PER_ARCHITECTURE_MAX),
@@ -206,9 +211,17 @@ const projectBundle = () =>
               }),
             )
             .maxLength(DECISION_LIMITS.parts),
+          /** The elements of the project's `model` it names, by their `ref`; absent without one. */
+          elementRefs: vine
+            .array(refInput())
+            .maxLength(DECISION_LIMITS.elements)
+            .distinct()
+            .optional(),
         }),
       )
       .maxLength(DECISION_LIMITS.perProject),
+    /** Its architecture model, while `architecture-model` is on for the exporter; absent otherwise. */
+    model: modelBundle().optional(),
   })
 
 /**

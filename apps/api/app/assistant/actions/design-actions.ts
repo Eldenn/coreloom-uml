@@ -17,7 +17,7 @@ import {
 } from '#app/assistant/constants/assistant'
 import { DECISION_LIMITS, DecisionStatus } from '#app/decisions/constants/decision'
 import Decision from '#app/decisions/models/decision'
-import { serializeParts } from '#app/decisions/serializers/decision-serializer'
+import { serializeElements, serializeParts } from '#app/decisions/serializers/decision-serializer'
 import { awaitsReview, reviewed } from '#app/decisions/services/agent-proposals'
 import {
   createDecision,
@@ -27,7 +27,7 @@ import {
   updateDecision,
   withLinks,
 } from '#app/decisions/services/decision-writes'
-import { projectDesignFindings } from '#app/decisions/services/design-review'
+import { projectReviewFindings } from '#app/decisions/services/model-signal-findings'
 import { findOwnedProject } from '#app/projects/services/owned-project'
 import {
   REQUIREMENT_CATEGORIES,
@@ -121,7 +121,7 @@ export const DESIGN_ACTIONS: readonly AssistantAction[] = [
   readAction({
     name: 'read_project_design',
     description:
-      "Reads the requirements of one of the owner's projects (id, category, must or should, the sentence, its measure) and its decisions (id, question, status, the options' names, the one chosen, the decision that replaced it, the ids of the requirements and views it names, the parts of views it names). Read it before proposing a requirement or a decision, so none is proposed twice.",
+      "Reads the requirements of one of the owner's projects (id, category, must or should, the sentence, its measure) and its decisions (id, question, status, the options' names, the one chosen, the decision that replaced it, the ids of the requirements and views it names, the parts of views it names, the elements of the architecture model it names (id, key, label, kind)). Read it before proposing a requirement or a decision, so none is proposed twice.",
     input: z.object({ projectId: idInput() }),
     kind: AssistantToolKind.Read,
     available,
@@ -154,6 +154,7 @@ export const DESIGN_ACTIONS: readonly AssistantAction[] = [
           requirementIds: decision.requirements.map((requirement) => requirement.id),
           diagramIds: decision.diagrams.map((diagram) => diagram.id),
           parts: serializeParts(decision),
+          elements: serializeElements(decision),
         })),
       }
     },
@@ -161,14 +162,14 @@ export const DESIGN_ACTIONS: readonly AssistantAction[] = [
   readAction({
     name: 'read_design_review',
     description:
-      "Reads what the requirements and decisions of one of the owner's projects say against themselves: a requirement that must hold and that no accepted decision serves, an accepted decision that names no view, a superseded decision still named on views, a decision still standing that names a part its view no longer has. Each finding names the requirement or the decision it is about.",
+      "Reads what the requirements and decisions of one of the owner's projects say against themselves: a requirement that must hold and that no accepted decision serves, an accepted decision that names no view, a superseded decision still named on views, a decision still standing that names a part its view no longer has. A finding of these kinds names the requirement or the decision it is about. When the project has an architecture model, its signals follow (an element or a relation no view draws, a container without a technology or a system, a component without a container, a relation without a label, a deprecated element still called): each names the element it is about (elementId, elementKey; for a relation, its source), never a requirement or a decision.",
     input: z.object({ projectId: idInput() }),
     kind: AssistantToolKind.Read,
     available,
     async read({ projectId }, user) {
       const project = await findOwnedProject(projectId, user)
       if (!project) return { error: NOT_FOUND_SENTENCE }
-      return { findings: await projectDesignFindings(project.id) }
+      return { findings: await projectReviewFindings(project.id, user) }
     },
   }),
   readAction({

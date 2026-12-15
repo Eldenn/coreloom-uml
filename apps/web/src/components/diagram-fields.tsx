@@ -1,3 +1,8 @@
+'use client'
+
+// Coreloom UI — Diagram fields. The small form parts of the diagram editor's panels: a text field
+// that applies when it loses focus (or on Enter), a choice that applies at once, and the drafts a
+// panel keeps until a field applies.
 import * as React from 'react'
 
 import { Input } from '@/components/ui/input'

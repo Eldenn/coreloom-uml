@@ -55,6 +55,22 @@ export interface ApiDefinition {
     designReview: {
       show: typeof routes['projects.design_review.show']
     }
+    webhooks: {
+      index: typeof routes['projects.webhooks.index']
+      store: typeof routes['projects.webhooks.store']
+      update: typeof routes['projects.webhooks.update']
+      destroy: typeof routes['projects.webhooks.destroy']
+      secret: typeof routes['projects.webhooks.secret']
+      ping: typeof routes['projects.webhooks.ping']
+      deliveries: {
+        index: typeof routes['projects.webhooks.deliveries.index']
+        resend: typeof routes['projects.webhooks.deliveries.resend']
+      }
+    }
+    proposals: {
+      index: typeof routes['projects.proposals.index']
+      count: typeof routes['projects.proposals.count']
+    }
     codeReviews: {
       index: typeof routes['projects.code_reviews.index']
     }
@@ -222,6 +238,16 @@ export interface ApiDefinition {
   designFindings: {
     update: typeof routes['design_findings.update']
   }
+  proposals: {
+    show: typeof routes['proposals.show']
+    rejectRest: typeof routes['proposals.reject_rest']
+  }
+  proposalItems: {
+    accept: typeof routes['proposal_items.accept']
+    reject: typeof routes['proposal_items.reject']
+    update: typeof routes['proposal_items.update']
+    proposeAgain: typeof routes['proposal_items.propose_again']
+  }
   codeReviews: {
     store: typeof routes['code_reviews.store']
     show: typeof routes['code_reviews.show']
@@ -377,6 +403,30 @@ export interface ApiDefinition {
     actions: {
       accept: typeof routes['assistant.actions.accept']
       reject: typeof routes['assistant.actions.reject']
+    }
+  }
+  model: {
+    show: typeof routes['model.show']
+    elements: {
+      store: typeof routes['model.elements.store']
+      show: typeof routes['model.elements.show']
+      impact: typeof routes['model.elements.impact']
+      update: typeof routes['model.elements.update']
+      keyUpdate: typeof routes['model.elements.key_update']
+      destroy: typeof routes['model.elements.destroy']
+    }
+    relations: {
+      store: typeof routes['model.relations.store']
+      impact: typeof routes['model.relations.impact']
+      update: typeof routes['model.relations.update']
+      destroy: typeof routes['model.relations.destroy']
+    }
+    adoption: {
+      show: typeof routes['model.adoption.show']
+      items: {
+        store: typeof routes['model.adoption.items.store']
+      }
+      link: typeof routes['model.adoption.link']
     }
   }
   uml: {

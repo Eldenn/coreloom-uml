@@ -12,6 +12,8 @@ export type ProjectOutput = {
   codeMapCount: number
   requirementCount: number
   decisionCount: number
+  /** The elements of its architecture model (at most `MODEL_LIMITS.elements`). */
+  modelElementCount: number
   createdAt: string
   updatedAt: string
 }

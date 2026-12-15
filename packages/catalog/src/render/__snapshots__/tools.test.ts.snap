@@ -23,7 +23,7 @@ The HTTP APIs below are yours to call. Their token is read from the environment 
 - **GitHub** (MCP server \`github\`). Read issues and pull requests; never \\*merge\\* one.
 - **Docs** (MCP server \`docs\`).
 - **Billing API** (HTTP API at <https://billing.example.com/v1>, described by <https://billing.example.com/v1/openapi.json>). Read invoices; never create one. Send \`Authorization: Bearer $BILLING_TOKEN\`.
-- **Coreloom UML** (MCP server \`coreloom-uml\`). Read the current diagrams and conventions before changing code a diagram describes and, with code maps, how the code matches them and which processes no diagram documents.
+- **Coreloom UML** (MCP server \`coreloom-uml\`). Read the current diagrams and conventions before changing code a diagram describes and, with code maps, how the code matches them and which processes no diagram documents. With a key that has the write ability, propose changes to the architecture model for the owner to review.
 
 ## Project notes
 

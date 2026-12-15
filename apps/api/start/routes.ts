@@ -7,6 +7,8 @@ import {
   cliLoginThrottle,
   llmThrottle,
   terminalThrottle,
+  webhookTestsThrottle,
+  webhookWritesThrottle,
 } from '#start/limiter'
 
 /*
@@ -331,6 +333,101 @@ router
         'update',
       ])
       .as('design_findings.update')
+  })
+  .where('id', router.matchers.number())
+  .use(middleware.auth())
+
+/*
+|--------------------------------------------------------------------------
+| Outbound webhooks of a project (behind `architecture-agents`)
+|--------------------------------------------------------------------------
+|
+| The owner's URLs told, by a signed call, when a coding agent proposes a decision or the owner
+| reviews one. The secret is answered by the creation and the regeneration only. Test and Resend
+| make the server call the URL now: throttled per user. Session only.
+*/
+const webhooksController = () => import('#app/webhooks/controllers/webhooks-controller')
+const webhookDeliveriesController = () =>
+  import('#app/webhooks/controllers/webhook-deliveries-controller')
+router
+  .group(() => {
+    router
+      .get('/projects/:id/webhooks', [webhooksController, 'index'])
+      .as('projects.webhooks.index')
+    router
+      .post('/projects/:id/webhooks', [webhooksController, 'store'])
+      .as('projects.webhooks.store')
+      .use(webhookWritesThrottle)
+    router
+      .patch('/projects/:id/webhooks/:webhookId', [webhooksController, 'update'])
+      .as('projects.webhooks.update')
+      .use(webhookWritesThrottle)
+    router
+      .delete('/projects/:id/webhooks/:webhookId', [webhooksController, 'destroy'])
+      .as('projects.webhooks.destroy')
+    router
+      .post('/projects/:id/webhooks/:webhookId/secret', [webhooksController, 'regenerateSecret'])
+      .as('projects.webhooks.secret')
+      .use(webhookWritesThrottle)
+    router
+      .post('/projects/:id/webhooks/:webhookId/ping', [webhooksController, 'ping'])
+      .as('projects.webhooks.ping')
+      .use(webhookTestsThrottle)
+    router
+      .get('/projects/:id/webhooks/:webhookId/deliveries', [webhookDeliveriesController, 'index'])
+      .as('projects.webhooks.deliveries.index')
+    router
+      .post('/projects/:id/webhooks/:webhookId/deliveries/:deliveryId/resend', [
+        webhookDeliveriesController,
+        'resend',
+      ])
+      .as('projects.webhooks.deliveries.resend')
+      .use(webhookTestsThrottle)
+  })
+  .where('id', router.matchers.number())
+  .where('webhookId', router.matchers.number())
+  .where('deliveryId', router.matchers.number())
+  .use(middleware.auth())
+
+/*
+|--------------------------------------------------------------------------
+| Architecture proposals (behind `architecture-agents` and `architecture-model`)
+|--------------------------------------------------------------------------
+|
+| Changes to a project's architecture model proposed by coding agents (MCP) or the drift of a code
+| map, stored by `createProposal` only, never in the model's tables. The owner accepts or refuses
+| one operation at a time (no "accept all"): an accept writes through `model-writes.ts`, and a
+| view through `syncView`, in one transaction under the model's locks. Session only: an API
+| token, whatever its abilities, gets 401.
+*/
+const proposalsController = () =>
+  import('#app/architecture-proposals/controllers/architecture-proposals-controller')
+const proposalItemsController = () =>
+  import('#app/architecture-proposals/controllers/proposal-items-controller')
+router
+  .group(() => {
+    router
+      .get('/projects/:id/proposals', [proposalsController, 'index'])
+      .as('projects.proposals.index')
+    router
+      .get('/projects/:id/proposals/count', [proposalsController, 'count'])
+      .as('projects.proposals.count')
+    router.get('/proposals/:id', [proposalsController, 'show']).as('proposals.show')
+    router
+      .post('/proposals/:id/reject-rest', [proposalsController, 'rejectRest'])
+      .as('proposals.reject_rest')
+    router
+      .post('/proposal-items/:id/accept', [proposalItemsController, 'accept'])
+      .as('proposal_items.accept')
+    router
+      .post('/proposal-items/:id/reject', [proposalItemsController, 'reject'])
+      .as('proposal_items.reject')
+    router
+      .patch('/proposal-items/:id', [proposalItemsController, 'update'])
+      .as('proposal_items.update')
+    router
+      .post('/proposal-items/:id/propose-again', [proposalItemsController, 'proposeAgain'])
+      .as('proposal_items.propose_again')
   })
   .where('id', router.matchers.number())
   .use(middleware.auth())
@@ -1149,6 +1246,86 @@ router
   .where('conversationId', router.matchers.number())
   .where('messageId', router.matchers.number())
   .where('index', router.matchers.number())
+  .use(middleware.auth())
+
+/*
+|--------------------------------------------------------------------------
+| Architecture model: a project's elements and relations (behind `architecture-model`)
+|--------------------------------------------------------------------------
+|
+| The people, systems, containers and components of a project and their relations, shared by its
+| views. Every write goes through `app/model/services/model-writes.ts` and keeps the rules of
+| `packages/uml` (422 with the model's problems). The model is read whole, not paginated. A key
+| never changes through `PATCH`. Deleting an element or a relation, or relabelling a relation,
+| rewrites the linked views that draw it (`view-rewrites.ts`, `version + 1`). Session only.
+*/
+const modelController = () => import('#app/model/controllers/model-controller')
+const modelElementsController = () => import('#app/model/controllers/model-elements-controller')
+const modelRelationsController = () => import('#app/model/controllers/model-relations-controller')
+router
+  .group(() => {
+    router.get('/', [modelController, 'show']).as('model.show')
+    router.post('/elements', [modelElementsController, 'store']).as('model.elements.store')
+    // The element's sheet: relations, parent, children and the views it appears in.
+    router.get('/elements/:elementId', [modelElementsController, 'show']).as('model.elements.show')
+    // What a deletion takes and which views a key change rewrites; writes nothing.
+    router
+      .get('/elements/:elementId/impact', [modelElementsController, 'impact'])
+      .as('model.elements.impact')
+    router
+      .patch('/elements/:elementId', [modelElementsController, 'update'])
+      .as('model.elements.update')
+    // Rewrites the views of the project's linked architectures that name the element.
+    router
+      .put('/elements/:elementId/key', [modelElementsController, 'updateKey'])
+      .as('model.elements.key_update')
+    // Removes the element from those views too (409 while a step of a sequence names it).
+    router
+      .delete('/elements/:elementId', [modelElementsController, 'destroy'])
+      .as('model.elements.destroy')
+    router.post('/relations', [modelRelationsController, 'store']).as('model.relations.store')
+    router
+      .get('/relations/:relationId/impact', [modelRelationsController, 'impact'])
+      .as('model.relations.impact')
+    // A new label relabels the relation in the views that draw it.
+    router
+      .patch('/relations/:relationId', [modelRelationsController, 'update'])
+      .as('model.relations.update')
+    // Removes the relation from the views that draw it too.
+    router
+      .delete('/relations/:relationId', [modelRelationsController, 'destroy'])
+      .as('model.relations.destroy')
+  })
+  .prefix('/projects/:id/model')
+  .where('id', router.matchers.number())
+  .where('elementId', router.matchers.number())
+  .where('relationId', router.matchers.number())
+  .use(middleware.auth())
+
+/*
+|--------------------------------------------------------------------------
+| Architecture model: adoption of the existing views (behind `architecture-model`)
+|--------------------------------------------------------------------------
+|
+| An architecture of a project that is not linked yet joins the model only here. The analysis
+| (`adoptionPlan` of `packages/uml`) writes nothing; an item creates one element, links one box or
+| renames an id in one view; the link refuses (409) an architecture that still draws an id as
+| different things, then writes its views back and indexes them. Session only.
+*/
+const modelAdoptionController = () => import('#app/model/controllers/model-adoption-controller')
+router
+  .group(() => {
+    router
+      .get('/projects/:id/model/adoption', [modelAdoptionController, 'show'])
+      .as('model.adoption.show')
+    router
+      .post('/projects/:id/model/adoption/items', [modelAdoptionController, 'storeItem'])
+      .as('model.adoption.items.store')
+    router
+      .post('/architectures/:id/model-link', [modelAdoptionController, 'link'])
+      .as('model.adoption.link')
+  })
+  .where('id', router.matchers.number())
   .use(middleware.auth())
 
 /*

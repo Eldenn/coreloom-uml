@@ -4,7 +4,9 @@
 // whether it's saved, the list of its views (add one of a chosen kind or from a file, picked or
 // dropped on the workspace; rename, reorder, delete) and the diagram editor for the view that's
 // open. On a phone the list moves into a side sheet.
-// The app keeps the document: every change comes back through a callback, and it saves.
+// The app keeps the document: every change comes back through a callback, and it saves. When it
+// shares a model between its views, the open view's editor gets the marks, the palette and the
+// shared model's callbacks too (`diagram-workspace-model.ts`).
 import { FileUpIcon, ListIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import * as React from 'react'
 
@@ -21,6 +23,11 @@ import {
   viewMenu,
   type WorkspaceContextActions,
 } from '@/components/diagram-workspace-menu'
+import {
+  type DiagramWorkspaceModel,
+  type DiagramWorkspaceViewModel,
+  forViewModel,
+} from '@/components/diagram-workspace-model'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -40,8 +47,11 @@ import { type Messages, useCoreloomI18n } from '@/lib/i18n'
 import type { UmlDiagramKind, UmlParseResult } from '@/lib/uml'
 import { cn } from '@/lib/utils'
 
-/** One view of the document: its name and its diagram as text. */
-interface DiagramWorkspaceItem {
+/**
+ * One view of the document: its name and its diagram as text, and, when the app shares a model
+ * between its views, the view's linked elements and breadcrumb (`DiagramWorkspaceViewModel`).
+ */
+interface DiagramWorkspaceItem extends DiagramWorkspaceViewModel {
   id: string
   title: string
   value: string
@@ -50,7 +60,11 @@ interface DiagramWorkspaceItem {
   annotations?: readonly UmlAnnotation[]
 }
 
-interface DiagramWorkspaceProps {
+/**
+ * The workspace; with a shared model between its views (`DiagramWorkspaceModel`), the open view's
+ * editor gets its palette, its reserved keys and its callbacks, each told the view's id.
+ */
+interface DiagramWorkspaceProps extends DiagramWorkspaceModel {
   /** The document's name, edited in place. */
   title: string
   onTitleChange: (title: string) => void
@@ -552,6 +566,7 @@ function DiagramWorkspace({
   highlighted,
   contextActions,
   className,
+  ...model
 }: DiagramWorkspaceProps) {
   const t = useCoreloomI18n().messages.diagramWorkspace
   const [sheet, setSheet] = React.useState(false)
@@ -651,6 +666,7 @@ function DiagramWorkspace({
             height={height ? 'fill' : undefined}
             {...(highlighted ? { highlighted } : {})}
             {...forView(contextActions, active.id)}
+            {...forViewModel(model, active)}
             className="min-w-0"
           />
         ) : null}
@@ -665,5 +681,7 @@ export {
   DiagramWorkspace,
   type DiagramWorkspaceImport,
   type DiagramWorkspaceItem,
+  type DiagramWorkspaceModel,
   type DiagramWorkspaceProps,
+  type DiagramWorkspaceViewModel,
 }

@@ -739,6 +739,198 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/decisions/controllers/design-findings-controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'projects.webhooks.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/projects/:id/webhooks'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQueryForGet<InferInput<(typeof import('#app/webhooks/validators/webhooks-input').listWebhooksInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhooks-controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhooks-controller').default['index']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'projects.webhooks.store': {
+    methods: ["POST"]
+    pattern: '/projects/:id/webhooks'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/webhooks/validators/webhooks-input').createWebhookInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/webhooks/validators/webhooks-input').createWebhookInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhooks-controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhooks-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'projects.webhooks.update': {
+    methods: ["PATCH"]
+    pattern: '/projects/:id/webhooks/:webhookId'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/webhooks/validators/webhooks-input').updateWebhookInput)>>
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; webhookId: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/webhooks/validators/webhooks-input').updateWebhookInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhooks-controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhooks-controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'projects.webhooks.destroy': {
+    methods: ["DELETE"]
+    pattern: '/projects/:id/webhooks/:webhookId'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; webhookId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhooks-controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhooks-controller').default['destroy']>>>
+    }
+  }
+  'projects.webhooks.secret': {
+    methods: ["POST"]
+    pattern: '/projects/:id/webhooks/:webhookId/secret'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; webhookId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhooks-controller').default['regenerateSecret']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhooks-controller').default['regenerateSecret']>>>
+    }
+  }
+  'projects.webhooks.ping': {
+    methods: ["POST"]
+    pattern: '/projects/:id/webhooks/:webhookId/ping'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; webhookId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhooks-controller').default['ping']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhooks-controller').default['ping']>>>
+    }
+  }
+  'projects.webhooks.deliveries.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/projects/:id/webhooks/:webhookId/deliveries'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; webhookId: ParamValue }
+      query: ExtractQueryForGet<InferInput<(typeof import('#app/webhooks/validators/webhooks-input').listWebhookDeliveriesInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhook-deliveries-controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhook-deliveries-controller').default['index']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'projects.webhooks.deliveries.resend': {
+    methods: ["POST"]
+    pattern: '/projects/:id/webhooks/:webhookId/deliveries/:deliveryId/resend'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue, ParamValue]
+      params: { id: ParamValue; webhookId: ParamValue; deliveryId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhook-deliveries-controller').default['resend']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/webhooks/controllers/webhook-deliveries-controller').default['resend']>>>
+    }
+  }
+  'projects.proposals.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/projects/:id/proposals'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQueryForGet<InferInput<(typeof import('#app/architecture-proposals/validators/architecture-proposals-input').listProposalsInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/architecture-proposals-controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/architecture-proposals-controller').default['index']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'projects.proposals.count': {
+    methods: ["GET","HEAD"]
+    pattern: '/projects/:id/proposals/count'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/architecture-proposals-controller').default['count']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/architecture-proposals-controller').default['count']>>>
+    }
+  }
+  'proposals.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/proposals/:id'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/architecture-proposals-controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/architecture-proposals-controller').default['show']>>>
+    }
+  }
+  'proposals.reject_rest': {
+    methods: ["POST"]
+    pattern: '/proposals/:id/reject-rest'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/architecture-proposals-controller').default['rejectRest']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/architecture-proposals-controller').default['rejectRest']>>>
+    }
+  }
+  'proposal_items.accept': {
+    methods: ["POST"]
+    pattern: '/proposal-items/:id/accept'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/proposal-items-controller').default['accept']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/proposal-items-controller').default['accept']>>>
+    }
+  }
+  'proposal_items.reject': {
+    methods: ["POST"]
+    pattern: '/proposal-items/:id/reject'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/proposal-items-controller').default['reject']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/proposal-items-controller').default['reject']>>>
+    }
+  }
+  'proposal_items.update': {
+    methods: ["PATCH"]
+    pattern: '/proposal-items/:id'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/architecture-proposals/validators/architecture-proposals-input').editProposalItemInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/architecture-proposals/validators/architecture-proposals-input').editProposalItemInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/proposal-items-controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/proposal-items-controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'proposal_items.propose_again': {
+    methods: ["POST"]
+    pattern: '/proposal-items/:id/propose-again'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/proposal-items-controller').default['proposeAgain']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/proposal-items-controller').default['proposeAgain']>>>
+    }
+  }
   'projects.code_reviews.index': {
     methods: ["GET","HEAD"]
     pattern: '/projects/:id/code-reviews'
@@ -2369,6 +2561,174 @@ export interface Registry {
       query: {}
       response: ExtractResponse<Awaited<ReturnType<import('#app/assistant/controllers/assistant-changes-controller').default['undo']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/assistant/controllers/assistant-changes-controller').default['undo']>>>
+    }
+  }
+  'model.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/projects/:id/model'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/model/controllers/model-controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/model/controllers/model-controller').default['show']>>>
+    }
+  }
+  'model.elements.store': {
+    methods: ["POST"]
+    pattern: '/projects/:id/model/elements'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/model/validators/model-input').createElementInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/model/validators/model-input').createElementInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/model/controllers/model-elements-controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/model/controllers/model-elements-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'model.elements.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/projects/:id/model/elements/:elementId'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; elementId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/model/controllers/model-elements-controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/model/controllers/model-elements-controller').default['show']>>>
+    }
+  }
+  'model.elements.impact': {
+    methods: ["GET","HEAD"]
+    pattern: '/projects/:id/model/elements/:elementId/impact'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; elementId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/model/controllers/model-elements-controller').default['impact']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/model/controllers/model-elements-controller').default['impact']>>>
+    }
+  }
+  'model.elements.update': {
+    methods: ["PATCH"]
+    pattern: '/projects/:id/model/elements/:elementId'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/model/validators/model-input').updateElementInput)>>
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; elementId: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/model/validators/model-input').updateElementInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/model/controllers/model-elements-controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/model/controllers/model-elements-controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'model.elements.key_update': {
+    methods: ["PUT"]
+    pattern: '/projects/:id/model/elements/:elementId/key'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/model/validators/model-input').updateElementKeyInput)>>
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; elementId: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/model/validators/model-input').updateElementKeyInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/model/controllers/model-elements-controller').default['updateKey']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/model/controllers/model-elements-controller').default['updateKey']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'model.elements.destroy': {
+    methods: ["DELETE"]
+    pattern: '/projects/:id/model/elements/:elementId'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; elementId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/model/controllers/model-elements-controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/model/controllers/model-elements-controller').default['destroy']>>>
+    }
+  }
+  'model.relations.store': {
+    methods: ["POST"]
+    pattern: '/projects/:id/model/relations'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/model/validators/model-input').createRelationInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/model/validators/model-input').createRelationInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/model/controllers/model-relations-controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/model/controllers/model-relations-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'model.relations.impact': {
+    methods: ["GET","HEAD"]
+    pattern: '/projects/:id/model/relations/:relationId/impact'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; relationId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/model/controllers/model-relations-controller').default['impact']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/model/controllers/model-relations-controller').default['impact']>>>
+    }
+  }
+  'model.relations.update': {
+    methods: ["PATCH"]
+    pattern: '/projects/:id/model/relations/:relationId'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/model/validators/model-input').updateRelationInput)>>
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; relationId: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/model/validators/model-input').updateRelationInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/model/controllers/model-relations-controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/model/controllers/model-relations-controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'model.relations.destroy': {
+    methods: ["DELETE"]
+    pattern: '/projects/:id/model/relations/:relationId'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; relationId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/model/controllers/model-relations-controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/model/controllers/model-relations-controller').default['destroy']>>>
+    }
+  }
+  'model.adoption.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/projects/:id/model/adoption'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/model/controllers/model-adoption-controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/model/controllers/model-adoption-controller').default['show']>>>
+    }
+  }
+  'model.adoption.items.store': {
+    methods: ["POST"]
+    pattern: '/projects/:id/model/adoption/items'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/model/validators/model-adoption-input').adoptionItemInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/model/validators/model-adoption-input').adoptionItemInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/model/controllers/model-adoption-controller').default['storeItem']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/model/controllers/model-adoption-controller').default['storeItem']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'model.adoption.link': {
+    methods: ["POST"]
+    pattern: '/architectures/:id/model-link'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/model/controllers/model-adoption-controller').default['link']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/model/controllers/model-adoption-controller').default['link']>>>
     }
   }
   'uml.validate': {

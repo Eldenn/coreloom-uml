@@ -9,6 +9,7 @@ import { ASSISTANT_NOT_FOUND, assistantEnabled } from '#app/assistant/services/a
 import { findArchitectureConversation } from '#app/assistant/services/owned-conversation'
 import { serializeDiagram } from '#app/diagrams/serializers/diagram-serializer'
 import { invalidDiagram } from '#app/diagrams/services/diagram-content'
+import { invalidLinkedView, loadViewLink } from '#app/model/services/linked-views'
 
 /**
  * `POST …/messages/:messageId/changes/:index/{accept,reject,undo}`: the owner's answer to a view
@@ -42,15 +43,19 @@ export default class AssistantChangesController {
     })
     if ('notFound' in outcome) return response.notFound(CHANGE_NOT_FOUND)
     if ('invalid' in outcome) return response.unprocessableEntity(invalidDiagram(outcome.invalid))
+    if ('invalidModel' in outcome) {
+      return response.unprocessableEntity(invalidLinkedView(outcome.invalidModel))
+    }
     if ('conflict' in outcome) {
       return response.conflict({
         error: outcome.conflict,
         change: serializeChange(outcome.change, index),
       })
     }
+    const link = outcome.diagram ? await loadViewLink(found.architecture, { owner: user }) : null
     return response.ok({
       change: serializeChange(outcome.change, index),
-      diagram: outcome.diagram ? serializeDiagram(outcome.diagram) : null,
+      diagram: outcome.diagram ? serializeDiagram(outcome.diagram, link) : null,
     })
   }
 }

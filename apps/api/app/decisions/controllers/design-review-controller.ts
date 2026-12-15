@@ -5,13 +5,13 @@ import {
   ARCHITECTURE_NOT_FOUND,
   findOwnedArchitecture,
 } from '#app/architectures/services/owned-architecture'
-import { projectDesignFindings } from '#app/decisions/services/design-review'
 import {
   designReviewSource,
   projectModelFindings,
   serializeDesignFinding,
   storeDesignFindings,
 } from '#app/decisions/services/model-design-review'
+import { projectReviewFindings } from '#app/decisions/services/model-signal-findings'
 import { reviewDesignInput } from '#app/decisions/validators/decisions-input'
 import { llmFailure, userLanguageModel } from '#app/llm/services/language-models'
 import { SUBSCRIPTION_NOT_FOUND } from '#app/llm-connections/constants/llm-connections'
@@ -39,7 +39,7 @@ export default class DesignReviewController {
     const project = await findOwnedProject(params.id, user)
     if (!project) return response.notFound(PROJECT_NOT_FOUND)
     const [findings, modelFindings] = await Promise.all([
-      projectDesignFindings(project.id),
+      projectReviewFindings(project.id, user),
       projectModelFindings(project.id),
     ])
     return response.ok({ findings, modelFindings: modelFindings.map(serializeDesignFinding) })

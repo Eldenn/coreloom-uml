@@ -4,6 +4,8 @@ import type { Role } from '../roles/role.ts'
 import { RULE_PACKS } from '../rule-packs/index.ts'
 import type { AcceptedRule } from '../schemas.ts'
 import { TARGETS } from '../targets.ts'
+import { type AgentTool, CORELOOM_UML_TOOL } from '../tools.ts'
+import { PROPOSE_ARCHITECTURE_RULE } from './architecture-model.ts'
 import { yamlString } from './gates.ts'
 import {
   findManagedBlock,
@@ -167,8 +169,151 @@ describe('renderAgentContext', () => {
     expect(project.slice(0, project.indexOf('\n## '))).toContain('(2 more in Coreloom UML)')
   })
 
+  it('names the elements of the architecture model a decision is about', () => {
+    const text = agentsMd({
+      ...INPUT,
+      project: {
+        ...INPUT.project,
+        decisions: [
+          {
+            title: 'Where are payments kept?',
+            chosen: 'Postgres',
+            consequences: null,
+            elements: ['Payments API', 'Ledger *db*', ...Array.from({ length: 12 }, () => 'X')],
+          },
+          { title: 'Plain', chosen: null, consequences: null, elements: [] },
+        ],
+      },
+    })
+
+    expect(text).toContain(
+      `- **Where are payments kept?** Postgres. (About: Payments API, Ledger \\*db\\*, ${Array(8).fill('X').join(', ')}, (4 more).)`,
+    )
+    expect(text).toContain('- **Plain**\n')
+  })
+
   it('renders the whole AGENTS.md block', () => {
     expect(agentsMd(INPUT)).toMatchSnapshot()
+  })
+
+  it('writes the architecture model at the top of the Architecture section', () => {
+    const plain = agentsMd(INPUT)
+    const empty = { systems: [], containers: [], relations: [], deprecated: [] }
+    expect(agentsMd({ ...INPUT, project: { ...INPUT.project, model: empty } })).toBe(plain)
+
+    const text = agentsMd({
+      ...INPUT,
+      ready: [...INPUT.ready, held('design.folder-structure', 'by-domain')],
+      project: {
+        ...INPUT.project,
+        model: {
+          systems: [
+            { key: 'shop', label: 'Shop', external: false },
+            { key: 'psp', label: 'Payment provider', external: true },
+          ],
+          containers: [
+            { key: 'api', label: 'API', technology: 'AdonisJS', system: 'shop' },
+            { key: 'web', label: 'Web', technology: null, system: null },
+          ],
+          relations: [
+            { from: 'web', to: 'api', label: 'Calls' },
+            { from: 'api', to: 'psp', label: '' },
+          ],
+          deprecated: [{ key: 'legacy', label: 'Legacy API', kind: 'container' }],
+        },
+      },
+    })
+
+    const section = text.slice(text.indexOf('## Architecture'))
+    expect(section.slice(0, section.indexOf('\n## '))).toMatchSnapshot()
+    expect(section).toContain(
+      '- Systems of the architecture model, by the key its views use: **Shop** (`shop`), **Payment provider** (`psp`, external).\n- Containers: **API** (`api`, AdonisJS, in `shop`), **Web** (`web`).\n- Relations: `web` → `api` (Calls), `api` → `psp`.\n- Do not add new calls to: **Legacy API** (`legacy`, container).\n- ',
+    )
+  })
+
+  it('says when to propose a change to the model, with the built-in tool and the key only', () => {
+    const tools = [CORELOOM_UML_TOOL]
+    const base: AgentContextInput = {
+      ...INPUT,
+      ready: [...INPUT.ready, held('design.folder-structure', 'by-domain')],
+      project: {
+        ...INPUT.project,
+        model: {
+          systems: [{ key: 'shop', label: 'Shop', external: false }],
+          containers: [],
+          relations: [],
+          deprecated: [],
+        },
+      },
+      tools,
+    }
+    const on: AgentContextInput = {
+      ...base,
+      project: { ...base.project, architectureAgents: true },
+    }
+    const line = `- ${PROPOSE_ARCHITECTURE_RULE}\n`
+
+    const text = agentsMd(on)
+    const section = text.slice(text.indexOf('## Architecture'))
+    // Right after the model, before the rules held.
+    expect(section).toContain(
+      `- Systems of the architecture model, by the key its views use: **Shop** (\`shop\`).\n${line}- `,
+    )
+    expect(section.indexOf(line)).toBeLessThan(section.indexOf('\n## '))
+
+    // Without the key, or without the built-in tool, nothing else of any file changes.
+    const files = (input: AgentContextInput) => renderAgentContext(input).files
+    expect(text.replace(line, '')).toBe(agentsMd(base))
+    expect(files(on).filter((file) => file.path !== 'AGENTS.md')).toEqual(
+      files(base).filter((file) => file.path !== 'AGENTS.md'),
+    )
+    const custom: AgentTool = { ...CORELOOM_UML_TOOL, slug: 'uml', source: 'custom' }
+    for (const input of [
+      base,
+      { ...on, tools: [] },
+      { ...on, tools: [custom] },
+      { ...INPUT, project: { ...INPUT.project, architectureAgents: true as const } },
+    ]) {
+      expect(agentsMd(input)).not.toContain('propose_architecture_change')
+    }
+    expect(agentsMd({ ...on, tools: [] })).toBe(agentsMd({ ...base, tools: [] }))
+
+    // With no model and no rule held, the section holds the rule alone.
+    const alone = agentsMd({
+      ...INPUT,
+      project: { ...INPUT.project, architectureAgents: true },
+      tools,
+    })
+    expect(alone).toContain(`## Architecture\n\n${line}\n## `)
+  })
+
+  it('renders model labels inert and counts what does not fit', () => {
+    const text = agentsMd({
+      ...INPUT,
+      project: {
+        ...INPUT.project,
+        model: {
+          systems: Array.from({ length: 42 }, (_, index) => ({
+            key: `s${String(index)}`,
+            label: index === 0 ? '**Bold** <img src=x> [link](http://x) coreloom-uml:end' : 'S',
+            external: false,
+          })),
+          containers: [
+            { key: 'not a key`', label: 'API\n## Heading', technology: '`rm -rf`', system: null },
+          ],
+          relations: [],
+          deprecated: [],
+        },
+      },
+    })
+
+    expect(text).toContain(
+      '**\\*\\*Bold\\*\\* \\<img src=x\\> \\[link\\](http://x) coreloom-uml end** (`s0`)',
+    )
+    expect(text).toContain(', and 2 more in Coreloom UML.')
+    expect(text).toContain('**API \\#\\# Heading** (not a key\\`, \\`rm -rf\\`)')
+    expect(text).not.toContain('coreloom-uml:end -->\n- ')
+    expect(text.match(/coreloom-uml:/g)).toHaveLength(2)
   })
 
   it('renders the back-end, Git and security rule packs together', () => {

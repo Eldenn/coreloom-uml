@@ -27,6 +27,8 @@ export const SECRET_PATTERNS: readonly RegExp[] = [
   new RegExp(`${START}github_pat_[A-Za-z0-9_]{40,}`),
   // A ChatGPT subscription's tokens are JWTs.
   new RegExp(`${START}eyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}`),
+  // An outbound webhook's secret: `whsec_` and 32 random bytes in base64url (43 characters).
+  new RegExp(`${START}whsec_[A-Za-z0-9_-]{43}`),
 ]
 
 /** A secret shorter than this is not looked for as such (it would match by chance). */

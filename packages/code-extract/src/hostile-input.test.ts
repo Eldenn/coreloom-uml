@@ -14,6 +14,13 @@ import { emptySkipCounts } from './repository.ts'
 
 const MB = 1024 * 1024
 
+/**
+ * CI runs every package's tests at once on a shared runner, where a step measured ten times
+ * slower than on a quiet machine: the time bounds are loosened there. What they guard against
+ * grows by orders of magnitude, so it still fails.
+ */
+const TIME_SLACK = process.env.CI ? 5 : 1
+
 /** Runs `fn`, fails when it takes more than `ms` or grows the heap by more than `mb`. */
 function bounded<T>(fn: () => T, { ms, mb }: { ms: number; mb: number }): T {
   const heap = process.memoryUsage().heapUsed
@@ -21,7 +28,7 @@ function bounded<T>(fn: () => T, { ms, mb }: { ms: number; mb: number }): T {
   const result = fn()
   const elapsed = performance.now() - started
   const grown = (process.memoryUsage().heapUsed - heap) / MB
-  expect(elapsed, 'milliseconds').toBeLessThan(ms)
+  expect(elapsed, 'milliseconds').toBeLessThan(ms * TIME_SLACK)
   expect(grown, 'heap growth in MB').toBeLessThan(mb)
   return result
 }

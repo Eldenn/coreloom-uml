@@ -1,7 +1,8 @@
 'use client'
 
 // Coreloom UI — UmlDiagram markers: the ends of UML lines (arrows, triangles, diamonds, crow's
-// feet, a socket and a ball in a socket), defined once per diagram for every line to point at.
+// feet, a socket and a ball in a socket), defined once per diagram for every line to point at,
+// and the arrowheads of a sequence diagram's messages.
 import type * as React from 'react'
 
 import type { DiagramMarker } from '@/lib/uml-graph'
@@ -95,4 +96,48 @@ function DiagramMarkers({ prefix }: { prefix: string }) {
   )
 }
 
-export { DiagramMarkers }
+/** A sequence diagram's arrowheads: filled for a call, open for an async one, a cross when lost. */
+function SequenceMarkers({ prefix }: { prefix: string }) {
+  return (
+    <defs>
+      <marker
+        id={`${prefix}-filled`}
+        viewBox="0 0 10 10"
+        refX={10}
+        refY={5}
+        markerWidth={10}
+        markerHeight={10}
+        markerUnits="userSpaceOnUse"
+        orient="auto"
+      >
+        <path d="M0 0 L10 5 L0 10 Z" fill="var(--diagram-edge)" />
+      </marker>
+      <marker
+        id={`${prefix}-open`}
+        viewBox="0 0 10 10"
+        refX={10}
+        refY={5}
+        markerWidth={10}
+        markerHeight={10}
+        markerUnits="userSpaceOnUse"
+        orient="auto"
+      >
+        <path d="M0 0 L10 5 L0 10" fill="none" stroke="var(--diagram-edge)" strokeWidth={1.25} />
+      </marker>
+      <marker
+        id={`${prefix}-cross`}
+        viewBox="0 0 10 10"
+        refX={5}
+        refY={5}
+        markerWidth={10}
+        markerHeight={10}
+        markerUnits="userSpaceOnUse"
+        orient="auto"
+      >
+        <path d="M1 1 L9 9 M9 1 L1 9" fill="none" stroke="var(--diagram-edge)" strokeWidth={1.5} />
+      </marker>
+    </defs>
+  )
+}
+
+export { DiagramMarkers, SequenceMarkers }

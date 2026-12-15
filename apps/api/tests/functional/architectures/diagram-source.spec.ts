@@ -37,7 +37,14 @@ test.group('Architectures - diagram source', (group) => {
     const response = await client.get(url).headers(json).loginAs(user)
 
     response.assertStatus(200)
-    response.assertBody({ id, kind: 'c4', format: 'mermaid', source: '', version: 1 })
+    response.assertBody({
+      id,
+      kind: 'c4',
+      format: 'mermaid',
+      source: '',
+      version: 1,
+      modelRevision: null,
+    })
   })
 
   test('writes the diagram in each format, its layout kept', async ({ client, assert }) => {

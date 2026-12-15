@@ -3,6 +3,7 @@ import type {
   ConformanceSeverity,
 } from '#app/code-reviews/constants/code-review'
 import type {
+  DecisionElementRef,
   DecisionOption,
   DecisionOrigin,
   DecisionPartRef,
@@ -25,6 +26,11 @@ export type DecisionOutput = {
   diagramIds: number[]
   /** The parts of views it names, in the order they were given. */
   parts: DecisionPartRef[]
+  /**
+   * The elements of the project's architecture model it names, by key: the link survives a
+   * rename and goes with the element. Kept and listed while `architecture-model` is off.
+   */
+  elements: DecisionElementRef[]
   /** `agent` with `proposed`: a coding agent's proposal waiting for the owner's review. */
   origin: DecisionOrigin
   /** For a coding agent's proposal: the decision it says no longer holds. */

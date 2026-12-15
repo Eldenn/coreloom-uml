@@ -238,7 +238,8 @@ describe('prepareHarborRun', () => {
       expect(trial.task.compliance(state).verdict, trial.task.id).toBe(Verdict.Pass)
       expect(statSync(join(solution, 'solve.sh')).mode & 0o111).not.toBe(0)
     }
-  })
+    // Builds and grades a repository per trial with Git: seconds on a busy machine.
+  }, 30_000)
 
   it('refuses a path outside the repository, a trial given twice and no attempt', async () => {
     const [task] = EVAL_TASKS

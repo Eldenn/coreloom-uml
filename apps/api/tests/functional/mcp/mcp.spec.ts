@@ -5,7 +5,14 @@ import type { CreatedApiTokenOutput } from '#app/api-tokens/validators/api-token
 import Architecture from '#app/architectures/models/architecture'
 import Diagram from '#app/diagrams/models/diagram'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
-import { CODE_MAP_TOOLS, DESIGN_TOOLS, McpTool, WRITE_TOOLS } from '#app/mcp/constants/mcp'
+import {
+  ARCHITECTURE_TOOLS,
+  CODE_MAP_TOOLS,
+  DESIGN_TOOLS,
+  McpTool,
+  MODEL_TOOLS,
+  WRITE_TOOLS,
+} from '#app/mcp/constants/mcp'
 import Project from '#app/projects/models/project'
 import User from '#app/users/models/user'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
@@ -137,13 +144,19 @@ test.group('MCP server', (group) => {
         (tool) =>
           !CODE_MAP_TOOLS.includes(tool) &&
           !DESIGN_TOOLS.includes(tool) &&
-          !WRITE_TOOLS.includes(tool),
+          !WRITE_TOOLS.includes(tool) &&
+          !MODEL_TOOLS.includes(tool) &&
+          !ARCHITECTURE_TOOLS.includes(tool),
       ),
     )
     assert.sameMembers(
       names(withCodeMaps),
       Object.values(McpTool).filter(
-        (tool) => !DESIGN_TOOLS.includes(tool) && !WRITE_TOOLS.includes(tool),
+        (tool) =>
+          !DESIGN_TOOLS.includes(tool) &&
+          !WRITE_TOOLS.includes(tool) &&
+          !MODEL_TOOLS.includes(tool) &&
+          !ARCHITECTURE_TOOLS.includes(tool),
       ),
     )
   })

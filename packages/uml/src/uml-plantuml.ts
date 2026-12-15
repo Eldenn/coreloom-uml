@@ -129,7 +129,9 @@ function detect(lines: readonly SourceLine[]): PlantKind | null {
   return best === 'class' || best === 'package' ? classOrPackage(lines) : best
 }
 
-const SKIP = /^(skinparam|hide|show|scale|caption|legend|endlegend|footer|header|!|newpage)/i
+/** Styling and page lines, skipped; the word must end there, so an id like `header_api` is kept. */
+const SKIP =
+  /^(?:!|(?:skinparam|hide|show|scale|caption|legend|endlegend|footer|header|newpage)\b)/i
 
 interface Prepared {
   lines: SourceLine[]
