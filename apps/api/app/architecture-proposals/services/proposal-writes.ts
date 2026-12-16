@@ -1,3 +1,4 @@
+import logger from '@adonisjs/core/services/logger'
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import {
@@ -23,6 +24,7 @@ import ArchitectureProposalItem, {
 } from '#app/architecture-proposals/models/architecture-proposal-item'
 import { proposalsEnabled } from '#app/architecture-proposals/services/owned-proposal'
 import {
+  bindRefusals,
   blockingRefusals,
   isTextOnlyUpdate,
 } from '#app/architecture-proposals/services/proposal-refusals'
@@ -265,16 +267,6 @@ function targetOfChange(
   }
 }
 
-/** Whether the element or the relation an operation targets is in the model now. */
-function targetExists(
-  change: ModelChange,
-  state: ProjectModelState,
-  views: ReadonlyMap<number, { diagram: Diagram }>,
-): boolean {
-  const target = targetOfChange(change, state, views)
-  return target.elementId !== null || target.relationId !== null
-}
-
 /**
  * Which operations of a checked batch are stored, in the order they apply: a no-op is dropped
  * and what needs it still stands (the model already holds what it needed); an operation pending
@@ -375,6 +367,30 @@ async function pendingFingerprints(
 }
 
 /**
+ * The lazy bind of the refusals a batch's text-only updates match (`bindRefusals`), in a short
+ * transaction of its own that commits before the batch is judged under the lock: a batch dropped
+ * whole (`empty`, the common case of an agent sending again only what was refused) rolls its own
+ * transaction back, and the bind must survive it. Same lock order as every write of the model:
+ * the project row first, then the model read again under it. A failure is logged and never fails
+ * the sending: the refusals it would have bound keep no condition and block, which is the safe
+ * side, and the next sending binds them.
+ */
+async function bindRefusalsApart(projectId: number, changes: readonly ModelChange[]) {
+  try {
+    await db.transaction(async (trx) => {
+      const locked = await Project.query({ client: trx }).where('id', projectId).forUpdate().first()
+      if (!locked) return
+      await bindRefusals(projectId, changes, await readModelState(projectId, trx), trx)
+    })
+  } catch (error) {
+    logger.warn(
+      { projectId, code: (error as { code?: unknown }).code ?? null },
+      'architecture proposal refusals could not be bound',
+    )
+  }
+}
+
+/**
  * Stores a batch of changes proposed to the project's model, for the owner to review one by one.
  * `input` is the batch as the source sent it (`{ summary, changes }`, any JSON), judged here by
  * `checkProposal` alone. Answers the proposal with what was kept and what was dropped, or why
@@ -402,6 +418,8 @@ export async function createProposal(
     await linkedProjectViews(project.id),
   )
   if (!first.ok) return { ok: false, reason: 'invalid', problems: first.problems }
+  if (first.batch.changes.some(isTextOnlyUpdate))
+    await bindRefusalsApart(project.id, first.batch.changes)
 
   let stored: {
     superseded: ArchitectureProposal | null
@@ -444,18 +462,11 @@ export async function createProposal(
       const hashes = changes.map((change) => fingerprintHash(change, idByKey))
       const pending = await pendingFingerprints(project.id, state, trx)
       const refused = await blockingRefusals(project.id, state, trx)
-      // A refusal recorded before an element it names existed names that element by its key. A
-      // text-only update refused while its target did not exist (no condition) stops blocking
-      // once the target exists: it came into existence since the refusal.
+      // A refusal recorded before an element it names existed names that element by its key.
       const refusedAt = new Set(
-        changes.flatMap((change, i) => {
-          const lifted = isTextOnlyUpdate(change) && targetExists(change, state, views)
-          return fingerprintVariants(change, idByKey).some(
-            (hash) => refused.blocking.has(hash) && !(lifted && refused.unbound.has(hash)),
-          )
-            ? [i]
-            : []
-        }),
+        changes.flatMap((change, i) =>
+          fingerprintVariants(change, idByKey).some((hash) => refused.has(hash)) ? [i] : [],
+        ),
       )
       const sorted = sortOut(
         changes,

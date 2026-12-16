@@ -505,14 +505,14 @@ async function bindCreatedTarget(
   if (!element && !relation) return
   for (const sibling of siblings) {
     if (sibling.status !== ProposalItemStatus.Pending) continue
-    const target = boundTarget(sibling, siblings, state)
-    sibling.useTransaction(trx)
+    const target = () => boundTarget(sibling, siblings, state)
     if (
       element &&
       sibling.elementId === null &&
       ELEMENT_TARGET_OPS.includes(sibling.op) &&
-      target.elementId === element.id
+      target().elementId === element.id
     ) {
+      sibling.useTransaction(trx)
       sibling.elementId = element.id
       if (sibling.op === 'update_element' || sibling.op === 'deprecate_element') {
         sibling.base = element.revision
@@ -523,8 +523,9 @@ async function bindCreatedTarget(
       relation &&
       sibling.relationId === null &&
       RELATION_TARGET_OPS.includes(sibling.op) &&
-      target.relationId === created.relationId
+      target().relationId === created.relationId
     ) {
+      sibling.useTransaction(trx)
       sibling.relationId = created.relationId
       sibling.before = relation
       await sibling.save()
