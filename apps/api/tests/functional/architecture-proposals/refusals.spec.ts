@@ -3,6 +3,9 @@ import { DateTime } from 'luxon'
 import { type DroppedReason, PROPOSAL_LIMITS } from '#app/architecture-proposals/constants/proposal'
 import ArchitectureProposal from '#app/architecture-proposals/models/architecture-proposal'
 import ArchitectureProposalItem from '#app/architecture-proposals/models/architecture-proposal-item'
+import ModelRelation from '#app/model/models/model-relation'
+import { createElement, createRelation, updateRelation } from '#app/model/services/model-writes'
+import Project from '#app/projects/models/project'
 import type User from '#app/users/models/user'
 import {
   itemsOf,
@@ -52,6 +55,21 @@ async function changeKey(client: Client, user: User, projectId: number, from: st
 
 /** The exit criterion's relation, as `paymentsBatch` sends it. */
 const CHARGES = { op: 'create_relation', fromKey: 'payments', toKey: 'stripe', label: 'Charges' }
+
+/** A relation between two elements of the setup, not in the model yet, and its technology. */
+const REFUNDS = { op: 'create_relation', fromKey: 'api', toKey: 'stripe', label: 'Refunds' }
+const REFUNDS_HTTPS = { ...REFUNDS, op: 'update_relation', technology: 'HTTPS' }
+
+/** The owner sets the technology of the project's relation of that label by hand. */
+async function relabelTechnology(projectId: number, label: string, technology: string) {
+  const relation = await ModelRelation.query()
+    .where('projectId', projectId)
+    .where('label', label)
+    .firstOrFail()
+  const project = await Project.findOrFail(projectId)
+  const written = await updateRelation(project, relation.id, { technology })
+  if (!written.ok) throw new Error(`Could not edit ${label}: ${written.reason}`)
+}
 
 /** Whether the batch is answered `empty` with its only operation dropped for `reason`. */
 async function droppedAs(
@@ -326,6 +344,101 @@ test.group('Architecture proposals - refusals', (group) => {
         .json({ technology: 'gRPC' })
     ).assertStatus(200)
     const again = await propose(project, [technology])
+    assert.lengthOf(again.kept, 1)
+  })
+
+  test('a technology refused before its relation of the batch is accepted binds to it', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await proposalSetup(
+      client,
+      'proposals-refusal-relation-later@example.com',
+    )
+    const { proposal } = await propose(project, [REFUNDS, REFUNDS_HTTPS])
+    const [relation, update] = await itemsOf(proposal)
+    ;(await reject(client, user, update.id)).assertStatus(200)
+    ;(await accept(client, user, relation.id)).assertStatus(200)
+
+    assert.isTrue(await droppedAsRefused(project, [REFUNDS_HTTPS]))
+    await relabelTechnology(project.id, 'Refunds', 'gRPC')
+    const again = await propose(project, [REFUNDS_HTTPS])
+    assert.lengthOf(again.kept, 1)
+  })
+
+  test('a technology refused before its relation and its element are accepted binds to it', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project, components } = await proposalSetup(
+      client,
+      'proposals-refusal-relation-element-later@example.com',
+    )
+    const technology = { ...CHARGES, op: 'update_relation', technology: 'HTTPS' }
+    const { proposal } = await propose(project, [
+      paymentsBatch(components.id)[0],
+      CHARGES,
+      technology,
+    ])
+    const [create, relation, update] = await itemsOf(proposal)
+    ;(await reject(client, user, update.id)).assertStatus(200)
+    ;(await accept(client, user, create.id)).assertStatus(200)
+    ;(await accept(client, user, relation.id)).assertStatus(200)
+
+    assert.isTrue(await droppedAsRefused(project, [technology]))
+    await relabelTechnology(project.id, 'Charges', 'gRPC')
+    const again = await propose(project, [technology])
+    assert.lengthOf(again.kept, 1)
+  })
+
+  test('a text-only refusal whose element was then drawn by hand no longer blocks', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project, components } = await proposalSetup(
+      client,
+      'proposals-refusal-text-by-hand@example.com',
+    )
+    const describe = { op: 'update_element', key: 'payments', description: 'Takes the payments.' }
+    const { proposal } = await propose(project, [paymentsBatch(components.id)[0], describe])
+    const [create, update] = await itemsOf(proposal)
+    ;(await reject(client, user, update.id)).assertStatus(200)
+    ;(await reject(client, user, create.id)).assertStatus(200)
+    const api = await elementOf(project.id, 'api')
+    const made = await createElement(project, {
+      key: 'payments',
+      kind: 'component',
+      parentId: api.id,
+      label: 'Payments',
+    })
+    if (!made.ok) throw new Error('could not draw payments')
+
+    const again = await propose(project, [describe])
+    assert.lengthOf(again.kept, 1)
+  })
+
+  test('a technology refused before its relation was drawn by hand no longer blocks', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await proposalSetup(
+      client,
+      'proposals-refusal-relation-by-hand@example.com',
+    )
+    const { proposal } = await propose(project, [REFUNDS, REFUNDS_HTTPS])
+    const [relation, update] = await itemsOf(proposal)
+    ;(await reject(client, user, update.id)).assertStatus(200)
+    ;(await reject(client, user, relation.id)).assertStatus(200)
+    const api = await elementOf(project.id, 'api')
+    const stripe = await elementOf(project.id, 'stripe')
+    const made = await createRelation(project, {
+      fromId: api.id,
+      toId: stripe.id,
+      label: 'Refunds',
+    })
+    if (!made.ok) throw new Error('could not draw the relation')
+
+    const again = await propose(project, [REFUNDS_HTTPS])
     assert.lengthOf(again.kept, 1)
   })
 
