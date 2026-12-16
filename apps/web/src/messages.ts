@@ -1053,6 +1053,7 @@ export const en = {
     problems: {
       start_count: 'A workflow has exactly one start.',
       no_end: 'A workflow has at least one end.',
+      no_step: 'A workflow has at least one step.',
       unreachable: 'Nothing leads here from the start.',
       no_way_out: 'No end can be reached from here.',
       output_unconnected: 'It leads nowhere.',
@@ -4419,6 +4420,7 @@ export const fr: Messages = {
     problems: {
       start_count: 'Un workflow a exactement un début.',
       no_end: 'Un workflow a au moins une fin.',
+      no_step: 'Un workflow a au moins une étape.',
       unreachable: 'Rien ne mène ici depuis le début.',
       no_way_out: 'Aucune fin n’est accessible depuis ici.',
       output_unconnected: 'Elle ne mène nulle part.',

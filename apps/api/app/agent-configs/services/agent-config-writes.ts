@@ -1,6 +1,6 @@
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
-import type { Target } from '@coreloom-uml/catalog'
+import type { Target, Workflow, WorkflowGraph } from '@coreloom-uml/catalog'
 import AgentConfig from '#app/agent-configs/models/agent-config'
 import AgentConfigReadyRule from '#app/agent-configs/models/agent-config-ready-rule'
 import AgentConfigRole from '#app/agent-configs/models/agent-config-role'
@@ -13,6 +13,7 @@ import {
   type MergeSource,
   mergeSources,
 } from '#app/agent-configs/services/agent-config-merge'
+import { withoutTools } from '#app/agent-configs/services/agent-workflows'
 import {
   findOwnedAgentConfig,
   projectHasAgentConfig,
@@ -145,6 +146,12 @@ export async function updateAgentConfig(
   })
 }
 
+/** A merge carries no tool, so its workflows name none. */
+function mergedWorkflow(row: AgentConfigWorkflow): Workflow {
+  const workflow = row.toWorkflow()
+  return { ...workflow, graph: withoutTools(workflow.graph) as WorkflowGraph }
+}
+
 /**
  * The caller's configurations named by `sourceIds`, in that order, as `mergeSources` reads them;
  * null when one is missing or not the caller's. Roles are read only while `agent-roles` is on,
@@ -174,7 +181,7 @@ export async function mergeSourcesOf(
     readyRules: source.readyRules,
     rules: source.rules,
     roles: withRoles ? source.roles.map((role) => role.toRole()) : [],
-    workflows: withWorkflows ? source.workflows.map((item) => item.toWorkflow()) : [],
+    workflows: withWorkflows ? source.workflows.map(mergedWorkflow) : [],
     skillIds: source.skills.map((row) => row.skillId),
   }))
 }

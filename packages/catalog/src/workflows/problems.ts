@@ -13,6 +13,7 @@ import {
 export const WORKFLOW_PROBLEM_CODES = [
   'start_count',
   'no_end',
+  'no_step',
   'unreachable',
   'no_way_out',
   'output_unconnected',
@@ -32,6 +33,7 @@ export type WorkflowProblem = { code: WorkflowProblemCode; nodeId: string | null
 const MESSAGES: Record<WorkflowProblemCode, string> = {
   start_count: 'A workflow has exactly one start',
   no_end: 'A workflow has at least one end',
+  no_step: 'A workflow has at least one step',
   unreachable: 'Nothing leads here from the start',
   no_way_out: 'No end can be reached from here',
   output_unconnected: 'One of its outputs leads nowhere',
@@ -58,6 +60,7 @@ export function workflowProblems({ graph }: Pick<Workflow, 'graph'>): WorkflowPr
   const problems: WorkflowProblem[] = []
   if (starts.length !== 1) problems.push(problem('start_count'))
   if (ends.length === 0) problems.push(problem('no_end'))
+  if (!graph.nodes.some((node) => node.kind === 'step')) problems.push(problem('no_step'))
 
   for (const node of graph.nodes) {
     const add = (code: WorkflowProblemCode) => problems.push(problem(code, node.id))

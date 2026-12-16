@@ -59,7 +59,8 @@ export function WorkflowTemplates({
   const t = useT()
   const templates = useWorkflowTemplates(true)
   if (templates.isPending) return <Skeleton className="h-64 w-full" />
-  if (templates.isError)
+  // With data, a failed refetch keeps the screen: an editor open on it would lose its changes.
+  if (templates.isLoadingError)
     return (
       <Alert variant="destructive">
         <AlertTitle>{t.workflows.templatesFailed}</AlertTitle>
