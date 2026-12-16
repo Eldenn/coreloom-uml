@@ -76,7 +76,8 @@ function AgentConfigPage() {
   const config = useAgentConfig(id)
 
   if (config.isPending) return <Skeleton className="h-36 w-full" />
-  if (config.isError)
+  // With data, a failed refetch keeps the screen: an editor open on it would lose its changes.
+  if (config.isLoadingError)
     return (
       <Alert variant="destructive">
         <AlertTitle>{t.agents.loadFailed}</AlertTitle>

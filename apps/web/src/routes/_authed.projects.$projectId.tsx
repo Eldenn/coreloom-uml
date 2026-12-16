@@ -80,7 +80,8 @@ function ProjectPage() {
   const project = useProject(projectId)
 
   if (project.isPending) return <Skeleton className="h-36 w-full" />
-  if (project.isError)
+  // With data, a failed refetch keeps the screen: an editor open on it would lose its changes.
+  if (project.isLoadingError)
     return (
       <Alert variant="destructive">
         <AlertTitle>{t.projects.notFound}</AlertTitle>
@@ -348,7 +349,7 @@ function ProjectAgentConfig({
   const t = useT()
   const configs = useAgentConfigs({ projectId: project.id })
   if (configs.isPending) return <Skeleton className="h-64 w-full" />
-  if (configs.isError)
+  if (configs.isLoadingError)
     return (
       <Alert variant="destructive">
         <AlertTitle>{t.agents.loadFailed}</AlertTitle>

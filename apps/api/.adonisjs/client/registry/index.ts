@@ -810,6 +810,24 @@ const routes = {
     tokens: [{"old":"/role-presets","type":0,"val":"role-presets","end":""}],
     types: placeholder as Registry['role_presets.index']['types'],
   },
+  'workflow_templates.store': {
+    methods: ["POST"],
+    pattern: '/workflow-templates',
+    tokens: [{"old":"/workflow-templates","type":0,"val":"workflow-templates","end":""}],
+    types: placeholder as Registry['workflow_templates.store']['types'],
+  },
+  'workflow_templates.update': {
+    methods: ["PATCH"],
+    pattern: '/workflow-templates/:id',
+    tokens: [{"old":"/workflow-templates/:id","type":0,"val":"workflow-templates","end":""},{"old":"/workflow-templates/:id","type":1,"val":"id","end":""}],
+    types: placeholder as Registry['workflow_templates.update']['types'],
+  },
+  'workflow_templates.destroy': {
+    methods: ["DELETE"],
+    pattern: '/workflow-templates/:id',
+    tokens: [{"old":"/workflow-templates/:id","type":0,"val":"workflow-templates","end":""},{"old":"/workflow-templates/:id","type":1,"val":"id","end":""}],
+    types: placeholder as Registry['workflow_templates.destroy']['types'],
+  },
   'workflow_templates.index': {
     methods: ["GET","HEAD"],
     pattern: '/workflow-templates',

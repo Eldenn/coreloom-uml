@@ -15,6 +15,7 @@ import type AgentConfigRule from '#app/agent-configs/models/agent-config-rule'
 import type AgentConfigSkill from '#app/agent-configs/models/agent-config-skill'
 import type AgentConfigTool from '#app/agent-configs/models/agent-config-tool'
 import type AgentConfigWorkflow from '#app/agent-configs/models/agent-config-workflow'
+import type WorkflowTemplate from '#app/agent-configs/models/workflow-template'
 import type {
   AgentConfigDetailOutput,
   AgentConfigOutput,
@@ -26,6 +27,7 @@ import type {
   AgentToolOutput,
   AgentWorkflowOutput,
   RulePackOutput,
+  WorkflowTemplateOutput,
 } from '#app/agent-configs/validators/agent-configs-output'
 
 export function serializeRulePack(pack: RulePack): RulePackOutput {
@@ -103,6 +105,20 @@ export function serializeAgentWorkflow(
     missing: missingReferences(workflow, held),
     createdAt: workflow.createdAt.toISO() ?? '',
     updatedAt: workflow.updatedAt.toISO() ?? '',
+  }
+}
+
+export function serializeWorkflowTemplate(template: WorkflowTemplate): WorkflowTemplateOutput {
+  const { id, name, description, graph, roles } = template
+  return {
+    id,
+    name,
+    description,
+    graph,
+    roles,
+    problems: workflowProblems({ graph }),
+    createdAt: template.createdAt.toISO() ?? '',
+    updatedAt: template.updatedAt.toISO() ?? '',
   }
 }
 

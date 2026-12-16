@@ -820,16 +820,24 @@ router
 
 /*
 |--------------------------------------------------------------------------
-| Ready-made agent workflows of the catalog (`@coreloom-uml/catalog`)
+| Workflow templates: the catalog's (`@coreloom-uml/catalog`) and the account's
 |--------------------------------------------------------------------------
 |
 | Behind the `agent-workflows` flag: 404 while it is off for the caller.
 */
+const workflowTemplatesController = () =>
+  import('#app/agent-configs/controllers/workflow-templates-controller')
 router
-  .get('/workflow-templates', [
-    () => import('#app/agent-configs/controllers/workflow-templates-controller'),
-    'index',
-  ])
+  .group(() => {
+    router.post('/', [workflowTemplatesController, 'store']).as('workflow_templates.store')
+    router.patch('/:id', [workflowTemplatesController, 'update']).as('workflow_templates.update')
+    router.delete('/:id', [workflowTemplatesController, 'destroy']).as('workflow_templates.destroy')
+  })
+  .prefix('/workflow-templates')
+  .where('id', router.matchers.number())
+  .use(middleware.auth())
+router
+  .get('/workflow-templates', [workflowTemplatesController, 'index'])
   .as('workflow_templates.index')
   .use([middleware.auth({ guards: ['web', 'api'] }), middleware.tokenAbility(), apiTokenThrottle])
 

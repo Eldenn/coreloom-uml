@@ -58,7 +58,8 @@ export function AgentConfigTab({
   const workflows = useFeature('agent-workflows')
 
   if (config.isPending) return <Skeleton className="h-64 w-full" />
-  if (config.isError) return <LoadFailed onRetry={() => void config.refetch()} />
+  // With data, a failed refetch keeps the screen: an editor open on it would lose its changes.
+  if (config.isLoadingError) return <LoadFailed onRetry={() => void config.refetch()} />
   if (view.generation !== undefined)
     return (
       <AgentConfigGeneration

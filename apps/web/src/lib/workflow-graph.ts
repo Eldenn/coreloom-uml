@@ -16,6 +16,7 @@ export type GateCheck = Extract<WorkflowNode, { kind: 'gate' }>['check']
 
 /** Limits the API checks, repeated so the editor says them before the server does. */
 export const WORKFLOWS_MAX = 10
+export const TEMPLATES_MAX = 50
 export const WORKFLOW_NAME_MAX_LENGTH = 100
 export const WORKFLOW_DESCRIPTION_MAX_LENGTH = 600
 export const ROUNDS_MAX = 10

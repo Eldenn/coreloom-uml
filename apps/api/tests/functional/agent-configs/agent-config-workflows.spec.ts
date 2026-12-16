@@ -426,6 +426,29 @@ test.group('Agent configs - workflows merged', (group) => {
     assert.deepEqual(commands(workflows[1].graph), ['make test'])
   })
 
+  test('a merge carries no tool, so its workflows name none', async ({ client, assert }) => {
+    const { user, config } = await setup()
+    const other = await makeConfig(user)
+    const feature = fromTemplate('feature')
+    const named: Workflow = {
+      ...feature,
+      graph: {
+        ...feature.graph,
+        nodes: feature.graph.nodes.map((node) =>
+          node.kind === 'step' ? { ...node, tools: ['linear'] } : node,
+        ),
+      },
+    }
+    await config.related('workflows').createMany([named])
+    const merged = await merge(client, user, { name: 'M', sourceIds: [config.id, other.id] })
+    merged.assertStatus(201)
+    const [workflow] = merged.body().config.workflows
+    assert.deepEqual(
+      workflow.missing.filter((item: { kind: string }) => item.kind === 'tool'),
+      [],
+    )
+  })
+
   test('refuses more workflows than a configuration holds', async ({ client }) => {
     const { user, config } = await setup()
     const other = await makeConfig(user)

@@ -24,7 +24,7 @@ import { NodeEditor } from '@/components/ui/node-editor'
 import { toast } from '@/components/ui/sonner'
 import type { AgentConfig } from '@/lib/agent-configs'
 import { roleErrorMessage } from '@/lib/agent-roles'
-import { type AgentWorkflow, useUpdateWorkflow, type WorkflowFields } from '@/lib/agent-workflows'
+import { type AgentWorkflow, type TemplateFields, useUpdateWorkflow } from '@/lib/agent-workflows'
 import { useFeature } from '@/lib/feature-flags'
 import { useT } from '@/lib/locale'
 import {
@@ -37,14 +37,18 @@ import {
   type WorkflowGraph,
 } from '@/lib/workflow-graph'
 
-type EditedFields = Omit<WorkflowFields, 'slug'>
+/** A workflow of a configuration, or a template (no slug). */
+export type Edited = Pick<
+  AgentWorkflow,
+  'name' | 'description' | 'graph' | 'problems' | 'missing'
+> & { slug?: string }
 const NO_TOOLS: Named[] = []
 
 /**
  * The API's problems as the cards show them, as of the last save, but for the ones the editor sees
  * by itself as the graph changes: an empty required field, an output of a check left loose.
  */
-function useIssues(workflow: AgentWorkflow, graph: WorkflowGraph) {
+function useIssues(workflow: Edited, graph: WorkflowGraph) {
   const t = useT().workflows
   const long = JSON.stringify(tooLong(graph))
   return React.useMemo(() => {
@@ -143,17 +147,20 @@ function TextField({
 /** Knows no configuration: what is edited, the roles and tools on offer, and where to save. */
 export function WorkflowEditor({
   workflow,
+  texts,
   roles,
   tools,
   saving,
   onSave,
   onBack,
 }: {
-  workflow: AgentWorkflow
+  workflow: Edited
+  /** What is said above the canvas while something is missing, and on the way back. */
+  texts: { draftTitle: string; draftText: string; back: string }
   roles: readonly Named[]
   tools: readonly Named[]
   saving: boolean
-  onSave: (next: EditedFields) => Promise<void>
+  onSave: (next: TemplateFields) => Promise<void>
   onBack: () => void
 }) {
   const t = useT()
@@ -174,12 +181,12 @@ export function WorkflowEditor({
   return (
     <div className="flex flex-col gap-4">
       <Button variant="ghost" className="w-fit" onClick={onBack}>
-        <ArrowLeftIcon /> {t.workflows.back}
+        <ArrowLeftIcon /> {texts.back}
       </Button>
       <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <TextField
           label={t.workflows.name}
-          hint={`workflow-${workflow.slug}`}
+          hint={workflow.slug ? `workflow-${workflow.slug}` : t.workflows.nameHint}
           value={name}
           max={WORKFLOW_NAME_MAX_LENGTH}
           onChange={setName}
@@ -194,11 +201,9 @@ export function WorkflowEditor({
       </div>
       {workflow.problems.length > 0 && (
         <Alert variant="warning">
-          <AlertTitle>{t.workflows.draftTitle}</AlertTitle>
+          <AlertTitle>{texts.draftTitle}</AlertTitle>
           <AlertDescription>
-            {[t.workflows.draftText, ...general.map(({ code }) => t.workflows.problems[code])].join(
-              ' ',
-            )}
+            {[texts.draftText, ...general.map(({ code }) => t.workflows.problems[code])].join(' ')}
           </AlertDescription>
         </Alert>
       )}
@@ -264,6 +269,7 @@ export function AgentConfigWorkflowEditor({
     <WorkflowEditor
       key={workflow.id}
       workflow={workflow}
+      texts={t.workflows}
       roles={config.roles}
       tools={tools}
       saving={update.isPending}
