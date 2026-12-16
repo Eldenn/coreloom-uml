@@ -31,6 +31,7 @@ import {
   PROPOSAL_ORIGINS,
   type ProposalItem,
   type ProposalOrigin,
+  resendShown,
   usePendingProposals,
   useProposalDetails,
   useProposalHistory,
@@ -42,7 +43,8 @@ import { useCoreloomI18n } from '@/lib/i18n'
 import { useT } from '@/lib/locale'
 import { shownProposals } from '@/lib/proposal-decisions'
 import { OperationDiff, ReviewCard } from '@/model/proposal-card'
-import { hasPendingViewOps, useReviewReads } from '@/model/use-review-reads'
+import { hasPendingViewOps, type ReviewReads, useReviewReads } from '@/model/use-review-reads'
+import { useWhenRendered } from '@/model/use-when-rendered'
 
 /**
  * What waits for the owner (operations and the coding agents' decisions), next to the Model tab's
@@ -372,12 +374,39 @@ function Pages({
 
 /** The ended proposals of a page, read only but for "Propose again". */
 function HistoryCards({ projectId, proposals }: { projectId: number; proposals: Proposal[] }) {
+  const reads = useReviewReads(projectId, false)
+  return (
+    <ul className="m-0 flex list-none flex-col gap-3 p-0">
+      {proposals.map((proposal) => (
+        <li key={proposal.id}>
+          <HistoryCard projectId={projectId} proposal={proposal} reads={reads} />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/**
+ * One ended proposal. "Propose again" resolves only once this card renders the refusal lifted
+ * (`resendShown`), at most the bounded wait of `useWhenRendered`: the card settles focus when the
+ * promise resolves, and the button it would focus goes away with the next render otherwise.
+ */
+function HistoryCard({
+  projectId,
+  proposal,
+  reads,
+}: {
+  projectId: number
+  proposal: Proposal
+  reads: ReviewReads
+}) {
   const messages = useT()
   const t = messages.proposals
-  const reads = useReviewReads(projectId, false)
   const proposeAgain = useProposeAgain(projectId)
+  const shown = useWhenRendered(proposal)
+  const context = reads.context(proposal)
 
-  const onProposeAgain = async (proposal: Proposal, operation: ChangeOperation) => {
+  const onProposeAgain = async (operation: ChangeOperation) => {
     const item = proposal.items.find((candidate) => String(candidate.id) === operation.id)
     if (!item) return
     try {
@@ -386,28 +415,20 @@ function HistoryCards({ projectId, proposals }: { projectId: number; proposals: 
       toast.error(proposalErrorMessage(error, t, messages.model))
       throw error
     }
+    await shown((now) => resendShown(now, item.id))
   }
 
   return (
-    <ul className="m-0 flex list-none flex-col gap-3 p-0">
-      {proposals.map((proposal) => {
-        const context = reads.context(proposal)
-        return (
-          <li key={proposal.id}>
-            <ChangeProposalCard
-              author={authorLine(proposal, t)}
-              date={proposal.createdAt}
-              summary={proposal.summary}
-              operations={proposal.items.map((item) => ({
-                ...cardOperation(item, context),
-                diff: <OperationDiff item={item} name={context.name} />,
-              }))}
-              onProposeAgain={(operation) => onProposeAgain(proposal, operation)}
-            />
-          </li>
-        )
-      })}
-    </ul>
+    <ChangeProposalCard
+      author={authorLine(proposal, t)}
+      date={proposal.createdAt}
+      summary={proposal.summary}
+      operations={proposal.items.map((item) => ({
+        ...cardOperation(item, context),
+        diff: <OperationDiff item={item} name={context.name} />,
+      }))}
+      onProposeAgain={onProposeAgain}
+    />
   )
 }
 

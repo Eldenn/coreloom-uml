@@ -24,6 +24,7 @@ const {
   modelBefore,
   PROPOSAL_PROBLEM_CODES,
   problemText,
+  resendShown,
   withProposal,
 } = await import('@/lib/architecture-proposals')
 const { proposalErrorMessage } = await import('@/lib/architecture-proposal-errors')
@@ -407,6 +408,15 @@ describe('after a decision', () => {
     expect(decisionShown(proposal(1, ['accepted', 'pending']), [1])).toBe(true)
     expect(decisionShown(proposal(1, ['rejected', 'pending']), [1, 2])).toBe(false)
     expect(decisionShown(proposal(1, ['rejected', 'rejected']), [1, 2])).toBe(true)
+  })
+
+  it('says whether a refusal proposed again shows lifted', () => {
+    const shownWith = (rest: Partial<ItemRead>) =>
+      ({ id: 1, items: [item(1, createPayments, rest)] }) as unknown as Proposal
+    expect(resendShown(shownWith({ status: 'rejected', blocksResend: true }), 1)).toBe(false)
+    expect(resendShown(shownWith({ status: 'rejected', blocksResend: false }), 1)).toBe(true)
+    expect(resendShown(shownWith({ status: 'stale', blocksResend: true }), 1)).toBe(true)
+    expect(resendShown(shownWith({ status: 'rejected', blocksResend: true }), 2)).toBe(true)
   })
 })
 

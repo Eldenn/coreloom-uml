@@ -207,6 +207,19 @@ export function decisionShown(
 }
 
 /**
+ * Whether a proposal on screen shows the refusal of `itemId` proposed again: the item no longer
+ * keeps it out of new proposals, its status moved, or it is not shown any more. Until then the
+ * card still holds a "Propose again" button that the next render would take away.
+ */
+export function resendShown(
+  proposal: { items: readonly Pick<ItemRead, 'id' | 'status' | 'blocksResend'>[] },
+  itemId: number,
+): boolean {
+  const item = proposal.items.find((candidate) => candidate.id === itemId)
+  return item?.status !== 'rejected' || !item.blocksResend
+}
+
+/**
  * After a decision succeeded: the proposal the API answered (`{ proposal }` of accept, reject and
  * reject-rest) is written into what the cards read (the pending list and the proposal read one by
  * one) before the mutation resolves, so the card already holds the decision when it settles focus.
