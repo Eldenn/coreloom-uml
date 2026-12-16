@@ -3,7 +3,7 @@ import type { C4Diagram } from '@coreloom-uml/uml'
 import { test } from '@japa/runner'
 import ModelElement from '#app/model/models/model-element'
 import ModelRelation from '#app/model/models/model-relation'
-import { createElement, updateRelation } from '#app/model/services/model-writes'
+import { createElement, createRelation, updateRelation } from '#app/model/services/model-writes'
 import type User from '#app/users/models/user'
 import {
   itemsOf,
@@ -461,6 +461,34 @@ test.group('Architecture proposals - review', (group) => {
     assert.equal(accepted.body().item.elementId, made.value.id)
     ;(await accept(client, user, update.id)).assertStatus(200)
     assert.equal((await elementOf(project.id, 'payments')).description, DESCRIBE.description)
+  })
+
+  test('a relation creation already true of the model binds its update to that relation', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await proposalSetup(
+      client,
+      'proposals-same-batch-relation-noop@example.com',
+    )
+    const { proposal } = await propose(project, [REFUNDS, REFUNDS_HTTPS])
+    const [create, update] = await itemsOf(proposal)
+    // The owner draws the same relation by hand meanwhile: the creation changes nothing now.
+    const api = await elementOf(project.id, 'api')
+    const stripe = await elementOf(project.id, 'stripe')
+    const made = await createRelation(project, {
+      fromId: api.id,
+      toId: stripe.id,
+      label: 'Refunds',
+    })
+    if (!made.ok) throw new Error('could not draw the relation')
+
+    const accepted = await accept(client, user, create.id)
+    accepted.assertStatus(200)
+    assert.equal(accepted.body().item.relationId, made.value.id)
+    ;(await accept(client, user, update.id)).assertStatus(200)
+    await made.value.refresh()
+    assert.equal(made.value.technology, 'HTTPS')
   })
 
   test('an update of a relation created in the same batch is accepted once it exists', async ({
