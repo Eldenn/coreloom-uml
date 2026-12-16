@@ -1,3 +1,4 @@
+import logger from '@adonisjs/core/services/logger'
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import {
@@ -22,7 +23,11 @@ import ArchitectureProposalItem, {
   type ProposalItemBefore,
 } from '#app/architecture-proposals/models/architecture-proposal-item'
 import { proposalsEnabled } from '#app/architecture-proposals/services/owned-proposal'
-import { blockingRefusals } from '#app/architecture-proposals/services/proposal-refusals'
+import {
+  bindRefusals,
+  blockingRefusals,
+  isTextOnlyUpdate,
+} from '#app/architecture-proposals/services/proposal-refusals'
 import {
   cutCodePoints,
   type SourceProblem,
@@ -362,6 +367,30 @@ async function pendingFingerprints(
 }
 
 /**
+ * The lazy bind of the refusals a batch's text-only updates match (`bindRefusals`), in a short
+ * transaction of its own that commits before the batch is judged under the lock: a batch dropped
+ * whole (`empty`, the common case of an agent sending again only what was refused) rolls its own
+ * transaction back, and the bind must survive it. Same lock order as every write of the model:
+ * the project row first, then the model read again under it. A failure is logged and never fails
+ * the sending: the refusals it would have bound keep no condition and block, which is the safe
+ * side, and the next sending binds them.
+ */
+async function bindRefusalsApart(projectId: number, changes: readonly ModelChange[]) {
+  try {
+    await db.transaction(async (trx) => {
+      const locked = await Project.query({ client: trx }).where('id', projectId).forUpdate().first()
+      if (!locked) return
+      await bindRefusals(projectId, changes, await readModelState(projectId, trx), trx)
+    })
+  } catch (error) {
+    logger.warn(
+      { projectId, code: (error as { code?: unknown }).code ?? null },
+      'architecture proposal refusals could not be bound',
+    )
+  }
+}
+
+/**
  * Stores a batch of changes proposed to the project's model, for the owner to review one by one.
  * `input` is the batch as the source sent it (`{ summary, changes }`, any JSON), judged here by
  * `checkProposal` alone. Answers the proposal with what was kept and what was dropped, or why
@@ -389,6 +418,8 @@ export async function createProposal(
     await linkedProjectViews(project.id),
   )
   if (!first.ok) return { ok: false, reason: 'invalid', problems: first.problems }
+  if (first.batch.changes.some(isTextOnlyUpdate))
+    await bindRefusalsApart(project.id, first.batch.changes)
 
   let stored: {
     superseded: ArchitectureProposal | null
