@@ -36,6 +36,7 @@ interface Conflict {
 
 const ruleKey = (slot: string) => `rule:${slot}`
 const roleKey = (slug: string) => `role:${slug}`
+const workflowKey = (slug: string) => `workflow:${slug}`
 
 /** The conflicts the API answered, worded for the screen. */
 function useShownConflicts(
@@ -75,6 +76,14 @@ function useShownConflicts(
         ...conflicts.roles.map(({ slug, options }) => ({
           key: roleKey(slug),
           label: t.agents.mergeRole(slug),
+          options: options.map(({ sourceId, name, description }) => ({
+            sourceId,
+            label: t.agents.mergeFrom(`${name}: ${description}`, sourceName(sourceId)),
+          })),
+        })),
+        ...conflicts.workflows.map(({ slug, options }) => ({
+          key: workflowKey(slug),
+          label: t.agents.mergeWorkflow(slug),
           options: options.map(({ sourceId, name, description }) => ({
             sourceId,
             label: t.agents.mergeFrom(`${name}: ${description}`, sourceName(sourceId)),
@@ -176,6 +185,10 @@ export function MergeAgentConfigsDialog({
             roles: (conflicts?.roles ?? []).map(({ slug }) => ({
               slug,
               sourceId: choices[roleKey(slug)] ?? 0,
+            })),
+            workflows: (conflicts?.workflows ?? []).map(({ slug }) => ({
+              slug,
+              sourceId: choices[workflowKey(slug)] ?? 0,
             })),
           },
         })
