@@ -3,12 +3,14 @@ import { describe, expect, it } from 'vitest'
 import type { Workflow } from '@/components/ui/node-editor'
 
 import {
+  EMPTY_GRAPH,
   fromEditorGraph,
   NO_CHOICE,
   sameGraph,
   toEditorGraph,
   tooLong,
   type WorkflowGraph,
+  workflowSlug,
 } from './workflow-graph'
 
 const graph: WorkflowGraph = {
@@ -153,5 +155,21 @@ describe('the graph of a workflow in the node editor', () => {
       { nodeId: 'build', max: 2000 },
       { nodeId: 'tests', max: 300 },
     ])
+  })
+})
+
+describe('a workflow drawn from nothing', () => {
+  it('goes from its start to its end', () => {
+    expect(EMPTY_GRAPH.nodes.map((node) => node.kind)).toEqual(['start', 'end'])
+    expect(EMPTY_GRAPH.edges).toMatchObject([{ source: 'start', output: 'next', target: 'end' }])
+  })
+
+  it('takes a free slug from its name, 55 characters at most', () => {
+    expect(workflowSlug('Bug fix', [])).toBe('bug-fix')
+    expect(workflowSlug('Bug fix', ['bug-fix', 'bug-fix-2'])).toBe('bug-fix-3')
+    expect(workflowSlug('***', [])).toBe('')
+    const long = workflowSlug('a'.repeat(80), [])
+    expect(long).toHaveLength(52)
+    expect(workflowSlug('a'.repeat(80), [long])).toBe(`${long}-2`)
   })
 })

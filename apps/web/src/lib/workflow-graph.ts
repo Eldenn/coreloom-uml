@@ -5,6 +5,7 @@ import type {
   WorkflowNode as EditorNode,
 } from '@/components/ui/node-editor'
 import type { AgentConfig } from '@/lib/agent-configs'
+import { slugify } from '@/lib/agent-role-fields'
 
 export type WorkflowGraph = AgentConfig['workflows'][number]['graph']
 export type WorkflowNode = WorkflowGraph['nodes'][number]
@@ -179,4 +180,32 @@ export function tooLong(graph: WorkflowGraph): { nodeId: string; max: number }[]
       .filter(([value, max]) => value.length > max)
       .map(([, max]) => ({ nodeId: node.id, max }))
   })
+}
+
+/** What a workflow drawn from nothing opens with. */
+export const EMPTY_GRAPH: WorkflowGraph = {
+  nodes: [
+    {
+      id: 'start',
+      kind: 'start',
+      name: '',
+      position: { x: 0, y: 0 },
+      trigger: '',
+      tool: null,
+    },
+    { id: 'end', kind: 'end', name: '', position: { x: 720, y: 0 }, outcome: '' },
+  ],
+  edges: [{ id: 'start-next-end', source: 'start', output: 'next', target: 'end' }],
+  notes: [],
+  groups: [],
+}
+
+/** A slug no other workflow of the configuration has, within the API's 55 characters. */
+export function workflowSlug(name: string, taken: readonly string[]): string {
+  // Room for "-2" to "-10": a configuration holds ten workflows at most.
+  const base = slugify(name).slice(0, 52).replace(/-+$/, '')
+  if (!taken.includes(base)) return base
+  let copy = 2
+  while (taken.includes(`${base}-${copy}`)) copy += 1
+  return `${base}-${copy}`
 }
