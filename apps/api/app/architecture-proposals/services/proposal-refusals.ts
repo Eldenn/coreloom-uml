@@ -20,11 +20,11 @@ import {
  * bound: a refused update that only sends texts (an element's label, description or technology; a
  * relation's technology) blocks only while its target is as it was when refused, so an agent may
  * propose new texts once the element or the relation changed. One refused before its target
- * existed is recorded with no condition, and gets the target's state as its condition the first
- * time the target is seen to exist, whoever made it: when an accepted creation of the same
- * proposal makes it (`rekeyRefusals`), or when a batch sends the same update again once it exists
- * (`bindRefusals`). Until then it blocks, like a structural refusal. Written and read under the
- * project's lock only.
+ * existed is recorded with no condition, and gets the target's state as its condition when an
+ * accepted creation of its proposal makes it (`rekeyRefusals`), or the first time a batch sends
+ * the same update again once the target exists, whoever made it (`bindRefusals`, kept even when
+ * that batch stores nothing). Until then it blocks, like a structural refusal. Written and read
+ * under the project's lock only.
  */
 
 const TABLE = 'architecture_proposal_refusals'
