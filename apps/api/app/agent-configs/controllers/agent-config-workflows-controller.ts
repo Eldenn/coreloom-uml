@@ -15,6 +15,7 @@ import {
   agentWorkflowsEnabled,
 } from '#app/agent-configs/services/workflows-flag'
 import {
+  createAgentWorkflowFromOwnTemplateInput,
   createAgentWorkflowFromTemplateInput,
   createAgentWorkflowInput,
   updateAgentWorkflowInput,
@@ -33,10 +34,13 @@ export default class AgentConfigWorkflowsController {
     const user = auth.getUserOrFail()
     if (!(await agentWorkflowsEnabled(user))) return response.notFound(AGENT_WORKFLOWS_NOT_FOUND)
 
+    const body = request.body()
     const input =
-      'template' in request.body()
+      'template' in body
         ? await request.validateUsing(createAgentWorkflowFromTemplateInput)
-        : await request.validateUsing(createAgentWorkflowInput)
+        : 'templateId' in body
+          ? await request.validateUsing(createAgentWorkflowFromOwnTemplateInput)
+          : await request.validateUsing(createAgentWorkflowInput)
 
     const result = await createWorkflow(params.id, user, input)
     if ('notFound' in result) return response.notFound(result.notFound)

@@ -1,12 +1,26 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { templateWorkflow, WORKFLOW_TEMPLATES } from '@coreloom-uml/catalog'
+import { serializeWorkflowTemplate } from '#app/agent-configs/serializers/agent-config-serializer'
+import {
+  createTemplate,
+  removeTemplate,
+  templatesOf,
+  updateTemplate,
+} from '#app/agent-configs/services/workflow-templates'
 import {
   AGENT_WORKFLOWS_NOT_FOUND,
   agentWorkflowsEnabled,
 } from '#app/agent-configs/services/workflows-flag'
-import type { WorkflowTemplateOutput } from '#app/agent-configs/validators/agent-configs-output'
+import {
+  createWorkflowTemplateFromBuiltinInput,
+  createWorkflowTemplateFromTemplateInput,
+  createWorkflowTemplateFromWorkflowInput,
+  createWorkflowTemplateInput,
+  updateWorkflowTemplateInput,
+} from '#app/agent-configs/validators/agent-configs-input'
+import type { ReadyWorkflowTemplateOutput } from '#app/agent-configs/validators/agent-configs-output'
 
-const TEMPLATES: WorkflowTemplateOutput[] = WORKFLOW_TEMPLATES.map((template) => {
+const READY_MADE: ReadyWorkflowTemplateOutput[] = WORKFLOW_TEMPLATES.map((template) => {
   const { workflow, roles } = templateWorkflow(template, [])
   return {
     slug: template.slug,
@@ -14,16 +28,56 @@ const TEMPLATES: WorkflowTemplateOutput[] = WORKFLOW_TEMPLATES.map((template) =>
     hint: template.hint,
     source: template.source,
     steps: workflow.graph.nodes.filter((node) => node.kind === 'step').length,
+    graph: workflow.graph,
     roles: roles.map(({ slug, name }) => ({ slug, name })),
   }
 })
 
-/** The catalog's ready-made workflows, at the server's version. */
+const NOT_FOUND = { error: { message: 'Workflow template not found' } } as const
+
+function readSource(request: HttpContext['request']) {
+  const body = request.body()
+  if ('workflowId' in body) return request.validateUsing(createWorkflowTemplateFromWorkflowInput)
+  if ('builtin' in body) return request.validateUsing(createWorkflowTemplateFromBuiltinInput)
+  if ('templateId' in body) return request.validateUsing(createWorkflowTemplateFromTemplateInput)
+  return request.validateUsing(createWorkflowTemplateInput)
+}
+
+/** What a workflow starts from: the catalog's ready-made ones and the account's own. */
 export default class WorkflowTemplatesController {
   async index({ auth, response }: HttpContext) {
-    if (!(await agentWorkflowsEnabled(auth.getUserOrFail()))) {
-      return response.notFound(AGENT_WORKFLOWS_NOT_FOUND)
-    }
-    return response.ok({ templates: TEMPLATES })
+    const user = auth.getUserOrFail()
+    if (!(await agentWorkflowsEnabled(user))) return response.notFound(AGENT_WORKFLOWS_NOT_FOUND)
+    const own = await templatesOf(user)
+    return response.ok({ templates: READY_MADE, own: own.map(serializeWorkflowTemplate) })
+  }
+
+  async store({ request, auth, response }: HttpContext) {
+    const user = auth.getUserOrFail()
+    if (!(await agentWorkflowsEnabled(user))) return response.notFound(AGENT_WORKFLOWS_NOT_FOUND)
+
+    const result = await createTemplate(user, await readSource(request))
+    if ('notFound' in result) return response.notFound(NOT_FOUND)
+    if ('refused' in result) return response.unprocessableEntity(result.refused)
+    return response.created({ template: serializeWorkflowTemplate(result.template) })
+  }
+
+  async update({ params, request, auth, response }: HttpContext) {
+    const user = auth.getUserOrFail()
+    if (!(await agentWorkflowsEnabled(user))) return response.notFound(AGENT_WORKFLOWS_NOT_FOUND)
+
+    const input = await request.validateUsing(updateWorkflowTemplateInput)
+    const result = await updateTemplate(Number(params.id), user, input)
+    if ('notFound' in result) return response.notFound(NOT_FOUND)
+    if ('refused' in result) return response.unprocessableEntity(result.refused)
+    return response.ok({ template: serializeWorkflowTemplate(result.template) })
+  }
+
+  async destroy({ params, auth, response }: HttpContext) {
+    const user = auth.getUserOrFail()
+    if (!(await agentWorkflowsEnabled(user))) return response.notFound(AGENT_WORKFLOWS_NOT_FOUND)
+
+    if (!(await removeTemplate(Number(params.id), user))) return response.notFound(NOT_FOUND)
+    return response.noContent()
   }
 }

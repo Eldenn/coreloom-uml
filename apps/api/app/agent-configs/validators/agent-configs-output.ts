@@ -83,14 +83,25 @@ export type AgentWorkflowOutput = Workflow & {
   updatedAt: string
 }
 
-/** A ready-made workflow (`GET /workflow-templates`), without its graph. */
-export type WorkflowTemplateOutput = {
+/** A workflow template of the account's, with the whole roles its steps name. */
+export type WorkflowTemplateOutput = Omit<Workflow, 'slug'> & {
+  id: number
+  roles: Role[]
+  problems: WorkflowProblem[]
+  createdAt: string
+  updatedAt: string
+}
+
+/** A ready-made workflow (`GET /workflow-templates`). */
+export type ReadyWorkflowTemplateOutput = {
   slug: string
   label: Localized
   hint: Localized
   /** The method it is inspired by, with the page it was read at; null for one of our own. */
   source: { name: string; url: string; verifiedOn: string } | null
   steps: number
+  /** Its command checks are empty: the repository's are filled in once it is used. */
+  graph: Workflow['graph']
   /** The ready-made roles its steps name. */
   roles: { slug: string; name: string }[]
 }

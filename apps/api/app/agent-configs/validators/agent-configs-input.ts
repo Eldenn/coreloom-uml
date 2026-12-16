@@ -267,6 +267,11 @@ export const createAgentWorkflowFromTemplateInput = vine.create(
   vine.object({ template: catalogId(), withRoles: vine.boolean().optional() }),
 )
 
+/** `POST /agent-configs/:id/workflows` with `templateId`: a template of the caller's. */
+export const createAgentWorkflowFromOwnTemplateInput = vine.create(
+  vine.object({ templateId: projectIdInput(), withRoles: vine.boolean().optional() }),
+)
+
 /**
  * A workflow's fields: names and lengths only. The service checks the whole workflow, its graph
  * included, against the catalog's `workflowSchema`, a 422 otherwise.
@@ -292,6 +297,35 @@ export const updateAgentWorkflowInput = (() => {
   return vine.create(
     vine.object({
       slug: slug.optional(),
+      name: name.optional(),
+      description: description.optional(),
+      graph: graph.optional(),
+    }),
+  )
+})()
+
+/** `POST /workflow-templates` from a workflow of the caller's. */
+export const createWorkflowTemplateFromWorkflowInput = vine.create(
+  vine.object({ workflowId: projectIdInput() }),
+)
+/** `POST /workflow-templates` from a ready-made one, by its slug. */
+export const createWorkflowTemplateFromBuiltinInput = vine.create(
+  vine.object({ builtin: catalogId() }),
+)
+/** `POST /workflow-templates` from another template of the caller's. */
+export const createWorkflowTemplateFromTemplateInput = vine.create(
+  vine.object({ templateId: projectIdInput() }),
+)
+/** `POST /workflow-templates` drawn from nothing. */
+export const createWorkflowTemplateInput = (() => {
+  const { name, description, graph } = workflowFields()
+  return vine.create(vine.object({ name, description, graph }))
+})()
+/** `PATCH /workflow-templates/:id`: omitted fields are left as is. */
+export const updateWorkflowTemplateInput = (() => {
+  const { name, description, graph } = workflowFields()
+  return vine.create(
+    vine.object({
       name: name.optional(),
       description: description.optional(),
       graph: graph.optional(),
