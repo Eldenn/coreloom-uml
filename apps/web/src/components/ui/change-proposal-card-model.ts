@@ -42,6 +42,12 @@ interface ChangeOperation {
   preview?: React.ReactNode
   /** Shows Edit when the card has `onEdit`. Default: true. */
   editable?: boolean
+  /**
+   * Shows Propose again on a refused operation when the card has `onProposeAgain`. False for an
+   * operation refused in cascade, or whose refusal was already lifted: it has nothing to lift.
+   * Default: true.
+   */
+  resendable?: boolean
 }
 
 /**
@@ -66,7 +72,10 @@ interface ChangeProposalCardProps {
   onRefuse?: ChangeOperationHandler
   /** Shows Edit on pending operations that are `editable`; the app opens its own form. */
   onEdit?: ChangeOperationHandler
-  /** Shows "Propose again" on refused operations; the app makes them pending again. */
+  /**
+   * Shows "Propose again" on refused operations that are `resendable`; the app makes them pending
+   * again, or keeps them refused with `resendable: false`.
+   */
   onProposeAgain?: ChangeOperationHandler
   /** Shows "Refuse the rest" while two operations or more are pending; gets those operations. */
   onRefuseRest?: (operations: ChangeOperation[]) => unknown
@@ -111,7 +120,8 @@ function operationActions(
   handlers: Pick<ChangeProposalCardProps, 'onAccept' | 'onRefuse' | 'onEdit' | 'onProposeAgain'>,
 ): OperationAction[] {
   const status = statusOf(operation)
-  if (status === 'refused') return handlers.onProposeAgain ? ['propose'] : []
+  if (status === 'refused')
+    return handlers.onProposeAgain && operation.resendable !== false ? ['propose'] : []
   if (status !== 'pending') return []
   const actions: OperationAction[] = []
   if (handlers.onRefuse) actions.push('refuse')
@@ -129,11 +139,15 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
   )
 }
 
-/** Whether the app has handed back a new status for what was pressed. */
+/**
+ * Whether the app has handed back a new status for what was pressed. Propose again is also decided
+ * when the app keeps the operation refused but lifts its refusal (`resendable: false`).
+ */
 function isDecided(pressed: Pressed, operations: readonly ChangeOperation[]) {
   if (pressed.kind === 'rest') return !operations.some(isPending)
   const operation = operations.find((o) => o.id === pressed.id)
-  return !operation || statusOf(operation) !== pressed.from
+  if (!operation || statusOf(operation) !== pressed.from) return true
+  return pressed.action === 'propose' && operation.resendable === false
 }
 
 function rowIndex(rows: HTMLElement[], pressed: Pressed) {
@@ -256,7 +270,10 @@ function useAnnouncement(said: Said | null, operations: readonly ChangeOperation
   if (what.kind === 'rest') return t.restRefused
   const operation = operations.find((o) => o.id === what.id)
   if (!operation) return ''
-  return t.announce(t.status[changeOperationState(operation)], balanceBidi(operation.target))
+  const target = balanceBidi(operation.target)
+  // Kept refused, its refusal lifted: saying "Refused" again would read as a second refusal.
+  if (what.action === 'propose' && statusOf(operation) === what.from) return t.proposedAgain(target)
+  return t.announce(t.status[changeOperationState(operation)], target)
 }
 
 export {
