@@ -600,6 +600,24 @@ const routes = {
     tokens: [{"old":"/agent-configs/:id/roles/:roleId","type":0,"val":"agent-configs","end":""},{"old":"/agent-configs/:id/roles/:roleId","type":1,"val":"id","end":""},{"old":"/agent-configs/:id/roles/:roleId","type":0,"val":"roles","end":""},{"old":"/agent-configs/:id/roles/:roleId","type":1,"val":"roleId","end":""}],
     types: placeholder as Registry['agent_configs.roles.destroy']['types'],
   },
+  'agent_configs.workflows.store': {
+    methods: ["POST"],
+    pattern: '/agent-configs/:id/workflows',
+    tokens: [{"old":"/agent-configs/:id/workflows","type":0,"val":"agent-configs","end":""},{"old":"/agent-configs/:id/workflows","type":1,"val":"id","end":""},{"old":"/agent-configs/:id/workflows","type":0,"val":"workflows","end":""}],
+    types: placeholder as Registry['agent_configs.workflows.store']['types'],
+  },
+  'agent_configs.workflows.update': {
+    methods: ["PATCH"],
+    pattern: '/agent-configs/:id/workflows/:workflowId',
+    tokens: [{"old":"/agent-configs/:id/workflows/:workflowId","type":0,"val":"agent-configs","end":""},{"old":"/agent-configs/:id/workflows/:workflowId","type":1,"val":"id","end":""},{"old":"/agent-configs/:id/workflows/:workflowId","type":0,"val":"workflows","end":""},{"old":"/agent-configs/:id/workflows/:workflowId","type":1,"val":"workflowId","end":""}],
+    types: placeholder as Registry['agent_configs.workflows.update']['types'],
+  },
+  'agent_configs.workflows.destroy': {
+    methods: ["DELETE"],
+    pattern: '/agent-configs/:id/workflows/:workflowId',
+    tokens: [{"old":"/agent-configs/:id/workflows/:workflowId","type":0,"val":"agent-configs","end":""},{"old":"/agent-configs/:id/workflows/:workflowId","type":1,"val":"id","end":""},{"old":"/agent-configs/:id/workflows/:workflowId","type":0,"val":"workflows","end":""},{"old":"/agent-configs/:id/workflows/:workflowId","type":1,"val":"workflowId","end":""}],
+    types: placeholder as Registry['agent_configs.workflows.destroy']['types'],
+  },
   'agent_configs.tools.store': {
     methods: ["POST"],
     pattern: '/agent-configs/:id/tools',
@@ -791,6 +809,12 @@ const routes = {
     pattern: '/role-presets',
     tokens: [{"old":"/role-presets","type":0,"val":"role-presets","end":""}],
     types: placeholder as Registry['role_presets.index']['types'],
+  },
+  'workflow_templates.index': {
+    methods: ["GET","HEAD"],
+    pattern: '/workflow-templates',
+    tokens: [{"old":"/workflow-templates","type":0,"val":"workflow-templates","end":""}],
+    types: placeholder as Registry['workflow_templates.index']['types'],
   },
   'skills.index': {
     methods: ["GET","HEAD"],

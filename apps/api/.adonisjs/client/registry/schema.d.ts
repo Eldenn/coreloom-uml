@@ -1195,6 +1195,42 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-config-roles-controller').default['destroy']>>>
     }
   }
+  'agent_configs.workflows.store': {
+    methods: ["POST"]
+    pattern: '/agent-configs/:id/workflows'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').createAgentWorkflowFromTemplateInput)>|InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').createAgentWorkflowInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').createAgentWorkflowFromTemplateInput)>|InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').createAgentWorkflowInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-config-workflows-controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-config-workflows-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'agent_configs.workflows.update': {
+    methods: ["PATCH"]
+    pattern: '/agent-configs/:id/workflows/:workflowId'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').updateAgentWorkflowInput)>>
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; workflowId: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').updateAgentWorkflowInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-config-workflows-controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-config-workflows-controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'agent_configs.workflows.destroy': {
+    methods: ["DELETE"]
+    pattern: '/agent-configs/:id/workflows/:workflowId'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; workflowId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-config-workflows-controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-config-workflows-controller').default['destroy']>>>
+    }
+  }
   'agent_configs.tools.store': {
     methods: ["POST"]
     pattern: '/agent-configs/:id/tools'
@@ -1577,6 +1613,18 @@ export interface Registry {
       query: {}
       response: ExtractResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/role-presets-controller').default['index']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/role-presets-controller').default['index']>>>
+    }
+  }
+  'workflow_templates.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/workflow-templates'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/workflow-templates-controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/workflow-templates-controller').default['index']>>>
     }
   }
   'skills.index': {

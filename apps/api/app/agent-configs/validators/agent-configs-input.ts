@@ -17,6 +17,7 @@ import {
   TOOL_SLUG_MAX_LENGTH,
   TOOLS_MAX,
   ToolKind,
+  WORKFLOW_LIMITS,
 } from '@coreloom-uml/catalog'
 import { IMPORT_ORIGINS } from '@coreloom-uml/llm'
 import vine from '@vinejs/vine'
@@ -109,7 +110,7 @@ export const updateAgentConfigInput = vine.create(
 /**
  * `POST /agent-configs/merge`: the caller's configurations to merge, in order, and the new one's
  * name. `choices` settles the conflicts a first call answered: for a group of ready-made rules
- * (`slot`) or a role (`slug`), the source whose version is kept.
+ * (`slot`), a role or a workflow (`slug`), the source whose version is kept.
  */
 export const mergeAgentConfigsInput = vine.create(
   vine.object({
@@ -129,6 +130,15 @@ export const mergeAgentConfigsInput = vine.create(
           .array(
             vine.object({
               slug: vine.string().trim().minLength(1).maxLength(ROLE_SLUG_MAX_LENGTH),
+              sourceId: projectIdInput(),
+            }),
+          )
+          .maxLength(AGENT_MERGE_CHOICES_MAX)
+          .optional(),
+        workflows: vine
+          .array(
+            vine.object({
+              slug: vine.string().trim().minLength(1).maxLength(WORKFLOW_LIMITS.slug),
               sourceId: projectIdInput(),
             }),
           )
@@ -245,6 +255,46 @@ export const updateAgentRoleInput = (() => {
       mission: mission.optional(),
       rights: rights.optional(),
       ...optional,
+    }),
+  )
+})()
+
+/**
+ * `POST /agent-configs/:id/workflows` with `template`: a ready-made workflow, and `withRoles` the
+ * ready-made roles its steps name, for those the configuration does not have.
+ */
+export const createAgentWorkflowFromTemplateInput = vine.create(
+  vine.object({ template: catalogId(), withRoles: vine.boolean().optional() }),
+)
+
+/**
+ * A workflow's fields: names and lengths only. The service checks the whole workflow, its graph
+ * included, against the catalog's `workflowSchema`, a 422 otherwise.
+ */
+export const workflowFields = () => ({
+  slug: vine.string().trim().maxLength(WORKFLOW_LIMITS.slug).regex(ROLE_SLUG),
+  name: vine.string().trim().minLength(1).maxLength(WORKFLOW_LIMITS.name).use(withoutMarkers()),
+  description: vine
+    .string()
+    .trim()
+    .minLength(1)
+    .maxLength(WORKFLOW_LIMITS.description)
+    .use(withoutMarkers()),
+  graph: vine.object({}).allowUnknownProperties(),
+})
+
+/** `POST /agent-configs/:id/workflows` without `template`: a workflow drawn by the owner. */
+export const createAgentWorkflowInput = vine.create(vine.object(workflowFields()))
+
+/** `PATCH /agent-configs/:id/workflows/:workflowId`: omitted fields are left as is. */
+export const updateAgentWorkflowInput = (() => {
+  const { slug, name, description, graph } = workflowFields()
+  return vine.create(
+    vine.object({
+      slug: slug.optional(),
+      name: name.optional(),
+      description: description.optional(),
+      graph: graph.optional(),
     }),
   )
 })()

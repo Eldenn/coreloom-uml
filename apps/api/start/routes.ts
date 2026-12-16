@@ -130,6 +130,8 @@ router
 | project. Same guards as the architectures.
 */
 const projectsController = () => import('#app/projects/controllers/projects-controller')
+const agentWorkflowsController = () =>
+  import('#app/agent-configs/controllers/agent-config-workflows-controller')
 const agentConfigController = () => import('#app/agent-configs/controllers/agent-config-controller')
 const agentRulesController = () =>
   import('#app/agent-configs/controllers/agent-config-rules-controller')
@@ -551,6 +553,16 @@ router
     router
       .delete('/:id/roles/:roleId', [agentRolesController, 'destroy'])
       .as('agent_configs.roles.destroy')
+    // Behind the `agent-workflows` flag: 404 while it is off for the caller.
+    router
+      .post('/:id/workflows', [agentWorkflowsController, 'store'])
+      .as('agent_configs.workflows.store')
+    router
+      .patch('/:id/workflows/:workflowId', [agentWorkflowsController, 'update'])
+      .as('agent_configs.workflows.update')
+    router
+      .delete('/:id/workflows/:workflowId', [agentWorkflowsController, 'destroy'])
+      .as('agent_configs.workflows.destroy')
     // Behind the `agent-tools` flag: 404 while it is off for the caller.
     router.post('/:id/tools', [agentToolsController, 'store']).as('agent_configs.tools.store')
     router
@@ -580,6 +592,7 @@ router
   .where('id', router.matchers.number())
   .where('ruleId', router.matchers.number())
   .where('roleId', router.matchers.number())
+  .where('workflowId', router.matchers.number())
   .where('toolId', router.matchers.number())
   .where('generationId', router.matchers.number())
   .use([middleware.auth({ guards: ['web', 'api'] }), middleware.tokenAbility(), apiTokenThrottle])
@@ -803,6 +816,21 @@ router
     'index',
   ])
   .as('role_presets.index')
+  .use([middleware.auth({ guards: ['web', 'api'] }), middleware.tokenAbility(), apiTokenThrottle])
+
+/*
+|--------------------------------------------------------------------------
+| Ready-made agent workflows of the catalog (`@coreloom-uml/catalog`)
+|--------------------------------------------------------------------------
+|
+| Behind the `agent-workflows` flag: 404 while it is off for the caller.
+*/
+router
+  .get('/workflow-templates', [
+    () => import('#app/agent-configs/controllers/workflow-templates-controller'),
+    'index',
+  ])
+  .as('workflow_templates.index')
   .use([middleware.auth({ guards: ['web', 'api'] }), middleware.tokenAbility(), apiTokenThrottle])
 
 /*

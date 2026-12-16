@@ -7,6 +7,7 @@ import {
   AGENT_RULES_MAX,
   AGENT_SKILL_SLUG_MAX_LENGTH,
   AGENT_SKILLS_MAX,
+  AGENT_WORKFLOWS_MAX,
 } from '#app/agent-configs/constants/agent-config'
 import {
   nameInput as agentConfigNameInput,
@@ -16,6 +17,7 @@ import {
   ruleText,
   targetsInput,
   withoutMarkers,
+  workflowFields,
 } from '#app/agent-configs/validators/agent-configs-input'
 import {
   descriptionInput as architectureDescriptionInput,
@@ -159,6 +161,11 @@ const agentConfigBundle = () =>
     roles: vine
       .array(vine.object({ ...roleFields(), source: vine.any().nullable() }))
       .maxLength(AGENT_ROLES_MAX),
+    /**
+     * Each is then checked with the catalog's `workflowSchema`; absent from a file exported before
+     * workflows existed, or while `agent-workflows` was off.
+     */
+    workflows: vine.array(vine.object(workflowFields())).maxLength(AGENT_WORKFLOWS_MAX).optional(),
     /** Slugs of the instance's catalog: one the importing instance cannot install is left out. */
     skills: vine
       .array(vine.string().trim().minLength(1).maxLength(AGENT_SKILL_SLUG_MAX_LENGTH))

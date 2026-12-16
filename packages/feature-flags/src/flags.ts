@@ -22,6 +22,7 @@ export const FeatureFlagKey = {
   AgentTools: 'agent-tools',
   CodeGraph: 'code-graph',
   ArchitectureAgents: 'architecture-agents',
+  AgentWorkflows: 'agent-workflows',
 } as const
 
 export type FeatureFlagKey = (typeof FeatureFlagKey)[keyof typeof FeatureFlagKey]
@@ -178,6 +179,14 @@ export const FEATURE_FLAGS: readonly FeatureFlagDeclaration[] = [
     name: 'Architecture agents',
     description:
       "Outbound webhooks of a project: signed calls to the owner's own URLs when a coding agent proposes a decision or the owner reviews one. Needs WEBHOOK_SECRETS_ENCRYPTION_KEYS in production.",
+    tags: ['agents'],
+    defaultState: OFF,
+  },
+  {
+    key: FeatureFlagKey.AgentWorkflows,
+    name: 'Agent workflows',
+    description:
+      'Workflows in agent conventions: the steps coding agents follow for a kind of work, drawn as a graph and generated as a skill.',
     tags: ['agents'],
     defaultState: OFF,
   },
