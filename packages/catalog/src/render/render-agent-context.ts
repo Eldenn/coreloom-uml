@@ -10,6 +10,7 @@ import {
 import { type RoleToolStatus, roleToolMatrix } from '../roles/tools.ts'
 import type { AcceptedRule, RulePack } from '../schemas.ts'
 import { Section, sectionOrder } from '../sections.ts'
+import { SKILL_FOLDERS } from '../skills.ts'
 import { PACKAGE_MANAGERS, splitCommands } from '../targets/commands.ts'
 import { TARGET_TEMPLATES } from '../targets/index.ts'
 import type { Recommendation, TargetContext } from '../targets/types.ts'
@@ -25,6 +26,8 @@ import {
   ToolSource,
   toolHosts,
 } from '../tools.ts'
+import { workflowProblems } from '../workflows/problems.ts'
+import { type Workflow, workflowSchema } from '../workflows/workflow.ts'
 import {
   DEPENDENCY_CRUISER_FILE,
   type PackageDiagramShape,
@@ -35,6 +38,7 @@ import { type GatesInput, renderGates } from './gates.ts'
 import { hashManagedBlock, wrapManagedBlock } from './managed-block.ts'
 import { blockMarkdown, inlineMarkdown, stripMarkers } from './markdown.ts'
 import { renderSandbox } from './sandbox.ts'
+import { renderWorkflow, workflowSkillName } from './workflow.ts'
 
 export type AgentContextProject = {
   name: string
@@ -95,6 +99,12 @@ export type AgentContextInput = {
    * inputs stored before tools existed.
    */
   tools?: readonly AgentTool[]
+  /**
+   * The workflows the agents follow, in the order they are listed in. One that does not fit
+   * `workflowSchema`, has a problem (a draft) or has an earlier one's slug is left out. Absent
+   * from inputs stored before workflows existed, and for a configuration that has none.
+   */
+  workflows?: readonly Workflow[]
 }
 
 export type AgentContextFile = {
@@ -102,8 +112,8 @@ export type AgentContextFile = {
   kind: AgentFileKind
   /**
    * The managed block, followed by one line break. For a JSON settings file, the JSON object
-   * whose entries are merged into the file instead. For a role, the whole file, which is managed
-   * from its first line to its last.
+   * whose entries are merged into the file instead. For a role or a workflow, the whole file, which
+   * is managed from its first line to its last.
    */
   content: string
   /** `sha256:<hex>` of the content without its trailing line break. */
@@ -149,6 +159,9 @@ const DECISION_ELEMENTS_MAX = 10
 /** Longest accepted rule, once folded to one line. */
 const RULE_MAX_LENGTH = 300
 
+const PICK_WORKFLOW =
+  'Before you start a piece of work, pick the one workflow below that fits it and say which. When none fits, work without one; when several could, ask the person.'
+
 export const NOTES_INTRO = 'The notes below were written by the project owner.'
 
 /**
@@ -174,6 +187,9 @@ export function renderAgentContext(input: AgentContextInput): AgentContextOutput
       ...modelLines(input.project.model),
       ...proposalLines(input.project.architectureAgents, builtin),
     )
+
+  const workflows = parseWorkflows(input.workflows ?? [])
+  bodies.get(Section.Workflow)?.push(...workflowLines(workflows))
 
   for (const rule of input.rules) {
     if (rule.section === Section.ProjectNotes) continue
@@ -276,11 +292,13 @@ export function renderAgentContext(input: AgentContextInput): AgentContextOutput
     }
   }
   const roles: AgentContextRole[] = []
+  const roleFiles: { role: string; target: Target; path: string }[] = []
   for (const role of parsedRoles) {
     for (const target of targets) {
       const rendered = TARGET_TEMPLATES[target].role?.(role, { ...context, container })
       if (!rendered) continue
       for (const { path, content } of rendered.files) {
+        roleFiles.push({ role: role.slug, target, path })
         files.push({
           path,
           kind: AgentFileKind.Role,
@@ -311,7 +329,49 @@ export function renderAgentContext(input: AgentContextInput): AgentContextOutput
     }
   }
 
+  // One copy per skills folder: several tools read `.agents/skills`.
+  for (const folder of new Set(targets.map((target) => SKILL_FOLDERS[target]))) {
+    const readers = targets.filter((target) => SKILL_FOLDERS[target] === folder)
+    for (const workflow of workflows) {
+      const content = renderWorkflow(workflow, {
+        tools,
+        roles: parsedRoles.map(({ slug, name }) => ({
+          slug,
+          name,
+          files: roleFiles
+            .filter((file) => file.role === slug && readers.includes(file.target))
+            .map((file) => file.path),
+        })),
+      })
+      files.push({
+        path: `${folder}/${workflowSkillName(workflow.slug)}/SKILL.md`,
+        kind: AgentFileKind.Role,
+        content: `${content}\n`,
+        blockHash: hashManagedBlock(content),
+      })
+    }
+  }
+
   return { files, recommendations, roles, fragments }
+}
+
+/** The finished workflows, parsed (a slug becomes a path), the first of each slug. */
+function parseWorkflows(workflows: readonly Workflow[]): Workflow[] {
+  const kept: Workflow[] = []
+  for (const workflow of workflows) {
+    const parsed = workflowSchema.safeParse(workflow)
+    if (!parsed.success || workflowProblems(parsed.data).length > 0) continue
+    if (!kept.some((other) => other.slug === parsed.data.slug)) kept.push(parsed.data)
+  }
+  return kept
+}
+
+function workflowLines(workflows: readonly Workflow[]): string[] {
+  const lines = workflows.map(
+    ({ slug, name, description }) =>
+      `**${inlineMarkdown(name)}**: ${inlineMarkdown(description)} Follow the \`${workflowSkillName(slug)}\` skill, step by step.`,
+  )
+  return lines.length > 1 ? [PICK_WORKFLOW, ...lines] : lines
 }
 
 function collectFragments(input: AgentContextInput): AgentContextFragment[] {

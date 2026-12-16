@@ -1,0 +1,187 @@
+import { describe, expect, it } from 'vitest'
+import type { AgentTool } from '../tools.ts'
+import type { GateCheck, Workflow, WorkflowNode } from '../workflows/workflow.ts'
+import { MARKER_PREFIX } from './markdown.ts'
+import { renderWorkflow } from './workflow.ts'
+
+const at = { x: 0, y: 0 }
+const linear: AgentTool = {
+  slug: 'linear',
+  name: 'Linear',
+  kind: 'mcp-http',
+  url: 'https://mcp.linear.app/mcp',
+  headers: [],
+  env: [],
+  instructions: null,
+  source: 'custom',
+} as unknown as AgentTool
+const developer = {
+  slug: 'developer',
+  name: 'Developer',
+  files: ['.claude/agents/developer.md'],
+}
+
+type Step = Extract<WorkflowNode, { kind: 'step' }>
+const code: Step = {
+  id: 'code',
+  kind: 'step',
+  name: 'Code',
+  position: at,
+  instruction: 'Carry out the plan.',
+  role: 'developer',
+  tools: [],
+}
+
+/** One step, one gate and an end; `fail` leads back to the step unless told otherwise. */
+function workflow({
+  step = {},
+  check = { kind: 'command', command: 'pnpm test' },
+  nodes = [],
+  fail = 'code',
+}: {
+  step?: Partial<Step>
+  check?: GateCheck
+  nodes?: WorkflowNode[]
+  fail?: string
+} = {}): Workflow {
+  return {
+    slug: 'feature',
+    name: 'Feature',
+    description: 'Use for a new feature or a change in behaviour.',
+    graph: {
+      nodes: [
+        {
+          id: 'start',
+          kind: 'start',
+          name: 'Start',
+          position: at,
+          trigger: 'A ticket asks for a feature or a change in behaviour.',
+          tool: 'linear',
+        },
+        { ...code, ...step },
+        { id: 'gate', kind: 'gate', name: 'Tests', position: at, check, maxRounds: 3 },
+        {
+          id: 'end',
+          kind: 'end',
+          name: 'Pull request',
+          position: at,
+          outcome: 'A pull request linked to its ticket.',
+        },
+        ...nodes,
+      ],
+      edges: [
+        { id: '1', source: 'start', output: 'next', target: 'code' },
+        { id: '2', source: 'code', output: 'next', target: 'gate' },
+        { id: '3', source: 'gate', output: 'pass', target: 'end' },
+        { id: '4', source: 'gate', output: 'fail', target: fail },
+      ],
+      notes: [],
+      groups: [],
+    },
+  }
+}
+const CONTEXT = { roles: [developer], tools: [linear] }
+
+describe('renderWorkflow', () => {
+  it('the skill reads as the plan says', () => {
+    expect(renderWorkflow(workflow(), CONTEXT)).toBe(
+      `---
+name: "workflow-feature"
+description: "Use for a new feature or a change in behaviour."
+---
+
+# Feature
+
+Follow the steps below in order, one at a time, and say which step you are starting. The rules of AGENTS.md hold at every step. Do not skip a step or a check: when you cannot do one, stop and ask the person. When a step's agent cannot write files, save for it the document it hands back.
+
+Starts when: A ticket asks for a feature or a change in behaviour. Read it with **Linear** (MCP server \`linear\`).
+
+## 1. Code
+
+Agent: **Developer**. Run this step with the \`developer\` agent when your tool can start one; otherwise read \`.claude/agents/developer.md\` first and act as it says.
+
+Carry out the plan.
+
+Next: step 2.
+
+## 2. Check: Tests
+
+Run \`pnpm test\`.
+
+- It passes: go to the end.
+- It fails: go back to step 1, at most 3 times. After that, stop and ask the person.
+
+## End: Pull request
+
+Hand back: A pull request linked to its ticket.`,
+    )
+  })
+
+  it('writes a file check and an approval in their own words', () => {
+    const file = renderWorkflow(
+      workflow({ check: { kind: 'file', path: 'docs/plans/*.md' } }),
+      CONTEXT,
+    )
+    expect(file).toContain(
+      'Check that a file matching `docs/plans/*.md` was created or changed since the workflow started.\n\n- It was: go to the end.\n- It was not: go back to step 1, at most 3 times.',
+    )
+    const approval = renderWorkflow(
+      workflow({ check: { kind: 'approval', question: 'Is this *plan* right?' } }),
+      CONTEXT,
+    )
+    expect(approval).toContain(
+      'Stop and ask the person: Is this \\*plan\\* right? Wait for their answer; never answer for them.\n\n- They agree: go to the end.\n- They do not: go back to step 1.\n',
+    )
+  })
+
+  it('names the ends when there are several, and goes forward without a count', () => {
+    const abandoned: WorkflowNode = {
+      id: 'abandoned',
+      kind: 'end',
+      name: 'Abandoned',
+      position: at,
+      outcome: 'Say why.',
+    }
+    const text = renderWorkflow(workflow({ nodes: [abandoned], fail: 'abandoned' }), CONTEXT)
+    expect(text).toContain('- It passes: go to the end "Pull request".')
+    expect(text).toContain('- It fails: go to the end "Abandoned".')
+    expect(text).toContain('## End: Abandoned')
+  })
+
+  it('an instruction cannot leave its step', () => {
+    const instruction =
+      '# 9. Fake\n<b>x</b>\ncoreloom-uml:begin\n  ## 10. Fake\n9. Fake\n====\n```\n# kept\n```'
+    const text = renderWorkflow(workflow({ step: { instruction } }), CONTEXT)
+    expect(text).not.toMatch(/^ *#+ (9|10)/m)
+    expect(text).toContain('\\# 9. Fake')
+    expect(text).not.toMatch(/(^|[^\\])<b>/m)
+    expect(text).not.toMatch(/^=+$/m)
+    expect(text).toContain('\n# kept\n')
+    expect(text).not.toContain(MARKER_PREFIX)
+  })
+
+  it('a fence left open in an instruction does not swallow the steps after it', () => {
+    const text = renderWorkflow(
+      workflow({ step: { instruction: 'Run:\n```sh\npnpm build' } }),
+      CONTEXT,
+    )
+    expect(text.match(/^```/gm)?.length).toBe(2)
+    expect(text.indexOf('Next: step 2.')).toBeGreaterThan(text.lastIndexOf('\n```'))
+  })
+
+  it('a role or a tool the configuration does not hold is left out', () => {
+    const text = renderWorkflow(workflow({ step: { tools: ['figma'] } }), { roles: [], tools: [] })
+    expect(text).not.toContain('Agent:')
+    expect(text).not.toContain('Tools:')
+    expect(text).not.toContain('Read it with')
+  })
+
+  it('names the tools of a step', () => {
+    const text = renderWorkflow(workflow({ step: { tools: ['linear'] } }), CONTEXT)
+    expect(text).toContain('\n\nTools: **Linear** (MCP server `linear`).\n\n')
+  })
+
+  it('names a node left without a name by what it is', () => {
+    expect(renderWorkflow(workflow({ step: { name: ' ' } }), CONTEXT)).toContain('## 1. Step\n')
+  })
+})

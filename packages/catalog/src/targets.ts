@@ -21,7 +21,8 @@ export const TARGETS = Object.values(Target) as readonly Target[]
 /**
  * What a rendered file is: the shared conventions, a pointer to them, or a tool's own settings
  * file (JSON or TOML) holding what the tool enforces, the configuration of a tool that checks
- * them or of the container the tools run in, or the file a tool runs a role from, managed whole.
+ * them or of the container the tools run in, or a file managed whole: the one a tool runs a role
+ * from, or the skill of a workflow.
  */
 export const AgentFileKind = {
   Generic: 'generic',
