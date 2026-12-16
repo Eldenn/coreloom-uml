@@ -6,7 +6,9 @@ import { cleanNotes } from '#app/agent-configs/services/agent-config-writes'
 import { createRole } from '#app/agent-configs/services/agent-roles'
 import { addRule, replaceReadyRules } from '#app/agent-configs/services/agent-rules'
 import { replaceAgentSkills } from '#app/agent-configs/services/agent-skills'
+import { createWorkflow } from '#app/agent-configs/services/agent-workflows'
 import { agentRolesEnabled } from '#app/agent-configs/services/roles-flag'
+import { agentWorkflowsEnabled } from '#app/agent-configs/services/workflows-flag'
 import { ArchitectureVisibility } from '#app/architectures/constants/visibility'
 import Architecture from '#app/architectures/models/architecture'
 import type Decision from '#app/decisions/models/decision'
@@ -54,6 +56,8 @@ export type ImportResult = {
     designRecords: number
     /** Roles, while `agent-roles` is off for the caller. */
     roles: number
+    /** Workflows, while `agent-workflows` is off for the caller. */
+    workflows: number
     /** Elements and relations of architecture models, while `architecture-model` is off. */
     model: number
   }
@@ -62,7 +66,7 @@ export type ImportResult = {
 type Run = {
   user: User
   trx: TransactionClientContract
-  flags: { records: boolean; roles: boolean; model: boolean }
+  flags: { records: boolean; roles: boolean; workflows: boolean; model: boolean }
   /** The new id of each view, by its reference in the file. */
   diagrams: Map<number, number>
   result: ImportResult
@@ -164,6 +168,18 @@ async function importArchitecture(
   run.result.architectures += 1
 }
 
+/** A workflow's graph as the file holds it, naming no tool: tools do not travel. */
+function withoutTools(graph: { nodes?: unknown }) {
+  if (!Array.isArray(graph.nodes)) return graph
+  return {
+    ...graph,
+    nodes: graph.nodes.map((node) => {
+      if (node?.kind === 'start') return { ...node, tool: null }
+      return node?.kind === 'step' ? { ...node, tools: [] } : node
+    }),
+  }
+}
+
 /**
  * New agent conventions holding what the file's hold, each part through the service of its route,
  * which checks it against this instance's catalog. No generation comes with them.
@@ -207,6 +223,19 @@ async function importAgentConfig(run: Run, projectId: number | null, bundle: Age
     }
   } else {
     run.result.skipped.roles += bundle.roles.length
+  }
+
+  const workflows = bundle.workflows ?? []
+  if (run.flags.workflows) {
+    for (const workflow of workflows) {
+      const fields = { ...workflow, graph: withoutTools(workflow.graph) }
+      const outcome = refused(await createWorkflow(config.id, user, fields, trx))
+      if ('conflict' in outcome) {
+        refuse(`${bundle.name}: two workflows have the slug "${workflow.slug}".`)
+      }
+    }
+  } else {
+    run.result.skipped.workflows += workflows.length
   }
 
   const served = bundle.skills.length
@@ -325,6 +354,7 @@ export async function importBundle(user: User, bundle: Bundle): Promise<ImportRe
   const flags = {
     records: await designRecordsEnabled(user),
     roles: await agentRolesEnabled(user),
+    workflows: await agentWorkflowsEnabled(user),
     model: await modelEnabled(user),
   }
   return db.transaction(async (trx) => {
@@ -337,7 +367,7 @@ export async function importBundle(user: User, bundle: Bundle): Promise<ImportRe
         projects: 0,
         architectures: 0,
         agentConfigs: 0,
-        skipped: { skills: [], designRecords: 0, roles: 0, model: 0 },
+        skipped: { skills: [], designRecords: 0, roles: 0, workflows: 0, model: 0 },
       },
     }
     for (const project of bundle.projects) await importProject(run, project)

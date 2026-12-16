@@ -13,7 +13,7 @@ export default class AgentConfigMergesController {
    * a generation. While a conflict has no choice, nothing is created: 200 with `conflicts`, to
    * send again with `choices`. Held skills add up. 422 when the result would pass a
    * configuration's limits. Roles are merged only while the `agent-roles` flag is on for the
-   * caller.
+   * caller, workflows only while `agent-workflows` is.
    */
   async store({ request, auth, response }: HttpContext) {
     const input = await request.validateUsing(mergeAgentConfigsInput)

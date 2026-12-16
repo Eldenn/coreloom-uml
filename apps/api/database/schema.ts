@@ -182,6 +182,27 @@ export class AgentConfigToolSchema extends BaseModel {
   declare url: string | null
 }
 
+export class AgentConfigWorkflowSchema extends BaseModel {
+  static $columns = ['agentConfigId', 'createdAt', 'description', 'graph', 'id', 'name', 'slug', 'updatedAt'] as const
+  $columns = AgentConfigWorkflowSchema.$columns
+  @column()
+  declare agentConfigId: number
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare description: string
+  @column()
+  declare graph: any
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare name: string
+  @column()
+  declare slug: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+}
+
 export class AgentConfigSchema extends BaseModel {
   static $columns = ['createdAt', 'id', 'name', 'notes', 'projectId', 'revision', 'targets', 'updatedAt', 'userId'] as const
   $columns = AgentConfigSchema.$columns

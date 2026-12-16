@@ -1,10 +1,12 @@
 import {
   isAppliedRule,
+  missingReferences,
   parseTools,
   RULE_PACKS,
   type RulePack,
   ruleSections,
   ruleTitle,
+  workflowProblems,
 } from '@coreloom-uml/catalog'
 import type AgentConfig from '#app/agent-configs/models/agent-config'
 import type AgentConfigGeneration from '#app/agent-configs/models/agent-config-generation'
@@ -12,6 +14,7 @@ import type AgentConfigRole from '#app/agent-configs/models/agent-config-role'
 import type AgentConfigRule from '#app/agent-configs/models/agent-config-rule'
 import type AgentConfigSkill from '#app/agent-configs/models/agent-config-skill'
 import type AgentConfigTool from '#app/agent-configs/models/agent-config-tool'
+import type AgentConfigWorkflow from '#app/agent-configs/models/agent-config-workflow'
 import type {
   AgentConfigDetailOutput,
   AgentConfigOutput,
@@ -21,6 +24,7 @@ import type {
   AgentRoleOutput,
   AgentRuleOutput,
   AgentToolOutput,
+  AgentWorkflowOutput,
   RulePackOutput,
 } from '#app/agent-configs/validators/agent-configs-output'
 
@@ -80,6 +84,25 @@ export function serializeAgentRole(role: AgentConfigRole): AgentRoleOutput {
     ...role.toRole(),
     createdAt: role.createdAt.toISO() ?? '',
     updatedAt: role.updatedAt.toISO() ?? '',
+  }
+}
+
+/** Expects the configuration's `roles` and `tools` preloaded. */
+export function serializeAgentWorkflow(
+  workflow: AgentConfigWorkflow,
+  config: AgentConfig,
+): AgentWorkflowOutput {
+  const held = {
+    roles: config.roles.map((role) => role.slug),
+    tools: config.tools.map((tool) => tool.slug),
+  }
+  return {
+    id: workflow.id,
+    ...workflow.toWorkflow(),
+    problems: workflowProblems(workflow),
+    missing: missingReferences(workflow, held),
+    createdAt: workflow.createdAt.toISO() ?? '',
+    updatedAt: workflow.updatedAt.toISO() ?? '',
   }
 }
 
@@ -152,8 +175,8 @@ export function byName(rows: AgentConfigSkill[]): AgentConfigSkill[] {
 }
 
 /**
- * Expects `readyRules`, `rules`, `roles` and `tools` preloaded (`currentInputs` loads them), rules
- * in position order, roles and tools in id order (tools with their `values` for the hints), and
+ * Expects `readyRules`, `rules`, `roles`, `workflows` and `tools` preloaded (`currentInputs` loads
+ * them), rules in position order, the others in id order (tools with their `values` for the hints), and
  * `skills` with their `skill`.
  */
 export function serializeAgentConfigDetail(
@@ -167,6 +190,7 @@ export function serializeAgentConfigDetail(
     readyRules: heldReadyRules(config.readyRules),
     rules: config.rules.map(serializeAgentRule),
     roles: config.roles.map(serializeAgentRole),
+    workflows: config.workflows.map((workflow) => serializeAgentWorkflow(workflow, config)),
     tools: config.tools.map(serializeAgentTool),
     skills: byName(config.skills).map(({ skill }) => ({
       slug: skill.slug,

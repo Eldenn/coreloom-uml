@@ -6,6 +6,7 @@ import AgentConfigReadyRule from '#app/agent-configs/models/agent-config-ready-r
 import AgentConfigRole from '#app/agent-configs/models/agent-config-role'
 import AgentConfigRule from '#app/agent-configs/models/agent-config-rule'
 import AgentConfigSkill from '#app/agent-configs/models/agent-config-skill'
+import AgentConfigWorkflow from '#app/agent-configs/models/agent-config-workflow'
 import {
   type MergeChoices,
   type MergeOutcome,
@@ -17,6 +18,7 @@ import {
   projectHasAgentConfig,
 } from '#app/agent-configs/services/owned-agent-config'
 import { agentRolesEnabled } from '#app/agent-configs/services/roles-flag'
+import { agentWorkflowsEnabled } from '#app/agent-configs/services/workflows-flag'
 import Project from '#app/projects/models/project'
 import { findOwnedProject } from '#app/projects/services/owned-project'
 import { assertOwner } from '#app/shared/authorization/assert-owner'
@@ -84,8 +86,8 @@ export async function createAgentConfig(
 }
 
 /**
- * Deletes owned agent conventions: their ready-made rules, rules, roles and generations go with
- * them. The one code path of `DELETE /agent-configs/:id` and `delete_agent_config`.
+ * Deletes owned agent conventions: their ready-made rules, rules, roles, workflows and generations
+ * go with them. The one code path of `DELETE /agent-configs/:id` and `delete_agent_config`.
  */
 export async function deleteAgentConfig(config: AgentConfig, client?: TransactionClientContract) {
   if (client) config.useTransaction(client)
@@ -145,7 +147,8 @@ export async function updateAgentConfig(
 
 /**
  * The caller's configurations named by `sourceIds`, in that order, as `mergeSources` reads them;
- * null when one is missing or not the caller's. Roles are read only while `agent-roles` is on.
+ * null when one is missing or not the caller's. Roles are read only while `agent-roles` is on,
+ * workflows only while `agent-workflows` is.
  */
 export async function mergeSourcesOf(
   user: User,
@@ -153,11 +156,13 @@ export async function mergeSourcesOf(
   client?: TransactionClientContract,
 ): Promise<MergeSource[] | null> {
   const withRoles = await agentRolesEnabled(user)
+  const withWorkflows = await agentWorkflowsEnabled(user)
   const rows = await AgentConfig.query({ client })
     .whereIn('id', sourceIds)
     .preload('readyRules', (query) => query.orderBy('id', 'asc'))
     .preload('rules', (query) => query.orderBy('position', 'asc').orderBy('id', 'asc'))
     .preload('roles', (query) => query.orderBy('id', 'asc'))
+    .preload('workflows', (query) => query.orderBy('id', 'asc'))
     .preload('skills', (query) => query.orderBy('id', 'asc'))
   const sources = sourceIds.flatMap((id) => rows.filter((row) => row.id === id))
   if (sources.length < sourceIds.length || !sources.every((row) => assertOwner(row, user)))
@@ -169,6 +174,7 @@ export async function mergeSourcesOf(
     readyRules: source.readyRules,
     rules: source.rules,
     roles: withRoles ? source.roles.map((role) => role.toRole()) : [],
+    workflows: withWorkflows ? source.workflows.map((item) => item.toWorkflow()) : [],
     skillIds: source.skills.map((row) => row.skillId),
   }))
 }
@@ -220,6 +226,10 @@ export async function mergeAgentConfigs(
     )
     await AgentConfigRole.createMany(
       merged.roles.map((role) => ({ ...role, agentConfigId })),
+      { client: trx },
+    )
+    await AgentConfigWorkflow.createMany(
+      merged.workflows.map((workflow) => ({ ...workflow, agentConfigId })),
       { client: trx },
     )
     await AgentConfigSkill.createMany(

@@ -99,6 +99,7 @@ test.group('Agent configs - merge', (group) => {
         },
       ],
       roles: [],
+      workflows: [],
     })
     assert.lengthOf(await AgentConfig.query().where('userId', user.id), 2)
 
@@ -199,6 +200,7 @@ test.group('Agent configs - merge', (group) => {
       readyRules: [],
       rules: [],
       roles: [role(name)],
+      workflows: [],
       skillIds: [],
     })
 
@@ -218,11 +220,13 @@ test.group('Agent configs - merge', (group) => {
             ],
           },
         ],
+        workflows: [],
       },
     })
     const chosen = mergeSources(sources, { roles: [{ slug: 'reviewer', sourceId: 2 }] })
     assert.equal('merged' in chosen && chosen.merged.roles[0]?.name, 'Strict reviewer')
   })
+
   test('adds up the held skills, each once, within the limit', async ({ client, assert }) => {
     const user = await makeUser()
     const first = await createConfig(client, user, { name: 'First', targets: ['cursor'] })
@@ -266,6 +270,7 @@ test.group('Agent configs - merge', (group) => {
       readyRules: [],
       rules: [],
       roles: [],
+      workflows: [],
       skillIds,
     })
     const half = Array.from({ length: AGENT_SKILLS_MAX }, (_, index) => index)

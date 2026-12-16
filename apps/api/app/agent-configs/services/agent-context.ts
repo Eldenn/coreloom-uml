@@ -21,6 +21,8 @@ import {
   type SkillSuggestions,
   sectionOrder,
   suggestRoles,
+  type Workflow,
+  workflowProblems,
 } from '@coreloom-uml/catalog'
 import type { PackageDiagram } from '@coreloom-uml/uml'
 import type { Target } from '#app/agent-configs/constants/agent-config'
@@ -51,6 +53,8 @@ export type AgentConfigInputs = {
    * generation it pulled describes it. Generations stored before tools hold none.
    */
   tools?: AgentTool[]
+  /** The finished ones, in id order; the key is absent when there is none. */
+  workflows?: Workflow[]
 }
 
 /**
@@ -128,6 +132,8 @@ export async function currentInputs(config: AgentConfig): Promise<AgentConfigInp
   await config.load('rules', (query) => query.orderBy('position', 'asc').orderBy('id', 'asc'))
   await config.load('roles', (query) => query.orderBy('id', 'asc'))
   await config.load('tools', (query) => query.orderBy('id', 'asc'))
+  await config.load('workflows', (query) => query.orderBy('id', 'asc'))
+  const workflows = config.workflows.filter((item) => workflowProblems(item).length === 0)
   return {
     project: await projectContext(config),
     ready: heldReadyRules(config.readyRules),
@@ -136,6 +142,7 @@ export async function currentInputs(config: AgentConfig): Promise<AgentConfigInp
     targets: [...config.targets],
     roles: config.roles.map((role) => role.toRole()),
     tools: config.tools.map((tool) => tool.toTool()),
+    ...(workflows.length > 0 ? { workflows: workflows.map((item) => item.toWorkflow()) } : {}),
   }
 }
 
@@ -155,6 +162,7 @@ export function render(inputs: StoredAgentConfigInputs): AgentContextOutput {
     targets: inputs.targets,
     roles: inputs.roles ?? [],
     tools: inputs.tools ?? [],
+    workflows: inputs.workflows ?? [],
   })
 }
 

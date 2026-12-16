@@ -8,6 +8,7 @@ import AgentConfigRole from '#app/agent-configs/models/agent-config-role'
 import AgentConfigRule from '#app/agent-configs/models/agent-config-rule'
 import AgentConfigSkill from '#app/agent-configs/models/agent-config-skill'
 import AgentConfigTool from '#app/agent-configs/models/agent-config-tool'
+import AgentConfigWorkflow from '#app/agent-configs/models/agent-config-workflow'
 import Project from '#app/projects/models/project'
 import User from '#app/users/models/user'
 
@@ -16,7 +17,8 @@ const json = { prepare: (value: unknown) => JSON.stringify(value) }
 /**
  * Agent conventions: what AGENTS.md and its pointer files are rendered from, in one of the
  * owner's projects (at most one per project) or outside any. Ready-made rules, the owner's own
- * rules, notes, roles, tools and targets are the source of truth; the files only exist in its generations.
+ * rules, notes, roles, tools, workflows and targets are the source of truth; the files only exist in
+ * its generations.
  */
 export default class AgentConfig extends BaseModel {
   @column({ isPrimary: true })
@@ -38,7 +40,7 @@ export default class AgentConfig extends BaseModel {
   @column()
   declare notes: string | null
 
-  /** Goes up on every change to ready-made rules, rules, roles, tools, skills, notes or targets. */
+  /** Goes up on every change to what the files are rendered from. */
   @column()
   declare revision: number
 
@@ -62,6 +64,10 @@ export default class AgentConfig extends BaseModel {
 
   @hasMany(() => AgentConfigRole)
   declare roles: HasMany<typeof AgentConfigRole>
+
+  /** The steps its coding agents follow, each a skill of the generated files. */
+  @hasMany(() => AgentConfigWorkflow)
+  declare workflows: HasMany<typeof AgentConfigWorkflow>
 
   /** MCP servers and HTTP APIs, written into each target's settings. */
   @hasMany(() => AgentConfigTool)

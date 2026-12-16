@@ -594,7 +594,7 @@ export const AGENT_CONFIG_ACTIONS: readonly AssistantAction[] = [
   writeAction({
     name: 'merge_agent_configs',
     description:
-      "Proposes to make new agent conventions, outside any project, from several of the owner's (sourceIds, in order), which stay as they are: their rules, ready-made rules, roles, skills, targets and notes add up. Where two cannot be held together (ready-made rules of one group, two roles with one slug), you are told the options: ask the owner which source to keep each time and propose again with choices.",
+      "Proposes to make new agent conventions, outside any project, from several of the owner's (sourceIds, in order), which stay as they are: their rules, ready-made rules, roles, workflows, skills, targets and notes add up. Where two cannot be held together (ready-made rules of one group, two roles or two workflows with one slug), you are told the options: ask the owner which source to keep each time and propose again with choices.",
     input: z.object({
       name: withoutMarkers(z.string().trim().min(1).max(AGENT_CONFIG_NAME_MAX_LENGTH)),
       sourceIds: z
@@ -609,6 +609,10 @@ export const AGENT_CONFIG_ACTIONS: readonly AssistantAction[] = [
             .max(AGENT_MERGE_CHOICES_MAX)
             .optional(),
           roles: z
+            .array(z.object({ slug: catalogId(), sourceId: idInput() }))
+            .max(AGENT_MERGE_CHOICES_MAX)
+            .optional(),
+          workflows: z
             .array(z.object({ slug: catalogId(), sourceId: idInput() }))
             .max(AGENT_MERGE_CHOICES_MAX)
             .optional(),
@@ -886,7 +890,14 @@ async function namesOf(ids: number[]) {
 function mergeProblem(outcome: ReturnType<typeof mergeSources>): string | null {
   if ('merged' in outcome) return null
   if ('refused' in outcome) return outcome.refused.error.message
-  const { readyRules, roles: clashes } = outcome.conflicts
+  const { readyRules, roles: clashes, workflows } = outcome.conflicts
+  const bySlug = (kind: string, conflicts: typeof clashes) =>
+    conflicts.map(
+      (conflict) =>
+        `${kind} ${conflict.slug}: ${conflict.options
+          .map((option) => `source ${option.sourceId} has "${option.name}"`)
+          .join('; ')}`,
+    )
   const lines = [
     ...readyRules.map(
       (conflict) =>
@@ -897,12 +908,8 @@ function mergeProblem(outcome: ReturnType<typeof mergeSources>): string | null {
           )
           .join('; ')}`,
     ),
-    ...clashes.map(
-      (conflict) =>
-        `role ${conflict.slug}: ${conflict.options
-          .map((option) => `source ${option.sourceId} has "${option.name}"`)
-          .join('; ')}`,
-    ),
+    ...bySlug('role', clashes),
+    ...bySlug('workflow', workflows),
   ]
   return `They cannot be held together without a choice. Ask the owner which source to keep for each, then propose again with choices: ${lines.join('. ')}.`
 }

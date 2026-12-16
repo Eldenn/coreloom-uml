@@ -281,6 +281,11 @@ export interface ApiDefinition {
       update: typeof routes['agent_configs.roles.update']
       destroy: typeof routes['agent_configs.roles.destroy']
     }
+    workflows: {
+      store: typeof routes['agent_configs.workflows.store']
+      update: typeof routes['agent_configs.workflows.update']
+      destroy: typeof routes['agent_configs.workflows.destroy']
+    }
     tools: {
       store: typeof routes['agent_configs.tools.store']
       update: typeof routes['agent_configs.tools.update']
@@ -349,6 +354,9 @@ export interface ApiDefinition {
   }
   rolePresets: {
     index: typeof routes['role_presets.index']
+  }
+  workflowTemplates: {
+    index: typeof routes['workflow_templates.index']
   }
   skills: {
     index: typeof routes['skills.index']

@@ -1,10 +1,17 @@
 import { isDeepStrictEqual } from 'node:util'
-import { acceptedProblem, type Role, RULE_PACKS } from '@coreloom-uml/catalog'
+import {
+  acceptedProblem,
+  type Role,
+  RULE_PACKS,
+  sameWorkflowContent,
+  type Workflow,
+} from '@coreloom-uml/catalog'
 import {
   AGENT_NOTES_MAX_LENGTH,
   AGENT_ROLES_MAX,
   AGENT_RULES_MAX,
   AGENT_SKILLS_MAX,
+  AGENT_WORKFLOWS_MAX,
   type AgentRuleSource,
   TARGETS,
   type Target,
@@ -17,8 +24,8 @@ import type {
 /*
  * Merging configurations into the content of a new one: a pure function, the sources are only
  * read. Everything adds up with duplicates dropped, except what cannot be held together: the
- * ready-made rules of a group (`acceptedProblem`) and two different roles with one slug. Those
- * are conflicts, each settled by naming the source whose version is kept. Held skills add up
+ * ready-made rules of a group (`acceptedProblem`) and two different roles, or workflows, with one slug.
+ * Those are conflicts, each settled by naming the source whose version is kept. Held skills add up
  * and never conflict.
  */
 
@@ -29,12 +36,14 @@ export type MergeSource = {
   readyRules: AgentReadyRuleOutput[]
   rules: { section: string; text: string; source: AgentRuleSource }[]
   roles: Role[]
+  workflows: Workflow[]
   skillIds: number[]
 }
 
 export type MergeChoices = {
   readyRules?: { slot: string; sourceId: number }[]
   roles?: { slug: string; sourceId: number }[]
+  workflows?: { slug: string; sourceId: number }[]
 }
 
 export type Merged = Omit<MergeSource, 'id'>
@@ -54,12 +63,49 @@ function distinct<T>(items: T[], same: (a: T, b: T) => boolean = isDeepStrictEqu
   return items.filter((item, index) => items.findIndex((other) => same(other, item)) === index)
 }
 
+type Named = { slug: string; name: string; description: string }
+
+/**
+ * The sources' roles, or workflows, each slug once: the same thing held twice is one, and different
+ * ones are a conflict until a choice names a source.
+ */
+function mergeBySlug<T extends Named>(
+  held: { sourceId: number; items: T[] }[],
+  choices: { slug: string; sourceId: number }[] | undefined,
+  same: (a: T, b: T) => boolean,
+): { kept: T[]; conflicts: AgentMergeConflictsOutput['roles'] } {
+  const all = held.flatMap(({ sourceId, items }) => items.map((item) => ({ sourceId, item })))
+  const kept: T[] = []
+  const conflicts: AgentMergeConflictsOutput['roles'] = []
+  for (const slug of new Set(all.map(({ item }) => item.slug))) {
+    const options = distinct(
+      all.filter(({ item }) => item.slug === slug),
+      (a, b) => same(a.item, b.item),
+    )
+    const sourceId = choices?.find((choice) => choice.slug === slug)?.sourceId
+    const chosen =
+      options.length === 1 ? options[0] : options.find((option) => option.sourceId === sourceId)
+    if (chosen) kept.push(chosen.item)
+    else {
+      conflicts.push({
+        slug,
+        options: options.map(({ sourceId: id, item: { name, description } }) => ({
+          sourceId: id,
+          name,
+          description,
+        })),
+      })
+    }
+  }
+  return { kept, conflicts }
+}
+
 /**
  * The sources' content merged, in the sources' order. A choice that names a source holding
  * nothing of its conflict settles nothing: the conflict is answered again.
  */
 export function mergeSources(sources: MergeSource[], choices: MergeChoices = {}): MergeOutcome {
-  const conflicts: AgentMergeConflictsOutput = { readyRules: [], roles: [] }
+  const conflicts: AgentMergeConflictsOutput = { readyRules: [], roles: [], workflows: [] }
 
   const readyRules: AgentReadyRuleOutput[] = []
   for (const group of RULE_PACKS.flatMap((pack) => pack.groups)) {
@@ -89,30 +135,18 @@ export function mergeSources(sources: MergeSource[], choices: MergeChoices = {})
     readyRules.push(...kept.map((rule) => ({ slot: group.slot, ...rule })))
   }
 
-  const roles: Role[] = []
-  const everyRole = sources.flatMap((source) =>
-    source.roles.map((role) => ({ sourceId: source.id, role })),
+  const { kept: roles, conflicts: roleConflicts } = mergeBySlug(
+    sources.map((source) => ({ sourceId: source.id, items: source.roles })),
+    choices.roles,
+    isDeepStrictEqual,
   )
-  for (const slug of new Set(everyRole.map((item) => item.role.slug))) {
-    const options = distinct(
-      everyRole.filter((item) => item.role.slug === slug),
-      (a, b) => isDeepStrictEqual(a.role, b.role),
-    )
-    const sourceId = choices.roles?.find((choice) => choice.slug === slug)?.sourceId
-    const chosen =
-      options.length === 1 ? options[0] : options.find((option) => option.sourceId === sourceId)
-    if (chosen) roles.push(chosen.role)
-    else {
-      conflicts.roles.push({
-        slug,
-        options: options.map(({ sourceId: id, role }) => ({
-          sourceId: id,
-          name: role.name,
-          description: role.description,
-        })),
-      })
-    }
-  }
+  conflicts.roles = roleConflicts
+  const { kept: workflows, conflicts: workflowConflicts } = mergeBySlug(
+    sources.map((source) => ({ sourceId: source.id, items: source.workflows })),
+    choices.workflows,
+    sameWorkflowContent,
+  )
+  conflicts.workflows = workflowConflicts
 
   const rules = distinct(
     sources.flatMap((source) => source.rules),
@@ -131,6 +165,9 @@ export function mergeSources(sources: MergeSource[], choices: MergeChoices = {})
   if (roles.length + conflicts.roles.length > AGENT_ROLES_MAX) {
     return refused(`Together they hold more than ${AGENT_ROLES_MAX} roles.`)
   }
+  if (workflows.length + conflicts.workflows.length > AGENT_WORKFLOWS_MAX) {
+    return refused(`Together they hold more than ${AGENT_WORKFLOWS_MAX} workflows.`)
+  }
   const skillIds = [...new Set(sources.flatMap((source) => source.skillIds))]
   if (skillIds.length > AGENT_SKILLS_MAX) {
     return refused(
@@ -140,7 +177,7 @@ export function mergeSources(sources: MergeSource[], choices: MergeChoices = {})
   if (notes.length > AGENT_NOTES_MAX_LENGTH) {
     return refused(`Together their notes exceed ${AGENT_NOTES_MAX_LENGTH} characters.`)
   }
-  if (conflicts.readyRules.length > 0 || conflicts.roles.length > 0) return { conflicts }
+  if (Object.values(conflicts).some((list) => list.length > 0)) return { conflicts }
 
   return {
     merged: {
@@ -151,6 +188,7 @@ export function mergeSources(sources: MergeSource[], choices: MergeChoices = {})
       readyRules,
       rules,
       roles,
+      workflows,
       skillIds,
     },
   }
