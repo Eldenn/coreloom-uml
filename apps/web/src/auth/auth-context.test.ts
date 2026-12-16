@@ -10,8 +10,8 @@ async function after(status: number) {
   vi.stubGlobal('fetch', () => Promise.resolve(new Response('{}', { status })))
   const { ME_QUERY_KEY, meQueryOptions } = await import('@/auth/auth-context')
   const client = new QueryClient()
-  client.setQueryData(ME_QUERY_KEY, user as never)
-  return client.fetchQuery({ ...meQueryOptions, retry: false, staleTime: 0 })
+  client.setQueryData(ME_QUERY_KEY, user)
+  return client.query({ ...meQueryOptions, retry: false, staleTime: 0 })
 }
 
 afterEach(() => {
