@@ -380,14 +380,6 @@ function HistoryCards({ projectId, proposals }: { projectId: number; proposals: 
   const onProposeAgain = async (proposal: Proposal, operation: ChangeOperation) => {
     const item = proposal.items.find((candidate) => String(candidate.id) === operation.id)
     if (!item) return
-    // The card offers "Propose again" on every refused operation, but only the owner's own refusal
-    // keeps one out of new proposals: one refused in cascade, or already proposed again, has
-    // nothing to lift. Say so rather than do nothing, until coreloom-ui lets the app hide the
-    // button per operation (`resendable`, Eldenn/coreloom-ui#111).
-    if (!item.blocksResend) {
-      toast.info(t.nothingToLift)
-      return
-    }
     try {
       await proposeAgain.mutateAsync(item.id)
     } catch (error) {

@@ -1732,8 +1732,6 @@ export const en = {
       'Links between the model and the code are not available yet: refuse it, or leave it pending.',
     superseded: 'Replaced by a newer proposal of the same branch.',
     notBlocking: 'Not kept out of new proposals: a source may send it again.',
-    nothingToLift:
-      'Nothing to propose again: this operation is not kept out of new proposals, so a source may already send it again.',
     failures: {
       not_found: 'What it changes is gone.',
       invalid: 'It would break the model or the view.',
@@ -4978,8 +4976,6 @@ export const fr: Messages = {
     superseded: 'Remplacée par une proposition plus récente de la même branche.',
     notBlocking:
       'Pas tenue à l’écart des nouvelles propositions : une source peut l’envoyer à nouveau.',
-    nothingToLift:
-      'Rien à proposer à nouveau : cette opération n’est pas tenue à l’écart des nouvelles propositions, une source peut déjà l’envoyer à nouveau.',
     failures: {
       not_found: 'Ce qu’elle modifie n’existe plus.',
       invalid: 'Elle casserait le modèle ou la vue.',

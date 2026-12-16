@@ -745,6 +745,7 @@ export function cardOperation(item: ItemRead, context: OperationContext): Change
     ...(item.change.rationale ? { rationale: item.change.rationale } : {}),
     ...(evidence.length > 0 ? { evidence } : {}),
     editable: item.status === 'pending' && editableTexts(item.change).length > 0,
+    resendable: item.blocksResend,
   }
 }
 

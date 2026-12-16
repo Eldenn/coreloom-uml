@@ -247,10 +247,17 @@ describe('cardOperation', () => {
       reason: tm.problems.duplicate_key,
     })
     const refused = item(2, addToView, { status: 'rejected', blocksResend: true })
-    expect(cardOperation(refused, context([refused]))).toMatchObject({ status: 'refused' })
+    expect(cardOperation(refused, context([refused]))).toMatchObject({
+      status: 'refused',
+      resendable: true,
+    })
     expect(cardOperation(refused, context([refused])).reason).toBeUndefined()
     const open = { ...refused, blocksResend: false }
-    expect(cardOperation(open, context([open])).reason).toBe(t.notBlocking)
+    expect(cardOperation(open, context([open]))).toMatchObject({
+      status: 'refused',
+      resendable: false,
+      reason: t.notBlocking,
+    })
     const stale = item(3, createPayments, { status: 'stale' })
     expect(cardOperation(stale, context([stale], { proposalStatus: 'superseded' })).reason).toBe(
       t.superseded,
