@@ -261,10 +261,12 @@ export function fingerprintVariants(
 }
 
 /**
- * The target of a stored text-only update as the model holds it now: the element its key is bound
- * to (`boundElements`: `key_refs`, then an accepted creation of its proposal, then the model), or
- * the relation between the elements its ends are bound to, else the target set at the sending
- * (`item.elementId`, `item.relationId`, set only when it existed then); `null` without one.
+ * The target of a stored operation as the model holds it now: for an operation on an element
+ * (an update, a deprecation, a view operation, a code link), the element its key is bound to
+ * (`boundElements`: `key_refs`, then an accepted creation of its proposal, then the model); for
+ * an update or a removal of a relation, the relation between the elements its ends are bound to;
+ * else the target set at the sending (`item.elementId`, `item.relationId`, set only when it
+ * existed then); `null` without one. A creation has no target before it is accepted.
  */
 export function boundTarget(
   item: Pick<ArchitectureProposalItem, 'change' | 'keyRefs' | 'elementId' | 'relationId'>,
@@ -273,9 +275,15 @@ export function boundTarget(
 ): { elementId: number | null; relationId: number | null } {
   const bound = boundElements(item, createdElements(siblings), state)
   const change = item.change
-  if (change.op === 'update_element')
+  if (
+    change.op === 'update_element' ||
+    change.op === 'deprecate_element' ||
+    change.op === 'add_to_view' ||
+    change.op === 'remove_from_view' ||
+    change.op === 'link_code'
+  )
     return { elementId: bound.get(change.key) ?? item.elementId, relationId: null }
-  if (change.op === 'update_relation') {
+  if (change.op === 'update_relation' || change.op === 'remove_relation') {
     const keyOf = new Map(state.elements.map((element) => [element.id, element.key]))
     const keyNow = (key: string) => {
       const id = bound.get(key)

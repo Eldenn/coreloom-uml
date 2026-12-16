@@ -31,10 +31,12 @@ import {
   rekeyRefusals,
 } from '#app/architecture-proposals/services/proposal-refusals'
 import {
+  boundTarget,
   createdElements,
   fingerprintHash,
   type ProjectModelState,
   readModelState,
+  relationIdOf,
   relationSpecs,
   relationState,
   settleIfDone,
@@ -454,10 +456,81 @@ async function applyItem(
     origin: proposal.origin,
     ...(view ? { views: new Map([[view.diagram.id, view.content]]) } : {}),
   })
-  // Already true of the model (or the view): accepted, nothing to write.
-  if (check.noOps.includes(0)) return ACCEPTED
+  // Already true of the model (or the view): accepted, nothing to write. A creation records the
+  // element or the relation that holds it, as if it had made it.
+  if (check.noOps.includes(0)) {
+    if (resolved.op === 'create_element') item.elementId = rowOf(state, resolved.key)?.id ?? null
+    if (resolved.op === 'create_relation') item.relationId = relationIdOf(state, resolved)
+    return ACCEPTED
+  }
   if (check.problems.length) return failed(ProposalItemFailure.Invalid, check.problems)
   return write(project, item, resolved, state, view, trx)
+}
+
+/** The operations whose target is an element, and those whose target is a relation. */
+const ELEMENT_TARGET_OPS: readonly ModelChange['op'][] = [
+  'update_element',
+  'deprecate_element',
+  'add_to_view',
+  'remove_from_view',
+  'link_code',
+]
+const RELATION_TARGET_OPS: readonly ModelChange['op'][] = ['update_relation', 'remove_relation']
+
+/**
+ * Once `created` (an accepted creation, written or already true of the model) holds its element
+ * or relation, binds the pending operations of its proposal that target it and could not be
+ * bound at the sending since it did not exist: they get what `targetOfChange` would have stored
+ * had it existed then. An update or a deprecation of the element gets its id, its revision now
+ * as `base` and its spec now as `before`; a view operation or a code link only its id (their
+ * `base` is a view's version); an update or a removal of the relation its id and its spec now as
+ * `before`. An edit by hand between this acceptance and theirs then makes them `stale`, as for
+ * any target. `siblings` are the operations of the proposal, `created` among them as accepted;
+ * `state` is the model read after the creation, under the project's lock.
+ */
+async function bindCreatedTarget(
+  created: ArchitectureProposalItem,
+  siblings: readonly ArchitectureProposalItem[],
+  state: ProjectModelState,
+  trx: TransactionClientContract,
+): Promise<void> {
+  const element =
+    created.op === 'create_element' && created.elementId !== null
+      ? state.elements.find((candidate) => candidate.id === created.elementId)
+      : undefined
+  const relation =
+    created.op === 'create_relation' && created.relationId !== null
+      ? relationSpecs(state).get(created.relationId)
+      : undefined
+  if (!element && !relation) return
+  for (const sibling of siblings) {
+    if (sibling.status !== ProposalItemStatus.Pending) continue
+    const target = () => boundTarget(sibling, siblings, state)
+    if (
+      element &&
+      sibling.elementId === null &&
+      ELEMENT_TARGET_OPS.includes(sibling.op) &&
+      target().elementId === element.id
+    ) {
+      sibling.useTransaction(trx)
+      sibling.elementId = element.id
+      if (sibling.op === 'update_element' || sibling.op === 'deprecate_element') {
+        sibling.base = element.revision
+        sibling.before = state.model.elements.find((spec) => spec.key === element.key) ?? null
+      }
+      await sibling.save()
+    } else if (
+      relation &&
+      sibling.relationId === null &&
+      RELATION_TARGET_OPS.includes(sibling.op) &&
+      target().relationId === created.relationId
+    ) {
+      sibling.useTransaction(trx)
+      sibling.relationId = created.relationId
+      sibling.before = relation
+      await sibling.save()
+    }
+  }
 }
 
 /** Locks the project row, then the item of the project and its proposal. */
@@ -515,10 +588,15 @@ export async function acceptItem(project: Project, itemId: number): Promise<Acce
     item.problems = applied.status === ProposalItemStatus.Failed ? applied.problems : null
     item.decidedAt = DateTime.now()
     await item.save()
-    if (item.status === ProposalItemStatus.Accepted && item.op === 'create_element') {
-      // `siblings` was read before the acceptance: `item` stands in it with the element it made.
+    if (
+      item.status === ProposalItemStatus.Accepted &&
+      (item.op === 'create_element' || item.op === 'create_relation')
+    ) {
+      // `siblings` was read before the acceptance: `item` stands in it with what it made.
       const decided = siblings.map((sibling) => (sibling.id === item.id ? item : sibling))
-      await rekeyRefusals(item, decided, await readModelState(project.id, trx), trx)
+      const state = await readModelState(project.id, trx)
+      await bindCreatedTarget(item, decided, state, trx)
+      await rekeyRefusals(item, decided, state, trx)
     }
     const settled = await settleIfDone(proposal, trx)
     return { outcome: applied.status, item, proposal, settled }
