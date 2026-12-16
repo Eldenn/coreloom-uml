@@ -733,6 +733,23 @@ describe('pull, role files', () => {
     expect((await readManifest(dir.path))?.files.map((entry) => entry.path)).toEqual([AGENTS])
   })
 
+  it("installs a workflow's skill whole, keeps it, then deletes it with the workflow", async () => {
+    const SKILL = '.agents/skills/workflow-feature/SKILL.md'
+    const skill = roleFile(SKILL, '---\nname: "workflow-feature"\n---\n\n# Feature\n\n## 1. Code')
+    api.current = generation(1, [file(AGENTS, 'a'), skill])
+    expect(await run({ yes: true })).toBe(ExitCode.Ok)
+    expect(await read(SKILL)).toBe(skill.content)
+
+    const same = recordingIo()
+    expect(await run({ yes: true }, same.io)).toBe(ExitCode.Ok)
+    expect(same.output()).toMatch(/up to date\s+\.agents\/skills\/workflow-feature\/SKILL\.md/)
+    expect(await read(SKILL)).toBe(skill.content)
+
+    api.current = generation(2, [file(AGENTS, 'a')])
+    expect(await run({ yes: true })).toBe(ExitCode.Ok)
+    expect(await exists(SKILL)).toBe(false)
+  })
+
   it('treats a role file edited by hand like an edited block, on update and on delete', async () => {
     api.current = generation(1, [markdownRole('Review.')])
     await run({ yes: true })

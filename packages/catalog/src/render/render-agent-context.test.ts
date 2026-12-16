@@ -5,6 +5,7 @@ import { RULE_PACKS } from '../rule-packs/index.ts'
 import type { AcceptedRule } from '../schemas.ts'
 import { TARGETS } from '../targets.ts'
 import { type AgentTool, CORELOOM_UML_TOOL } from '../tools.ts'
+import { templateWorkflow, WORKFLOW_TEMPLATES } from '../workflows/templates.ts'
 import { PROPOSE_ARCHITECTURE_RULE } from './architecture-model.ts'
 import { yamlString } from './gates.ts'
 import {
@@ -1038,5 +1039,71 @@ describe('renderAgentContext', () => {
     for (const file of files.filter((item) => item.kind === 'role')) {
       expect(file.content).not.toContain('coreloom-uml:')
     }
+  })
+})
+
+describe('workflows', () => {
+  const template = (slug: string) => {
+    const found = WORKFLOW_TEMPLATES.find((item) => item.slug === slug)
+    if (!found) throw new Error(`No template ${slug}`)
+    return templateWorkflow(found, ['pnpm lint', 'pnpm test'])
+  }
+  const feature = template('feature')
+  const bugFix = template('bug-fix')
+  const skills = (input: AgentContextInput) =>
+    renderAgentContext(input).files.filter((file) => file.path.endsWith('SKILL.md'))
+  const agentsMd = (input: AgentContextInput) => renderAgentContext(input).files[0]?.content ?? ''
+
+  it('without workflows, nothing changes', () => {
+    expect(renderAgentContext({ ...INPUT, workflows: [] })).toEqual(renderAgentContext(INPUT))
+  })
+
+  it('one skill per folder', () => {
+    const files = skills({
+      ...INPUT,
+      targets: ['codex', 'cursor', 'claude-code'],
+      workflows: [feature.workflow],
+      roles: feature.roles,
+    })
+    expect(files.map((file) => [file.path, file.kind])).toEqual([
+      ['.agents/skills/workflow-feature/SKILL.md', 'role'],
+      ['.claude/skills/workflow-feature/SKILL.md', 'role'],
+    ])
+    expect(files[0]?.content).toContain('`.codex/agents/code-reviewer.toml`')
+    expect(files[0]?.content).not.toContain('.claude/')
+    expect(files[1]?.content).toContain('`.claude/agents/code-reviewer.md`')
+  })
+
+  it('AGENTS.md says which skill to follow, before the rules of the owner', () => {
+    const rules = [{ section: 'Workflow', text: 'Mine.' }]
+    const text = agentsMd({ ...INPUT, rules, workflows: [feature.workflow] })
+    expect(text).toContain(
+      '- **Feature**: Use for a new feature or a change in behaviour. Follow the `workflow-feature` skill, step by step.\n- Mine.',
+    )
+  })
+
+  it('with two workflows, the agent is told to pick one', () => {
+    const one = agentsMd({ ...INPUT, workflows: [feature.workflow] })
+    const two = agentsMd({ ...INPUT, workflows: [feature.workflow, bugFix.workflow] })
+    expect(one).not.toContain('pick the one workflow below')
+    expect(two).toContain('- Before you start a piece of work, pick the one workflow below')
+    expect(two).toContain('`workflow-bug-fix`')
+  })
+
+  it('a draft is never rendered', () => {
+    const { nodes, ...rest } = feature.workflow.graph
+    const draft = {
+      ...feature.workflow,
+      graph: { ...rest, nodes, edges: rest.edges.slice(1) },
+    }
+    expect(renderAgentContext({ ...INPUT, workflows: [draft] })).toEqual(renderAgentContext(INPUT))
+  })
+
+  it.each([
+    ['feature', feature],
+    ['bmad', template('bmad')],
+  ])('renders %s for every target', (_, { workflow, roles }) => {
+    const files = skills({ ...INPUT, targets: TARGETS, workflows: [workflow], roles })
+    expect(files.map((file) => `${file.path}\n\n${file.content}`)).toMatchSnapshot()
   })
 })
