@@ -22,7 +22,10 @@ import ArchitectureProposalItem, {
   type ProposalItemBefore,
 } from '#app/architecture-proposals/models/architecture-proposal-item'
 import { proposalsEnabled } from '#app/architecture-proposals/services/owned-proposal'
-import { blockingRefusals } from '#app/architecture-proposals/services/proposal-refusals'
+import {
+  blockingRefusals,
+  isTextOnlyUpdate,
+} from '#app/architecture-proposals/services/proposal-refusals'
 import {
   cutCodePoints,
   type SourceProblem,
@@ -262,6 +265,16 @@ function targetOfChange(
   }
 }
 
+/** Whether the element or the relation an operation targets is in the model now. */
+function targetExists(
+  change: ModelChange,
+  state: ProjectModelState,
+  views: ReadonlyMap<number, { diagram: Diagram }>,
+): boolean {
+  const target = targetOfChange(change, state, views)
+  return target.elementId !== null || target.relationId !== null
+}
+
 /**
  * Which operations of a checked batch are stored, in the order they apply: a no-op is dropped
  * and what needs it still stands (the model already holds what it needed); an operation pending
@@ -431,11 +444,18 @@ export async function createProposal(
       const hashes = changes.map((change) => fingerprintHash(change, idByKey))
       const pending = await pendingFingerprints(project.id, state, trx)
       const refused = await blockingRefusals(project.id, state, trx)
-      // A refusal recorded before an element it names existed names that element by its key.
+      // A refusal recorded before an element it names existed names that element by its key. A
+      // text-only update refused while its target did not exist (no condition) stops blocking
+      // once the target exists: it came into existence since the refusal.
       const refusedAt = new Set(
-        changes.flatMap((change, i) =>
-          fingerprintVariants(change, idByKey).some((hash) => refused.has(hash)) ? [i] : [],
-        ),
+        changes.flatMap((change, i) => {
+          const lifted = isTextOnlyUpdate(change) && targetExists(change, state, views)
+          return fingerprintVariants(change, idByKey).some(
+            (hash) => refused.blocking.has(hash) && !(lifted && refused.unbound.has(hash)),
+          )
+            ? [i]
+            : []
+        }),
       )
       const sorted = sortOut(
         changes,

@@ -69,18 +69,27 @@ export default class ArchitectureProposalItem extends BaseModel {
   @column(json)
   declare keyRefs: Record<string, number>
 
-  /** The element it targets, or the one its accepted `create_element` made. */
+  /**
+   * The element it targets, or the one its accepted `create_element` made (or found already in
+   * the model). A target the same proposal creates is set when that creation is accepted.
+   */
   @column()
   declare elementId: number | null
 
-  /** The relation it targets, or the one its accepted `create_relation` made. */
+  /**
+   * The relation it targets, or the one its accepted `create_relation` made (or found already in
+   * the model). A target the same proposal creates is set when that creation is accepted.
+   */
   @column()
   declare relationId: number | null
 
   @column()
   declare diagramId: number | null
 
-  /** The target element's revision, or the view's version, at the sending. */
+  /**
+   * The target element's revision, or the view's version, at the sending; for an element the same
+   * proposal creates, its revision when that creation was accepted.
+   */
   @column(bigint)
   declare base: number | null
 

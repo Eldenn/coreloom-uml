@@ -17,8 +17,11 @@ import {
  * same operation out of every later batch, from any source, until "Propose again" (O2), with one
  * bound: a refused update that only sends texts (an element's label, description or technology; a
  * relation's technology) blocks only while its target is as it was when refused, so an agent may
- * propose new texts once the element or the relation changed. Written and read under the
- * project's lock only.
+ * propose new texts once the element or the relation changed. A text-only update refused before
+ * its target existed is bound to it when an accepted creation of the same proposal makes it
+ * (`rekeyRefusals`); a target made otherwise (by hand, by another proposal) lifts it, since the
+ * target came into existence since the refusal (`blockingRefusals`' `unbound`). Written and read
+ * under the project's lock only.
  */
 
 const TABLE = 'architecture_proposal_refusals'
@@ -112,11 +115,16 @@ export async function liftRefusal(
 }
 
 /**
- * Once `created` (an accepted `create_element`) made its element, records again under the
- * element's id the refusals of its proposal's operations that named it by key while it did not
- * exist (refused before it was accepted, still blocking): a later key change then never lifts
- * them. `siblings` are the operations of the proposal, `created` among them as accepted; `state`
- * is the model read after the creation, under the project's lock.
+ * Once `created` (an accepted `create_element` or `create_relation`) made its target, records
+ * again the refusals of its proposal's operations that named it while it did not exist (refused
+ * before it was accepted, still blocking), as `recordRefusal` would have had it existed then:
+ * - an operation that names the new element by key is recorded under the element's id (its
+ *   fingerprint moves), so a later key change never lifts it, and a text-only update of it gets
+ *   the element's revision as its condition;
+ * - a text-only update of the new relation, recorded with no condition (its fingerprint names
+ *   its ends, which existed, so it does not move), gets the relation's state as its condition.
+ * `siblings` are the operations of the proposal, `created` among them as accepted; `state` is
+ * the model read after the creation, under the project's lock.
  */
 export async function rekeyRefusals(
   created: ArchitectureProposalItem,
@@ -124,47 +132,62 @@ export async function rekeyRefusals(
   state: ProjectModelState,
   trx: TransactionClientContract,
 ): Promise<void> {
-  if (created.change.op !== 'create_element') return
-  const key = created.change.key
+  const change = created.change
+  if (change.op !== 'create_element' && change.op !== 'create_relation') return
   for (const sibling of siblings) {
     if (sibling.status !== ProposalItemStatus.Rejected || !sibling.blocksResend) continue
-    if (Object.hasOwn(sibling.keyRefs, key) || !keysOf(sibling.change).includes(key)) continue
-    if (currentFingerprintHash(sibling, siblings, state) === sibling.fingerprintHash) continue
-    const recorded = await trx
+    const recorded: RefusalRow | null = await trx
       .from(TABLE)
       .where('project_id', sibling.projectId)
       .where('fingerprint_hash', sibling.fingerprintHash)
       .first()
     if (!recorded) continue
+    const rebind =
+      change.op === 'create_element'
+        ? !Object.hasOwn(sibling.keyRefs, change.key) &&
+          keysOf(sibling.change).includes(change.key) &&
+          currentFingerprintHash(sibling, siblings, state) !== sibling.fingerprintHash
+        : sibling.change.op === 'update_relation' &&
+          isTextOnlyUpdate(sibling.change) &&
+          recorded.relation_id === null &&
+          created.relationId !== null &&
+          boundTarget(sibling, siblings, state).relationId === created.relationId
+    if (!rebind) continue
     await liftRefusal(sibling.projectId, sibling.fingerprintHash, trx)
     await recordRefusal(sibling, siblings, state, trx)
   }
 }
 
 /**
- * The fingerprints the owner refused in the project that still block: every refusal but a
- * text-only update's whose target changed since it was refused.
+ * The fingerprints the owner refused in the project that still block (`blocking`): every refusal
+ * but a text-only update's whose target changed since it was refused. `unbound` are those of
+ * `blocking` recorded with no condition: a structural operation's, or a text-only update's whose
+ * target did not exist when it was refused. The caller lifts the latter once its target exists:
+ * a target that came into existence changed since the refusal. A target made by an accepted
+ * creation of the same proposal never gets there (`rekeyRefusals` gives the refusal the target's
+ * condition at that moment); one made by hand, or by another proposal, does.
  */
 export async function blockingRefusals(
   projectId: number,
   state: ProjectModelState,
   trx: TransactionClientContract,
-): Promise<Set<string>> {
+): Promise<{ blocking: Set<string>; unbound: Set<string> }> {
   const rows: RefusalRow[] = await trx
     .from(TABLE)
     .where('project_id', projectId)
     .select('fingerprint_hash', 'element_id', 'element_revision', 'relation_id', 'relation_state')
   const revisionOf = new Map(state.elements.map((element) => [element.id, element.revision]))
   const specs = relationSpecs(state)
-  const out = new Set<string>()
+  const blocking = new Set<string>()
+  const unbound = new Set<string>()
   for (const row of rows) {
     if (row.element_id !== null) {
       if (revisionOf.get(row.element_id) !== Number(row.element_revision)) continue
     } else if (row.relation_id !== null) {
       const spec = specs.get(row.relation_id)
       if (!spec || relationState(spec) !== row.relation_state) continue
-    }
-    out.add(row.fingerprint_hash)
+    } else unbound.add(row.fingerprint_hash)
+    blocking.add(row.fingerprint_hash)
   }
-  return out
+  return { blocking, unbound }
 }

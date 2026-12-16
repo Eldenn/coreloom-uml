@@ -529,6 +529,24 @@ test.group('Architecture proposals - review', (group) => {
     )
   })
 
+  test('a move under an element created in the same batch is accepted once it exists', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await proposalSetup(client, 'proposals-same-batch-parent@example.com')
+    const { proposal } = await propose(project, [
+      { op: 'create_element', key: 'billing', kind: 'container', label: 'Billing' },
+      { op: 'update_element', key: 'orders', parentKey: 'billing' },
+    ])
+    const [create, move] = await itemsOf(proposal)
+    assert.deepEqual(move.dependsOn, [create.id])
+    ;(await accept(client, user, create.id)).assertStatus(200)
+
+    ;(await accept(client, user, move.id)).assertStatus(200)
+    const billing = await elementOf(project.id, 'billing')
+    assert.equal((await elementOf(project.id, 'orders')).parentId, billing.id)
+  })
+
   test('accepting twice answers 409 not_pending', async ({ client, assert }) => {
     const { user, project } = await proposalSetup(client, 'proposals-twice@example.com')
     const { proposal } = await propose(project, [
