@@ -4295,7 +4295,8 @@ export const fr: Messages = {
     nameHint: 'Le type de travail concerné, par exemple « Feature » ou « Bug fix ».',
     nameInvalid: 'Mettez au moins une lettre ou un chiffre.',
     description: 'Quand l’utiliser',
-    descriptionHint: 'Vos agents lisent ce texte pour choisir le workflow qui convient à la demande.',
+    descriptionHint:
+      'Vos agents lisent ce texte pour choisir le workflow qui convient à la demande.',
     required: 'Obligatoire.',
     tooLong: (max: number) => `${max} caractères au plus.`,
     back: 'Retour aux workflows',
