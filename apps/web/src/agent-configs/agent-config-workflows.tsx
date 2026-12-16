@@ -1,11 +1,12 @@
 // Agent workflows of a configuration (behind the `agent-workflows` flag): the steps its coding
 // agents follow, one drawing per kind of work. They start from a ready-made method or from a start
 // and an end, then open in the editor. Each finished one becomes a skill at the next generation.
-import { BookCopyIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import { BookCopyIcon, BookmarkPlusIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import * as React from 'react'
-import { z } from 'zod'
 
-import { useLocalized } from '@/agent-configs/catalog'
+import { NewWorkflowForm } from '@/agent-configs/new-workflow-form'
+import { type TemplateEntry, useTemplateEntries } from '@/agent-configs/workflow-template-entries'
+import { TemplateItem } from '@/agent-configs/workflow-template-item'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -21,13 +22,12 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Field, FieldContent, FieldDescription, FieldLabel } from '@/components/ui/field'
-import { useAppForm } from '@/components/ui/form'
+import { SearchInput } from '@/components/ui/input-group'
 import {
   Item,
   ItemActions,
@@ -40,23 +40,17 @@ import { Popconfirm } from '@/components/ui/popconfirm'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/components/ui/sonner'
 import type { AgentConfig } from '@/lib/agent-configs'
+import { presetRank } from '@/lib/agent-role-fields'
 import { roleErrorMessage } from '@/lib/agent-roles'
 import {
   type AgentWorkflow,
+  useCreateTemplate,
   useCreateWorkflow,
   useDeleteWorkflow,
-  useWorkflowTemplates,
-  type WorkflowTemplate,
 } from '@/lib/agent-workflows'
 import { useFeature } from '@/lib/feature-flags'
 import { useT } from '@/lib/locale'
-import {
-  EMPTY_GRAPH,
-  WORKFLOW_DESCRIPTION_MAX_LENGTH,
-  WORKFLOW_NAME_MAX_LENGTH,
-  WORKFLOWS_MAX,
-  workflowSlug,
-} from '@/lib/workflow-graph'
+import { WORKFLOWS_MAX, workflowSlug } from '@/lib/workflow-graph'
 
 export function AgentConfigWorkflows({
   configId,
@@ -79,7 +73,7 @@ export function AgentConfigWorkflows({
     <Card>
       <CardHeader>
         <CardTitle id="agent-workflows-title">{t.workflows.title}</CardTitle>
-        <CardDescription>{t.workflows.hint}</CardDescription>
+        <CardDescription className="max-sm:col-span-2">{t.workflows.hint}</CardDescription>
         <CardAction className="flex flex-wrap justify-end gap-2 max-sm:col-span-2 max-sm:col-start-1 max-sm:row-span-1 max-sm:row-start-3 max-sm:justify-start">
           <Button
             ref={addRef}
@@ -157,10 +151,11 @@ function WorkflowItem({
 }) {
   const t = useT()
   const remove = useDeleteWorkflow(configId)
+  const keep = useCreateTemplate()
   const problems = workflow.problems.length
   return (
     <Item variant="outline" size="sm" className="items-start">
-      <ItemContent className="min-w-0 gap-1.5">
+      <ItemContent className="min-w-0 basis-60 gap-1.5">
         <ItemTitle className="flex flex-wrap items-center gap-2">
           {workflow.name}
           <code className="font-mono text-[12px] font-normal text-muted-foreground">
@@ -181,6 +176,25 @@ function WorkflowItem({
           onClick={onOpen}
         >
           <PencilIcon /> {t.workflows.open}
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-8"
+          disabled={keep.isPending}
+          aria-label={t.workflows.keepOne(workflow.name)}
+          title={t.workflows.keep}
+          onClick={() => {
+            keep.mutate(
+              { workflowId: workflow.id },
+              {
+                onSuccess: ({ template }) => toast.success(t.workflows.kept(template.name)),
+                onError: (error) => toast.error(roleErrorMessage(error, t.workflows.failed)),
+              },
+            )
+          }}
+        >
+          <BookmarkPlusIcon />
         </Button>
         <Popconfirm
           title={t.workflows.removeTitle(workflow.name)}
@@ -213,7 +227,10 @@ function WorkflowItem({
   )
 }
 
-/** The ready-made workflows; one is copied into the configuration, with its agents if asked. */
+/**
+ * The owner's templates, then the ready-made ones; one is copied into the configuration, with its
+ * agents if asked.
+ */
 function Templates({
   configId,
   onCreated,
@@ -222,16 +239,17 @@ function Templates({
   onCreated: (workflowId: number) => void
 }) {
   const t = useT()
-  const localized = useLocalized()
-  const templates = useWorkflowTemplates(true)
+  const templates = useTemplateEntries()
   const create = useCreateWorkflow(configId)
   const rolesEnabled = useFeature('agent-roles')
   const [withRoles, setWithRoles] = React.useState(true)
+  const [search, setSearch] = React.useState('')
   const id = React.useId()
+  const shown = templates.entries.filter(({ name, hint }) => presetRank(name, search, [hint]) > 0)
 
-  const add = (template: WorkflowTemplate) => {
+  const add = (start: TemplateEntry['start']) => {
     create.mutate(
-      { template: template.slug, withRoles: rolesEnabled && withRoles },
+      { ...start, withRoles: rolesEnabled && withRoles },
       {
         onSuccess: ({ workflow }) => {
           toast.success(t.workflows.added(workflow.name))
@@ -248,6 +266,12 @@ function Templates({
         <DialogTitle>{t.workflows.templatesTitle}</DialogTitle>
         <DialogDescription>{t.workflows.templatesDescription}</DialogDescription>
       </DialogHeader>
+      <SearchInput
+        value={search}
+        onValueChange={setSearch}
+        placeholder={t.workflows.templatesSearch}
+        aria-label={t.workflows.templatesSearch}
+      />
       {rolesEnabled && (
         <Field orientation="horizontal">
           <Checkbox
@@ -268,57 +292,25 @@ function Templates({
       {templates.isError && (
         <p className="m-0 text-[13px] text-destructive">{t.workflows.templatesFailed}</p>
       )}
+      {templates.entries.length > 0 && shown.length === 0 && (
+        <p className="m-0 text-[13px] text-muted-foreground">{t.workflows.templatesNoMatch}</p>
+      )}
       <ItemGroup className="gap-2" aria-busy={create.isPending || undefined}>
-        {templates.data?.map((template) => {
-          const name = localized(template.label)
-          return (
-            <Item key={template.slug} variant="outline" size="sm" className="items-start">
-              <ItemContent className="min-w-0 gap-1">
-                <ItemTitle>{name}</ItemTitle>
-                <ItemDescription className="line-clamp-none">
-                  {localized(template.hint)}
-                </ItemDescription>
-                <p className="m-0 text-[13px] text-muted-foreground">
-                  {t.workflows.steps(template.steps)}
-                  {template.roles.length > 0 && (
-                    <>
-                      {' · '}
-                      {t.workflows.templateAgents(
-                        template.roles.map((role) => role.name).join(', '),
-                      )}
-                    </>
-                  )}
-                </p>
-                {template.source && (
-                  <p className="m-0 text-[13px] text-muted-foreground">
-                    {t.workflows.source}{' '}
-                    <a
-                      href={template.source.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-primary-text underline underline-offset-4"
-                    >
-                      {template.source.name}
-                    </a>
-                  </p>
-                )}
-              </ItemContent>
-              <ItemActions>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={create.isPending}
-                  aria-label={t.workflows.templateAddOne(name)}
-                  onClick={() => {
-                    add(template)
-                  }}
-                >
-                  <PlusIcon /> {t.workflows.templateAdd}
-                </Button>
-              </ItemActions>
-            </Item>
-          )
-        })}
+        {shown.map((entry) => (
+          <TemplateItem key={entry.key} entry={entry}>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={create.isPending}
+              aria-label={t.workflows.templateAddOne(entry.name)}
+              onClick={() => {
+                add(entry.start)
+              }}
+            >
+              <PlusIcon /> {t.workflows.templateAdd}
+            </Button>
+          </TemplateItem>
+        ))}
       </ItemGroup>
     </>
   )
@@ -338,77 +330,19 @@ function NewWorkflow({
 }) {
   const t = useT()
   const create = useCreateWorkflow(configId)
-  const required = (max: number) =>
-    z.string().trim().min(1, t.workflows.required).max(max, t.workflows.tooLong(max))
-  const form = useAppForm({
-    defaultValues: { name: '', description: '' },
-    validators: {
-      onSubmit: z.object({
-        name: required(WORKFLOW_NAME_MAX_LENGTH).refine(
-          (name) => workflowSlug(name, []) !== '',
-          t.workflows.nameInvalid,
-        ),
-        description: required(WORKFLOW_DESCRIPTION_MAX_LENGTH),
-      }),
-    },
-    onSubmit: async ({ value }) => {
-      const name = value.name.trim()
-      const taken = config.workflows.map((workflow) => workflow.slug)
-      try {
-        const { workflow } = await create.mutateAsync({
-          slug: workflowSlug(name, taken),
-          name,
-          description: value.description.trim().replace(/\s+/g, ' '),
-          graph: EMPTY_GRAPH,
-        })
-        onCreated(workflow.id)
-      } catch (error) {
-        toast.error(roleErrorMessage(error, t.workflows.failed))
-      }
-    },
-  })
   return (
-    <>
-      <DialogHeader>
-        <DialogTitle>{t.workflows.createTitle}</DialogTitle>
-        <DialogDescription>{t.workflows.createHint}</DialogDescription>
-      </DialogHeader>
-      <form
-        noValidate
-        className="flex flex-col gap-4"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void form.handleSubmit()
-        }}
-      >
-        <form.AppForm>
-          <form.AppField name="name">
-            {(field) => (
-              <field.TextField
-                label={t.workflows.name}
-                description={t.workflows.nameHint}
-                autoComplete="off"
-              />
-            )}
-          </form.AppField>
-          <form.AppField name="description">
-            {(field) => (
-              <field.TextareaField
-                label={t.workflows.description}
-                description={t.workflows.descriptionHint}
-                rows={2}
-                maxCount={WORKFLOW_DESCRIPTION_MAX_LENGTH}
-              />
-            )}
-          </form.AppField>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onCancel}>
-              {t.workflows.cancel}
-            </Button>
-            <form.SubmitButton>{t.workflows.create}</form.SubmitButton>
-          </DialogFooter>
-        </form.AppForm>
-      </form>
-    </>
+    <NewWorkflowForm
+      title={t.workflows.createTitle}
+      submitLabel={t.workflows.create}
+      onCancel={onCancel}
+      onSubmit={async (fields) => {
+        const slug = workflowSlug(
+          fields.name,
+          config.workflows.map((workflow) => workflow.slug),
+        )
+        const { workflow } = await create.mutateAsync({ slug, ...fields })
+        onCreated(workflow.id)
+      }}
+    />
   )
 }

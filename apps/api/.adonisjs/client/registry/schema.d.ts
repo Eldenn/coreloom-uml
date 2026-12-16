@@ -1619,12 +1619,12 @@ export interface Registry {
     methods: ["POST"]
     pattern: '/workflow-templates'
     types: {
-      body: {}
+      body: ExtractBody<InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').createWorkflowTemplateFromWorkflowInput)>|InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').createWorkflowTemplateFromBuiltinInput)>|InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').createWorkflowTemplateFromTemplateInput)>|InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').createWorkflowTemplateInput)>>
       paramsTuple: []
       params: {}
-      query: {}
+      query: ExtractQuery<InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').createWorkflowTemplateFromWorkflowInput)>|InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').createWorkflowTemplateFromBuiltinInput)>|InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').createWorkflowTemplateFromTemplateInput)>|InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').createWorkflowTemplateInput)>>
       response: ExtractResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/workflow-templates-controller').default['store']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/workflow-templates-controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/workflow-templates-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
   'workflow_templates.update': {

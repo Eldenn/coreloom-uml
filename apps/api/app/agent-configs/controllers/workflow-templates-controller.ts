@@ -35,14 +35,6 @@ const READY_MADE: ReadyWorkflowTemplateOutput[] = WORKFLOW_TEMPLATES.map((templa
 
 const NOT_FOUND = { error: { message: 'Workflow template not found' } } as const
 
-function readSource(request: HttpContext['request']) {
-  const body = request.body()
-  if ('workflowId' in body) return request.validateUsing(createWorkflowTemplateFromWorkflowInput)
-  if ('builtin' in body) return request.validateUsing(createWorkflowTemplateFromBuiltinInput)
-  if ('templateId' in body) return request.validateUsing(createWorkflowTemplateFromTemplateInput)
-  return request.validateUsing(createWorkflowTemplateInput)
-}
-
 /** What a workflow starts from: the catalog's ready-made ones and the account's own. */
 export default class WorkflowTemplatesController {
   async index({ auth, response }: HttpContext) {
@@ -56,7 +48,18 @@ export default class WorkflowTemplatesController {
     const user = auth.getUserOrFail()
     if (!(await agentWorkflowsEnabled(user))) return response.notFound(AGENT_WORKFLOWS_NOT_FOUND)
 
-    const result = await createTemplate(user, await readSource(request))
+    const body = request.body()
+    // Written here, not in a function: the typed client reads the bodies from this method.
+    const input =
+      'workflowId' in body
+        ? await request.validateUsing(createWorkflowTemplateFromWorkflowInput)
+        : 'builtin' in body
+          ? await request.validateUsing(createWorkflowTemplateFromBuiltinInput)
+          : 'templateId' in body
+            ? await request.validateUsing(createWorkflowTemplateFromTemplateInput)
+            : await request.validateUsing(createWorkflowTemplateInput)
+
+    const result = await createTemplate(user, input)
     if ('notFound' in result) return response.notFound(NOT_FOUND)
     if ('refused' in result) return response.unprocessableEntity(result.refused)
     return response.created({ template: serializeWorkflowTemplate(result.template) })
