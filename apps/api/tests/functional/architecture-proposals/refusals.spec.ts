@@ -5,7 +5,12 @@ import { type DroppedReason, PROPOSAL_LIMITS } from '#app/architecture-proposals
 import ArchitectureProposal from '#app/architecture-proposals/models/architecture-proposal'
 import ArchitectureProposalItem from '#app/architecture-proposals/models/architecture-proposal-item'
 import ModelRelation from '#app/model/models/model-relation'
-import { createElement, createRelation, updateRelation } from '#app/model/services/model-writes'
+import {
+  createElement,
+  createRelation,
+  updateElement,
+  updateRelation,
+} from '#app/model/services/model-writes'
 import Project from '#app/projects/models/project'
 import type User from '#app/users/models/user'
 import {
@@ -76,6 +81,13 @@ async function drawPayments(project: ProposalProject) {
     label: 'Payments',
   })
   if (!made.ok) throw new Error('Could not draw payments')
+}
+
+/** The owner edits `payments`' description by hand, a field `paymentsBatch` does not send. */
+async function describeByHand(project: ProposalProject, description: string) {
+  const payments = await elementOf(project.id, 'payments')
+  const written = await updateElement(project, payments.id, { description })
+  if (!written.ok) throw new Error(`Could not describe payments: ${written.reason}`)
 }
 
 /** The owner draws the `REFUNDS` relation by hand, with the values the batch sends. */
@@ -478,10 +490,31 @@ test.group('Architecture proposals - refusals', (group) => {
     await drawPayments(project)
 
     assert.isTrue(await droppedAsRefused(project, [DESCRIBE]))
-    // The creation is already true of the model: accepted as a no-op, it binds nothing anew.
+    // A field the creation does not send moves the element's revision since the bind, and the
+    // creation stays already true of the model: accepted as a no-op, it keeps the condition the
+    // re-send took instead of taking the element as it is now.
+    await describeByHand(project, 'Edited by hand.')
     ;(await accept(client, user, create.id)).assertStatus(200)
+    const again = await propose(project, [DESCRIBE])
+    assert.lengthOf(again.kept, 1)
+  })
+
+  test('a no-op creation accepted before any re-send binds the refusal to the element', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project, components } = await proposalSetup(
+      client,
+      'proposals-refusal-by-hand-accepted@example.com',
+    )
+    const { proposal } = await propose(project, [paymentsBatch(components.id)[0], DESCRIBE])
+    const [create, update] = await itemsOf(proposal)
+    ;(await reject(client, user, update.id)).assertStatus(200)
+    await drawPayments(project)
+    ;(await accept(client, user, create.id)).assertStatus(200)
+
     assert.isTrue(await droppedAsRefused(project, [DESCRIBE]))
-    await renameInModel(project, 'payments', 'Billing')
+    await describeByHand(project, 'Edited by hand.')
     const again = await propose(project, [DESCRIBE])
     assert.lengthOf(again.kept, 1)
   })
