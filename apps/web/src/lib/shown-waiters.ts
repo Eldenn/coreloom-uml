@@ -1,7 +1,7 @@
 // Promises that resolve once a value rendered on screen satisfies a condition: what a handler
 // awaits so that it settles only after the render that shows its outcome. Pure (the timer is
-// injected), so it runs in Node unit tests; `useWhenRendered` (model/proposal-card.tsx) feeds it
-// each committed value from an effect.
+// injected), so it runs in Node unit tests; `useWhenRendered` (model/use-when-rendered.ts) feeds
+// it each committed value from an effect.
 
 /** Starts a timer that calls `done` once; answers a function that stops it. */
 export type StartTimer = (ms: number, done: () => void) => () => void

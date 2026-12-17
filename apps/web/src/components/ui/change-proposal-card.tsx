@@ -1,3 +1,12 @@
+'use client'
+
+// Coreloom UI — ChangeProposalCard. One proposal to change something people own (a model, a
+// config, a catalogue), made of operations reviewed one by one: each says its type and target,
+// shows what changes (a slot, for FieldDiff), why, and the evidence as path:line places, with
+// Accept / Refuse / Edit. An operation waiting for another one is blocked, with the reason in
+// words; settled ones say accepted, refused, stale or failed, and a refused one can be proposed
+// again. Data in, events out: the app saves each decision and hands the new statuses back. All
+// text is shown as plain text, its direction controls kept inside it.
 import {
   BanIcon,
   CheckIcon,
