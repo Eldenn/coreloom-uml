@@ -36,6 +36,8 @@
 
 ### Task 0.1: A trial by hand. Ask the owner first, it uses their subscription
 
+Done in Claude Code on 2026-12-17, see the design. Codex waits for a login and does not block the rest.
+
 No code and no commit. It checks the assumption everything rests on.
 
 - [ ] **Step 1:** In a scratch repository, write by hand what Task 2 describes for a lead, two members (parallel, then together) and an `AGENTS.md`: the `Teams` section, the agents' files for Claude Code and Codex.
@@ -159,9 +161,9 @@ A lead's `## Team`:
 1. `You lead the team **<name>**: <purpose>`
 2. `Do only the task you were given. Start no workflow from AGENTS.md, and never start an agent of your own name or the one that started you.`
 3. ``Its members: `` then a list ``- `<slug>` (<name>): <description>``
-4. Together: `Ask each member the task needs for advice in its field, produce the result yourself, then have those members review it, twice at most. Put a disagreement that is still open in your report.` Parallel: `Split the task into parts that touch different files and give one to each member the task needs, naming in its brief the files it may change. Do two parts that need the same file one after the other. Once all are done, put the results together and check the whole.`
+4. Together: `You were given this task because it is worth a team. Work on it together, in this order:` then a numbered list: `Ask each member whose field the task touches for advice. They write no file at this point.` / `Produce the result yourself.` / `Have those members review it, and correct it from what they say. Do this twice at most, and never skip the first review.` / `Report, with any disagreement that is still open.` Parallel: `You were given this task because it is worth a team: what falls in a member's field goes to that member, even when you could do it yourself. Split the task into parts that touch different files, naming in each brief the files that member may change. Do two parts that need the same file one after the other. Once all are done, put the results together and check the whole.`
 5. When it may not write: `You may not change files yourself: a member that may does it from your brief, and otherwise the document goes in your report.`
-6. `Start your own members only, and only those the task needs. Give each a brief that stands on its own: it sees nothing of your conversation. Wait for every result before you report.` In Claude Code's file only: ``When your `Agent` tool offers `run_in_background`, set it to `false`, and start several members in one message when they work at the same time.``
+6. `Start your own members only, and leave out only one whose field the task does not touch. Give each a brief that stands on its own: it sees nothing of your conversation. Wait for every result before you report.` In Claude Code's file only: ``When your `Agent` tool offers `run_in_background`, set it to `false`, and start several members in one message when they work at the same time.``
 7. `If another agent started you, you cannot ask the person: when a question blocks you, stop and put it first in your report.`
 8. `If you cannot start an agent, hand back your plan and one brief per member, once. Started again with their results, finish the task alone.`
 

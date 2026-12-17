@@ -61,6 +61,20 @@ in a later turn, and the main session's turn ends meanwhile. No subagent can ask
 We only render launchable agent files for Claude Code and Codex. The others get the generic
 `.agents/roles/*.md` files when that target is chosen, and the fallback below.
 
+### The trial by hand (2026-12-17)
+
+Claude Code 2.1.349, Sonnet 5.5, a lead and two members, a small task given through a workflow:
+
+| Case | What happened |
+|---|---|
+| `claude -p`, parallel, first text | The lead did everything itself, finding the task small: the text let it. Corrected |
+| `claude -p`, parallel, corrected | The lead started both members in one message, waited, ran the checks, reported once |
+| `claude -p`, together | Advice, then the lead writes, then a review by both, once the order was a numbered list |
+| `claude --agent` with a read-only main role | It wrote nothing; the members, who may write, did |
+| Interactive, parallel | The same, in the background. The Stop hook ran a first time while the lead was still working and no file was written |
+
+Nobody started itself, a second lead or the workflow again. Codex is still to try: it needs a login.
+
 ## A team
 
 | Field | Rule |
