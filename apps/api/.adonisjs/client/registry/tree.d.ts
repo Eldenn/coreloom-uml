@@ -356,6 +356,9 @@ export interface ApiDefinition {
     index: typeof routes['role_presets.index']
   }
   workflowTemplates: {
+    store: typeof routes['workflow_templates.store']
+    update: typeof routes['workflow_templates.update']
+    destroy: typeof routes['workflow_templates.destroy']
     index: typeof routes['workflow_templates.index']
   }
   skills: {

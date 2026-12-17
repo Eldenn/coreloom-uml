@@ -2,8 +2,10 @@ import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import {
   MARKER_PREFIX,
+  type Role,
   sameWorkflowContent,
   templateWorkflow,
+  WORKFLOW_LIMITS,
   WORKFLOW_TEMPLATES,
   type Workflow,
   workflowSchema,
@@ -11,6 +13,7 @@ import {
 import { AGENT_ROLES_MAX, AGENT_WORKFLOWS_MAX } from '#app/agent-configs/constants/agent-config'
 import type AgentConfig from '#app/agent-configs/models/agent-config'
 import AgentConfigWorkflow from '#app/agent-configs/models/agent-config-workflow'
+import WorkflowTemplate from '#app/agent-configs/models/workflow-template'
 import { currentInputs, inputsChecks } from '#app/agent-configs/services/agent-context'
 import { createRole, rolesOf, TOO_MANY_ROLES } from '#app/agent-configs/services/agent-roles'
 import {
@@ -31,7 +34,7 @@ import type User from '#app/users/models/user'
  */
 
 type Refusal = { error: { message: string; problems?: string[] } }
-type NotFound = typeof AGENT_CONFIG_NOT_FOUND | typeof AGENT_WORKFLOW_NOT_FOUND
+type NotFound = { error: { message: string } }
 export type WorkflowOutcome =
   | { notFound: NotFound }
   | { refused: Refusal }
@@ -96,43 +99,120 @@ async function slugSafe(run: () => Promise<WorkflowOutcome>): Promise<WorkflowOu
   }
 }
 
+/** The graph naming no tool: tools are a configuration's own and travel with no workflow. */
+export function withoutTools(graph: unknown): unknown {
+  const nodes = (graph as { nodes?: unknown } | null)?.nodes
+  if (!Array.isArray(nodes)) return graph
+  return {
+    ...(graph as object),
+    nodes: nodes.map((node) => {
+      if (node?.kind === 'start') return { ...node, tool: null }
+      return node?.kind === 'step' ? { ...node, tools: [] } : node
+    }),
+  }
+}
+
+/** The text, or the text with the first number from 2 that none of `taken` is, within `max`. */
+export function unusedName(
+  text: string,
+  separator: string,
+  taken: readonly string[],
+  max: number,
+): string {
+  for (let copy = 1; ; copy++) {
+    const suffix = copy === 1 ? '' : `${separator}${copy}`
+    const name = text.slice(0, max - suffix.length).replace(/[\s-]+$/, '') + suffix
+    if (!taken.includes(name)) return name
+  }
+}
+
+/** A slug from a template's name; one without a Latin letter or a digit gives none. */
+const slugOf = (name: string) =>
+  name
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '') || 'custom'
+
+/** A ready-made template by its slug, or one of the account's by its id. */
+export type FromTemplate = ({ template: string } | { templateId: number }) & {
+  withRoles?: boolean
+}
+
+type Outcome<T> = T | { refused: Refusal } | { notFound: { error: { message: string } } }
+
+/** What a template adds, its command checks left empty running the repository's last one. */
+async function readTemplate(
+  from: FromTemplate,
+  user: User,
+  checks: readonly string[],
+  trx: TransactionClientContract,
+): Promise<Outcome<{ workflow: Workflow; roles: Role[] }>> {
+  if ('template' in from) {
+    const template = WORKFLOW_TEMPLATES.find((item) => item.slug === from.template)
+    if (template) return templateWorkflow(template, checks)
+    return { refused: { error: { message: `Unknown template: ${from.template}` } } }
+  }
+  const own = await WorkflowTemplate.query({ client: trx })
+    .where('id', from.templateId)
+    .where('userId', user.id)
+    .first()
+  if (!own) return { notFound: { error: { message: 'Workflow template not found' } } }
+  const nodes = own.graph.nodes.map((node) =>
+    node.kind === 'gate' && node.check.kind === 'command' && node.check.command === ''
+      ? { ...node, check: { ...node.check, command: checks.at(-1) ?? '' } }
+      : node,
+  )
+  const { name, description, roles } = own
+  const graph = { ...own.graph, nodes }
+  return { workflow: { slug: slugOf(name), name, description, graph }, roles }
+}
+
 /**
- * A template's workflow for this configuration: its command checks run the repository's, and its
- * steps name the roles the configuration holds, once those of the template are added `withRoles`.
+ * A template's workflow for this configuration: its steps name the roles the configuration holds,
+ * once those of the template are added `withRoles`.
  */
 async function workflowFromTemplate(
   config: AgentConfig,
   user: User,
-  { template: slug, withRoles = false }: { template: string; withRoles?: boolean },
+  from: FromTemplate,
   trx: TransactionClientContract,
-): Promise<{ workflow: Workflow } | { refused: Refusal }> {
-  const refused = (message: string) => ({ refused: { error: { message } } })
-  const template = WORKFLOW_TEMPLATES.find((item) => item.slug === slug)
-  if (!template) return refused(`Unknown template: ${slug}`)
-  const { workflow, roles } = templateWorkflow(template, inputsChecks(await currentInputs(config)))
+): Promise<Outcome<{ workflow: Workflow }>> {
+  const read = await readTemplate(from, user, inputsChecks(await currentInputs(config)), trx)
+  if (!('workflow' in read)) return read
+  const { workflow, roles } = read
 
   const held = new Set((await rolesOf(config, trx)).map((role) => role.slug))
-  if (withRoles) {
-    if (!(await agentRolesEnabled(user))) return refused('Roles are not available')
+  if (from.withRoles) {
+    if (!(await agentRolesEnabled(user))) {
+      return { refused: { error: { message: 'Roles are not available' } } }
+    }
     const added = roles.filter((role) => !held.has(role.slug))
     if (held.size + added.length > AGENT_ROLES_MAX) return { refused: TOO_MANY_ROLES }
     for (const role of added) {
-      const outcome = await createRole(config.id, user, { preset: role.slug }, trx)
+      const outcome = await createRole(config.id, user, role, trx)
       if (!('role' in outcome)) throw new Error(`The role ${role.slug} of a template was refused`)
       held.add(role.slug)
     }
   }
 
-  const taken = new Set((await workflowsOf(config, trx)).map((item) => item.slug))
-  let copy = 1
-  const suffixed = (text: string, separator: string) =>
-    copy === 1 ? text : `${text}${separator}${copy}`
-  while (taken.has(suffixed(workflow.slug, '-'))) copy += 1
+  const others = await workflowsOf(config, trx)
   return {
     workflow: {
       ...workflow,
-      slug: suffixed(workflow.slug, '-'),
-      name: suffixed(workflow.name, ' '),
+      slug: unusedName(
+        workflow.slug,
+        '-',
+        others.map((item) => item.slug),
+        WORKFLOW_LIMITS.slug,
+      ),
+      name: unusedName(
+        workflow.name,
+        ' ',
+        others.map((item) => item.name),
+        WORKFLOW_LIMITS.name,
+      ),
       graph: {
         ...workflow.graph,
         nodes: workflow.graph.nodes.map((node) =>
@@ -149,7 +229,7 @@ async function workflowFromTemplate(
 export function createWorkflow(
   configId: number,
   user: User,
-  from: { template: string; withRoles?: boolean } | WorkflowFields,
+  from: FromTemplate | WorkflowFields,
   client?: TransactionClientContract,
 ): Promise<WorkflowOutcome> {
   return slugSafe(() =>
@@ -160,10 +240,10 @@ export function createWorkflow(
       if (workflows.length >= AGENT_WORKFLOWS_MAX) return { refused: TOO_MANY_WORKFLOWS }
 
       const checked =
-        'template' in from
+        'template' in from || 'templateId' in from
           ? await workflowFromTemplate(config, user, from, trx)
           : checkWorkflow(from)
-      if ('refused' in checked) return checked
+      if (!('workflow' in checked)) return checked
       if (workflows.some((item) => item.slug === checked.workflow.slug)) return { conflict: true }
 
       const workflow = await AgentConfigWorkflow.create(

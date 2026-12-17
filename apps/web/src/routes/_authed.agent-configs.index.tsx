@@ -1,6 +1,6 @@
 // Every agent conventions configuration of the account, in a project or on its own.
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { MergeIcon, PlusIcon } from 'lucide-react'
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { MergeIcon, PlusIcon, WorkflowIcon } from 'lucide-react'
 import * as React from 'react'
 import { z } from 'zod'
 
@@ -11,6 +11,7 @@ import { ActionBar } from '@/components/ui/action-bar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useAgentConfigs } from '@/lib/agent-configs'
+import { useFeature } from '@/lib/feature-flags'
 import { useT } from '@/lib/locale'
 import { useProjects } from '@/lib/projects'
 
@@ -41,6 +42,7 @@ function AgentConfigsPage() {
   }, [search])
   const configs = useAgentConfigs({ search: query })
   const projects = useProjects()
+  const workflows = useFeature('agent-workflows')
   const setCreating = (open: boolean) =>
     void navigate({ search: open ? { new: true } : {}, replace: true })
 
@@ -50,13 +52,22 @@ function AgentConfigsPage() {
         title={t.nav.agentConfigs}
         description={t.agents.allDescription}
         actions={
-          <Button
-            onClick={() => {
-              setCreating(true)
-            }}
-          >
-            <PlusIcon /> {t.agents.new}
-          </Button>
+          <>
+            {workflows && (
+              <Button variant="outline" asChild>
+                <Link to="/agent-configs/templates">
+                  <WorkflowIcon /> {t.workflows.manage}
+                </Link>
+              </Button>
+            )}
+            <Button
+              onClick={() => {
+                setCreating(true)
+              }}
+            >
+              <PlusIcon /> {t.agents.new}
+            </Button>
+          </>
         }
       />
       <div className="flex flex-col gap-4">

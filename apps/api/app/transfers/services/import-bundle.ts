@@ -6,7 +6,7 @@ import { cleanNotes } from '#app/agent-configs/services/agent-config-writes'
 import { createRole } from '#app/agent-configs/services/agent-roles'
 import { addRule, replaceReadyRules } from '#app/agent-configs/services/agent-rules'
 import { replaceAgentSkills } from '#app/agent-configs/services/agent-skills'
-import { createWorkflow } from '#app/agent-configs/services/agent-workflows'
+import { createWorkflow, withoutTools } from '#app/agent-configs/services/agent-workflows'
 import { agentRolesEnabled } from '#app/agent-configs/services/roles-flag'
 import { agentWorkflowsEnabled } from '#app/agent-configs/services/workflows-flag'
 import { ArchitectureVisibility } from '#app/architectures/constants/visibility'
@@ -166,18 +166,6 @@ async function importArchitecture(
     )
   }
   run.result.architectures += 1
-}
-
-/** A workflow's graph as the file holds it, naming no tool: tools do not travel. */
-function withoutTools(graph: { nodes?: unknown }) {
-  if (!Array.isArray(graph.nodes)) return graph
-  return {
-    ...graph,
-    nodes: graph.nodes.map((node) => {
-      if (node?.kind === 'start') return { ...node, tool: null }
-      return node?.kind === 'step' ? { ...node, tools: [] } : node
-    }),
-  }
 }
 
 /**

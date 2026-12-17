@@ -56,9 +56,13 @@ describe('workflowProblems', () => {
     expect(problems(graph)).toEqual([])
   })
 
+  it('a start and an end alone are nothing to follow', () => {
+    expect(problems(draw('start end', 'start>end'))).toEqual([['no_step', null]])
+  })
+
   it.each([
     ['step-a end', 'step-a>end', [['start_count', null]]],
-    ['start start-2 end', 'start>end start-2>end', [['start_count', null]]],
+    ['start start-2 step-a end', 'start>step-a start-2>step-a step-a>end', [['start_count', null]]],
     [
       'start step-a',
       'start>step-a step-a>step-a',
@@ -76,10 +80,14 @@ describe('workflowProblems', () => {
         ['output_unconnected', 'step-b'],
       ],
     ],
-    ['start end end-2', 'start>end start>end-2', [['output_twice', 'start']]],
     [
-      'start gate-a end',
-      'start>gate-a gate-a:pass>end gate-a:fail>start',
+      'start step-a end end-2',
+      'start>step-a step-a>end step-a>end-2',
+      [['output_twice', 'step-a']],
+    ],
+    [
+      'start step-a gate-b end',
+      'start>step-a step-a>gate-b gate-b:pass>end gate-b:fail>start',
       [['input_of_start', 'start']],
     ],
   ])('%s, %s', (nodes, links, expected) => {
@@ -96,8 +104,8 @@ describe('workflowProblems', () => {
 
   it('two gates that fail into each other are reported', () => {
     const graph = draw(
-      'start gate-a gate-b end',
-      'start>gate-a gate-a:pass>end gate-a:fail>gate-b gate-b:pass>end gate-b:fail>gate-a',
+      'start step-c gate-a gate-b end',
+      'start>step-c step-c>gate-a gate-a:pass>end gate-a:fail>gate-b gate-b:pass>end gate-b:fail>gate-a',
     )
     expect(problems(graph)).toEqual([
       ['loop_without_step', 'gate-a'],

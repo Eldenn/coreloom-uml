@@ -1,7 +1,7 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createContext, type ReactNode, use } from 'react'
 
-import { client, type User } from '@/lib/client'
+import { client, TuyauError, type User } from '@/lib/client'
 
 /** Query key for the current-user (`GET /auth/me`) query. */
 export const ME_QUERY_KEY = ['auth', 'me'] as const
@@ -15,24 +15,26 @@ interface AuthState {
   /**
    * Re-read the current user from the API (invalidates the me-query). Call after
    * a mutation that changes the user server-side (profile edit) or clears the
-   * session (account deletion) — a failed `me` resolves to `null`, not an error.
+   * session (account deletion) — a `me` refused with a 401 resolves to `null`, not an error.
    */
   refresh: () => Promise<void>
 }
 
 /**
  * The current-user query, shared by `AuthProvider` and the signed-in layout's route guard
- * (`src/routes/_authed.tsx`). A failed `me` means "not signed in": it resolves to `null`
- * rather than throwing.
+ * (`src/routes/_authed.tsx`). A failed `me` means "not signed in" and resolves to `null`
+ * rather than throwing; someone already signed in stays so unless the API answers 401, since an API
+ * that is briefly away must not close the page they work on.
  */
 export const meQueryOptions = queryOptions({
   queryKey: ME_QUERY_KEY,
-  queryFn: async (): Promise<User | null> => {
+  queryFn: async ({ client: queryClient }): Promise<User | null> => {
     try {
       const { user } = await client.api.auth.me({})
       return user
-    } catch {
-      return null
+    } catch (error) {
+      if (error instanceof TuyauError && error.status === 401) return null
+      return queryClient.getQueryData<User | null>(ME_QUERY_KEY) ?? null
     }
   },
 })

@@ -1,5 +1,6 @@
 import { type AgentTool, ToolKind } from '../tools.ts'
 import {
+  reachedFrom,
   WORKFLOW_LIMITS,
   type Workflow,
   type WorkflowNode,
@@ -39,11 +40,13 @@ export function renderWorkflow(workflow: Workflow, context: WorkflowContext): st
       return {
         text: `step ${index + 1}`,
         back: index <= numbered.findIndex((node) => node.id === from.id),
+        // Through a step of its own or straight back: either way the check comes round again.
+        loops: reachedFrom(graph, numbered.slice(index, index + 1)).includes(from),
       }
     }
     const end = ends.find((node) => node.id === edge?.target)
     const named = end && ends.length > 1 ? ` "${nameOf(end)}"` : ''
-    return { text: `the end${named}`, back: false }
+    return { text: `the end${named}`, back: false, loops: false }
   }
 
   const parts = numbered.map((node, index) =>
@@ -112,11 +115,11 @@ function agentLine(slug: string | null, roles: readonly WorkflowRole[]): string[
 function gateLines(
   { check, maxRounds }: Extract<WorkflowNode, { kind: 'gate' }>,
   pass: string,
-  fail: { text: string; back: boolean },
+  fail: { text: string; back: boolean; loops: boolean },
 ): string[] {
   const failed = fail.back ? `go back to ${fail.text}` : `go to ${fail.text}`
   const times = maxRounds === 1 ? 'once' : `${maxRounds} times`
-  const counted = fail.back
+  const counted = fail.loops
     ? `${failed}, at most ${times}. After that, stop and ask the person.`
     : `${failed}.`
   const answers = (yes: string, no: string, then: string) =>
@@ -142,32 +145,12 @@ function gateLines(
 const codeSpan = (text: string) =>
   text.includes('`') ? inlineMarkdown(text) : `\`${stripMarkers(text)}\``
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})/
-
 /**
- * An instruction as Markdown that stays inside its step: outside a fenced block, a line that a
- * reader would take for a heading is escaped, and a block left open is closed.
+ * An instruction as a quote: whatever it opens (a heading, a code block, a list) ends with the
+ * quote, so it cannot leave its step.
  */
-function instructionMarkdown(text: string): string {
-  let fence: string | null = null
-  const lines = blockMarkdown(text)
-    .split('\n')
-    .map((item) => {
-      const [, mark = ''] = FENCE.exec(item) ?? []
-      if (fence !== null) {
-        const closes = mark[0] === fence[0] && mark.length >= fence.length
-        if (closes && item.trim() === mark) fence = null
-        return item
-      }
-      if (
-        mark &&
-        !(mark.startsWith('`') && item.slice(item.indexOf(mark) + mark.length).includes('`'))
-      ) {
-        fence = mark
-        return item
-      }
-      // `# Title`, and the `===` or `---` that make a heading of the line above.
-      return item.replace(/^(\s*)(#{1,6}(?=\s|$)|=+\s*$|-+\s*$)/, '$1\\$2')
-    })
-  return [...lines, ...(fence === null ? [] : [fence])].join('\n')
-}
+const instructionMarkdown = (text: string): string =>
+  blockMarkdown(text)
+    .split(/\r\n|[\n\r\u2028\u2029]/)
+    .map((item) => `> ${item}`.trimEnd())
+    .join('\n')

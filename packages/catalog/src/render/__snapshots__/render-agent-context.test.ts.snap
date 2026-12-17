@@ -758,7 +758,7 @@ Starts when: A product or a large feature is asked for.
 
 Agent: **Product Manager**. Run this step with the \`product-manager\` agent when your tool can start one; otherwise read \`.agents/roles/product-manager.md\` or \`.codex/agents/product-manager.toml\` first and act as it says.
 
-Find out what should be true at the end, what must not change, and what is out of scope. Say so if the idea is not worth building.
+> Find out what should be true at the end, what must not change, and what is out of scope. Say so if the idea is not worth building.
 
 Next: step 2.
 
@@ -766,7 +766,7 @@ Next: step 2.
 
 Agent: **Product Manager**. Run this step with the \`product-manager\` agent when your tool can start one; otherwise read \`.agents/roles/product-manager.md\` or \`.codex/agents/product-manager.toml\` first and act as it says.
 
-Write the requirements in \`docs/specs/\`, each one checkable.
+> Write the requirements in \`docs/specs/\`, each one checkable.
 
 Next: step 3.
 
@@ -774,7 +774,7 @@ Next: step 3.
 
 Agent: **Software Architect**. Run this step with the \`software-architect\` agent when your tool can start one; otherwise read \`.agents/roles/software-architect.md\` or \`.codex/agents/software-architect.toml\` first and act as it says.
 
-Decide how people will use it and how it is built, and write each decision with its reason next to the requirements.
+> Decide how people will use it and how it is built, and write each decision with its reason next to the requirements.
 
 Next: step 4.
 
@@ -782,7 +782,7 @@ Next: step 4.
 
 Agent: **Sprint Prioritizer**. Run this step with the \`product-sprint-prioritizer\` agent when your tool can start one; otherwise read \`.agents/roles/product-sprint-prioritizer.md\` or \`.codex/agents/product-sprint-prioritizer.toml\` first and act as it says.
 
-Cut the work into stories that each deliver something, in order, each with its acceptance criteria.
+> Cut the work into stories that each deliver something, in order, each with its acceptance criteria.
 
 Next: step 5.
 
@@ -797,7 +797,7 @@ Stop and ask the person: Are these the right stories? Wait for their answer; nev
 
 Agent: **Senior Developer**. Run this step with the \`senior-developer\` agent when your tool can start one; otherwise read \`.agents/roles/senior-developer.md\` or \`.codex/agents/senior-developer.toml\` first and act as it says.
 
-Build the first story that is not done, and only that one, with its tests.
+> Build the first story that is not done, and only that one, with its tests.
 
 Next: step 7.
 
@@ -812,7 +812,7 @@ Run \`pnpm test\`.
 
 Agent: **Code Reviewer**. Run this step with the \`code-reviewer\` agent when your tool can start one; otherwise read \`.agents/roles/code-reviewer.md\` or \`.codex/agents/code-reviewer.toml\` first and act as it says.
 
-Read the whole change against what was agreed. List what is wrong or missing, each with its file and line. Fix nothing.
+> Read the whole change against what was agreed. List what is wrong or missing, each with its file and line. Fix nothing.
 
 Next: step 9.
 
@@ -827,7 +827,7 @@ Stop and ask the person: Is this story done? Wait for their answer; never answer
 
 Agent: **Senior Project Manager**. Run this step with the \`project-manager-senior\` agent when your tool can start one; otherwise read \`.agents/roles/project-manager-senior.md\` or \`.codex/agents/project-manager-senior.toml\` first and act as it says.
 
-Write what went well, what did not, and what changes in the stories left.
+> Write what went well, what did not, and what changes in the stories left.
 
 Next: the end.
 
@@ -852,7 +852,7 @@ Starts when: A product or a large feature is asked for.
 
 Agent: **Product Manager**.
 
-Find out what should be true at the end, what must not change, and what is out of scope. Say so if the idea is not worth building.
+> Find out what should be true at the end, what must not change, and what is out of scope. Say so if the idea is not worth building.
 
 Next: step 2.
 
@@ -860,7 +860,7 @@ Next: step 2.
 
 Agent: **Product Manager**.
 
-Write the requirements in \`docs/specs/\`, each one checkable.
+> Write the requirements in \`docs/specs/\`, each one checkable.
 
 Next: step 3.
 
@@ -868,7 +868,7 @@ Next: step 3.
 
 Agent: **Software Architect**.
 
-Decide how people will use it and how it is built, and write each decision with its reason next to the requirements.
+> Decide how people will use it and how it is built, and write each decision with its reason next to the requirements.
 
 Next: step 4.
 
@@ -876,7 +876,7 @@ Next: step 4.
 
 Agent: **Sprint Prioritizer**.
 
-Cut the work into stories that each deliver something, in order, each with its acceptance criteria.
+> Cut the work into stories that each deliver something, in order, each with its acceptance criteria.
 
 Next: step 5.
 
@@ -891,7 +891,7 @@ Stop and ask the person: Are these the right stories? Wait for their answer; nev
 
 Agent: **Senior Developer**.
 
-Build the first story that is not done, and only that one, with its tests.
+> Build the first story that is not done, and only that one, with its tests.
 
 Next: step 7.
 
@@ -906,7 +906,7 @@ Run \`pnpm test\`.
 
 Agent: **Code Reviewer**.
 
-Read the whole change against what was agreed. List what is wrong or missing, each with its file and line. Fix nothing.
+> Read the whole change against what was agreed. List what is wrong or missing, each with its file and line. Fix nothing.
 
 Next: step 9.
 
@@ -921,7 +921,7 @@ Stop and ask the person: Is this story done? Wait for their answer; never answer
 
 Agent: **Senior Project Manager**.
 
-Write what went well, what did not, and what changes in the stories left.
+> Write what went well, what did not, and what changes in the stories left.
 
 Next: the end.
 
@@ -946,7 +946,7 @@ Starts when: A product or a large feature is asked for.
 
 Agent: **Product Manager**. Run this step with the \`product-manager\` agent when your tool can start one; otherwise read \`.claude/agents/product-manager.md\` first and act as it says.
 
-Find out what should be true at the end, what must not change, and what is out of scope. Say so if the idea is not worth building.
+> Find out what should be true at the end, what must not change, and what is out of scope. Say so if the idea is not worth building.
 
 Next: step 2.
 
@@ -954,7 +954,7 @@ Next: step 2.
 
 Agent: **Product Manager**. Run this step with the \`product-manager\` agent when your tool can start one; otherwise read \`.claude/agents/product-manager.md\` first and act as it says.
 
-Write the requirements in \`docs/specs/\`, each one checkable.
+> Write the requirements in \`docs/specs/\`, each one checkable.
 
 Next: step 3.
 
@@ -962,7 +962,7 @@ Next: step 3.
 
 Agent: **Software Architect**. Run this step with the \`software-architect\` agent when your tool can start one; otherwise read \`.claude/agents/software-architect.md\` first and act as it says.
 
-Decide how people will use it and how it is built, and write each decision with its reason next to the requirements.
+> Decide how people will use it and how it is built, and write each decision with its reason next to the requirements.
 
 Next: step 4.
 
@@ -970,7 +970,7 @@ Next: step 4.
 
 Agent: **Sprint Prioritizer**. Run this step with the \`product-sprint-prioritizer\` agent when your tool can start one; otherwise read \`.claude/agents/product-sprint-prioritizer.md\` first and act as it says.
 
-Cut the work into stories that each deliver something, in order, each with its acceptance criteria.
+> Cut the work into stories that each deliver something, in order, each with its acceptance criteria.
 
 Next: step 5.
 
@@ -985,7 +985,7 @@ Stop and ask the person: Are these the right stories? Wait for their answer; nev
 
 Agent: **Senior Developer**. Run this step with the \`senior-developer\` agent when your tool can start one; otherwise read \`.claude/agents/senior-developer.md\` first and act as it says.
 
-Build the first story that is not done, and only that one, with its tests.
+> Build the first story that is not done, and only that one, with its tests.
 
 Next: step 7.
 
@@ -1000,7 +1000,7 @@ Run \`pnpm test\`.
 
 Agent: **Code Reviewer**. Run this step with the \`code-reviewer\` agent when your tool can start one; otherwise read \`.claude/agents/code-reviewer.md\` first and act as it says.
 
-Read the whole change against what was agreed. List what is wrong or missing, each with its file and line. Fix nothing.
+> Read the whole change against what was agreed. List what is wrong or missing, each with its file and line. Fix nothing.
 
 Next: step 9.
 
@@ -1015,7 +1015,7 @@ Stop and ask the person: Is this story done? Wait for their answer; never answer
 
 Agent: **Senior Project Manager**. Run this step with the \`project-manager-senior\` agent when your tool can start one; otherwise read \`.claude/agents/project-manager-senior.md\` first and act as it says.
 
-Write what went well, what did not, and what changes in the stories left.
+> Write what went well, what did not, and what changes in the stories left.
 
 Next: the end.
 
@@ -1043,7 +1043,7 @@ Starts when: A ticket asks for a feature or a change in behaviour.
 
 ## 1. Prepare
 
-Create the branch, or the worktree, this work happens in, and do every later step from there.
+> Create the branch, or the worktree, this work happens in, and do every later step from there.
 
 Next: step 2.
 
@@ -1051,7 +1051,7 @@ Next: step 2.
 
 Agent: **Software Architect**. Run this step with the \`software-architect\` agent when your tool can start one; otherwise read \`.agents/roles/software-architect.md\` or \`.codex/agents/software-architect.toml\` first and act as it says.
 
-Read the request and the code it touches. Write in \`docs/plans/\` what will change, where, in which order, and how it will be checked. Change no other file.
+> Read the request and the code it touches. Write in \`docs/plans/\` what will change, where, in which order, and how it will be checked. Change no other file.
 
 Next: step 3.
 
@@ -1066,7 +1066,7 @@ Stop and ask the person: Is this plan right? Wait for their answer; never answer
 
 Agent: **Senior Developer**. Run this step with the \`senior-developer\` agent when your tool can start one; otherwise read \`.agents/roles/senior-developer.md\` or \`.codex/agents/senior-developer.toml\` first and act as it says.
 
-Carry out what was agreed, and nothing more. Add or change the tests that prove it.
+> Carry out what was agreed, and nothing more. Add or change the tests that prove it.
 
 Next: step 5.
 
@@ -1081,7 +1081,7 @@ Run \`pnpm test\`.
 
 Agent: **Code Reviewer**. Run this step with the \`code-reviewer\` agent when your tool can start one; otherwise read \`.agents/roles/code-reviewer.md\` or \`.codex/agents/code-reviewer.toml\` first and act as it says.
 
-Read the whole change against what was agreed. List what is wrong or missing, each with its file and line. Fix nothing.
+> Read the whole change against what was agreed. List what is wrong or missing, each with its file and line. Fix nothing.
 
 Next: step 7.
 
@@ -1094,7 +1094,7 @@ Stop and ask the person: Is the change ready for a pull request? Wait for their 
 
 ## 8. Open the pull request
 
-Push the branch, open a pull request linked to the ticket, and say in the ticket what was done.
+> Push the branch, open a pull request linked to the ticket, and say in the ticket what was done.
 
 Next: the end.
 
@@ -1117,7 +1117,7 @@ Starts when: A ticket asks for a feature or a change in behaviour.
 
 ## 1. Prepare
 
-Create the branch, or the worktree, this work happens in, and do every later step from there.
+> Create the branch, or the worktree, this work happens in, and do every later step from there.
 
 Next: step 2.
 
@@ -1125,7 +1125,7 @@ Next: step 2.
 
 Agent: **Software Architect**.
 
-Read the request and the code it touches. Write in \`docs/plans/\` what will change, where, in which order, and how it will be checked. Change no other file.
+> Read the request and the code it touches. Write in \`docs/plans/\` what will change, where, in which order, and how it will be checked. Change no other file.
 
 Next: step 3.
 
@@ -1140,7 +1140,7 @@ Stop and ask the person: Is this plan right? Wait for their answer; never answer
 
 Agent: **Senior Developer**.
 
-Carry out what was agreed, and nothing more. Add or change the tests that prove it.
+> Carry out what was agreed, and nothing more. Add or change the tests that prove it.
 
 Next: step 5.
 
@@ -1155,7 +1155,7 @@ Run \`pnpm test\`.
 
 Agent: **Code Reviewer**.
 
-Read the whole change against what was agreed. List what is wrong or missing, each with its file and line. Fix nothing.
+> Read the whole change against what was agreed. List what is wrong or missing, each with its file and line. Fix nothing.
 
 Next: step 7.
 
@@ -1168,7 +1168,7 @@ Stop and ask the person: Is the change ready for a pull request? Wait for their 
 
 ## 8. Open the pull request
 
-Push the branch, open a pull request linked to the ticket, and say in the ticket what was done.
+> Push the branch, open a pull request linked to the ticket, and say in the ticket what was done.
 
 Next: the end.
 
@@ -1191,7 +1191,7 @@ Starts when: A ticket asks for a feature or a change in behaviour.
 
 ## 1. Prepare
 
-Create the branch, or the worktree, this work happens in, and do every later step from there.
+> Create the branch, or the worktree, this work happens in, and do every later step from there.
 
 Next: step 2.
 
@@ -1199,7 +1199,7 @@ Next: step 2.
 
 Agent: **Software Architect**. Run this step with the \`software-architect\` agent when your tool can start one; otherwise read \`.claude/agents/software-architect.md\` first and act as it says.
 
-Read the request and the code it touches. Write in \`docs/plans/\` what will change, where, in which order, and how it will be checked. Change no other file.
+> Read the request and the code it touches. Write in \`docs/plans/\` what will change, where, in which order, and how it will be checked. Change no other file.
 
 Next: step 3.
 
@@ -1214,7 +1214,7 @@ Stop and ask the person: Is this plan right? Wait for their answer; never answer
 
 Agent: **Senior Developer**. Run this step with the \`senior-developer\` agent when your tool can start one; otherwise read \`.claude/agents/senior-developer.md\` first and act as it says.
 
-Carry out what was agreed, and nothing more. Add or change the tests that prove it.
+> Carry out what was agreed, and nothing more. Add or change the tests that prove it.
 
 Next: step 5.
 
@@ -1229,7 +1229,7 @@ Run \`pnpm test\`.
 
 Agent: **Code Reviewer**. Run this step with the \`code-reviewer\` agent when your tool can start one; otherwise read \`.claude/agents/code-reviewer.md\` first and act as it says.
 
-Read the whole change against what was agreed. List what is wrong or missing, each with its file and line. Fix nothing.
+> Read the whole change against what was agreed. List what is wrong or missing, each with its file and line. Fix nothing.
 
 Next: step 7.
 
@@ -1242,7 +1242,7 @@ Stop and ask the person: Is the change ready for a pull request? Wait for their 
 
 ## 8. Open the pull request
 
-Push the branch, open a pull request linked to the ticket, and say in the ticket what was done.
+> Push the branch, open a pull request linked to the ticket, and say in the ticket what was done.
 
 Next: the end.
 

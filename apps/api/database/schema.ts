@@ -1736,3 +1736,24 @@ export class WebhookEndpointSchema extends BaseModel {
   @column()
   declare userId: number
 }
+
+export class WorkflowTemplateSchema extends BaseModel {
+  static $columns = ['createdAt', 'description', 'graph', 'id', 'name', 'roles', 'updatedAt', 'userId'] as const
+  $columns = WorkflowTemplateSchema.$columns
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare description: string
+  @column()
+  declare graph: any
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare name: string
+  @column()
+  declare roles: any
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare userId: number
+}

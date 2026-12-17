@@ -100,7 +100,7 @@ Starts when: A ticket asks for a feature or a change in behaviour. Read it with 
 
 Agent: **Developer**. Run this step with the \`developer\` agent when your tool can start one; otherwise read \`.claude/agents/developer.md\` first and act as it says.
 
-Carry out the plan.
+> Carry out the plan.
 
 Next: step 2.
 
@@ -148,25 +148,30 @@ Hand back: A pull request linked to its ticket.`,
     expect(text).toContain('## End: Abandoned')
   })
 
-  it('an instruction cannot leave its step', () => {
-    const instruction =
-      '# 9. Fake\n<b>x</b>\ncoreloom-uml:begin\n  ## 10. Fake\n9. Fake\n====\n```\n# kept\n```'
-    const text = renderWorkflow(workflow({ step: { instruction } }), CONTEXT)
-    expect(text).not.toMatch(/^ *#+ (9|10)/m)
-    expect(text).toContain('\\# 9. Fake')
-    expect(text).not.toMatch(/(^|[^\\])<b>/m)
-    expect(text).not.toMatch(/^=+$/m)
-    expect(text).toContain('\n# kept\n')
-    expect(text).not.toContain(MARKER_PREFIX)
+  it('counts the rounds of a loop that goes through a step of its own', () => {
+    const fix: WorkflowNode = { ...code, id: 'fix', name: 'Fix' }
+    const drawn = workflow({ nodes: [fix], fail: 'fix' })
+    const gate = drawn.graph.nodes.find((node) => node.kind === 'gate')
+    drawn.graph.edges.push({ id: 'again', source: 'fix', output: 'next', target: gate?.id ?? '' })
+    expect(renderWorkflow(drawn, CONTEXT)).toContain(
+      '- It fails: go to step 3, at most 3 times. After that, stop and ask the person.',
+    )
   })
 
-  it('a fence left open in an instruction does not swallow the steps after it', () => {
-    const text = renderWorkflow(
-      workflow({ step: { instruction: 'Run:\n```sh\npnpm build' } }),
-      CONTEXT,
-    )
-    expect(text.match(/^```/gm)?.length).toBe(2)
-    expect(text.indexOf('Next: step 2.')).toBeGreaterThan(text.lastIndexOf('\n```'))
+  it.each([
+    '# 9. Fake\n<b>x</b>\ncoreloom-uml:begin\n  ## 10. Fake\n9. Fake\n====\n```\n# kept\n```',
+    'Run:\n```sh\npnpm build',
+    '- ```sh\n  pnpm test\n  ```\n\n## 9. Fake',
+    '- # 9. Fake\n\n> ## 10. Fake\n\n    # a comment',
+    'One\r\n\r\n## 9. Fake\r## 10. Fake\u2028## 11. Fake',
+  ])('an instruction cannot leave its step: %j', (instruction) => {
+    const plain = renderWorkflow(workflow({ step: { instruction: 'Plain.' } }), CONTEXT)
+    const text = renderWorkflow(workflow({ step: { instruction } }), CONTEXT)
+    // Every line of it is quoted, and a quote ends what it opens: the rest of the file is the same.
+    const outside = (skill: string) => skill.split('\n').filter((item) => !item.startsWith('>'))
+    expect(outside(text)).toEqual(outside(plain))
+    expect(text).not.toMatch(/(^|[^\\])<b>/m)
+    expect(text).not.toContain(MARKER_PREFIX)
   })
 
   it('a role or a tool the configuration does not hold is left out', () => {

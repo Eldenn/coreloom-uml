@@ -22,6 +22,8 @@ export const AGENT_RULES_MAX = 50
 export const AGENT_ROLES_MAX = 20
 /** Workflows one configuration can hold. */
 export const AGENT_WORKFLOWS_MAX = WORKFLOW_LIMITS.perConfig
+/** Workflow templates one account can hold. */
+export const WORKFLOW_TEMPLATES_MAX = 50
 /** Skills one configuration can hold. */
 export const AGENT_SKILLS_MAX = 30
 /** Longest skill slug (the `skills.slug` column). */
