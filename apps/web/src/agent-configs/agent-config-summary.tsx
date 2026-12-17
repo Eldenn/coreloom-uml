@@ -1,6 +1,6 @@
 // A configuration: where its files stand (impact) with "Generate" as the main action, then one
-// section at a time (`?section=`): the rules, roles, workflows, tools and skills it holds, its tests, and its
-// settings (the project notes, the coding tools, deleting it).
+// section at a time (`?section=`): the rules, roles, teams, workflows, tools and skills it holds, its
+// tests, and its settings (the project notes, the coding tools, deleting it).
 import { FileTextIcon, SparklesIcon } from 'lucide-react'
 import * as React from 'react'
 import { z } from 'zod'
@@ -9,6 +9,7 @@ import { AgentConfigEvals } from '@/agent-configs/agent-config-evals'
 import { AgentConfigRoles } from '@/agent-configs/agent-config-roles'
 import { AgentConfigRules } from '@/agent-configs/agent-config-rules'
 import { AgentConfigSkills } from '@/agent-configs/agent-config-skills'
+import { AgentConfigTeams } from '@/agent-configs/agent-config-teams'
 import { AgentConfigTools } from '@/agent-configs/agent-config-tools'
 import { AgentConfigWorkflows } from '@/agent-configs/agent-config-workflows'
 import { type AgentConfigSection, isNotFound, useTargetOptions } from '@/agent-configs/catalog'
@@ -73,6 +74,7 @@ export function AgentConfigSummary({
 }) {
   const t = useT()
   const roles = useFeature('agent-roles')
+  const teams = useFeature('agent-teams') && roles
   const workflows = useFeature('agent-workflows')
   const tools = useFeature('agent-tools')
   // The server cannot run tests (no sandbox service): no section for them.
@@ -81,6 +83,7 @@ export function AgentConfigSummary({
 
   const shown: Partial<Record<AgentConfigSection, boolean>> = {
     roles,
+    teams,
     workflows,
     tools,
     tests: testable,
@@ -93,6 +96,7 @@ export function AgentConfigSummary({
       count: config.readyRules.length + config.rules.length,
     },
     { id: 'roles', label: t.roles.title, count: config.roles.length },
+    { id: 'teams', label: t.teams.title, count: config.teams.length },
     { id: 'workflows', label: t.workflows.title, count: config.workflows.length },
     { id: 'tools', label: t.tools.title, count: config.tools.length },
     { id: 'skills', label: t.agents.sections.skills, count: config.skills.length },
@@ -123,6 +127,15 @@ export function AgentConfigSummary({
           <AgentConfigRules configId={configId} config={config} packs={packs} onBrowse={onBrowse} />
         )}
         {active === 'roles' && <AgentConfigRoles configId={configId} config={config} />}
+        {active === 'teams' && (
+          <AgentConfigTeams
+            configId={configId}
+            config={config}
+            onShowAgents={() => {
+              onSectionChange('roles')
+            }}
+          />
+        )}
         {active === 'workflows' && (
           <AgentConfigWorkflows configId={configId} config={config} onOpen={onOpenWorkflow} />
         )}

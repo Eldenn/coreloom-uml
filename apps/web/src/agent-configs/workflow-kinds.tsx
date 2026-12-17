@@ -4,10 +4,18 @@ import { CircleCheckIcon, FlagIcon, PlayIcon, ShieldCheckIcon } from 'lucide-rea
 import * as React from 'react'
 
 import { WorkflowGateField } from '@/agent-configs/workflow-gate-field'
+import { type WhoOptions, WorkflowWhoField } from '@/agent-configs/workflow-who-field'
 import { MultiSelect } from '@/components/ui/multi-select'
 import type { NodeField, NodeKind } from '@/components/ui/node-editor'
 import { useT } from '@/lib/locale'
-import { gateCheck, gateText, NO_CHOICE, ROUNDS_DEFAULT, ROUNDS_MAX } from '@/lib/workflow-graph'
+import {
+  gateCheck,
+  gateText,
+  NO_CHOICE,
+  parseWho,
+  ROUNDS_DEFAULT,
+  ROUNDS_MAX,
+} from '@/lib/workflow-graph'
 
 export interface Named {
   slug: string
@@ -17,10 +25,17 @@ export interface Named {
 const line = (value: unknown) => (typeof value === 'string' && value ? value : undefined)
 
 /** Without tools (the `agent-tools` flag off, or none attached), the tool fields are not shown. */
-export function useWorkflowKinds(roles: readonly Named[], tools: readonly Named[]): NodeKind[] {
+export function useWorkflowKinds({
+  roles,
+  teams,
+  tools,
+  newTeam,
+  readOnly,
+}: WhoOptions & { tools: readonly Named[] }): NodeKind[] {
   const t = useT()
   return React.useMemo(() => {
     const { kinds, fields } = t.workflows
+    const who = { roles, teams, newTeam, readOnly }
     const options = (items: readonly Named[]) =>
       items.map(({ slug, name }) => ({ value: slug, label: name }))
     const startTool: NodeField = {
@@ -74,7 +89,7 @@ export function useWorkflowKinds(roles: readonly Named[], tools: readonly Named[
         description: kinds.stepHint,
         icon: CircleCheckIcon,
         outputs: [{ id: 'next' }],
-        defaults: { instruction: '', role: NO_CHOICE, tools: [] },
+        defaults: { instruction: '', who: NO_CHOICE, tools: [] },
         fields: [
           {
             type: 'textarea',
@@ -86,14 +101,20 @@ export function useWorkflowKinds(roles: readonly Named[], tools: readonly Named[
             expression: false,
           },
           {
-            type: 'select',
-            name: 'role',
-            label: fields.role,
-            options: [{ value: NO_CHOICE, label: fields.noRole }, ...options(roles)],
+            type: 'custom',
+            name: 'who',
+            label: teams.length > 0 || newTeam ? fields.who : fields.role,
+            render: (props) => <WorkflowWhoField {...props} {...who} />,
           },
           ...(tools.length > 0 ? [stepTools] : []),
         ],
-        summary: ({ role }) => roles.find(({ slug }) => slug === role)?.name,
+        summary: ({ who }) => {
+          const { role, team } = parseWho(who)
+          return (
+            teams.find(({ slug }) => slug === team)?.name ??
+            roles.find(({ slug }) => slug === role)?.name
+          )
+        },
       },
       {
         type: 'gate',
@@ -143,5 +164,5 @@ export function useWorkflowKinds(roles: readonly Named[], tools: readonly Named[
         summary: ({ outcome }) => line(outcome),
       },
     ]
-  }, [t, roles, tools])
+  }, [t, roles, teams, tools, newTeam, readOnly])
 }

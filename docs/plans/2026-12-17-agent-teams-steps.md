@@ -305,9 +305,9 @@ This task can be dropped without touching the others: a template would then give
 **Interfaces:**
 - `teamChart(config: Pick<AgentConfig, 'roles' | 'teams' | 'head'>, mainSession: string): { agents: AgentGraphNode[]; edges: AgentGraphEdge[]; teams: AgentGraphTeam[] }`: the node `:main` on top (no slug can be that), with the head's name as its `role`; the head is drawn nowhere else. A `delegates` edge goes to each lead and to each agent of no team, and from each lead to its members. The members of a team without a lead hang from `:main`.
 - `teamBlocker(config): 'agents' | 'full' | null`: why no team can be made, fewer than two agents that are neither the head nor a lead, or 10 teams.
-- [ ] **Step 1: Write the failing tests**: the chart of two teams, a free agent and a head; of an incomplete team; with an agent whose slug is `main`; each answer of `teamBlocker`.
-- [ ] **Step 2: Run** `pnpm --filter @coreloom-uml/web exec vitest run src/lib`. Expected: FAIL. **Step 3: Implement. Step 4: Run it again.** Expected: PASS.
-- [ ] **Step 5: Commit** `feat(web): the teams' data and their chart`.
+- [x] **Step 1: Write the failing tests**: the chart of two teams, a free agent and a head; of an incomplete team; with an agent whose slug is `main`; each answer of `teamBlocker`.
+- [x] **Step 2: Run** `pnpm --filter @coreloom-uml/web exec vitest run src/lib`. Expected: FAIL. **Step 3: Implement. Step 4: Run it again.** Expected: PASS.
+- [x] **Step 5: Commit** `feat(web): the teams' data and their chart`.
 
 ### Task 9: The Teams section
 
@@ -328,10 +328,10 @@ What it shows, behind `useFeature('agent-teams')` and `agent-roles`:
 - `teamBlocker`: an empty state that sends to the Agents section, or the limit.
 - When none of the configuration's tools gets agent files: a note that teams will not be in the files.
 
-- [ ] **Step 1: Write the screens**, with every text in `messages.ts` (`en` and `fr`).
-- [ ] **Step 2: Run** `pnpm turbo lint check-types build --filter=@coreloom-uml/web`. Expected: PASS.
-- [ ] **Step 3: Try it in Chromium** on a local API: create, edit, move a member, complete an incomplete team, delete a lead, set the head; light, dark, 390 px, keyboard only, French and English; axe on the section and the form. Expected: axe finds nothing new.
-- [ ] **Step 4: Commit** `feat(web): the organisation chart of a configuration's agents`.
+- [x] **Step 1: Write the screens**, with every text in `messages.ts` (`en` and `fr`).
+- [x] **Step 2: Run** `pnpm turbo lint check-types build --filter=@coreloom-uml/web`. Expected: PASS.
+- [x] **Step 3: Try it in Chromium** on a local API: create, edit, move a member, complete an incomplete team, delete a lead, set the head; light, dark, 390 px, keyboard only, French and English; axe on the section and the form. Expected: axe finds nothing new.
+- [x] **Step 4: Commit** `feat(web): the organisation chart of a configuration's agents`.
 
 ### Task 10: Teams in the workflow editor and the templates
 
@@ -347,16 +347,16 @@ What it shows, behind `useFeature('agent-teams')` and `agent-roles`:
 - A template's editor offers `template.roles` and `template.teams`, and no "New team…".
 - `missing` of kind `team` says either that the team no longer exists or that it needs a lead and a member, from `config.teams`. After a start from a template, `ledInstead` is said in a warning toast. The checkbox "add its agents" says "add its agents and teams" when the template has some.
 
-- [ ] **Step 1: Write the failing test**: a graph with an agent, a team and nobody comes back equal (`sameGraph`), also from one stored without `team`. **Step 2: Implement, then run** lint, types, unit tests and build of `apps/web`. Expected: PASS.
-- [ ] **Step 3: Try it in Chromium**: give a step to a team, create one from the step with unsaved changes on the drawing, try it with no agent yet, with the keyboard alone and at 390 px, save as a template, start from it in another configuration; then `coreloom-uml pull` in a scratch repository and read the files.
-- [ ] **Step 4: Commit** `feat(web): give a workflow's step to a team`.
+- [x] **Step 1: Write the failing test**: a graph with an agent, a team and nobody comes back equal (`sameGraph`), also from one stored without `team`. **Step 2: Implement, then run** lint, types, unit tests and build of `apps/web`. Expected: PASS.
+- [x] **Step 3: Try it in Chromium**: give a step to a team, create one from the step with unsaved changes on the drawing, try it with no agent yet, with the keyboard alone and at 390 px, save as a template, start from it in another configuration; then `coreloom-uml pull` in a scratch repository and read the files.
+- [x] **Step 4: Commit** `feat(web): give a workflow's step to a team`.
 
 ### Task 11: AGENTS.md, whole checks, pull request
 
-- [ ] **Step 1:** Add an "Agent teams" rule to AGENTS.md: where a team lives, its only writer, one team per agent, incomplete teams, nothing enforced for a lead, what opens the `Teams` section and why. Correct what it says of the roles' enforced rights and of the merge.
-- [ ] **Step 2: Run** `pnpm lint && pnpm check-types && pnpm test && node scripts/check-agent-files.mjs`. Expected: PASS.
-- [ ] **Step 3:** One fresh review of the whole branch, one fix pass.
-- [ ] **Step 4:** `.changeset/agent-teams-web.md`, then open pull request C on B.
+- [x] **Step 1:** Add an "Agent teams" rule to AGENTS.md: where a team lives, its only writer, one team per agent, incomplete teams, nothing enforced for a lead, what opens the `Teams` section and why. Correct what it says of the roles' enforced rights and of the merge.
+- [x] **Step 2: Run** `pnpm lint && pnpm check-types && pnpm test && node scripts/check-agent-files.mjs`. Expected: PASS.
+- [x] **Step 3:** One fresh review of the whole branch, one fix pass.
+- [x] **Step 4:** `.changeset/agent-teams-web.md`, then open pull request C on B.
 - [ ] **Step 5: Ask the owner before this one, it uses their subscription:** Task 0.1 again, on generated files. Write the result and the date in the two target templates' comments.
 
 The flag stays off until C is merged and Step 5 is done.

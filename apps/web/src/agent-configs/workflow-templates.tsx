@@ -95,6 +95,7 @@ function TemplateEditor({ template, onBack }: { template: OwnTemplate; onBack: (
         back: t.workflows.templateBack,
       }}
       roles={template.roles}
+      teams={template.teams}
       tools={NO_TOOLS}
       saving={update.isPending}
       onBack={onBack}
@@ -331,7 +332,12 @@ function Preview({
   onDuplicate: () => void
 }) {
   const t = useT()
-  const kinds = useWorkflowKinds(entry.roles, NO_TOOLS)
+  const kinds = useWorkflowKinds({
+    roles: entry.roles,
+    teams: entry.teams,
+    tools: NO_TOOLS,
+    readOnly: true,
+  })
   const graph = React.useMemo(() => toEditorGraph(entry.graph), [entry.graph])
   return (
     <>

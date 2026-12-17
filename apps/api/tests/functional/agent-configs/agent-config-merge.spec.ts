@@ -273,8 +273,8 @@ test.group('Agent configs - merge', (group) => {
       {
         slug: 'dev',
         options: [
-          { sourceId: 1, name: 'Dev', description: 'Builds.' },
-          { sourceId: 2, name: 'Dev', description: 'Else.' },
+          { sourceId: 1, name: 'Dev', description: 'Builds. (parallel: lead, a, b)' },
+          { sourceId: 2, name: 'Dev', description: 'Else. (parallel: lead, a, b)' },
         ],
       },
     ])

@@ -245,14 +245,16 @@ function Templates({
   const [withRoles, setWithRoles] = React.useState(true)
   const [search, setSearch] = React.useState('')
   const id = React.useId()
+  const withTeams = templates.entries.some((entry) => entry.teams.length > 0)
   const shown = templates.entries.filter(({ name, hint }) => presetRank(name, search, [hint]) > 0)
 
   const add = (start: TemplateEntry['start']) => {
     create.mutate(
       { ...start, withRoles: rolesEnabled && withRoles },
       {
-        onSuccess: ({ workflow }) => {
+        onSuccess: ({ workflow, ledInstead }) => {
           toast.success(t.workflows.added(workflow.name))
+          if (ledInstead.length > 0) toast.warning(t.workflows.ledInstead(ledInstead.join(', ')))
           onCreated(workflow.id)
         },
         onError: (error) => toast.error(roleErrorMessage(error, t.workflows.failed)),
@@ -283,8 +285,12 @@ function Templates({
             }}
           />
           <FieldContent>
-            <FieldLabel htmlFor={id}>{t.workflows.withRoles}</FieldLabel>
-            <FieldDescription id={`${id}-hint`}>{t.workflows.withRolesHint}</FieldDescription>
+            <FieldLabel htmlFor={id}>
+              {withTeams ? t.workflows.withTeams : t.workflows.withRoles}
+            </FieldLabel>
+            <FieldDescription id={`${id}-hint`}>
+              {withTeams ? t.workflows.withTeamsHint : t.workflows.withRolesHint}
+            </FieldDescription>
           </FieldContent>
         </Field>
       )}

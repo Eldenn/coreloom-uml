@@ -29,6 +29,12 @@ export function TemplateItem({
               {t.workflows.templateAgents(entry.roles.map((role) => role.name).join(', '))}
             </>
           )}
+          {entry.teams.length > 0 && (
+            <>
+              {' · '}
+              {t.workflows.templateTeams(entry.teams.map((team) => team.name).join(', '))}
+            </>
+          )}
         </p>
         {entry.source && (
           <p className="m-0 text-[13px] text-muted-foreground">

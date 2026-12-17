@@ -27,6 +27,26 @@ const LINE_MAX_LENGTH = 300
 /** "None" in a select, which takes no empty value; no slug can be it. */
 export const NO_CHOICE = ':none'
 
+const ROLE = 'role:'
+const TEAM = 'team:'
+export const roleChoice = (slug: string) => `${ROLE}${slug}`
+export const teamChoice = (slug: string) => `${TEAM}${slug}`
+
+/** The choice of a step: a team comes first, a step names one or the other. */
+export function whoChoice({ role, team }: { role: string | null; team: string | null }): string {
+  if (team) return teamChoice(team)
+  return role ? roleChoice(role) : NO_CHOICE
+}
+
+/** Who does a step: the editor holds an agent or a team as one choice. */
+export function parseWho(value: unknown): { role: string | null; team: string | null } {
+  const who = text(value)
+  return {
+    role: who.startsWith(ROLE) ? who.slice(ROLE.length) : null,
+    team: who.startsWith(TEAM) ? who.slice(TEAM.length) : null,
+  }
+}
+
 const FIRST_OUTPUT: Partial<Record<string, WorkflowOutput>> = { gate: 'pass' }
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
@@ -69,8 +89,7 @@ function nodeData(node: WorkflowNode): Record<string, unknown> {
     case 'step':
       return {
         instruction: node.instruction,
-        role: node.role ?? NO_CHOICE,
-        team: node.team,
+        who: whoChoice(node),
         tools: node.tools,
       }
     case 'gate':
@@ -130,8 +149,7 @@ function fromNode({ id, type, name = '', position, data = {} }: EditorNode): Wor
         ...base,
         kind: 'step',
         instruction: text(data.instruction),
-        role: choice(data.role),
-        team: choice(data.team),
+        ...parseWho(data.who),
         tools: Array.isArray(data.tools) ? (data.tools as string[]) : [],
       }
   }

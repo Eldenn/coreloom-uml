@@ -80,6 +80,22 @@ describe('the graph of a workflow in the node editor', () => {
     expect(fromEditorGraph(toEditorGraph(graph))).toEqual(graph)
   })
 
+  it('holds who does a step as one choice: an agent, a team or nobody', () => {
+    const step = graph.nodes[1] as Extract<WorkflowGraph['nodes'][number], { kind: 'step' }>
+    const steps = [
+      { ...step, id: 'a', role: 'development', team: null },
+      { ...step, id: 'b', role: null, team: 'development' },
+      { ...step, id: 'c', role: null, team: null },
+    ]
+    const edited = toEditorGraph({ ...graph, nodes: steps })
+    expect(edited.nodes.map((node) => node.data?.who)).toEqual([
+      'role:development',
+      'team:development',
+      NO_CHOICE,
+    ])
+    expect(sameGraph(fromEditorGraph(edited), { ...graph, nodes: steps })).toBe(true)
+  })
+
   it('drops what the editor keeps for a run', () => {
     const edited = toEditorGraph(graph)
     const nodes = edited.nodes.map((node) => ({ ...node, disabled: true, pinned: { a: 1 } }))
@@ -116,9 +132,9 @@ describe('the graph of a workflow in the node editor', () => {
 
   it('reads no choice as none', () => {
     const { nodes } = fromEditorGraph(
-      one({ id: 's', type: 'step', position: { x: 0, y: 0 }, data: { role: NO_CHOICE } }),
+      one({ id: 's', type: 'step', position: { x: 0, y: 0 }, data: { who: NO_CHOICE } }),
     )
-    expect(nodes[0]).toMatchObject({ role: null, tools: [], instruction: '' })
+    expect(nodes[0]).toMatchObject({ role: null, team: null, tools: [], instruction: '' })
   })
 
   it('gives a connection without an output its source’s first one', () => {

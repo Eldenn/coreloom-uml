@@ -108,6 +108,10 @@ function mergeBySlug<T extends Named>(
   return { kept, conflicts }
 }
 
+/** What tells two teams of one slug apart: they may differ by their agents alone. */
+const described = ({ purpose, mode, lead, members }: DraftTeam) =>
+  `${purpose} (${mode}: ${[lead ?? 'no lead', ...members].join(', ')})`
+
 /**
  * The sources' content merged, in the sources' order. A choice that names a source holding
  * nothing of its conflict settles nothing: the conflict is answered again.
@@ -157,7 +161,7 @@ export function mergeSources(sources: MergeSource[], choices: MergeChoices = {})
   const { kept: keptTeams, conflicts: teamConflicts } = mergeBySlug(
     sources.map((source) => ({
       sourceId: source.id,
-      items: source.teams.map((team) => ({ ...team, description: team.purpose })),
+      items: source.teams.map((team) => ({ ...team, description: described(team) })),
     })),
     choices.teams,
     sameTeam,
