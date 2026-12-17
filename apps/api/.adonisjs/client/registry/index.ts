@@ -510,6 +510,18 @@ const routes = {
     tokens: [{"old":"/code-reviews/:id/diagrams/:diagramId","type":0,"val":"code-reviews","end":""},{"old":"/code-reviews/:id/diagrams/:diagramId","type":1,"val":"id","end":""},{"old":"/code-reviews/:id/diagrams/:diagramId","type":0,"val":"diagrams","end":""},{"old":"/code-reviews/:id/diagrams/:diagramId","type":1,"val":"diagramId","end":""}],
     types: placeholder as Registry['code_reviews.diagrams.store']['types'],
   },
+  'code_maps.graph.texts.store': {
+    methods: ["POST"],
+    pattern: '/code-maps/:id/graph/texts',
+    tokens: [{"old":"/code-maps/:id/graph/texts","type":0,"val":"code-maps","end":""},{"old":"/code-maps/:id/graph/texts","type":1,"val":"id","end":""},{"old":"/code-maps/:id/graph/texts","type":0,"val":"graph","end":""},{"old":"/code-maps/:id/graph/texts","type":0,"val":"texts","end":""}],
+    types: placeholder as Registry['code_maps.graph.texts.store']['types'],
+  },
+  'code_graph_texts.update': {
+    methods: ["PATCH"],
+    pattern: '/code-graph-texts/:id',
+    tokens: [{"old":"/code-graph-texts/:id","type":0,"val":"code-graph-texts","end":""},{"old":"/code-graph-texts/:id","type":1,"val":"id","end":""}],
+    types: placeholder as Registry['code_graph_texts.update']['types'],
+  },
   'code_maps.processes.propose': {
     methods: ["POST"],
     pattern: '/code-maps/:id/processes/propose',

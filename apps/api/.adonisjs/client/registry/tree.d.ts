@@ -95,6 +95,7 @@ export interface ApiDefinition {
       node: typeof routes['code_maps.graph.node']
       texts: {
         index: typeof routes['code_maps.graph.texts.index']
+        store: typeof routes['code_maps.graph.texts.store']
       }
     }
   }
@@ -261,6 +262,9 @@ export interface ApiDefinition {
   }
   codeReviewFindings: {
     update: typeof routes['code_review_findings.update']
+  }
+  codeGraphTexts: {
+    update: typeof routes['code_graph_texts.update']
   }
   agentConfigs: {
     index: typeof routes['agent_configs.index']

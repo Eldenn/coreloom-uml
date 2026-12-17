@@ -1,4 +1,9 @@
-import { TEXT_SUBJECT_LIMITS } from '@coreloom-uml/codemap'
+import {
+  CODE_TEXT_NAME_MAX_LENGTH,
+  CODE_TEXT_SENTENCE_MAX_LENGTH,
+  CODE_TEXTS_PROMPT_CHARS,
+  CODE_TEXTS_TIMEOUT_MS,
+} from '@coreloom-uml/llm'
 
 /** What a text of the code graph is about: a business module or a process. */
 export const CodeTextKind = {
@@ -18,18 +23,19 @@ export const CODE_TEXT_ORIGINS = Object.values(CodeTextOrigin)
 
 /**
  * Bounds of the code graph's texts. One `POST /code-maps/:id/graph/texts` is one call of the
- * owner's model on one batch, so it fits in what the proxy allows one request (Cloudflare closes
- * it at 100 s): the call itself is cut at `timeoutMs`, the rest of the request (reading the graph,
- * writing a few rows) takes well under a second.
+ * owner's model on one batch, so that it fits in what the proxy allows one request (Cloudflare
+ * closes it at 100 s): the call itself is cut at `timeoutMs` (80 s), and the rest of the request
+ * (reading the stored graph, a few rows read and written) takes well under a second. The screen
+ * sends the batches one after the other.
  */
 export const CODE_TEXT_LIMITS = {
   modulesPerRequest: 12,
   processesPerRequest: 25,
   /** The prompt at most, in characters: the last subjects of a batch are left out past it. */
-  promptChars: 60_000,
-  nameMaxLength: 80,
-  sentenceMaxLength: 300,
-  timeoutMs: 80_000,
-  /** A process's steps sent to the model, as the subject holds them. */
-  steps: TEXT_SUBJECT_LIMITS.steps,
+  promptChars: CODE_TEXTS_PROMPT_CHARS,
+  nameMaxLength: CODE_TEXT_NAME_MAX_LENGTH,
+  sentenceMaxLength: CODE_TEXT_SENTENCE_MAX_LENGTH,
+  timeoutMs: CODE_TEXTS_TIMEOUT_MS,
 } as const
+
+export const CODE_TEXT_LOCALES = ['en', 'fr'] as const

@@ -1015,6 +1015,30 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/code-reviews/controllers/code-review-diagrams-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'code_maps.graph.texts.store': {
+    methods: ["POST"]
+    pattern: '/code-maps/:id/graph/texts'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/code-graphs/validators/code-graph-texts-input').writeCodeGraphTextsInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/code-graphs/validators/code-graph-texts-input').writeCodeGraphTextsInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/code-graphs/controllers/code-graph-texts-controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/code-graphs/controllers/code-graph-texts-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'code_graph_texts.update': {
+    methods: ["PATCH"]
+    pattern: '/code-graph-texts/:id'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/code-graphs/validators/code-graph-texts-input').updateCodeGraphTextInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/code-graphs/validators/code-graph-texts-input').updateCodeGraphTextInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/code-graphs/controllers/code-graph-texts-controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/code-graphs/controllers/code-graph-texts-controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'code_maps.processes.propose': {
     methods: ["POST"]
     pattern: '/code-maps/:id/processes/propose'

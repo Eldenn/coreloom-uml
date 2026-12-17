@@ -482,6 +482,22 @@ router
   .use([middleware.auth(), llmThrottle])
 
 /*
+| The texts of a code graph written by the user's own model (behind `code-maps` and `code-graph`):
+| one batch of keys a request, the provider in the body, its key the account's (never sent,
+| stored or logged). The owner's edit makes a text theirs. Session only.
+*/
+router
+  .post('/code-maps/:id/graph/texts', [codeGraphTextsController, 'store'])
+  .as('code_maps.graph.texts.store')
+  .where('id', router.matchers.number())
+  .use([middleware.auth(), llmThrottle])
+router
+  .patch('/code-graph-texts/:id', [codeGraphTextsController, 'update'])
+  .as('code_graph_texts.update')
+  .where('id', router.matchers.number())
+  .use(middleware.auth())
+
+/*
 | A process no diagram documents, drawn by the user's own model (provider and key in the body,
 | never stored or logged) and proposed as a new view in a new assistant conversation of one of
 | the project's architectures. Also behind `diagram-assistant`. Session only.
