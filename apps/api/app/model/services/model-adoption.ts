@@ -84,11 +84,7 @@ function architectureInput({
   }
 }
 
-/**
- * The project's unlinked architectures with their C4 and sequence views, by id. The architecture
- * generated from the code is never adopted (its views are replaced at each map: linked, each new
- * map would rewrite the model), so it is left out.
- */
+/** The project's unlinked architectures with their C4 and sequence views, by id. */
 async function unlinkedArchitectures(
   projectId: number,
   trx?: TransactionClientContract,
@@ -96,7 +92,6 @@ async function unlinkedArchitectures(
   const architectures = await Architecture.query({ client: trx })
     .where('projectId', projectId)
     .whereNull('modelLinkedAt')
-    .whereNull('generatedFrom')
     .orderBy('id', 'asc')
   if (!architectures.length) return []
   const diagrams = await Diagram.query({ client: trx })
@@ -193,9 +188,8 @@ type LockedView = { architecture: Architecture; diagram: Diagram; content: UmlSp
 
 /**
  * A view of an architecture of the project not linked yet (a linked view's ids change only
- * through the key change), else null; a view of the generated architecture is never one. Given
- * `trx`, it locks, in the order of every write under the model, the project row, the view's
- * architecture and the view.
+ * through the key change), else null. Given `trx`, it locks, in the order of every write under
+ * the model, the project row, the view's architecture and the view.
  */
 async function unlinkedView(
   projectId: number,
@@ -207,12 +201,7 @@ async function unlinkedView(
   if (!found) return null
   const architectures = Architecture.query({ client: trx }).where('id', found.architectureId)
   const architecture = await (trx ? architectures.forUpdate() : architectures).first()
-  if (
-    !architecture ||
-    architecture.projectId !== projectId ||
-    architecture.modelLinkedAt !== null ||
-    architecture.generatedFrom !== null
-  )
+  if (!architecture || architecture.projectId !== projectId || architecture.modelLinkedAt !== null)
     return null
   if (!trx) return { architecture, diagram: found, content: readable(found) }
   const diagram = await Diagram.query({ client: trx })
@@ -457,7 +446,6 @@ export type ArchitectureLinkResult =
   | { ok: true; problems: ArchitectureLinkProblem[] }
   | { ok: false; reason: 'not_found' }
   | { ok: false; reason: 'not_in_project' }
-  | { ok: false; reason: 'generated' }
   | { ok: false; reason: 'collisions'; collisions: AdoptionCollision[] }
   | { ok: false; reason: 'full' }
   | { ok: false; reason: 'invalid'; problems: ModelProblem[] }
@@ -520,7 +508,6 @@ export async function linkArchitecture(owned: Architecture): Promise<Architectur
         .first()
       if (!project || !architecture) return NOT_FOUND
       if (architecture.projectId !== project.id) return { ok: false, reason: 'not_in_project' }
-      if (architecture.generatedFrom !== null) return { ok: false, reason: 'generated' }
       if (architecture.modelLinkedAt !== null) return { ok: true, problems: [] }
       const diagrams = await Diagram.query({ client: trx })
         .where('architectureId', architecture.id)

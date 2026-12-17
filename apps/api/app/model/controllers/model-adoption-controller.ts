@@ -118,15 +118,6 @@ export default class ModelAdoptionController {
         },
       })
     }
-    if (result.reason === 'generated') {
-      return response.unprocessableEntity({
-        error: {
-          message:
-            'This architecture is generated from the code and replaced at each map: it is not linked to the model. Duplicate it to link a copy.',
-          code: AdoptionErrorCode.Generated,
-        },
-      })
-    }
     if (result.reason === 'invalid') {
       return response.unprocessableEntity(invalidModel(result.problems))
     }

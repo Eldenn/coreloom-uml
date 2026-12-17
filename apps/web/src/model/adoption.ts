@@ -232,7 +232,6 @@ export const ADOPTION_ERROR_CODES = [
   'invalid_key',
   'key_in_use',
   'not_in_project',
-  'generated',
   'collisions',
 ] as const
 export type AdoptionErrorCode = (typeof ADOPTION_ERROR_CODES)[number]

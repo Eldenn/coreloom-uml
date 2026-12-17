@@ -45,16 +45,11 @@ export function latestReadyCodeMap(projectId: number): Promise<CodeMap | null> {
     .first()
 }
 
-/**
- * Every diagram `user` has in the project, architecture by architecture, in their order. The
- * architecture generated from the code is left out: its views are drawn from the code, so checking
- * them against the code would only report what the drawing left out (stores, workers).
- */
+/** Every diagram `user` has in the project, architecture by architecture, in their order. */
 export async function projectDiagrams(projectId: number, user: User): Promise<ProjectDiagram[]> {
   const architectures = await Architecture.query()
     .where('projectId', projectId)
     .where('userId', user.id)
-    .whereNull('generatedFrom')
     .preload('diagrams', (diagrams) => diagrams.orderBy('position').orderBy('id'))
     .orderBy('id', 'asc')
   return architectures.flatMap((architecture) =>

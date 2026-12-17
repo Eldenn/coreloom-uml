@@ -32,8 +32,6 @@ export const AdoptionErrorCode = {
   KeyInUse: 'key_in_use',
   /** The architecture is outside any project. */
   NotInProject: 'not_in_project',
-  /** The architecture is generated from the code: its views are replaced at each map. */
-  Generated: 'generated',
   /** The architecture still draws an id as different things. */
   Collisions: 'collisions',
 } as const

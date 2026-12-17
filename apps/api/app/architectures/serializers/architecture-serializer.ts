@@ -14,7 +14,6 @@ export function serializeArchitecture(architecture: Architecture): ArchitectureO
     title: architecture.title,
     description: architecture.description,
     visibility: architecture.visibility,
-    generatedFrom: architecture.generatedFrom ?? null,
     modelLinked: architecture.projectId !== null && architecture.modelLinkedAt !== null,
     createdAt: architecture.createdAt.toISO() ?? '',
     updatedAt: architecture.updatedAt.toISO() ?? '',

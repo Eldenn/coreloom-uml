@@ -620,8 +620,6 @@ export const en = {
         invalid_key: 'The new id cannot be a key.',
         key_in_use: 'That view already uses this id for another box.',
         not_in_project: 'Only an architecture of a project links to its model.',
-        generated:
-          'This architecture is generated from the code and replaced at each map: it does not link to the model. Duplicate it to link a copy.',
       },
       dismiss: 'Dismiss',
     },
@@ -1848,9 +1846,6 @@ export const en = {
     failed: 'That didn’t work. Try again.',
     share: 'Share',
     sharingFailed: 'The sharing settings could not be loaded.',
-    generatedTitle: 'Generated from the code',
-    generatedDescription:
-      'Its views are rebuilt from each new code map: edits made by hand are replaced at the next map. Keep a milestone to keep a state.',
     conflictTitle: 'This diagram was changed somewhere else',
     conflictDescription: 'Reload it to see the other version, or keep yours and overwrite it.',
     reload: 'Reload',
@@ -3696,8 +3691,6 @@ export const fr: Messages = {
         invalid_key: 'Le nouvel identifiant ne peut pas être une clé.',
         key_in_use: 'Cette vue utilise déjà cet identifiant pour une autre boîte.',
         not_in_project: 'Seule une architecture d’un projet se lie à son modèle.',
-        generated:
-          'Cette architecture est générée à partir du code et remplacée à chaque carte : elle ne se lie pas au modèle. Dupliquez-la pour lier une copie.',
       },
       dismiss: 'Fermer',
     },
@@ -4963,9 +4956,6 @@ export const fr: Messages = {
     failed: 'Cela n’a pas fonctionné. Réessayez.',
     share: 'Partager',
     sharingFailed: 'Les réglages de partage n’ont pas pu être chargés.',
-    generatedTitle: 'Générée à partir du code',
-    generatedDescription:
-      'Ses vues sont reconstruites à chaque nouvelle carte du code : les modifications faites à la main sont remplacées à la carte suivante. Gardez un jalon pour conserver un état.',
     conflictTitle: 'Ce diagramme a été modifié ailleurs',
     conflictDescription:
       'Rechargez-le pour voir l’autre version, ou gardez la vôtre et écrasez-la.',
