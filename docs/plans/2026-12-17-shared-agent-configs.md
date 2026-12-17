@@ -1,6 +1,7 @@
 # Agent conventions shared by several projects — design (2026-12-17)
 
-Status: waiting for the owner's approval.
+Status: approved by the owner on 2026-12-17.
+Plan: `2026-12-17-shared-agent-configs-steps.md`.
 
 ## Goal
 
