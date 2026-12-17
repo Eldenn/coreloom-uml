@@ -6,6 +6,7 @@ import * as React from 'react'
 
 import { AgentConfigWorkflows } from '@/agent-configs/agent-config-workflows'
 import { type Named, useWorkflowKinds } from '@/agent-configs/workflow-kinds'
+import type { WhoOptions } from '@/agent-configs/workflow-who-field'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   AlertDialog,
@@ -48,7 +49,7 @@ const NO_TOOLS: Named[] = []
  * The API's problems as the cards show them, as of the last save, but for the ones the editor sees
  * by itself as the graph changes: an empty required field, an output of a check left loose.
  */
-function useIssues(workflow: Edited, graph: WorkflowGraph) {
+function useIssues(workflow: Edited, graph: WorkflowGraph, teams: WhoOptions['teams']) {
   const t = useT().workflows
   const long = JSON.stringify(tooLong(graph))
   return React.useMemo(() => {
@@ -64,14 +65,19 @@ function useIssues(workflow: Edited, graph: WorkflowGraph) {
       }),
       ...workflow.missing.map(({ nodeId, kind, slug }) => ({
         nodeId,
-        message: kind === 'role' ? t.missingRole(slug) : t.missingTool(slug),
+        message: {
+          role: t.missingRole,
+          tool: t.missingTool,
+          // One that is still there is incomplete.
+          team: teams.some((team) => team.slug === slug) ? t.incompleteTeam : t.missingTeam,
+        }[kind](slug),
       })),
       ...(JSON.parse(long) as ReturnType<typeof tooLong>).map(({ nodeId, max }) => ({
         nodeId,
         message: t.tooLong(max),
       })),
     ]
-  }, [t, workflow, long])
+  }, [t, workflow, teams, long])
 }
 
 function LeaveDialog({ changed }: { changed: boolean }) {
@@ -144,32 +150,33 @@ function TextField({
   )
 }
 
-/** Knows no configuration: what is edited, the roles and tools on offer, and where to save. */
+/** Knows no configuration: what is edited, who and which tools are on offer, and where to save. */
 export function WorkflowEditor({
   workflow,
   texts,
   roles,
+  teams,
   tools,
+  newTeam,
   saving,
   onSave,
   onBack,
-}: {
+}: Pick<WhoOptions, 'roles' | 'teams' | 'newTeam'> & {
   workflow: Edited
   /** What is said above the canvas while something is missing, and on the way back. */
   texts: { draftTitle: string; draftText: string; back: string }
-  roles: readonly Named[]
   tools: readonly Named[]
   saving: boolean
   onSave: (next: TemplateFields) => Promise<void>
   onBack: () => void
 }) {
   const t = useT()
-  const kinds = useWorkflowKinds(roles, tools)
+  const kinds = useWorkflowKinds({ roles, teams, tools, newTeam })
   const [name, setName] = React.useState(workflow.name)
   const [description, setDescription] = React.useState(workflow.description)
   const [edited, setEdited] = React.useState(() => toEditorGraph(workflow.graph))
   const graph = React.useMemo(() => fromEditorGraph(edited), [edited])
-  const issues = useIssues(workflow, graph)
+  const issues = useIssues(workflow, graph, teams)
 
   const changed =
     name.trim() !== workflow.name ||
@@ -249,8 +256,14 @@ export function AgentConfigWorkflowEditor({
 }) {
   const t = useT()
   const update = useUpdateWorkflow(configId)
+  const rolesEnabled = useFeature('agent-roles')
   // Without the flag, steps keep their stored tools and the panel does not show them.
   const tools = useFeature('agent-tools') ? config.tools : NO_TOOLS
+  const withTeams = useFeature('agent-teams') && rolesEnabled
+  const newTeam = React.useMemo(
+    () => (withTeams ? { configId, config } : undefined),
+    [withTeams, configId, config],
+  )
   const workflow = config.workflows.find((item) => item.id === workflowId)
 
   if (!workflow)
@@ -271,6 +284,8 @@ export function AgentConfigWorkflowEditor({
       workflow={workflow}
       texts={t.workflows}
       roles={config.roles}
+      teams={config.teams}
+      newTeam={newTeam}
       tools={tools}
       saving={update.isPending}
       onBack={onBack}

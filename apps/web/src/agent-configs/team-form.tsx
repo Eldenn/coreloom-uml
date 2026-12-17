@@ -27,7 +27,11 @@ function useTeamSchema() {
   const t = useT().teams
   const line = (max: number) => z.string().trim().min(1, t.required).max(max, t.tooLong(max))
   return z.object({
-    name: line(TEAM_NAME_MAX_LENGTH).refine((name) => slugify(name) !== '', t.nameInvalid),
+    name: line(TEAM_NAME_MAX_LENGTH).refine(
+      // Blank, it is told once: required.
+      (name) => name.trim() === '' || slugify(name) !== '',
+      t.nameInvalid,
+    ),
     purpose: line(TEAM_PURPOSE_MAX_LENGTH),
     lead: z.string().min(1, t.chooseLead),
     members: z.array(z.string()).min(1, t.chooseMember).max(TEAM_MEMBERS_MAX),

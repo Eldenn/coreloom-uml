@@ -11,6 +11,7 @@ export interface TemplateEntry {
   hint: string
   graph: WorkflowGraph
   roles: { slug: string; name: string }[]
+  teams: { slug: string; name: string }[]
   /** The method a ready-made one is inspired by. */
   source: ReadyTemplate['source']
   /** What the API starts a workflow from. */
@@ -23,12 +24,13 @@ export function useTemplateEntries() {
   const { data, isPending, isError } = useWorkflowTemplates(true)
   const entries = React.useMemo<TemplateEntry[]>(() => {
     if (!data) return []
-    const own = data.own.map(({ id, name, description, graph, roles }) => ({
+    const own = data.own.map(({ id, name, description, graph, roles, teams }) => ({
       key: `own-${id}`,
       name,
       hint: description,
       graph,
       roles,
+      teams,
       source: null,
       start: { templateId: id },
     }))
@@ -38,6 +40,7 @@ export function useTemplateEntries() {
       hint: localized(hint),
       graph,
       roles,
+      teams: [],
       source,
       start: { template: slug },
     }))
