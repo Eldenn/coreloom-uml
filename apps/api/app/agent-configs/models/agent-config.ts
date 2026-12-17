@@ -7,6 +7,7 @@ import AgentConfigReadyRule from '#app/agent-configs/models/agent-config-ready-r
 import AgentConfigRole from '#app/agent-configs/models/agent-config-role'
 import AgentConfigRule from '#app/agent-configs/models/agent-config-rule'
 import AgentConfigSkill from '#app/agent-configs/models/agent-config-skill'
+import AgentConfigTeam from '#app/agent-configs/models/agent-config-team'
 import AgentConfigTool from '#app/agent-configs/models/agent-config-tool'
 import AgentConfigWorkflow from '#app/agent-configs/models/agent-config-workflow'
 import Project from '#app/projects/models/project'
@@ -17,7 +18,7 @@ const json = { prepare: (value: unknown) => JSON.stringify(value) }
 /**
  * Agent conventions: what AGENTS.md and its pointer files are rendered from, in one of the
  * owner's projects (at most one per project) or outside any. Ready-made rules, the owner's own
- * rules, notes, roles, tools, workflows and targets are the source of truth; the files only exist in
+ * rules, notes, roles, teams, tools, workflows and targets are the source of truth; the files only exist in
  * its generations.
  */
 export default class AgentConfig extends BaseModel {
@@ -39,6 +40,10 @@ export default class AgentConfig extends BaseModel {
 
   @column()
   declare notes: string | null
+
+  /** The role the main session takes, in no team. Written by `agent-teams.ts` only. */
+  @column()
+  declare headRoleId: number | null
 
   /** Goes up on every change to what the files are rendered from. */
   @column()
@@ -64,6 +69,12 @@ export default class AgentConfig extends BaseModel {
 
   @hasMany(() => AgentConfigRole)
   declare roles: HasMany<typeof AgentConfigRole>
+
+  @hasMany(() => AgentConfigTeam)
+  declare teams: HasMany<typeof AgentConfigTeam>
+
+  @belongsTo(() => AgentConfigRole, { foreignKey: 'headRoleId' })
+  declare headRole: BelongsTo<typeof AgentConfigRole>
 
   /** The steps its coding agents follow, each a skill of the generated files. */
   @hasMany(() => AgentConfigWorkflow)

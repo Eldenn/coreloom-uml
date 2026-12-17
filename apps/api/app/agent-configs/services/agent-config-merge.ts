@@ -1,9 +1,12 @@
 import { isDeepStrictEqual } from 'node:util'
 import {
   acceptedProblem,
+  type DraftTeam,
   type Role,
   RULE_PACKS,
+  sameTeam,
   sameWorkflowContent,
+  TEAM_LIMITS,
   type Workflow,
 } from '@coreloom-uml/catalog'
 import {
@@ -24,9 +27,9 @@ import type {
 /*
  * Merging configurations into the content of a new one: a pure function, the sources are only
  * read. Everything adds up with duplicates dropped, except what cannot be held together: the
- * ready-made rules of a group (`acceptedProblem`) and two different roles, or workflows, with one slug.
- * Those are conflicts, each settled by naming the source whose version is kept. Held skills add up
- * and never conflict.
+ * ready-made rules of a group (`acceptedProblem`) and two different roles, teams or workflows with one
+ * slug. Those are conflicts, each settled by naming the source whose version is kept. Held skills add
+ * up and never conflict.
  */
 
 export type MergeSource = {
@@ -36,6 +39,9 @@ export type MergeSource = {
   readyRules: AgentReadyRuleOutput[]
   rules: { section: string; text: string; source: AgentRuleSource }[]
   roles: Role[]
+  teams: DraftTeam[]
+  /** The slug of the role the main session takes. */
+  head: string | null
   workflows: Workflow[]
   skillIds: number[]
 }
@@ -43,10 +49,12 @@ export type MergeSource = {
 export type MergeChoices = {
   readyRules?: { slot: string; sourceId: number }[]
   roles?: { slug: string; sourceId: number }[]
+  teams?: { slug: string; sourceId: number }[]
   workflows?: { slug: string; sourceId: number }[]
 }
 
-export type Merged = Omit<MergeSource, 'id'>
+/** `changedTeams`: the names of the teams that lost an agent to an earlier one, or to the head. */
+export type Merged = Omit<MergeSource, 'id'> & { changedTeams: string[] }
 
 export type MergeOutcome =
   | { merged: Merged }
@@ -66,7 +74,7 @@ function distinct<T>(items: T[], same: (a: T, b: T) => boolean = isDeepStrictEqu
 type Named = { slug: string; name: string; description: string }
 
 /**
- * The sources' roles, or workflows, each slug once: the same thing held twice is one, and different
+ * The sources' roles, teams or workflows, each slug once: the same thing held twice is one, and different
  * ones are a conflict until a choice names a source.
  */
 function mergeBySlug<T extends Named>(
@@ -105,7 +113,12 @@ function mergeBySlug<T extends Named>(
  * nothing of its conflict settles nothing: the conflict is answered again.
  */
 export function mergeSources(sources: MergeSource[], choices: MergeChoices = {}): MergeOutcome {
-  const conflicts: AgentMergeConflictsOutput = { readyRules: [], roles: [], workflows: [] }
+  const conflicts: AgentMergeConflictsOutput = {
+    readyRules: [],
+    roles: [],
+    teams: [],
+    workflows: [],
+  }
 
   const readyRules: AgentReadyRuleOutput[] = []
   for (const group of RULE_PACKS.flatMap((pack) => pack.groups)) {
@@ -141,6 +154,15 @@ export function mergeSources(sources: MergeSource[], choices: MergeChoices = {})
     isDeepStrictEqual,
   )
   conflicts.roles = roleConflicts
+  const { kept: keptTeams, conflicts: teamConflicts } = mergeBySlug(
+    sources.map((source) => ({
+      sourceId: source.id,
+      items: source.teams.map((team) => ({ ...team, description: team.purpose })),
+    })),
+    choices.teams,
+    sameTeam,
+  )
+  conflicts.teams = teamConflicts
   const { kept: workflows, conflicts: workflowConflicts } = mergeBySlug(
     sources.map((source) => ({ sourceId: source.id, items: source.workflows })),
     choices.workflows,
@@ -165,6 +187,9 @@ export function mergeSources(sources: MergeSource[], choices: MergeChoices = {})
   if (roles.length + conflicts.roles.length > AGENT_ROLES_MAX) {
     return refused(`Together they hold more than ${AGENT_ROLES_MAX} roles.`)
   }
+  if (keptTeams.length + conflicts.teams.length > TEAM_LIMITS.perConfig) {
+    return refused(`Together they hold more than ${TEAM_LIMITS.perConfig} teams.`)
+  }
   if (workflows.length + conflicts.workflows.length > AGENT_WORKFLOWS_MAX) {
     return refused(`Together they hold more than ${AGENT_WORKFLOWS_MAX} workflows.`)
   }
@@ -179,6 +204,18 @@ export function mergeSources(sources: MergeSource[], choices: MergeChoices = {})
   }
   if (Object.values(conflicts).some((list) => list.length > 0)) return { conflicts }
 
+  // An agent is in one team at most, and the one whose role the main session takes in none.
+  const head = sources.find((source) => source.head !== null)?.head ?? null
+  const taken = new Set([head])
+  const changedTeams: string[] = []
+  const teams = keptTeams.map(({ description: _description, ...team }): DraftTeam => {
+    const lead = taken.has(team.lead) ? null : team.lead
+    const members = team.members.filter((member) => !taken.has(member))
+    if (lead !== team.lead || members.length < team.members.length) changedTeams.push(team.name)
+    for (const agent of [lead, ...members]) taken.add(agent)
+    return { ...team, lead, members }
+  })
+
   return {
     merged: {
       targets: TARGETS.filter((target) =>
@@ -188,6 +225,9 @@ export function mergeSources(sources: MergeSource[], choices: MergeChoices = {})
       readyRules,
       rules,
       roles,
+      teams,
+      head,
+      changedTeams,
       workflows,
       skillIds,
     },

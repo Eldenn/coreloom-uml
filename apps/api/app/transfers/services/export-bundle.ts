@@ -1,5 +1,6 @@
 import AgentConfig from '#app/agent-configs/models/agent-config'
 import { agentRolesEnabled } from '#app/agent-configs/services/roles-flag'
+import { agentTeamsEnabled } from '#app/agent-configs/services/teams-flag'
 import { agentWorkflowsEnabled } from '#app/agent-configs/services/workflows-flag'
 import Architecture from '#app/architectures/models/architecture'
 import Decision from '#app/decisions/models/decision'
@@ -65,7 +66,13 @@ async function architectureBundle(
 }
 
 /** What the caller's flags let out. */
-type Flags = { records: boolean; roles: boolean; workflows: boolean; model: boolean }
+type Flags = {
+  records: boolean
+  roles: boolean
+  teams: boolean
+  workflows: boolean
+  model: boolean
+}
 
 async function agentConfigBundle(config: AgentConfig, flags: Flags) {
   await config.load((loader) =>
@@ -73,6 +80,8 @@ async function agentConfigBundle(config: AgentConfig, flags: Flags) {
       .load('readyRules', (query) => query.orderBy('id', 'asc'))
       .load('rules', (query) => query.orderBy('position', 'asc').orderBy('id', 'asc'))
       .load('roles', (query) => query.orderBy('id', 'asc'))
+      .load('teams', (query) => query.orderBy('id', 'asc'))
+      .load('headRole')
       .load('workflows', (query) => query.orderBy('id', 'asc'))
       .load('skills', (query) => query.orderBy('id', 'asc').preload('skill')),
   )
@@ -83,6 +92,12 @@ async function agentConfigBundle(config: AgentConfig, flags: Flags) {
     readyRules: config.readyRules.map(({ slot, rule, value }) => ({ slot, rule, value })),
     rules: config.rules.map(({ section, text, source }) => ({ section, text, source })),
     roles: flags.roles ? config.roles.map((role) => role.toRole()) : [],
+    ...(flags.teams
+      ? {
+          teams: config.teams.map((team) => team.toTeam(config.roles)),
+          head: config.headRole?.slug ?? null,
+        }
+      : {}),
     ...(flags.workflows
       ? { workflows: config.workflows.map((workflow) => workflow.toWorkflow()) }
       : {}),
@@ -142,7 +157,7 @@ async function projectBundle(project: Project, flags: Flags): Promise<ProjectBun
 /**
  * The export file of what `selection` names among the caller's work (everything when it names
  * nothing). A project comes whole; an architecture or agent conventions named by id come by
- * themselves unless their project already comes. Requirements, decisions, roles and workflows
+ * themselves unless their project already comes. Requirements, decisions, roles, teams and workflows
  * are left out while their flag is off for the caller, as their routes would answer 404.
  *
  * ponytail: a few queries per project and per architecture; batch them if an export gets slow.
@@ -151,6 +166,7 @@ export async function exportBundle(user: User, selection: ExportSelection): Prom
   const flags = {
     records: await designRecordsEnabled(user),
     roles: await agentRolesEnabled(user),
+    teams: await agentTeamsEnabled(user),
     workflows: await agentWorkflowsEnabled(user),
     model: await modelEnabled(user),
   }

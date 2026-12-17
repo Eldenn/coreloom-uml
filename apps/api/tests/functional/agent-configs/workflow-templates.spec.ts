@@ -1,17 +1,20 @@
 import {
   presetRole,
   ROLE_PRESETS,
+  TEAM_LIMITS,
   templateWorkflow,
   WORKFLOW_TEMPLATES,
   type WorkflowGraph,
+  type WorkflowNode,
 } from '@coreloom-uml/catalog'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import { test } from '@japa/runner'
 import type { TestContext } from '@japa/runner/core'
-import { WORKFLOW_TEMPLATES_MAX } from '#app/agent-configs/constants/agent-config'
+import { AGENT_ROLES_MAX, WORKFLOW_TEMPLATES_MAX } from '#app/agent-configs/constants/agent-config'
 import AgentConfig from '#app/agent-configs/models/agent-config'
 import AgentConfigWorkflow from '#app/agent-configs/models/agent-config-workflow'
 import WorkflowTemplate from '#app/agent-configs/models/workflow-template'
+import { createTeam, setHead, teamsOf, updateTeam } from '#app/agent-configs/services/agent-teams'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
 import User from '#app/users/models/user'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
@@ -20,6 +23,7 @@ type Client = TestContext['client']
 
 const json = { accept: 'application/json' }
 const ON = { enabled: true, rollout: 100, rules: [] }
+const OFF = { enabled: false, rollout: 0, rules: [] }
 const EMPTY: WorkflowGraph = { nodes: [], edges: [], notes: [], groups: [] }
 
 function makeUser() {
@@ -233,5 +237,182 @@ test.group('Workflow templates of an account', (group) => {
     await config.load('roles')
     assert.lengthOf(config.roles, template.roles.length)
     assert.exists(config.roles.find((role) => role.name === 'Ours'))
+  })
+})
+
+test.group('Workflow templates - teams', (group) => {
+  group.each.setup(withDefaultFlags)
+
+  const at = { x: 0, y: 0 }
+  const step = (id: string, team: string | null, role: string | null = null): WorkflowNode => ({
+    id,
+    kind: 'step',
+    name: id,
+    position: at,
+    instruction: 'Do it.',
+    role,
+    team,
+    tools: [],
+  })
+  const graphOf = (...nodes: WorkflowNode[]): WorkflowGraph => ({ ...EMPTY, nodes })
+  const stepOf = (graph: WorkflowGraph, id: string) => {
+    const node = graph.nodes.find((item) => item.id === id)
+    return node?.kind === 'step' ? [node.role, node.team] : null
+  }
+
+  async function addRoles(config: AgentConfig, slugs: string[]) {
+    for (const slug of slugs) {
+      await config.related('roles').create({
+        slug,
+        name: slug,
+        description: slug,
+        mission: slug,
+        rights: ['read'],
+        scope: [],
+        forbidden: [],
+        done: { commands: [], text: null },
+        escalation: null,
+        source: null,
+        tools: null,
+      })
+    }
+  }
+  async function addTeam(config: AgentConfig, user: User, name: string, agents: string[]) {
+    const [lead = '', ...members] = agents
+    const fields = { name, purpose: 'Builds.', mode: 'parallel' as const, lead, members }
+    const outcome = await createTeam(config.id, user, fields)
+    if (!('team' in outcome)) throw new Error(JSON.stringify(outcome))
+    return outcome.team
+  }
+  const teamSlugs = async (config: AgentConfig) =>
+    (await teamsOf(config)).map(({ team }) => [team.slug, team.lead, ...team.members])
+
+  /** A template whose step `build` is the team's, made from a configuration that has another one. */
+  async function withTeam(client: Client) {
+    const { user, config } = await setup()
+    await updateFlag(FeatureFlagKey.AgentTeams, ON, user)
+    await addRoles(config, ['lead', 'a', 'b', 'writer', 'other', 'spare'])
+    const { id: teamId } = await addTeam(config, user, 'Dev', ['lead', 'a', 'b'])
+    await addTeam(config, user, 'Unused', ['other', 'spare'])
+    // Its slug stays `dev`.
+    await updateTeam(config.id, teamId, user, { name: 'Development' })
+    const { id: workflowId } = await config.related('workflows').create({
+      slug: 'feature',
+      name: 'Feature',
+      description: 'Use it.',
+      graph: graphOf(step('build', 'dev'), step('write', null, 'writer')),
+    })
+    const saved = await post(client, user, { workflowId })
+    saved.assertStatus(201)
+    return { user, template: saved.body().template, elsewhere: await makeConfig(user) }
+  }
+
+  test('keeps the teams its steps name, with their agents, and gives them back', async ({
+    client,
+    assert,
+  }) => {
+    const { user, template, elsewhere } = await withTeam(client)
+    const slugs = (items: { slug: string }[]) => items.map((item) => item.slug)
+    assert.deepEqual(slugs(template.teams), ['dev'])
+    assert.deepEqual(slugs(template.roles), ['lead', 'a', 'b', 'writer'])
+
+    const body = { templateId: template.id, withRoles: true }
+    for (const _ of [1, 2]) {
+      const used = await use(client, user, elsewhere.id, body)
+      used.assertStatus(201)
+      assert.deepEqual(stepOf(used.body().workflow.graph, 'build'), [null, 'dev'])
+      assert.deepEqual(used.body().workflow.missing, [])
+      assert.deepEqual(used.body().ledInstead, [])
+    }
+    assert.deepEqual(await teamSlugs(elsewhere), [['dev', 'lead', 'a', 'b']])
+    assert.equal((await teamsOf(elsewhere))[0]?.team.name, 'Development')
+
+    const changed = await patch(client, user, template.id, {
+      graph: graphOf(step('write', null, 'writer')),
+    })
+    assert.deepEqual(changed.body().template.teams, [])
+    assert.deepEqual(slugs(changed.body().template.roles), ['writer'])
+  })
+
+  test('uses a team of that slug as the configuration holds it, even incomplete', async ({
+    client,
+    assert,
+  }) => {
+    const { user, template, elsewhere } = await withTeam(client)
+    await addRoles(elsewhere, ['boss', 'helper'])
+    await addTeam(elsewhere, user, 'Dev', ['boss', 'helper'])
+    await elsewhere.related('roles').query().where('slug', 'boss').delete()
+
+    const body = { templateId: template.id, withRoles: true }
+    const { workflow } = (await use(client, user, elsewhere.id, body)).body()
+    assert.deepEqual(stepOf(workflow.graph, 'build'), [null, 'dev'])
+    assert.deepEqual(workflow.missing, [{ nodeId: 'build', kind: 'team', slug: 'dev' }])
+    assert.deepEqual(await teamSlugs(elsewhere), [['dev', null, 'helper']])
+  })
+
+  test('gives the step to the lead when the team cannot be made', async ({ client, assert }) => {
+    const { user, template, elsewhere } = await withTeam(client)
+    await addRoles(elsewhere, ['a', 'boss'])
+    await addTeam(elsewhere, user, 'Taken', ['boss', 'a'])
+    const body = { templateId: template.id, withRoles: true }
+    const taken = (await use(client, user, elsewhere.id, body)).body()
+    assert.deepEqual(stepOf(taken.workflow.graph, 'build'), ['lead', null])
+    assert.deepEqual(taken.ledInstead, ['Development'])
+    assert.lengthOf(await teamSlugs(elsewhere), 1)
+
+    const third = await makeConfig(user)
+    await addRoles(third, ['b'])
+    await setHead(third.id, user, 'b')
+    assert.deepEqual((await use(client, user, third.id, body)).body().ledInstead, ['Development'])
+
+    await updateFlag(FeatureFlagKey.AgentTeams, OFF, user)
+    const fourth = await makeConfig(user)
+    const off = (await use(client, user, fourth.id, body)).body()
+    assert.deepEqual(stepOf(off.workflow.graph, 'build'), ['lead', null])
+    assert.deepEqual(off.ledInstead, ['Development'])
+    assert.deepEqual(await teamSlugs(fourth), [])
+  })
+
+  test('without its agents, the step goes to the lead the configuration has, or to nobody', async ({
+    client,
+    assert,
+  }) => {
+    const { user, template, elsewhere } = await withTeam(client)
+    const body = { templateId: template.id }
+    const none = (await use(client, user, elsewhere.id, body)).body()
+    assert.deepEqual(stepOf(none.workflow.graph, 'build'), [null, null])
+    assert.deepEqual(none.ledInstead, [])
+    await addRoles(elsewhere, ['lead'])
+    const led = (await use(client, user, elsewhere.id, body)).body()
+    assert.deepEqual(stepOf(led.workflow.graph, 'build'), ['lead', null])
+    assert.deepEqual(led.ledInstead, ['Development'])
+  })
+
+  test('refuses more agents or teams than a configuration holds, and writes nothing', async ({
+    client,
+    assert,
+  }) => {
+    const { user, template, elsewhere } = await withTeam(client)
+    await elsewhere.related('teams').createMany(
+      Array.from({ length: TEAM_LIMITS.perConfig }, (_, index) => ({
+        slug: `t-${index}`,
+        name: 'T',
+        purpose: 'T',
+        mode: 'parallel' as const,
+      })),
+    )
+    const body = { templateId: template.id, withRoles: true }
+    ;(await use(client, user, elsewhere.id, body)).assertStatus(422)
+    await elsewhere.load('roles')
+    assert.lengthOf(elsewhere.roles, 0)
+
+    const full = await makeConfig(user)
+    await addRoles(
+      full,
+      Array.from({ length: AGENT_ROLES_MAX }, (_, index) => `r-${index}`),
+    )
+    ;(await use(client, user, full.id, body)).assertStatus(422)
+    assert.deepEqual(await teamSlugs(full), [])
+    assert.lengthOf(await full.related('workflows').query(), 0)
   })
 })

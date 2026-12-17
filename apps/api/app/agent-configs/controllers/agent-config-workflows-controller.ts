@@ -46,7 +46,10 @@ export default class AgentConfigWorkflowsController {
     if ('notFound' in result) return response.notFound(result.notFound)
     if ('refused' in result) return response.unprocessableEntity(result.refused)
     if ('conflict' in result) return response.conflict(AGENT_WORKFLOW_SLUG_TAKEN)
-    return response.created(await described(result))
+    return response.created({
+      ...(await described(result)),
+      ledInstead: result.ledInstead ?? [],
+    })
   }
 
   /** Omitted fields keep their value; the whole workflow is checked again. */

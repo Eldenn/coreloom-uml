@@ -21,6 +21,8 @@ import {
   type SkillSuggestions,
   sectionOrder,
   suggestRoles,
+  type Team,
+  teamSchema,
   type Workflow,
   workflowProblems,
 } from '@coreloom-uml/catalog'
@@ -30,6 +32,7 @@ import type AgentConfig from '#app/agent-configs/models/agent-config'
 import type AgentConfigGeneration from '#app/agent-configs/models/agent-config-generation'
 import { heldReadyRules } from '#app/agent-configs/serializers/agent-config-serializer'
 import { whereConfigArchitecture } from '#app/agent-configs/services/agent-config-diagrams'
+import { agentTeamsEnabled } from '#app/agent-configs/services/teams-flag'
 import { agentContextProposals } from '#app/architecture-proposals/services/proposal-context'
 import Architecture from '#app/architectures/models/architecture'
 import { agentContextDesign } from '#app/decisions/services/project-design'
@@ -55,6 +58,10 @@ export type AgentConfigInputs = {
   tools?: AgentTool[]
   /** The finished ones, in id order; the key is absent when there is none. */
   workflows?: Workflow[]
+  /** The complete ones, in id order; the key is absent when there is none. */
+  teams?: Team[]
+  /** The slug of the role the main session takes; absent without one. */
+  head?: string
 }
 
 /**
@@ -126,6 +133,22 @@ export async function projectContext(config: AgentConfig): Promise<AgentContextP
   }
 }
 
+/**
+ * Loads the teams and the head role, once the roles are; none of them while `agent-teams` is off for the owner, whatever
+ * is stored.
+ */
+async function loadOrganisation(config: AgentConfig) {
+  if (await agentTeamsEnabled(await User.findOrFail(config.userId))) {
+    await config.load('teams', (query) => query.orderBy('id', 'asc'))
+    // Among the roles already loaded: a row just created has no `headRoleId` to preload from.
+    const head = config.roles.find((role) => role.id === config.headRoleId)
+    config.$setRelated('headRole', head ?? null)
+  } else {
+    config.$setRelated('teams', [])
+    config.$setRelated('headRole', null)
+  }
+}
+
 /** The configuration's current state, ready to render or to store on a generation. */
 export async function currentInputs(config: AgentConfig): Promise<AgentConfigInputs> {
   await config.load('readyRules', (query) => query.orderBy('id', 'asc'))
@@ -133,6 +156,11 @@ export async function currentInputs(config: AgentConfig): Promise<AgentConfigInp
   await config.load('roles', (query) => query.orderBy('id', 'asc'))
   await config.load('tools', (query) => query.orderBy('id', 'asc'))
   await config.load('workflows', (query) => query.orderBy('id', 'asc'))
+  await loadOrganisation(config)
+  const teams = config.teams.flatMap((row) => {
+    const parsed = teamSchema.safeParse(row.toTeam(config.roles))
+    return parsed.success ? [parsed.data] : []
+  })
   const workflows = config.workflows.filter((item) => workflowProblems(item).length === 0)
   return {
     project: await projectContext(config),
@@ -143,6 +171,8 @@ export async function currentInputs(config: AgentConfig): Promise<AgentConfigInp
     roles: config.roles.map((role) => role.toRole()),
     tools: config.tools.map((tool) => tool.toTool()),
     ...(workflows.length > 0 ? { workflows: workflows.map((item) => item.toWorkflow()) } : {}),
+    ...(teams.length > 0 ? { teams } : {}),
+    ...(config.headRole ? { head: config.headRole.slug } : {}),
   }
 }
 
@@ -163,6 +193,8 @@ export function render(inputs: StoredAgentConfigInputs): AgentContextOutput {
     roles: inputs.roles ?? [],
     tools: inputs.tools ?? [],
     workflows: inputs.workflows ?? [],
+    teams: inputs.teams ?? [],
+    ...(inputs.head === undefined ? {} : { head: inputs.head }),
   })
 }
 

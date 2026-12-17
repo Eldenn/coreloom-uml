@@ -281,6 +281,14 @@ export interface ApiDefinition {
       update: typeof routes['agent_configs.roles.update']
       destroy: typeof routes['agent_configs.roles.destroy']
     }
+    teams: {
+      store: typeof routes['agent_configs.teams.store']
+      update: typeof routes['agent_configs.teams.update']
+      destroy: typeof routes['agent_configs.teams.destroy']
+    }
+    head: {
+      update: typeof routes['agent_configs.head.update']
+    }
     workflows: {
       store: typeof routes['agent_configs.workflows.store']
       update: typeof routes['agent_configs.workflows.update']

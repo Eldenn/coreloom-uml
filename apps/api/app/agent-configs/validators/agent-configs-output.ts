@@ -2,11 +2,13 @@ import type {
   AgentContextFile,
   AgentContextRole,
   AgentTool,
+  DraftTeam,
   Localized,
   Recommendation,
   Role,
   RoleSuggestion,
   RulePick,
+  Team,
   Workflow,
   WorkflowProblem,
 } from '@coreloom-uml/catalog'
@@ -72,6 +74,14 @@ export type AgentRuleOutput = {
 
 export type AgentRoleOutput = Role & { id: number; createdAt: string; updatedAt: string }
 
+/** A team of a configuration; without a lead or a member, it is left out of the files. */
+export type AgentTeamOutput = DraftTeam & {
+  id: number
+  complete: boolean
+  createdAt: string
+  updatedAt: string
+}
+
 /** A workflow of a configuration, finished or not. */
 export type AgentWorkflowOutput = Workflow & {
   id: number
@@ -83,10 +93,11 @@ export type AgentWorkflowOutput = Workflow & {
   updatedAt: string
 }
 
-/** A workflow template of the account's, with the whole roles its steps name. */
+/** A workflow template of the account's, with the teams its steps name and the whole roles of both. */
 export type WorkflowTemplateOutput = Omit<Workflow, 'slug'> & {
   id: number
   roles: Role[]
+  teams: Team[]
   problems: WorkflowProblem[]
   createdAt: string
   updatedAt: string
@@ -241,6 +252,10 @@ export type AgentConfigDetailOutput = AgentConfigOutput & {
   rules: AgentRuleOutput[]
   /** In id order. */
   roles: AgentRoleOutput[]
+  /** In id order; none while `agent-teams` is off for the owner, nor a `head`. */
+  teams: AgentTeamOutput[]
+  /** The slug of the role the main session takes. */
+  head: string | null
   /** In id order. */
   workflows: AgentWorkflowOutput[]
   /** In id order. */
@@ -264,6 +279,8 @@ export type AgentMergeConflictsOutput = {
   }[]
   /** Different roles with one slug: one source's role is kept. */
   roles: { slug: string; options: { sourceId: number; name: string; description: string }[] }[]
+  /** Different teams with one slug, each with its purpose: one source's team is kept. */
+  teams: { slug: string; options: { sourceId: number; name: string; description: string }[] }[]
   /** Different workflows with one slug: one source's workflow is kept. */
   workflows: {
     slug: string

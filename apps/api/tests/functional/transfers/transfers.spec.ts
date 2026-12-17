@@ -1,4 +1,5 @@
 import {
+  MARKER_PREFIX,
   type Role,
   RULE_PACKS,
   ruleSections,
@@ -11,6 +12,7 @@ import type { UmlSpec } from '@coreloom-uml/uml'
 import { test } from '@japa/runner'
 import type { TestContext } from '@japa/runner/core'
 import AgentConfig from '#app/agent-configs/models/agent-config'
+import { createTeam, setHead, teamsOf } from '#app/agent-configs/services/agent-teams'
 import Architecture from '#app/architectures/models/architecture'
 import Decision from '#app/decisions/models/decision'
 import { withLinks } from '#app/decisions/services/decision-writes'
@@ -178,7 +180,7 @@ test.group('Export and import', (group) => {
       projects: 1,
       architectures: 2,
       agentConfigs: 1,
-      skipped: { skills: [], designRecords: 0, roles: 0, workflows: 0, model: 0 },
+      skipped: { skills: [], designRecords: 0, roles: 0, teams: 0, workflows: 0, model: 0 },
     })
 
     const project = await Project.query().where('userId', other.id).firstOrFail()
@@ -272,6 +274,7 @@ test.group('Export and import', (group) => {
       skills: [],
       designRecords: 3,
       roles: 1,
+      teams: 0,
       workflows: 0,
       model: 0,
     })
@@ -322,6 +325,63 @@ test.group('Export and import', (group) => {
     const skipped = await upload(client, await makeUser(), bundle)
     skipped.assertStatus(201)
     assert.equal(skipped.body().imported.skipped.workflows, 1)
+  })
+
+  test('teams travel with the role of the main session', async ({ client, assert }) => {
+    const { user } = await setup()
+    await updateFlag(FeatureFlagKey.AgentTeams, ON, user)
+    const config = await AgentConfig.findByOrFail('user_id', user.id)
+    for (const slug of ['ceo', 'lead', 'dev', 'left']) {
+      await config.related('roles').create({ ...ROLE, slug })
+    }
+    const team = { purpose: 'Builds.', mode: 'parallel' as const }
+    await createTeam(config.id, user, { ...team, name: 'Dev', lead: 'lead', members: ['dev'] })
+    const gone = { ...team, name: 'Alone', lead: 'left', members: ['reviewer'] }
+    await createTeam(config.id, user, gone)
+    // Without its lead, the second one is incomplete: it travels as it is.
+    await config.related('roles').query().where('slug', 'left').delete()
+    await setHead(config.id, user, 'ceo')
+
+    const bundle = (await client.post('/exports').headers(json).loginAs(user).json({})).body()
+    const file = bundle.projects[0].agentConfig
+    const other = await makeUser()
+    ;(await upload(client, other, bundle)).assertStatus(201)
+    const copy = await AgentConfig.query()
+      .where('userId', other.id)
+      .preload('headRole')
+      .firstOrFail()
+    assert.deepEqual(
+      (await teamsOf(copy)).map((item) => item.team),
+      [
+        { ...team, slug: 'dev', name: 'Dev', lead: 'lead', members: ['dev'] },
+        { ...team, slug: 'alone', name: 'Alone', lead: null, members: ['reviewer'] },
+      ],
+    )
+    assert.equal(copy.headRole.slug, 'ceo')
+
+    const [dev, alone] = file.teams
+    for (const change of [
+      { teams: [dev, { ...alone, members: ['dev'] }] },
+      { teams: [dev, { ...alone, slug: 'dev' }] },
+      { teams: [{ ...dev, members: ['ghost'] }] },
+      { teams: [{ ...dev, name: 'Two\nlines' }] },
+      { teams: [{ ...dev, purpose: `x ${MARKER_PREFIX}` }] },
+      { head: 'dev' },
+      { head: 'ghost' },
+    ]) {
+      const projects = [{ ...bundle.projects[0], agentConfig: { ...file, ...change } }]
+      const reader = await makeUser()
+      ;(await upload(client, reader, { ...bundle, projects })).assertStatus(422)
+      assert.lengthOf(await Project.query().where('userId', reader.id), 0)
+    }
+
+    await updateFlag(FeatureFlagKey.AgentTeams, OFF, user)
+    const without = (await client.post('/exports').headers(json).loginAs(user).json({})).body()
+    assert.notProperty(without.projects[0].agentConfig, 'teams')
+    assert.notProperty(without.projects[0].agentConfig, 'head')
+    const skipped = await upload(client, await makeUser(), bundle)
+    skipped.assertStatus(201)
+    assert.equal(skipped.body().imported.skipped.teams, 2)
   })
 
   test('refuses a file that does not hold together and keeps nothing of it', async ({

@@ -204,9 +204,9 @@ A step given to a team, in place of the agent's line: ``Team: **<name>**, led by
   - `agent_config_roles.team_id` nullable, set null. A lead's `team_id` is its team's. `agent_configs.head_role_id` nullable, set null. `workflow_templates.teams` jsonb, not null, default `[]`.
   - `agentTeamsEnabled(user: User): Promise<boolean>` (both flags) and `AGENT_TEAMS_NOT_FOUND`.
 
-- [ ] **Step 1:** Write them. `down()` drops the added columns before the table.
-- [ ] **Step 2: Run** `node ace migration:run && node ace migration:rollback && node ace migration:run` in `apps/api`, then `pnpm --filter @coreloom-uml/feature-flags test`. Expected: both pass.
-- [ ] **Step 3: Commit** `feat(api): tables of the agent teams`.
+- [x] **Step 1:** Write them. `down()` drops the added columns before the table.
+- [x] **Step 2: Run** `node ace migration:run && node ace migration:rollback && node ace migration:run` in `apps/api`, then `pnpm --filter @coreloom-uml/feature-flags test`. Expected: both pass.
+- [x] **Step 3: Commit** `feat(api): tables of the agent teams`.
 
 ### Task 4: Writing teams
 
@@ -239,10 +239,10 @@ export function insertTeams(config: AgentConfig, teams: readonly DraftTeam[], he
   - `teamFields()` in the validators (bounds, `withoutMarkers()`) serves the routes and, in Task 7, the import.
   - Routes, beside those of the roles, with the same guards and `router.matchers.number()`: `POST /agent-configs/:id/teams`, `PATCH` and `DELETE /agent-configs/:id/teams/:teamId` (answers `{ team, impact }`), `PUT /agent-configs/:id/head` with `{ role: string | null }` (answers `{ head, impact }`). 404 while `agentTeamsEnabled` is false.
 
-- [ ] **Step 1: Write the failing tests**: create, change and delete a team; `a member moves from its former team`; `a replaced lead leaves the team`; the lead of another team, the head, an unknown agent, an 11th team and a marker in the purpose are refused; the same members in another order do not change the revision; another account's configuration is a 404; each flag off alone is a 404. In the concurrency spec, without the global transaction (its accounts and clean-up as in `tests/functional/architecture-proposals/concurrency.spec.ts`): the same agent sent at once to two teams ends in one.
-- [ ] **Step 2: Run** `node ace test functional --files="**/agent-config-teams*.spec.ts"`. Expected: FAIL, 404 on every route.
-- [ ] **Step 3: Implement**, then regenerate the client registry. **Step 4: Run** it again, then `node ace test`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(api): teams of agents in the conventions`.
+- [x] **Step 1: Write the failing tests**: create, change and delete a team; `a member moves from its former team`; `a replaced lead leaves the team`; the lead of another team, the head, an unknown agent, an 11th team and a marker in the purpose are refused; the same members in another order do not change the revision; another account's configuration is a 404; each flag off alone is a 404. In the concurrency spec, without the global transaction (its accounts and clean-up as in `tests/functional/architecture-proposals/concurrency.spec.ts`): the same agent sent at once to two teams ends in one.
+- [x] **Step 2: Run** `node ace test functional --files="**/agent-config-teams*.spec.ts"`. Expected: FAIL, 404 on every route.
+- [x] **Step 3: Implement**, then regenerate the client registry. **Step 4: Run** it again, then `node ace test`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(api): teams of agents in the conventions`.
 
 ### Task 5: Reading teams, and generating with them
 
@@ -254,9 +254,9 @@ export function insertTeams(config: AgentConfig, teams: readonly DraftTeam[], he
 - `AgentConfigInputs` gets `teams?: Team[]` (complete ones, in id order) and `head?: string`, both keys absent when there is nothing to say; `render` hands them to the catalog.
 - With `agent-teams` off for the configuration's owner, whatever is stored: `teams` is `[]`, `head` is `null`, a step's team is in `missing`, and nothing of them is in the inputs.
 
-- [ ] **Step 1: Write the failing tests**: the detail answers teams and head; `deleting the lead leaves the team incomplete, marks the step and keeps it out of the files`; `renaming an agent keeps it in its team`; a generation holds the lead's `## Team`; a configuration without teams is not stale after the upgrade; the flag turned off hides stored teams everywhere.
-- [ ] **Step 2: Run** the spec. Expected: FAIL. **Step 3: Implement**, registry included. **Step 4: Run** `node ace test`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(api): generate the files of the teams`.
+- [x] **Step 1: Write the failing tests**: the detail answers teams and head; `deleting the lead leaves the team incomplete, marks the step and keeps it out of the files`; `renaming an agent keeps it in its team`; a generation holds the lead's `## Team`; a configuration without teams is not stale after the upgrade; the flag turned off hides stored teams everywhere.
+- [x] **Step 2: Run** the spec. Expected: FAIL. **Step 3: Implement**, registry included. **Step 4: Run** `node ace test`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(api): generate the files of the teams`.
 
 ### Task 6: Templates
 
@@ -273,10 +273,10 @@ This task can be dropped without touching the others: a template would then give
   - Without `withRoles`, or with `agent-teams` off, no team is created: a step goes to the held team of that slug, else to its lead when it is held, else to nobody.
   - `POST …/workflows` answers `{ workflow, impact, ledInstead: string[] }`: the names of the teams whose steps went to their lead.
 
-- [ ] **Step 1: Write the failing tests**: saving a workflow with a team as a template keeps the team and its three agents; starting from it in an empty configuration gives the same teams; `a team renamed since keeps its step`; starting twice creates one team; a held incomplete team of that slug is used and the step is marked; a member already in another team sends the step to the lead and `ledInstead` names the team; the flag off too; 20 agents and 10 teams refuse and write nothing.
-- [ ] **Step 2: Run** the spec. Expected: FAIL.
-- [ ] **Step 3: Implement**, registry included. **Step 4: Run** `node ace test`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(api): workflow templates carry their teams`.
+- [x] **Step 1: Write the failing tests**: saving a workflow with a team as a template keeps the team and its three agents; starting from it in an empty configuration gives the same teams; `a team renamed since keeps its step`; starting twice creates one team; a held incomplete team of that slug is used and the step is marked; a member already in another team sends the step to the lead and `ledInstead` names the team; the flag off too; 20 agents and 10 teams refuse and write nothing.
+- [x] **Step 2: Run** the spec. Expected: FAIL.
+- [x] **Step 3: Implement**, registry included. **Step 4: Run** `node ace test`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(api): workflow templates carry their teams`.
 
 ### Task 7: Merge, export and import
 
@@ -288,10 +288,10 @@ This task can be dropped without touching the others: a template would then give
   - `MergeSource` gets `teams: DraftTeam[]` and `head: string | null`; `MergeChoices` and `AgentMergeConflictsOutput` get `teams`, a conflict's `description` being the purpose; two teams of one slug are the same when `sameTeam` says so. After the choices, the teams are walked in the sources' order: an agent already taken, or the head, is taken out of the later team, which may become incomplete. The head is the first source's that has one; an agent that is the head is taken out of every team. More than 10 teams is refused like the other limits. The merge's answer gets `changedTeams: string[]`, the names of the teams that lost an agent.
   - In the file, a configuration may hold `teams` and `head`, both optional, `TRANSFER_VERSION` unchanged. An import goes through `insertTeams` after the roles and before the workflows. Teams take their bounds from `teamFields()`, and what `organisationProblem` answers refuses the whole file (`ImportRefusal`, 422). With `agent-teams` off, they are left out both ways and `skipped.teams` counts them.
 
-- [ ] **Step 1: Write the failing tests**: merging the same team twice gives one; its members in another order are no conflict; two contents are one, settled by a choice; an agent in two teams stays in the first and `changedTeams` names the second; the export's round trip keeps teams, an incomplete one and the head; an older file imports; an agent in two teams, a slug twice, a head in a team and a marker in a purpose each refuse the file with 422 and leave nothing; the flag off counts them.
-- [ ] **Step 2: Run** `node ace test functional --files="**/agent-config-merge.spec.ts" --files="**/transfers.spec.ts"`. Expected: FAIL.
-- [ ] **Step 3: Implement. Step 4: Run** `node ace test` and lint and types. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(api): teams in merges, exports and imports`, with `.changeset/agent-teams-api.md`, and open pull request B on A.
+- [x] **Step 1: Write the failing tests**: merging the same team twice gives one; its members in another order are no conflict; two contents are one, settled by a choice; an agent in two teams stays in the first and `changedTeams` names the second; the export's round trip keeps teams, an incomplete one and the head; an older file imports; an agent in two teams, a slug twice, a head in a team and a marker in a purpose each refuse the file with 422 and leave nothing; the flag off counts them.
+- [x] **Step 2: Run** `node ace test functional --files="**/agent-config-merge.spec.ts" --files="**/transfers.spec.ts"`. Expected: FAIL.
+- [x] **Step 3: Implement. Step 4: Run** `node ace test` and lint and types. Expected: PASS.
+- [x] **Step 5: Commit** `feat(api): teams in merges, exports and imports`, with `.changeset/agent-teams-api.md`, and open pull request B on A.
 
 ---
 
