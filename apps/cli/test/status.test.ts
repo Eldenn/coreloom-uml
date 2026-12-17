@@ -83,6 +83,13 @@ it('asks by the project of the manifest, and without one says which to pull', as
   await expect(
     status({ cwd: dir.path, io: recorder.io, env, apiUrl: api.url, check: true }),
   ).rejects.toThrow(/pull --project 7 {2}Shop/)
+
+  // Its project left the conventions, and another follows them alone.
+  api.sharedBy = []
+  api.current = { ...api.current, projectId: 8 }
+  await expect(
+    status({ cwd: dir.path, io: recorder.io, env, apiUrl: api.url, check: true }),
+  ).rejects.toThrow(/pull --project 8 {2}Blog/)
 })
 
 it('works without a key, and without a manifest says to pull first', async () => {

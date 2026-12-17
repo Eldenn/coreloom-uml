@@ -70,6 +70,7 @@ export type ActionRowLabel =
   | 'notes'
   | 'project'
   | 'conventions'
+  | 'sharedWith'
   | 'skillAdded'
   | 'skillRemoved'
   | 'sources'
@@ -341,10 +342,11 @@ const ROWS: Record<
   },
   // `before` names what the project follows now and what it would follow; none is left empty.
   set_project_agent_config: (_input, subject, before) => {
-    const { conventions, to } = parsed(before)
+    const { conventions, to, sharedWith } = parsed(before)
     return [
       { label: 'project', value: subject },
       ...changed({ conventions: to }, { conventions }, 'conventions', 'conventions'),
+      { label: 'sharedWith', value: list(sharedWith) },
     ]
   },
   // Left out, the rule is every rule of the slot.

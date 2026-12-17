@@ -917,7 +917,8 @@ export const en = {
         projects.length > 0 ? ` Left without conventions: ${projects.join(', ')}.` : ''
       }`,
     deleted: 'Agent conventions deleted.',
-    generationTitle: (revision: number) => `Files of revision ${revision}`,
+    generationTitle: (revision: number, project?: string) =>
+      project ? `Files of ${project}, revision ${revision}` : `Files of revision ${revision}`,
     generatedAt: 'Generated',
     backToSummary: 'Back to the conventions',
     history: 'Generation',
@@ -2946,6 +2947,7 @@ export const en = {
       notes: 'Notes',
       project: 'Project',
       conventions: 'Conventions',
+      sharedWith: 'Rules, notes and saved tool values shared with',
       skillAdded: 'Skill added',
       skillRemoved: 'Skill removed',
       sources: 'Made from',
@@ -4416,7 +4418,10 @@ export const fr: Messages = {
         projects.length > 0 ? ` Sans conventions ensuite : ${projects.join(', ')}.` : ''
       }`,
     deleted: 'Conventions d’agents supprimées.',
-    generationTitle: (revision: number) => `Fichiers de la révision ${revision}`,
+    generationTitle: (revision: number, project?: string) =>
+      project
+        ? `Fichiers de ${project}, révision ${revision}`
+        : `Fichiers de la révision ${revision}`,
     generatedAt: 'Générés',
     backToSummary: 'Retour aux conventions',
     history: 'Génération',
@@ -6492,6 +6497,7 @@ export const fr: Messages = {
       notes: 'Notes',
       project: 'Projet',
       conventions: 'Conventions',
+      sharedWith: 'Règles, notes et valeurs d’outils partagées avec',
       skillAdded: 'Skill ajouté',
       skillRemoved: 'Skill retiré',
       sources: 'Faites à partir de',

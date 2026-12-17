@@ -185,7 +185,13 @@ test.group('Assistant actions - agent conventions', (group) => {
       agentConfigId: f.config.id,
     })
     assert.equal(picked.action.subject, 'Blog')
-    assert.deepEqual(JSON.parse(picked.action.before), { conventions: null, to: 'Shop rules' })
+    // Accepting it hands Shop's rules, notes and saved tool values to Blog: the card says so.
+    assert.deepEqual(JSON.parse(picked.action.before), {
+      conventions: null,
+      conventionsId: null,
+      to: 'Shop rules',
+      sharedWith: ['Shop'],
+    })
     assert.isNull(await held())
     const accepted = await picked.answer('accept')
     accepted.assertStatus(200)
@@ -203,7 +209,12 @@ test.group('Assistant actions - agent conventions', (group) => {
       projectId: blog.id,
       agentConfigId: null,
     })
-    assert.deepEqual(JSON.parse(left.action.before), { conventions: 'Shop rules', to: null })
+    assert.deepEqual(JSON.parse(left.action.before), {
+      conventions: 'Shop rules',
+      conventionsId: f.config.id,
+      to: null,
+      sharedWith: [],
+    })
     ;(await left.answer('accept')).assertStatus(200)
     assert.isNull(await held())
   })

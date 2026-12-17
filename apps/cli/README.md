@@ -149,7 +149,8 @@ Fetches the latest generation and, for each file, does what the table says. Seve
 share the same conventions, each with files of its own: `--project` names the one this repository
 is, and the next pulls keep asking for that project, even once it follows other conventions. With
 `--config` (or a manifest from an older version) and conventions several projects share, the CLI
-asks which project in a terminal, else lists the commands to run and stops.
+asks which project in a terminal, else lists the commands to run and stops. It never writes the
+files of a project other than the manifest's without asking.
 
 | The file…                                                 | What happens                                                |
 | --------------------------------------------------------- | ----------------------------------------------------------- |

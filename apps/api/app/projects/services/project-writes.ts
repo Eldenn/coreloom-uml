@@ -1,4 +1,6 @@
+import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
+import AgentConfig from '#app/agent-configs/models/agent-config'
 import CodeMap from '#app/code-maps/models/code-map'
 import { deleteCodeMapFiles } from '#app/code-maps/services/code-map-storage'
 import Project from '#app/projects/models/project'
@@ -46,7 +48,12 @@ export async function deleteProject(
   const codeMaps = await CodeMap.query({ client })
     .where('projectId', project.id)
     .select('storageKey')
-  if (client) project.useTransaction(client)
-  await project.delete()
+  await (client ?? db).transaction(async (trx) => {
+    // The conventions before the project, as everywhere both are locked: deleting them takes the
+    // same rows the other way round.
+    const follows = Project.query({ client: trx }).where('id', project.id).select('agentConfigId')
+    await AgentConfig.query({ client: trx }).whereIn('id', follows).forUpdate()
+    await project.useTransaction(trx).delete()
+  })
   return () => deleteCodeMapFiles(codeMaps.map((codeMap) => codeMap.storageKey))
 }

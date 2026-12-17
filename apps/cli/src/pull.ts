@@ -4,7 +4,6 @@ import { SKILL_FOLDERS } from '@coreloom-uml/catalog'
 import {
   describeSource,
   type FetchLike,
-  fetchLatestGeneration,
   type Generation,
   ProjectRequired,
   type Source,
@@ -12,6 +11,7 @@ import {
 import { lineDiff } from './diff.ts'
 import { CliError, ExitCode } from './errors.ts'
 import type { Io } from './io.ts'
+import { type ApiConnection, latestFor } from './latest.ts'
 import { type Manifest, type ManifestFile, readManifest, writeManifest } from './manifest.ts'
 import {
   ChangeAction,
@@ -51,20 +51,14 @@ export function parseId(raw: string, what: string): number {
   return id
 }
 
-/** `--config`, else `--project`, else what the manifest holds. */
-function resolveSource(options: PullOptions, manifest: Manifest | null): Source {
+/** `--config`, else `--project`; undefined to follow the manifest. */
+function namedSource(options: PullOptions, manifest: Manifest | null): Source | undefined {
   if (options.config && options.project) {
     throw new CliError('Pass --config or --project, not both.')
   }
   if (options.config) return { configId: parseId(options.config, 'configuration') }
   if (options.project) return { projectId: parseId(options.project, 'project') }
-  if (manifest)
-    return 'configId' in manifest
-      ? {
-          configId: manifest.configId,
-          ...(manifest.projectId !== undefined && { projectId: manifest.projectId }),
-        }
-      : { projectId: manifest.projectId }
+  if (manifest) return undefined
   throw new CliError(
     'No configuration yet: run "coreloom-uml init" to pick one, or pass --config <id> ' +
       '(the id is in the agent conventions page URL).',
@@ -75,36 +69,40 @@ function resolveSource(options: PullOptions, manifest: Manifest | null): Source 
  * Both ids of what was pulled, as far as the API says: `mcp run` names the conventions, and the
  * next pull asks by project, which may follow others since the last one.
  */
-function followedBy(source: Source, generation: Generation): Source {
-  const configId = generation.agentConfigId ?? ('configId' in source ? source.configId : null)
-  const projectId = generation.projectId ?? source.projectId
+function followedBy(source: Source | null, generation: Generation): Source {
+  const configId =
+    generation.agentConfigId ?? (source && 'configId' in source ? source.configId : null)
+  const projectId = generation.projectId ?? source?.projectId
   const project = projectId === undefined ? null : { projectId }
-  return configId === null ? (project ?? source) : { configId, ...project }
+  if (configId !== null) return { configId, ...project }
+  if (project) return project
+  throw new CliError('The API did not say which agent conventions these files belong to.')
 }
 
 /**
- * The source's latest generation, and what the manifest names from now on: when several projects
- * share the configuration, a terminal is asked which one this repository is.
+ * The latest generation to write, and what the manifest names from now on: when nothing says which
+ * of the projects that follow the configuration this repository is, a terminal is asked.
  */
 async function latest(
   io: Io,
-  source: Source,
-  connection: { apiUrl: string; apiKey: string; fetch?: FetchLike },
+  named: Source | undefined,
+  manifest: Manifest | null,
+  connection: ApiConnection,
 ): Promise<{ followed: Source; generation: Generation }> {
-  const from = async (asked: Source) => {
-    const generation = await fetchLatestGeneration({ ...connection, source: asked })
-    return { followed: followedBy(asked, generation), generation }
+  const from = async (source: Source | undefined) => {
+    const generation = await latestFor(connection, manifest, source)
+    return { followed: followedBy(source ?? manifest, generation), generation }
   }
   try {
-    return await from(source)
+    return await from(named)
   } catch (error) {
     if (!(error instanceof ProjectRequired) || !io.interactive) throw error
     const chosen = await io.select(
-      'Several projects share these agent conventions. Which one is this repository?',
+      'Several projects can follow these agent conventions. Which one is this repository?',
       error.projects.map(({ id, name }) => ({ value: String(id), label: name, hint: `#${id}` })),
     )
     if (!chosen) throw error
-    return from({ ...source, projectId: Number(chosen) })
+    return from({ projectId: Number(chosen) })
   }
 }
 
@@ -231,11 +229,11 @@ export async function pull(options: PullOptions): Promise<ExitCode> {
   const env = options.env ?? process.env
   const manifest = await readManifest(cwd)
 
-  const asked = resolveSource(options, manifest)
+  const named = namedSource(options, manifest)
   const apiUrl = await resolveApiUrl(options.apiUrl, manifest?.apiUrl, env)
   const apiKey = await requireApiKey(env, apiUrl)
 
-  const { followed, generation } = await latest(io, asked, {
+  const { followed, generation } = await latest(io, named, manifest, {
     apiUrl,
     apiKey,
     ...(options.fetch ? { fetch: options.fetch } : {}),

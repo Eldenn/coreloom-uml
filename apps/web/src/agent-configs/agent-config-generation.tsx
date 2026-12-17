@@ -31,6 +31,7 @@ import {
   type AgentFile,
   type AgentGeneration,
   type AgentSkill,
+  useAgentConfig,
   useGeneration,
   useGenerations,
   useGenerationSkillFiles,
@@ -236,6 +237,10 @@ function FilesCard({
 }) {
   const t = useT()
   const skillFiles = useGenerationSkillFiles(configId, generation.id)
+  // Whose files these are: a project's tab can open another project's.
+  const project = useAgentConfig(configId).data?.config.projects.find(
+    ({ id }) => id === generation.projectId,
+  )?.name
   const files = React.useMemo<ShownFile[]>(
     () => [
       ...generation.files,
@@ -253,7 +258,7 @@ function FilesCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{t.agents.generationTitle(generation.revision)}</CardTitle>
+        <CardTitle>{t.agents.generationTitle(generation.revision, project)}</CardTitle>
         <CardDescription>
           {t.agents.generatedAt} <RelativeTime date={generation.createdAt} />. {t.agents.filesHint}
         </CardDescription>

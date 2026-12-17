@@ -4,10 +4,14 @@ import type { TestContext } from '@japa/runner/core'
 import { AGENT_GENERATIONS_KEPT } from '#app/agent-configs/constants/agent-config'
 import AgentConfig from '#app/agent-configs/models/agent-config'
 import AgentConfigGeneration from '#app/agent-configs/models/agent-config-generation'
-import { setProjectAgentConfig } from '#app/agent-configs/services/agent-config-writes'
+import {
+  deleteAgentConfig,
+  setProjectAgentConfig,
+} from '#app/agent-configs/services/agent-config-writes'
 import { createGenerations } from '#app/agent-configs/services/agent-generations'
 import Architecture from '#app/architectures/models/architecture'
 import Project from '#app/projects/models/project'
+import { deleteProject } from '#app/projects/services/project-writes'
 import User from '#app/users/models/user'
 
 const json = { accept: 'application/json' }
@@ -380,6 +384,23 @@ test.group('Shared agent configs - at once', () => {
       ])
       assert.property(linked, 'project')
       assert.isNotNull(generated)
+    }
+  })
+
+  test('a project and its conventions deleted together never wait on each other', async ({
+    cleanup,
+  }) => {
+    const user = await makeUser()
+    cleanup(() => user.delete())
+    for (let round = 0; round < 40; round += 1) {
+      const config = await makeConfig(user)
+      const project = await makeProject(user, 'Shop', config)
+      await createGenerations(config.id, user)
+      // A deadlock is refused by PostgreSQL (40P01), which rejects one of the two.
+      await Promise.all([
+        deleteProject(await Project.findOrFail(project.id)),
+        deleteAgentConfig(await AgentConfig.findOrFail(config.id)),
+      ])
     }
   })
 })

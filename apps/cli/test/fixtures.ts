@@ -79,6 +79,8 @@ export class FixtureApi {
   configs: unknown[] = [{ id: 3, name: 'Shop conventions', projects: [{ id: 7, name: 'Shop' }] }]
   /** The projects that share configuration 3: asked for by its id, it answers 409 with them. */
   sharedBy: { id: number; name: string }[] = []
+  /** The project each generation of configuration 3 was made for; one left out is not found. */
+  madeFor: Record<string, number | null> = {}
   /** What the launch route answers, by slug: a body, or a status with an error. */
   launches: Record<string, unknown> = {}
   /**
@@ -161,10 +163,22 @@ export class FixtureApi {
         json(200, { data, meta: { page: 1, perPage: 100, total: data.length, lastPage: 1 } })
       if (request.url === '/agent-configs?perPage=100') return list(this.configs)
       if (request.url === '/agent-configs/3')
-        return json(200, { config: { id: 3, tools: this.tools } })
+        return json(200, {
+          config: { id: 3, tools: this.tools, projects: [{ id: 8, name: 'Blog' }] },
+        })
+      const made = /^\/agent-configs\/3\/generations\/(\d+)$/.exec(request.url ?? '')?.[1]
+      if (made && made in this.madeFor)
+        return json(200, {
+          generation: {
+            ...generation(Number(made), []),
+            agentConfigId: 3,
+            projectId: this.madeFor[made] ?? null,
+          },
+        })
       const known = [
         '/agent-configs/3/generations/latest',
         '/projects/7/agent-config/generations/latest',
+        '/projects/8/agent-config/generations/latest',
       ]
       if (!known.includes(request.url ?? '')) {
         return json(404, { error: { message: 'Not found' } })

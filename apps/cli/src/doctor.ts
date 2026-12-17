@@ -1,8 +1,9 @@
 import { HOOKS_DIRECTORY } from '@coreloom-uml/catalog'
-import { describeSource, type FetchLike, fetchLatestGeneration } from './api.ts'
+import { describeSource, type FetchLike } from './api.ts'
 import { CliError, ExitCode } from './errors.ts'
 import { listConfigs } from './instance.ts'
 import type { Io } from './io.ts'
+import { latestFor } from './latest.ts'
 import { MANIFEST_FILE, readManifest } from './manifest.ts'
 import { isHook } from './plan.ts'
 import { type CommandRunner, runCommand } from './run-command.ts'
@@ -87,7 +88,7 @@ export async function doctor(options: DoctorOptions): Promise<ExitCode> {
     )
     if (connection) {
       try {
-        const latest = await fetchLatestGeneration({ ...connection, source: manifest })
+        const latest = await latestFor(connection, manifest)
         if (latest.id === manifest.generationId)
           report('ok', 'Up to date with the latest generation.')
         else report('warn', `A newer generation exists (#${latest.id}): run "coreloom-uml pull".`)

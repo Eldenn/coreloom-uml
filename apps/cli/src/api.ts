@@ -30,7 +30,7 @@ export class ProjectRequired extends CliError {
   constructor(projects: ProjectRef[]) {
     const commands = projects.map(({ id, name }) => `  coreloom-uml pull --project ${id}  ${name}`)
     super(
-      'Several projects share these agent conventions, each with its own files. Pull those of ' +
+      'Several projects can follow the same agent conventions, each with its own files. Pull those of ' +
         `this repository's project:\n${commands.join('\n')}`,
     )
     this.projects = projects

@@ -413,11 +413,15 @@ export const AGENT_CONFIG_ACTIONS: readonly AssistantAction[] = [
     },
     async before({ projectId, agentConfigId }, user) {
       const project = await findOwnedProject(projectId, user)
-      const nameOf = async (id: number | null | undefined) =>
-        id ? ((await findOwnedAgentConfig(id, user))?.name ?? null) : null
+      const owned = (id: number | null | undefined) => (id ? findOwnedAgentConfig(id, user) : null)
+      const to = await owned(agentConfigId)
       return JSON.stringify({
-        conventions: await nameOf(project?.agentConfigId),
-        to: await nameOf(agentConfigId),
+        conventions: (await owned(project?.agentConfigId))?.name ?? null,
+        // Two conventions may have the same name: a swap since makes the card stale.
+        conventionsId: project?.agentConfigId ?? null,
+        to: to?.name ?? null,
+        // Who the rules, the notes and the saved tool values would be shared with.
+        sharedWith: to ? (await linkedProjects(to)).map(({ name }) => name) : [],
       })
     },
     async apply({ projectId, agentConfigId }, user, client) {
