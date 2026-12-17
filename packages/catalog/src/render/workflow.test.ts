@@ -192,6 +192,23 @@ Hand back: A pull request linked to its ticket.`,
   })
 })
 
+describe('a step given to an agent of the chart', () => {
+  const rendered = (place: 'lead' | 'head') =>
+    renderWorkflow(workflow(), { ...CONTEXT, roles: [{ ...developer, place }] })
+
+  it('asks a lead to do it alone: the step was not given to its team', () => {
+    expect(rendered('lead')).toContain(
+      ' first and act as it says. Tell it to work alone, without its team.\n',
+    )
+  })
+
+  it('is done by the main session when it holds that role', () => {
+    expect(rendered('head')).toContain(
+      `\n\nAgent: **${developer.name}**. That is you, the main session: do this step yourself, and start no agent for it.\n\n`,
+    )
+  })
+})
+
 describe('a step given to a team', () => {
   const step = { role: null, team: 'dev' }
   const lead = { slug: 'architect', name: 'Architect' }

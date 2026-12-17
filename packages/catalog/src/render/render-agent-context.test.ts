@@ -1171,6 +1171,28 @@ describe('teams', () => {
     expect(skill).not.toContain('``')
   })
 
+  it('a step given to a lead alone, or to the head, does not call a team nor a second head', () => {
+    const given = (role: string) => {
+      const nodes = feature.graph.nodes.map((node) =>
+        node.kind === 'step' ? { ...node, role, team: null } : node,
+      )
+      const workflow = { ...feature, graph: { ...feature.graph, nodes } }
+      const files = all({ teams: [dev], head: 'ceo', workflows: [workflow] })
+      return files.find((file) => file.path.endsWith('SKILL.md'))?.content
+    }
+    expect(given('architect')).toContain('Tell it to work alone, without its team.')
+    expect(given('backend')).not.toContain('work alone')
+    expect(given('ceo')).toContain('do this step yourself')
+    expect(given('ceo')).not.toContain('Run this step with')
+  })
+
+  it('a small task goes to one agent, or stays with a main session without a role', () => {
+    expect(section({ teams: [dev], head: 'ceo' })).toContain(
+      'Give a small task to one agent rather than a team, and tell a lead to work alone:',
+    )
+    expect(section({ teams: [dev] })).toContain('Do a small task yourself:')
+  })
+
   it('workflows are for the main session, once there is a team', () => {
     const line = '- Workflows are for the main session.'
     expect(at(all({ teams: [dev], workflows: [feature] }), 'AGENTS.md')).toContain(line)

@@ -9,8 +9,16 @@ import {
 } from '../workflows/workflow.ts'
 import { blockMarkdown, inlineMarkdown, oneLine, stripMarkers, wellFormed } from './markdown.ts'
 
-/** A role a step may name: `files` are its files for the tools that read this copy of the skill. */
-export type WorkflowRole = { slug: string; name: string; files: readonly string[] }
+/**
+ * A role a step may name: `files` are its files for the tools that read this copy of the skill,
+ * `place` is set when it leads a team or is the main session's.
+ */
+export type WorkflowRole = {
+  slug: string
+  name: string
+  files: readonly string[]
+  place?: 'lead' | 'head'
+}
 
 /** A team a step may name; `lead` is null when no agent has a file, so that none can be started. */
 export type WorkflowTeam = {
@@ -118,9 +126,16 @@ function agentLine(slug: string | null, roles: readonly WorkflowRole[]): string[
   if (!role) return []
   const name = `Agent: **${inlineMarkdown(role.name)}**.`
   if (role.files.length === 0) return [name]
+  if (role.place === 'head') {
+    return [
+      `${name} That is you, the main session: do this step yourself, and start no agent for it.`,
+    ]
+  }
   const files = role.files.map((file) => `\`${file}\``).join(' or ')
+  // A lead's file calls its team; only a step given to the team does.
+  const alone = role.place === 'lead' ? ' Tell it to work alone, without its team.' : ''
   return [
-    `${name} Run this step with the \`${role.slug}\` agent when your tool can start one; otherwise read ${files} first and act as it says.`,
+    `${name} Run this step with the \`${role.slug}\` agent when your tool can start one; otherwise read ${files} first and act as it says.${alone}`,
   ]
 }
 

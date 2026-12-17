@@ -357,11 +357,15 @@ export function renderAgentContext(input: AgentContextInput): AgentContextOutput
     for (const workflow of workflows) {
       const content = renderWorkflow(workflow, {
         tools,
-        roles: parsedRoles.map(({ slug, name }) => ({
-          slug,
-          name,
-          files: pathsOf(slug, readers),
-        })),
+        roles: parsedRoles.map(({ slug, name }) => {
+          const kind = placeOf(slug, organisation, parsedRoles)?.kind
+          return {
+            slug,
+            name,
+            files: pathsOf(slug, readers),
+            place: kind === 'member' ? undefined : kind,
+          }
+        }),
         teams: organisation.teams.map(({ slug, name, lead }) => ({
           slug,
           name,

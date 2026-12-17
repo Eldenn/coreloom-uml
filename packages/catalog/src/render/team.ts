@@ -66,7 +66,7 @@ export function renderTeams(
           'To hand work to a team, pick the one whose purpose fits, and start its lead with the whole task and what it needs to know: it sees nothing of this conversation. Tell it that it is the lead and does this task only. Its report may come in a later turn: until then, change no file and start nothing that depends on it.',
           head === null
             ? `Do a small task yourself: ${COST}`
-            : `Give a small task to one agent rather than a team: ${COST}`,
+            : `Give a small task to one agent rather than a team, and tell a lead to work alone: ${COST}`,
           'When a lead hands back one brief per member, start each member with its brief, then start the lead again with its plan and their results. When its report opens with a question, ask the person, then start it again with its report and the answer.',
           `If your tool cannot start agents, do the work yourself: read the lead's file, then that of each member you need, and take their parts in turn, without handing back briefs. Their files are in ${either(folders)}.`,
           teams
@@ -123,6 +123,7 @@ export function teamLines(
   return [
     `You lead the team ${name}: ${sentence(team.purpose)}`,
     'Do only the task you were given. Start no workflow from AGENTS.md, and never start an agent of your own name or the one that started you.',
+    'Told to work alone, start no member and skip the rest of this section.',
     'Its members:',
     place.below
       .map(

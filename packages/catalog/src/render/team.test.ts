@@ -59,6 +59,14 @@ describe('teamLines', () => {
     expect(teamLines(lead, parallel('lead'))).toContain('parts that touch different files')
   })
 
+  it('tells a lead started for itself to leave its team out', () => {
+    for (const at of [place('lead'), parallel('lead')])
+      expect(teamLines(lead, at)).toContain(
+        'Told to work alone, start no member and skip the rest of this section.',
+      )
+    expect(teamLines(lead, place('lead'))).toMatchSnapshot()
+  })
+
   it('tells a lead that may not write what to do instead', () => {
     expect(teamLines(lead, place('lead'))).toContain(READ_ONLY)
     expect(teamLines({ ...lead, rights: ['read', 'write'] }, place('lead'))).not.toContain(
