@@ -5,6 +5,7 @@ import {
   type ArchitectureGraph,
   appRole,
   buildArchitectureGraph,
+  domainDependencies,
   type GraphProcess,
   PROCESS_HELPER_RULE,
   parseArchitectureGraph,
@@ -436,5 +437,66 @@ describe('determinism and bounds', () => {
     expect(elapsed).toBeLessThan(3000)
     expect(graph.processes.length).toBeGreaterThan(900)
     expect(parseArchitectureGraph(graph)).not.toBeNull()
+  })
+})
+
+describe('domainDependencies', () => {
+  const dependencies = domainDependencies(coreloomMap())
+  const find = (from: string, to: string) =>
+    dependencies.find((item) => item.from === from && item.to === to)
+
+  it('finds known dependencies between the domains of apps/api, never one to itself', () => {
+    expect(
+      find('domain:apps/api/app/code-maps', 'domain:apps/api/app/projects')?.count,
+    ).toBeGreaterThan(0)
+    expect(
+      find('domain:apps/api/app/assistant', 'domain:apps/api/app/code-maps')?.count,
+    ).toBeGreaterThan(0)
+    expect(dependencies.every((item) => item.from !== item.to)).toBe(true)
+    // Within one application only: nothing of apps/web depends on a domain of apps/api.
+    expect(
+      dependencies.some(
+        (item) => item.from.startsWith('apps/web/') && item.to.startsWith('domain:apps/api/'),
+      ),
+    ).toBe(false)
+  })
+
+  it("is exactly what the graph draws as its modules' depends edges", () => {
+    const units = new Set(
+      coreloom.nodes
+        .filter((item) => item.kind === 'domain' || item.kind === 'module')
+        .map((item) => item.key),
+    )
+    const drawn = coreloom.edges
+      .filter((item) => item.kind === 'depends' && units.has(item.from) && units.has(item.to))
+      .map(({ from, to, count }) => ({ from, to, count }))
+    expect(drawn.length).toBeGreaterThan(0)
+    expect(drawn).toEqual(dependencies)
+  })
+
+  it('counts imports and calls between modules, never from a test', () => {
+    const file = (path: string) => ({ key: path, name: path, path, kind: 'file' as const })
+    const link = (from: string, to: string, kind: 'imports' | 'calls') => ({
+      from,
+      to,
+      kind,
+      confidence: 'extracted' as const,
+    })
+    const map: CodeMap = {
+      header: { version: 2, extractor: { name: 'test', version: '1' }, nodeCount: 4, edgeCount: 4 },
+      nodes: [
+        file('src/orders/a.ts'),
+        file('src/billing/b.ts'),
+        file('src/orders/c.ts'),
+        file('tests/orders.spec.ts'),
+      ],
+      edges: [
+        link('src/orders/a.ts', 'src/billing/b.ts', 'imports'),
+        link('src/orders/c.ts', 'src/billing/b.ts', 'calls'),
+        link('src/orders/a.ts', 'src/orders/c.ts', 'imports'),
+        link('tests/orders.spec.ts', 'src/billing/b.ts', 'imports'),
+      ],
+    }
+    expect(domainDependencies(map)).toEqual([{ from: 'src/orders/', to: 'src/billing/', count: 2 }])
   })
 })

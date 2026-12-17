@@ -6,6 +6,8 @@ export {
   appRole,
   architectureGraphSchema,
   buildArchitectureGraph,
+  type DomainDependency,
+  domainDependencies,
   GRAPH_EDGE_KINDS,
   GRAPH_LEVELS,
   GRAPH_NODE_KINDS,

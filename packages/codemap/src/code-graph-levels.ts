@@ -298,6 +298,8 @@ export function parseArchitectureGraph(value: unknown): ArchitectureGraph | null
  * an application holds code (a file outside tests) and runs (it declares a route, a job, a command
  * or another entry point) or nothing else of the repository imports it; anything else is a
  * library: imported by the applications, or a package of presets and settings with no code.
+ * THE definition of an application: `buildArchitectureGraph` uses it, and what reads a map for
+ * the architecture model reuses it.
  */
 export function appRole(facts: {
   hasCode: boolean
@@ -750,14 +752,48 @@ function linkMapEdges(
       if (edge.kind === 'imports') {
         appImport(places.appOf(from.path as string), places.appOf(to.path as string))
       }
-      const fromUnit = places.unitOf(from.path)
-      const toUnit = places.unitOf(to.path)
-      if (fromUnit && toUnit && fromUnit.app === toUnit.app) {
-        edges.link(fromUnit.key, toUnit.key, 'depends')
-      }
     }
   }
   return appImports
+}
+
+/**
+ * One dependency between two modules of the same application (`domainDependencies`): `from`
+ * imports or calls code of `to` `count` times (edges of the map, tests left out).
+ */
+export type DomainDependency = { from: string; to: string; count: number }
+
+/** `domainDependencies` on a map already indexed and placed (the graph's own pass). */
+function unitDependencies(map: CodeMap, index: Index, places: Places): DomainDependency[] {
+  const counts = new Map<string, DomainDependency>()
+  for (const edge of map.edges) {
+    if (edge.kind !== 'imports' && edge.kind !== 'calls') continue
+    const from = index.byKey.get(edge.from)
+    const to = index.byKey.get(edge.to)
+    if (!from || !to || inTests(from) || inTests(to)) continue
+    if (to.kind === 'module' || to.kind === 'external') continue
+    const fromUnit = places.unitOf(from.path)
+    const toUnit = places.unitOf(to.path)
+    if (!fromUnit || !toUnit || fromUnit === toUnit || fromUnit.app !== toUnit.app) continue
+    const id = `${fromUnit.key}\u0000${toUnit.key}`
+    const found = counts.get(id)
+    if (found) found.count += 1
+    else counts.set(id, { from: fromUnit.key, to: toUnit.key, count: 1 })
+  }
+  return [...counts.values()].sort((a, b) => compare(a.from, b.from) || compare(a.to, b.to))
+}
+
+/**
+ * THE definition of a dependency between two business modules of a map: the module of a file
+ * (an application's `domain`, or its folder module where it declares none, keyed as the graph
+ * keys them: `domain:<folder>` or `<folder>/`) imports or calls code of another module of the same
+ * application, counted over the map's `imports` and `calls` edges, tests left out. Pure, sorted by
+ * `from` then `to`. `buildArchitectureGraph` draws its module `depends` edges from it, and what
+ * reads a map for the architecture model (links to code, drift) reuses it, so that "module A
+ * depends on module B" means one thing everywhere.
+ */
+export function domainDependencies(map: CodeMap): DomainDependency[] {
+  return unitDependencies(map, indexMap(map), placeAll(map))
 }
 
 /** The tables as entities: their columns, the models that reference them, their module. */
@@ -982,6 +1018,9 @@ export function buildArchitectureGraph(input: CodeMap): ArchitectureGraph {
   const components = makeComponents(map, places)
   const { processes, appsWithRoutes } = findProcesses(map, index, places)
   const appImports = linkMapEdges(map, index, places, edges, components)
+  for (const dependency of unitDependencies(map, index, places)) {
+    edges.link(dependency.from, dependency.to, 'depends', dependency.count)
+  }
   const entities = findEntities(map, index, places, edges, components)
   const nodes = [
     ...appNodes(map, places, index, processes, appsWithRoutes, appImports, edges),
