@@ -39,6 +39,10 @@ export type HeadOutcome =
   | { refused: Refusal }
   | { config: AgentConfig; head: string | null }
 
+export const TOO_MANY_TEAMS = {
+  error: { message: `A configuration holds at most ${TEAM_LIMITS.perConfig} teams.` },
+} as const
+
 type StoredTeam = { row: AgentConfigTeam; team: DraftTeam }
 
 const refusal = (problems: string[]) => ({

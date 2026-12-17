@@ -2,6 +2,8 @@ import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import {
   type Role,
+  type Team,
+  teamSchema,
   templateWorkflow,
   WORKFLOW_LIMITS,
   WORKFLOW_TEMPLATES,
@@ -11,6 +13,7 @@ import { WORKFLOW_TEMPLATES_MAX } from '#app/agent-configs/constants/agent-confi
 import AgentConfigWorkflow from '#app/agent-configs/models/agent-config-workflow'
 import WorkflowTemplate from '#app/agent-configs/models/workflow-template'
 import { rolesOf } from '#app/agent-configs/services/agent-roles'
+import { teamsOf } from '#app/agent-configs/services/agent-teams'
 import {
   checkWorkflow,
   type WorkflowFields,
@@ -18,6 +21,7 @@ import {
 } from '#app/agent-configs/services/agent-workflows'
 import { findOwnedAgentConfig } from '#app/agent-configs/services/owned-agent-config'
 import { unusedName } from '#app/agent-configs/services/slugs'
+import { agentTeamsEnabled } from '#app/agent-configs/services/teams-flag'
 import { assertOwner } from '#app/shared/authorization/assert-owner'
 import User from '#app/users/models/user'
 
@@ -60,15 +64,24 @@ export async function findOwnedTemplate(
   return template && assertOwner(template, user) ? template : null
 }
 
-/** The roles the steps name, each naming no tool when it listed some. */
-function rolesNamed(graph: WorkflowGraph, roles: readonly Role[]): Role[] {
-  const named = new Set(graph.nodes.map((node) => (node.kind === 'step' ? node.role : null)))
-  return roles
-    .filter((role) => named.has(role.slug))
+/**
+ * The teams the steps name, and the roles the steps name or those teams are made of, each naming no
+ * tool when it listed some.
+ */
+function named(graph: WorkflowGraph, from: { roles: readonly Role[]; teams: readonly Team[] }) {
+  const steps = graph.nodes.filter((node) => node.kind === 'step')
+  const teams = from.teams.filter((team) => steps.some((step) => step.team === team.slug))
+  const agents = new Set([
+    ...steps.map((step) => step.role),
+    ...teams.flatMap((team) => [team.lead, ...team.members]),
+  ])
+  const roles = from.roles
+    .filter((role) => agents.has(role.slug))
     .map((role) => ({ ...role, tools: role.tools === null ? null : [] }))
+  return { roles, teams }
 }
 
-type Source = { fields: TemplateFields; roles: Role[] }
+type Source = { fields: TemplateFields; roles: Role[]; teams: Team[] }
 
 async function readSource(
   from: TemplateSource,
@@ -79,22 +92,28 @@ async function readSource(
     const builtin = WORKFLOW_TEMPLATES.find((item) => item.slug === from.builtin)
     if (!builtin) return refused(`Unknown template: ${from.builtin}`)
     const { workflow, roles } = templateWorkflow(builtin, [])
-    return { fields: workflow, roles }
+    return { fields: workflow, roles, teams: [] }
   }
   if ('templateId' in from) {
     const template = await findOwnedTemplate(from.templateId, user, trx)
     if (!template) return { notFound: true }
-    const { name, description, graph, roles } = template
-    return { fields: { name, description, graph }, roles }
+    const { name, description, graph, roles, teams } = template
+    return { fields: { name, description, graph }, roles, teams }
   }
   if ('workflowId' in from) {
     const workflow = await AgentConfigWorkflow.find(from.workflowId, { client: trx })
     const config = workflow && (await findOwnedAgentConfig(workflow.agentConfigId, user, trx))
     if (!config) return { notFound: true }
     const roles = (await rolesOf(config, trx)).map((role) => role.toRole())
-    return { fields: workflow.toWorkflow(), roles }
+    const teams = (await agentTeamsEnabled(user)) ? await teamsOf(config, trx) : []
+    return {
+      fields: workflow.toWorkflow(),
+      roles,
+      // An incomplete team cannot be given back.
+      teams: teams.flatMap(({ team }) => teamSchema.safeParse(team).data ?? []),
+    }
   }
-  return { fields: from, roles: [] }
+  return { fields: from, roles: [], teams: [] }
 }
 
 /** Adds a template to the account (`POST /workflow-templates`). */
@@ -124,7 +143,7 @@ export function createTemplate(user: User, from: TemplateSource): Promise<Templa
         ),
         description: workflow.description,
         graph: workflow.graph,
-        roles: rolesNamed(workflow.graph, source.roles),
+        ...named(workflow.graph, source),
       },
       { client: trx },
     )
@@ -132,7 +151,8 @@ export function createTemplate(user: User, from: TemplateSource): Promise<Templa
   })
 }
 
-/** Changes a template: omitted fields keep their value, a role no step names any more is dropped. */
+/** Changes a template: omitted fields keep their value, the roles and teams no step needs any more
+ * are dropped. */
 export function updateTemplate(
   templateId: number,
   user: User,
@@ -141,14 +161,14 @@ export function updateTemplate(
   return db.transaction(async (trx) => {
     const template = await findOwnedTemplate(templateId, user, trx)
     if (!template) return { notFound: true }
-    const { name, description, graph, roles } = template
+    const { name, description, graph } = template
     const next = { slug: SLUG, name, description, graph, ...fields }
     const checked = checkWorkflow({ ...next, graph: withoutTools(next.graph) })
     if ('refused' in checked) return checked
     const { slug: _slug, ...kept } = checked.workflow
     await template
       .useTransaction(trx)
-      .merge({ ...kept, roles: rolesNamed(kept.graph, roles) })
+      .merge({ ...kept, ...named(kept.graph, template) })
       .save()
     return { template }
   })

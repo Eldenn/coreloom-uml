@@ -129,13 +129,14 @@ export function serializeAgentWorkflow(
 }
 
 export function serializeWorkflowTemplate(template: WorkflowTemplate): WorkflowTemplateOutput {
-  const { id, name, description, graph, roles } = template
+  const { id, name, description, graph, roles, teams } = template
   return {
     id,
     name,
     description,
     graph,
     roles,
+    teams,
     problems: workflowProblems({ graph }),
     createdAt: template.createdAt.toISO() ?? '',
     updatedAt: template.updatedAt.toISO() ?? '',
