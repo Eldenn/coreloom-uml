@@ -259,6 +259,82 @@ test.group('Export and import', (group) => {
     assert.equal(functional.statement, 'A project keeps its five most recent code maps.')
   })
 
+  test('a file written before the functional category still imports', async ({
+    client,
+    assert,
+  }) => {
+    const user = await makeUser()
+    await updateFlag(FeatureFlagKey.DesignRecords, ON, user)
+    // Written by hand as an export of that time: version 1, no key added since.
+    const file = {
+      format: 'coreloom-uml-export',
+      version: 1,
+      exportedAt: '2026-12-01T10:00:00.000Z',
+      projects: [
+        {
+          name: 'Older',
+          description: null,
+          architectures: [],
+          agentConfig: null,
+          requirements: [
+            {
+              ref: 11,
+              category: 'availability',
+              priority: 'must',
+              statement: 'Checkout stays up.',
+              measure: '99.9% a month',
+            },
+            {
+              ref: 12,
+              category: 'constraint',
+              priority: 'should',
+              statement: 'Runs on one server.',
+              measure: null,
+            },
+          ],
+          decisions: [
+            {
+              ref: 21,
+              title: 'Queue the mail',
+              context: null,
+              options: [{ name: 'Queue', pros: null, cons: null }],
+              chosen: 'Queue',
+              consequences: null,
+              status: 'accepted',
+              origin: 'owner',
+              supersededByRef: null,
+              supersedesRef: null,
+              requirementRefs: [11],
+              diagramRefs: [],
+              parts: [],
+            },
+          ],
+        },
+      ],
+      architectures: [],
+      agentConfigs: [],
+    }
+
+    const imported = await upload(client, user, file)
+    imported.assertStatus(201)
+    const project = await Project.query().where('userId', user.id).firstOrFail()
+    const requirements = await Requirement.query().where('projectId', project.id).orderBy('id')
+    assert.deepEqual(
+      requirements.map(({ category, priority, statement, measure }) => ({
+        category,
+        priority,
+        statement,
+        measure,
+      })),
+      file.projects[0].requirements.map(({ ref: _ref, ...fields }) => fields),
+    )
+    const [decision] = await withLinks(Decision.query().where('projectId', project.id))
+    assert.deepEqual(
+      decision.requirements.map((row) => row.id),
+      [requirements[0].id],
+    )
+  })
+
   test('exports only what is named, and nothing of another account', async ({ client, assert }) => {
     const { user, architecture, alone } = await setup()
     const some = await client
