@@ -82,6 +82,7 @@ export {
   type CodeTextsResult,
   type CodeTextsSource,
   cleanCodeTexts,
+  codeTextLine,
   codeTextsPrompt,
   writeCodeTexts,
 } from './code-graph-texts.ts'

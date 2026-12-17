@@ -94,12 +94,19 @@ function instructions(locale: CodeTextsSource['locale']): string {
 }
 
 /**
- * One value from the repository, on one line: no `<` or `>` (so no tag of the prompt can be
- * opened or closed by it), no line break, cut to a bound.
+ * Control, format and line or paragraph separators (NUL, U+0085, U+202E, U+200B, U+2028…): never
+ * sent to the model, never stored. Written as escapes, so this file holds none of them.
+ */
+const INVISIBLE = '\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}'
+
+/**
+ * One value from the repository, as the prompt carries it: a JSON string (quoted, escaped), on
+ * one line, with no `<` or `>` (so no tag of the prompt can be opened or closed by it) and no
+ * control or format character, cut to a bound.
  */
 export function dataText(text: string, max = 300): string {
-  const line = text.replace(/[\s<>]+/g, ' ').trim()
-  return line.length <= max ? line : `${line.slice(0, max - 1)}…`
+  const line = text.replace(new RegExp(`[${INVISIBLE}\\s<>]+`, 'gu'), ' ').trim()
+  return JSON.stringify(line.length <= max ? line : `${line.slice(0, max - 1)}…`)
 }
 
 const list = (values: readonly string[]) => values.map((value) => dataText(value)).join(', ')
@@ -116,7 +123,7 @@ function moduleBlock(module: CodeTextModule, id: string): string {
     lines.push(`process: ${dataText(process.route ?? process.name)}`)
   }
   for (const entity of module.entities) {
-    lines.push(`entity: ${dataText(entity.name)} (${list(entity.fields)})`)
+    lines.push(`entity: ${dataText(entity.name)} with fields ${list(entity.fields)}`)
   }
   if (module.dependsOn.length) lines.push(`depends on: ${list(module.dependsOn)}`)
   if (module.usedBy.length) lines.push(`used by: ${list(module.usedBy)}`)
@@ -133,7 +140,7 @@ function processBlock(process: CodeTextProcess, id: string): string {
   if (process.module) lines.push(`module: ${dataText(process.module)}`)
   lines.push('calls:')
   for (const step of process.steps) {
-    const where = step.path ? ` (${dataText(step.path)})` : ''
+    const where = step.path ? ` in ${dataText(step.path)}` : ''
     lines.push(`${'  '.repeat(step.depth)}- ${dataText(step.name)}${where}`)
   }
   lines.push('</process>')
@@ -154,7 +161,11 @@ export function codeTextsPrompt(
   ].join('\n')
 }
 
-/** The subjects that fit `maxChars`, dropping processes from the end first, then modules. */
+/**
+ * The subjects that fit `maxChars`: processes are dropped from the end first, then modules; a
+ * last module still too long loses its entities from the end; a last subject that still does not
+ * fit is left out too, so that nothing past `maxChars` is ever sent.
+ */
 function subjectsThatFit(source: CodeTextsSource, maxChars: number) {
   const modules = [...source.modules]
   const processes = [...source.processes]
@@ -162,6 +173,16 @@ function subjectsThatFit(source: CodeTextsSource, maxChars: number) {
   while (size() > maxChars && modules.length + processes.length > 1) {
     if (processes.length > 0) processes.pop()
     else modules.pop()
+  }
+  const last = modules[0]
+  if (size() > maxChars && processes.length === 0 && last) {
+    const shrunk = { ...last, entities: [...last.entities] }
+    modules[0] = shrunk
+    while (size() > maxChars && shrunk.entities.length > 0) shrunk.entities.pop()
+  }
+  if (size() > maxChars) {
+    modules.length = 0
+    processes.length = 0
   }
   return { modules, processes }
 }
@@ -179,6 +200,11 @@ export async function writeCodeTexts(
     source,
     options.maxPromptChars ?? CODE_TEXTS_PROMPT_CHARS,
   )
+  const omitted =
+    source.modules.length - modules.length + source.processes.length - processes.length
+  if (modules.length + processes.length === 0) {
+    return { modules: [], processes: [], dropped: 0, omitted }
+  }
   let output: z.infer<typeof codeTextsOutputSchema>
   try {
     const result = await generateText({
@@ -210,23 +236,32 @@ export async function writeCodeTexts(
     modules: cleanModules.texts,
     processes: cleanProcesses.texts,
     dropped: cleanModules.dropped + cleanProcesses.dropped,
-    omitted: source.modules.length - modules.length + source.processes.length - processes.length,
+    omitted,
   }
 }
 
-function oneLine(text: string, max: number): string {
+/**
+ * A name or a sentence as it is stored, whoever wrote it: one line, with no tag, no Markdown
+ * emphasis or code mark, no control or format character (a NUL never reaches Postgres, a
+ * U+202E never reorders what a screen shows), cut to `max`.
+ */
+export function codeTextLine(text: string, max: number): string {
   const line = text
     .replace(/<[^>]*>/g, ' ')
-    .replace(/[\s<>*`#]+/g, ' ')
+    .replace(new RegExp(`[${INVISIBLE}\\s<>*\`#]+`, 'gu'), ' ')
     .trim()
   return line.length <= max ? line : `${line.slice(0, max - 1).trimEnd()}…`
 }
 
+/** An address: no sentence about a module needs one, and a hostile repository could ask for it. */
+const ADDRESS = /https?:\/\/|www\./i
+
 /**
  * What the model answered, checked: an id that was not given or answered twice is dropped (the
- * first answer wins), and so is an answer with an empty name or sentence or one that looks like a
- * secret; names and sentences become one line without tags or markdown, cut to their bounds.
- * `keys` are the subjects' keys in the order of their ids (`m1` is `keys[0]`).
+ * first answer wins), and so is an answer with an empty name or sentence, one that holds an
+ * address (`http://`, `https://`, `www.`) or one that looks like a secret; names and sentences
+ * become one line (`codeTextLine`), cut to their bounds. `keys` are the subjects' keys in the
+ * order of their ids (`m1` is `keys[0]`).
  */
 export function cleanCodeTexts(
   raw: readonly { id: string; name: string; sentence: string }[],
@@ -239,13 +274,14 @@ export function cleanCodeTexts(
   for (const item of raw) {
     const match = new RegExp(`^${letter}(\\d+)$`).exec(item.id.trim().replace(/^`|`$/g, ''))
     const key = match ? keys[Number(match[1]) - 1] : undefined
-    const name = oneLine(item.name, CODE_TEXT_NAME_MAX_LENGTH)
-    const sentence = oneLine(item.sentence, CODE_TEXT_SENTENCE_MAX_LENGTH)
+    const name = codeTextLine(item.name, CODE_TEXT_NAME_MAX_LENGTH)
+    const sentence = codeTextLine(item.sentence, CODE_TEXT_SENTENCE_MAX_LENGTH)
     if (
       key === undefined ||
       seen.has(key) ||
       name === '' ||
       sentence === '' ||
+      [item.name, item.sentence, name, sentence].some((text) => ADDRESS.test(text)) ||
       secretLikeInput({ name: item.name, sentence: item.sentence }) !== null ||
       secretLikeInput({ name, sentence }) !== null
     ) {
