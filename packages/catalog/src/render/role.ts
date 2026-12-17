@@ -36,6 +36,7 @@ function toolPhrase(tool: AgentTool): string {
  * `instructionRights` are the rights the role lacks and the tool does not refuse by itself.
  * `instructionTools` are the configuration's tools the role may not use and the tool does not
  * refuse by itself, as AGENTS.md lists them.
+ * `team` is what its place in a team adds (`teamLines`).
  * `readsWithCommands` is for a tool whose only way to read a file is a command: a role that runs
  * no check, or only the checks, still has to read.
  */
@@ -46,6 +47,7 @@ export function renderRoleBody(
     instructionRights: readonly Right[]
     instructionTools?: readonly AgentTool[]
     readsWithCommands?: boolean
+    team?: string | null
   },
 ): string {
   // A role that cannot run commands is not asked to make one pass.
@@ -81,6 +83,7 @@ export function renderRoleBody(
         ? ''
         : `Only change files under: ${role.scope.map((folder) => `\`${folder}\``).join(', ')}.`,
     ],
+    ['Team', options.team ?? ''],
     ['Forbidden', list(forbidden)],
     ['Done when', list(done)],
     ['Escalate', role.escalation === null ? '' : inlineMarkdown(role.escalation)],

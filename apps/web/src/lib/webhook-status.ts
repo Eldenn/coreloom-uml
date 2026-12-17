@@ -35,15 +35,6 @@ export const WEBHOOK_EVENTS = [
   'proposal.settled',
 ] as const satisfies readonly WebhookSubscribableEvent[]
 
-/** Declared by the API but sent by nothing yet: they arrive with architecture proposals (#241). */
-const UPCOMING_EVENTS: ReadonlySet<WebhookSubscribableEvent> = new Set([
-  'proposal.created',
-  'proposal.settled',
-])
-
-export const isUpcomingEvent = (event: WebhookSubscribableEvent): boolean =>
-  UPCOMING_EVENTS.has(event)
-
 /** The subscribed events in the form's order, whatever order the API stored them in. */
 export function orderedEvents(
   events: readonly WebhookSubscribableEvent[],

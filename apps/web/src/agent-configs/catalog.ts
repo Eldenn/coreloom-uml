@@ -10,6 +10,8 @@ import { useLocale, useT } from '@/lib/locale'
 export const AGENT_CONFIG_SECTIONS = [
   'rules',
   'roles',
+  'teams',
+  'workflows',
   'tools',
   'skills',
   'tests',

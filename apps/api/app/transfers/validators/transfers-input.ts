@@ -1,4 +1,4 @@
-import { RULE_VALUE_MAX_LENGTH } from '@coreloom-uml/catalog'
+import { RULE_VALUE_MAX_LENGTH, TEAM_LIMITS } from '@coreloom-uml/catalog'
 import vine from '@vinejs/vine'
 import type { Infer } from '@vinejs/vine/types'
 import {
@@ -7,15 +7,20 @@ import {
   AGENT_RULES_MAX,
   AGENT_SKILL_SLUG_MAX_LENGTH,
   AGENT_SKILLS_MAX,
+  AGENT_WORKFLOWS_MAX,
 } from '#app/agent-configs/constants/agent-config'
 import {
   nameInput as agentConfigNameInput,
   catalogId,
   notesInput,
   roleFields,
+  roleSlug,
   ruleText,
   targetsInput,
+  teamFields,
+  teamSlug,
   withoutMarkers,
+  workflowFields,
 } from '#app/agent-configs/validators/agent-configs-input'
 import {
   descriptionInput as architectureDescriptionInput,
@@ -126,6 +131,12 @@ const architectureBundle = () =>
       .maxLength(MILESTONES_PER_ARCHITECTURE_MAX),
   })
 
+/** A team travels as it is stored: without its lead, it is incomplete. */
+const teamBundle = () => {
+  const { lead, ...fields } = teamFields()
+  return vine.object({ slug: teamSlug(), ...fields, lead: lead.nullable() })
+}
+
 const agentConfigBundle = () =>
   vine.object({
     name: agentConfigNameInput(),
@@ -159,6 +170,19 @@ const agentConfigBundle = () =>
     roles: vine
       .array(vine.object({ ...roleFields(), source: vine.any().nullable() }))
       .maxLength(AGENT_ROLES_MAX),
+    /**
+     * Their agents are roles of this configuration; checked together with the catalog's
+     * `organisationProblem`. Absent from a file exported before teams existed, or while
+     * `agent-teams` was off.
+     */
+    teams: vine.array(teamBundle()).maxLength(TEAM_LIMITS.perConfig).optional(),
+    /** The slug of the role the main session takes. */
+    head: roleSlug().nullable().optional(),
+    /**
+     * Each is then checked with the catalog's `workflowSchema`; absent from a file exported before
+     * workflows existed, or while `agent-workflows` was off.
+     */
+    workflows: vine.array(vine.object(workflowFields())).maxLength(AGENT_WORKFLOWS_MAX).optional(),
     /** Slugs of the instance's catalog: one the importing instance cannot install is left out. */
     skills: vine
       .array(vine.string().trim().minLength(1).maxLength(AGENT_SKILL_SLUG_MAX_LENGTH))

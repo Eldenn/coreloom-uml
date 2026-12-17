@@ -285,6 +285,19 @@ export interface ApiDefinition {
       update: typeof routes['agent_configs.roles.update']
       destroy: typeof routes['agent_configs.roles.destroy']
     }
+    teams: {
+      store: typeof routes['agent_configs.teams.store']
+      update: typeof routes['agent_configs.teams.update']
+      destroy: typeof routes['agent_configs.teams.destroy']
+    }
+    head: {
+      update: typeof routes['agent_configs.head.update']
+    }
+    workflows: {
+      store: typeof routes['agent_configs.workflows.store']
+      update: typeof routes['agent_configs.workflows.update']
+      destroy: typeof routes['agent_configs.workflows.destroy']
+    }
     tools: {
       store: typeof routes['agent_configs.tools.store']
       update: typeof routes['agent_configs.tools.update']
@@ -353,6 +366,12 @@ export interface ApiDefinition {
   }
   rolePresets: {
     index: typeof routes['role_presets.index']
+  }
+  workflowTemplates: {
+    store: typeof routes['workflow_templates.store']
+    update: typeof routes['workflow_templates.update']
+    destroy: typeof routes['workflow_templates.destroy']
+    index: typeof routes['workflow_templates.index']
   }
   skills: {
     index: typeof routes['skills.index']

@@ -130,6 +130,10 @@ router
 | project. Same guards as the architectures.
 */
 const projectsController = () => import('#app/projects/controllers/projects-controller')
+const agentWorkflowsController = () =>
+  import('#app/agent-configs/controllers/agent-config-workflows-controller')
+const agentTeamsController = () =>
+  import('#app/agent-configs/controllers/agent-config-teams-controller')
 const agentConfigController = () => import('#app/agent-configs/controllers/agent-config-controller')
 const agentRulesController = () =>
   import('#app/agent-configs/controllers/agent-config-rules-controller')
@@ -557,6 +561,25 @@ router
     router
       .delete('/:id/roles/:roleId', [agentRolesController, 'destroy'])
       .as('agent_configs.roles.destroy')
+    // Behind the `agent-teams` and `agent-roles` flags: 404 while either is off for the caller.
+    router.post('/:id/teams', [agentTeamsController, 'store']).as('agent_configs.teams.store')
+    router
+      .patch('/:id/teams/:teamId', [agentTeamsController, 'update'])
+      .as('agent_configs.teams.update')
+    router
+      .delete('/:id/teams/:teamId', [agentTeamsController, 'destroy'])
+      .as('agent_configs.teams.destroy')
+    router.put('/:id/head', [agentTeamsController, 'updateHead']).as('agent_configs.head.update')
+    // Behind the `agent-workflows` flag: 404 while it is off for the caller.
+    router
+      .post('/:id/workflows', [agentWorkflowsController, 'store'])
+      .as('agent_configs.workflows.store')
+    router
+      .patch('/:id/workflows/:workflowId', [agentWorkflowsController, 'update'])
+      .as('agent_configs.workflows.update')
+    router
+      .delete('/:id/workflows/:workflowId', [agentWorkflowsController, 'destroy'])
+      .as('agent_configs.workflows.destroy')
     // Behind the `agent-tools` flag: 404 while it is off for the caller.
     router.post('/:id/tools', [agentToolsController, 'store']).as('agent_configs.tools.store')
     router
@@ -586,6 +609,8 @@ router
   .where('id', router.matchers.number())
   .where('ruleId', router.matchers.number())
   .where('roleId', router.matchers.number())
+  .where('teamId', router.matchers.number())
+  .where('workflowId', router.matchers.number())
   .where('toolId', router.matchers.number())
   .where('generationId', router.matchers.number())
   .use([middleware.auth({ guards: ['web', 'api'] }), middleware.tokenAbility(), apiTokenThrottle])
@@ -809,6 +834,29 @@ router
     'index',
   ])
   .as('role_presets.index')
+  .use([middleware.auth({ guards: ['web', 'api'] }), middleware.tokenAbility(), apiTokenThrottle])
+
+/*
+|--------------------------------------------------------------------------
+| Workflow templates: the catalog's (`@coreloom-uml/catalog`) and the account's
+|--------------------------------------------------------------------------
+|
+| Behind the `agent-workflows` flag: 404 while it is off for the caller.
+*/
+const workflowTemplatesController = () =>
+  import('#app/agent-configs/controllers/workflow-templates-controller')
+router
+  .group(() => {
+    router.post('/', [workflowTemplatesController, 'store']).as('workflow_templates.store')
+    router.patch('/:id', [workflowTemplatesController, 'update']).as('workflow_templates.update')
+    router.delete('/:id', [workflowTemplatesController, 'destroy']).as('workflow_templates.destroy')
+  })
+  .prefix('/workflow-templates')
+  .where('id', router.matchers.number())
+  .use(middleware.auth())
+router
+  .get('/workflow-templates', [workflowTemplatesController, 'index'])
+  .as('workflow_templates.index')
   .use([middleware.auth({ guards: ['web', 'api'] }), middleware.tokenAbility(), apiTokenThrottle])
 
 /*

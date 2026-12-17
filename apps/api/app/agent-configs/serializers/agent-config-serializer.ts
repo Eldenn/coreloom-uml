@@ -1,17 +1,23 @@
 import {
   isAppliedRule,
+  missingReferences,
   parseTools,
   RULE_PACKS,
   type RulePack,
   ruleSections,
   ruleTitle,
+  teamSchema,
+  workflowProblems,
 } from '@coreloom-uml/catalog'
 import type AgentConfig from '#app/agent-configs/models/agent-config'
 import type AgentConfigGeneration from '#app/agent-configs/models/agent-config-generation'
 import type AgentConfigRole from '#app/agent-configs/models/agent-config-role'
 import type AgentConfigRule from '#app/agent-configs/models/agent-config-rule'
 import type AgentConfigSkill from '#app/agent-configs/models/agent-config-skill'
+import type AgentConfigTeam from '#app/agent-configs/models/agent-config-team'
 import type AgentConfigTool from '#app/agent-configs/models/agent-config-tool'
+import type AgentConfigWorkflow from '#app/agent-configs/models/agent-config-workflow'
+import type WorkflowTemplate from '#app/agent-configs/models/workflow-template'
 import type {
   AgentConfigDetailOutput,
   AgentConfigOutput,
@@ -20,8 +26,11 @@ import type {
   AgentReadyRuleOutput,
   AgentRoleOutput,
   AgentRuleOutput,
+  AgentTeamOutput,
   AgentToolOutput,
+  AgentWorkflowOutput,
   RulePackOutput,
+  WorkflowTemplateOutput,
 } from '#app/agent-configs/validators/agent-configs-output'
 
 export function serializeRulePack(pack: RulePack): RulePackOutput {
@@ -80,6 +89,57 @@ export function serializeAgentRole(role: AgentConfigRole): AgentRoleOutput {
     ...role.toRole(),
     createdAt: role.createdAt.toISO() ?? '',
     updatedAt: role.updatedAt.toISO() ?? '',
+  }
+}
+
+/** Expects the configuration's `roles` preloaded. */
+export function serializeAgentTeam(row: AgentConfigTeam, config: AgentConfig): AgentTeamOutput {
+  const team = row.toTeam(config.roles)
+  return {
+    id: row.id,
+    ...team,
+    complete: teamSchema.safeParse(team).success,
+    createdAt: row.createdAt.toISO() ?? '',
+    updatedAt: row.updatedAt.toISO() ?? '',
+  }
+}
+
+/** Expects the configuration's `roles`, `teams` and `tools` preloaded (`currentInputs`). */
+export function serializeAgentWorkflow(
+  workflow: AgentConfigWorkflow,
+  config: AgentConfig,
+): AgentWorkflowOutput {
+  const held = {
+    roles: config.roles.map((role) => role.slug),
+    // An incomplete team is left out of the files, like one that is gone.
+    teams: config.teams
+      .map((row) => serializeAgentTeam(row, config))
+      .filter((team) => team.complete)
+      .map((team) => team.slug),
+    tools: config.tools.map((tool) => tool.slug),
+  }
+  return {
+    id: workflow.id,
+    ...workflow.toWorkflow(),
+    problems: workflowProblems(workflow),
+    missing: missingReferences(workflow, held),
+    createdAt: workflow.createdAt.toISO() ?? '',
+    updatedAt: workflow.updatedAt.toISO() ?? '',
+  }
+}
+
+export function serializeWorkflowTemplate(template: WorkflowTemplate): WorkflowTemplateOutput {
+  const { id, name, description, graph, roles, teams } = template
+  return {
+    id,
+    name,
+    description,
+    graph,
+    roles,
+    teams,
+    problems: workflowProblems({ graph }),
+    createdAt: template.createdAt.toISO() ?? '',
+    updatedAt: template.updatedAt.toISO() ?? '',
   }
 }
 
@@ -152,8 +212,8 @@ export function byName(rows: AgentConfigSkill[]): AgentConfigSkill[] {
 }
 
 /**
- * Expects `readyRules`, `rules`, `roles` and `tools` preloaded (`currentInputs` loads them), rules
- * in position order, roles and tools in id order (tools with their `values` for the hints), and
+ * Expects `readyRules`, `rules`, `roles`, `teams`, `headRole`, `workflows` and `tools` preloaded (`currentInputs` loads
+ * them), rules in position order, the others in id order (tools with their `values` for the hints), and
  * `skills` with their `skill`.
  */
 export function serializeAgentConfigDetail(
@@ -167,6 +227,9 @@ export function serializeAgentConfigDetail(
     readyRules: heldReadyRules(config.readyRules),
     rules: config.rules.map(serializeAgentRule),
     roles: config.roles.map(serializeAgentRole),
+    teams: config.teams.map((team) => serializeAgentTeam(team, config)),
+    head: config.headRole?.slug ?? null,
+    workflows: config.workflows.map((workflow) => serializeAgentWorkflow(workflow, config)),
     tools: config.tools.map(serializeAgentTool),
     skills: byName(config.skills).map(({ skill }) => ({
       slug: skill.slug,

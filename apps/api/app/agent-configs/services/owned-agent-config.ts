@@ -18,6 +18,11 @@ export const AGENT_ROLE_NOT_FOUND = { error: { message: 'Role not found' } } as 
 export const AGENT_ROLE_SLUG_TAKEN = {
   error: { message: 'A role with this slug already exists' },
 } as const
+export const AGENT_TEAM_NOT_FOUND = { error: { message: 'Team not found' } } as const
+export const AGENT_WORKFLOW_NOT_FOUND = { error: { message: 'Workflow not found' } } as const
+export const AGENT_WORKFLOW_SLUG_TAKEN = {
+  error: { message: 'A workflow with this slug already exists' },
+} as const
 export const AGENT_TOOL_NOT_FOUND = { error: { message: 'Tool not found' } } as const
 export const AGENT_TOOL_SLUG_TAKEN = {
   error: { message: 'A tool with this slug already exists' },

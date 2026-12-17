@@ -1,5 +1,6 @@
 import { oneLine, stripMarkers, wellFormed } from '../render/markdown.ts'
 import { renderRoleBody } from '../render/role.ts'
+import { teamLines } from '../render/team.ts'
 import { deniedRights } from '../roles/matrix.ts'
 import type { Right, Role } from '../roles/role.ts'
 import { deniedTools, roleTools } from '../roles/tools.ts'
@@ -95,8 +96,14 @@ const DEFAULT_DENY = [
  * Since (b) does not hold, a role with `Bash` has nothing enforced, `write` included: a shell
  * command can create or change a file, and the prompt that would stop it is answered by the
  * person, or skipped in the container. `permissionMode: dontAsk` is still written for a role
- * that runs checks without the shell (it holds when the agent runs as a subagent), but no right
- * is called enforced because of it.
+ * that runs checks without the shell nor `write` (it holds when the agent runs as a subagent), but
+ * no right is called enforced because of it. A role that writes does not get it: every edit is a
+ * call "that would otherwise prompt" in Manual mode, so it could change no file there.
+ * (d) Established: an agent that may start others is refused nothing. `Agent` in its `tools` lets it
+ *     start any agent, the built-in `general-purpose` included, which holds what it lacks: in a
+ *     subagent's file "any type list inside the parentheses is ignored" (subagents page, read
+ *     2026-12-17). So a team's lead and the main session's role have nothing enforced; members, which
+ *     get no `Agent`, keep theirs.
  *
  * Tools of a role. Subagents page read again 2026-12-06: "The `tools` and `disallowedTools` fields
  * also take entries for a whole MCP server", `mcp__<server>__*` in `tools` giving "every tool from
@@ -189,8 +196,12 @@ function settingsFile({ checks, otherPackageManagers }: TargetContext): TargetSe
 }
 
 /** The agent file a role becomes, and what the session `claude --agent` starts refuses by itself. */
-function renderRole(role: Role, { checks, container, tools: attached }: RoleContext): RoleRender {
+function renderRole(
+  role: Role,
+  { checks, container, tools: attached, place }: RoleContext,
+): RoleRender {
   const has = (right: Right) => role.rights.includes(right)
+  const starts = place?.kind === 'lead' || place?.kind === 'head'
   // A server name holds no double underscore (`TOOL_SLUG`), so `__*` takes exactly its tools.
   const servers = mcpServers(roleTools(role, attached)).map((server) => `mcp__${server.name}__*`)
   const tools = [
@@ -201,15 +212,20 @@ function renderRole(role: Role, { checks, container, tools: attached }: RoleCont
     ...(has('run-checks') ? ['Bash'] : []),
     ...(has('network') ? ['WebFetch', 'WebSearch'] : []),
     ...servers,
+    // Without `Skill`, a session started as the main session's role could not open the workflows.
+    ...(place?.kind === 'head' ? ['Skill'] : []),
+    ...(starts ? ['Agent'] : []),
   ]
-  // Without `Bash` the tool list leaves no way to do what the role lacks; with it, see (b) above.
-  const enforced = has('run-checks') ? [] : deniedRights(role)
+  // Without `Bash` the tool list leaves no way to do what the role lacks; with it, see (b) above;
+  // with `Agent`, see (d).
+  const enforced = has('run-checks') || starts ? [] : deniedRights(role)
   const denied = deniedTools(role, attached)
-  const enforcedTools = has('run-checks')
-    ? []
-    : denied
-        .filter((tool) => tool.kind !== ToolKind.Api || !has('network'))
-        .map((tool) => tool.slug)
+  const enforcedTools =
+    has('run-checks') || starts
+      ? []
+      : denied
+          .filter((tool) => tool.kind !== ToolKind.Api || !has('network'))
+          .map((tool) => tool.slug)
   const frontmatter = [
     // A JSON string is a YAML double-quoted scalar: a slug such as `true` or `123` stays a string,
     // and nothing in a description can end the block. Half a surrogate pair is replaced, as
@@ -217,12 +233,13 @@ function renderRole(role: Role, { checks, container, tools: attached }: RoleCont
     `name: ${JSON.stringify(role.slug)}`,
     `description: ${JSON.stringify(wellFormed(oneLine(stripMarkers(role.description))))}`,
     `tools: ${tools.join(', ')}`,
-    ...(has('run-checks') && !has('shell') ? ['permissionMode: dontAsk'] : []),
+    ...(has('run-checks') && !has('shell') && !has('write') ? ['permissionMode: dontAsk'] : []),
   ]
   const body = renderRoleBody(role, {
     checks,
     instructionRights: deniedRights(role).filter((right) => !enforced.includes(right)),
     instructionTools: denied.filter((tool) => !enforcedTools.includes(tool.slug)),
+    team: teamLines(role, place, { claudeCode: true }),
   })
 
   return {
@@ -238,7 +255,13 @@ function renderRole(role: Role, { checks, container, tools: attached }: RoleCont
   }
 }
 
-/** Runs the checks from the project root; a failure goes to the model, which keeps working. */
+/**
+ * Runs the checks from the project root; a failure goes to the model, which keeps working. Not while
+ * a subagent works: the session stops to wait for it, and the files are half written. Claude Code
+ * gives the hook what still runs (`background_tasks`, hooks page read 2026-12-17: "let hooks
+ * distinguish 'session is done' from 'session is paused waiting for background work'"), then stops
+ * again once it is back. Quotes of the conversation are escaped in that JSON, so they match nothing.
+ */
 function stopCommand(checks: string[]): string {
-  return `cd "$CLAUDE_PROJECT_DIR" && (${checks.join(' && ')}) >&2 || exit 2`
+  return `grep -E '"type": *"subagent"' >/dev/null && exit 0; cd "$CLAUDE_PROJECT_DIR" && (${checks.join(' && ')}) >&2 || exit 2`
 }

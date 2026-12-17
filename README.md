@@ -142,7 +142,7 @@ from the **Feature flags** screen (for everyone, a share of accounts, or named a
 | `design-records` | Requirements, decisions and the design review |
 | `code-maps` | Code maps, conformance and reviews |
 | `mcp-server` | The MCP endpoint |
-| `agent-roles`, `agent-tools`, `convention-evals` | Roles, tools and tests of agent conventions |
+| `agent-roles`, `agent-teams`, `agent-tools`, `convention-evals` | Roles, teams, tools and tests of agent conventions |
 | `web-research`, `web-search`, `tech-watch` | Conventions from web pages, web search, the Watch page |
 | `llm-subscription-chatgpt`, `llm-subscription-claude` | Signing in with a subscription instead of an API key |
 | `computed-skill-affinities` | Skill suggestions from computed affinities |

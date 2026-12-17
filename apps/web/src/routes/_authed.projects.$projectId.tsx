@@ -1,7 +1,8 @@
 // One project: its architectures as cards, its agent conventions in a second tab, its code (maps
 // of the repository, matched against the diagrams) in a third when `code-maps` is on, its
 // requirements and decisions in another when `design-records` is on, its architecture model in
-// another when `architecture-model` is on, its settings (webhooks) when `architecture-agents` is
+// another when `architecture-model` is on (with the count of proposed changes waiting for review
+// when `architecture-agents` is on too), its settings (webhooks) when `architecture-agents` is
 // on, and the project's own actions (rename, delete).
 import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
 import { PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
@@ -36,6 +37,7 @@ import { useT } from '@/lib/locale'
 import { isProjectTab, PROJECT_TABS, visibleTab } from '@/lib/project-tabs'
 import { type Project, projectQueryOptions, useProject } from '@/lib/projects'
 import { ModelTab } from '@/model/model-tab'
+import { ProposalsCounter } from '@/model/proposals-review'
 import { DeleteProjectDialog, EditProjectDialog } from '@/projects/project-dialogs'
 import { WebhooksSection } from '@/webhooks/webhooks-section'
 
@@ -46,7 +48,7 @@ export const Route = createFileRoute('/_authed/projects/$projectId')({
   },
   // `?new=true` opens the "New architecture" dialog; `?tab=agents` shows the agent conventions,
   // with `step=rules` for the catalog of ready-made rules (and `pack=<id>`, `group=<slot>`) and
-  // `generation=<id>` for generated files and `section=<id>` for a section of the summary;
+  // `generation=<id>` for generated files, `workflow=<id>` for a workflow and `section=<id>` for a section of the summary;
   // `?tab=code` shows the code maps, with `view`, `map=<id>`, `diagram=<id>` and `review=<id>`;
   // `?tab=design` shows the requirements and decisions; `?tab=model` the architecture model, with
   // `element=<id>` for an element's sheet; `?tab=settings` the project's settings.
@@ -57,6 +59,7 @@ export const Route = createFileRoute('/_authed/projects/$projectId')({
     pack: z.string().optional().catch(undefined),
     group: z.string().optional().catch(undefined),
     generation: z.coerce.number().int().positive().optional().catch(undefined),
+    workflow: z.coerce.number().int().positive().optional().catch(undefined),
     section: z.enum(AGENT_CONFIG_SECTIONS).optional().catch(undefined),
     view: z.enum(CODE_VIEWS).optional().catch(undefined),
     map: z.coerce.number().int().positive().optional().catch(undefined),
@@ -77,7 +80,8 @@ function ProjectPage() {
   const project = useProject(projectId)
 
   if (project.isPending) return <Skeleton className="h-36 w-full" />
-  if (project.isError)
+  // With data, a failed refetch keeps the screen: an editor open on it would lose its changes.
+  if (project.isLoadingError)
     return (
       <Alert variant="destructive">
         <AlertTitle>{t.projects.notFound}</AlertTitle>
@@ -102,6 +106,7 @@ function ProjectView({ project }: { project: Project }) {
     pack,
     group,
     generation,
+    workflow,
     section,
     view,
     map,
@@ -174,7 +179,12 @@ function ProjectView({ project }: { project: Project }) {
             </TabsTrigger>
           )}
           {designRecords && <TabsTrigger value="design">{t.design.tab}</TabsTrigger>}
-          {architectureModel && <TabsTrigger value="model">{t.model.tab}</TabsTrigger>}
+          {architectureModel && (
+            <TabsTrigger value="model">
+              {t.model.tab}
+              <ProposalsCounter projectId={project.id} />
+            </TabsTrigger>
+          )}
           {architectureAgents && (
             <TabsTrigger value="settings">{t.projectSettings.tab}</TabsTrigger>
           )}
@@ -194,7 +204,7 @@ function ProjectView({ project }: { project: Project }) {
         <TabsContent value="agents">
           <ProjectAgentConfig
             project={project}
-            view={{ step, pack, group, generation, section }}
+            view={{ step, pack, group, generation, workflow, section }}
             onViewChange={setAgentView}
           />
         </TabsContent>
@@ -339,7 +349,7 @@ function ProjectAgentConfig({
   const t = useT()
   const configs = useAgentConfigs({ projectId: project.id })
   if (configs.isPending) return <Skeleton className="h-64 w-full" />
-  if (configs.isError)
+  if (configs.isLoadingError)
     return (
       <Alert variant="destructive">
         <AlertTitle>{t.agents.loadFailed}</AlertTitle>

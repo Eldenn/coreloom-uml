@@ -3,6 +3,7 @@ import type { C4Diagram } from '@coreloom-uml/uml'
 import { test } from '@japa/runner'
 import ModelElement from '#app/model/models/model-element'
 import ModelRelation from '#app/model/models/model-relation'
+import { createElement, createRelation, updateRelation } from '#app/model/services/model-writes'
 import type User from '#app/users/models/user'
 import {
   itemsOf,
@@ -32,6 +33,12 @@ const reject = (client: Client, user: User, itemId: number) =>
   client.post(`/proposal-items/${itemId}/reject`).headers(json).loginAs(user)
 
 const c4Of = async (id: number) => (await storedView(id)).content as C4Diagram
+
+/** A text-only update of `payments`, which `paymentsBatch` creates. */
+const DESCRIBE = { op: 'update_element', key: 'payments', description: 'Takes the payments.' }
+/** A relation between two elements of the setup, not in the model yet. */
+const REFUNDS = { op: 'create_relation', fromKey: 'api', toKey: 'stripe', label: 'Refunds' }
+const REFUNDS_HTTPS = { ...REFUNDS, op: 'update_relation', technology: 'HTTPS' }
 
 test.group('Architecture proposals - review', (group) => {
   group.each.setup(() => withDefaultFlags())
@@ -367,6 +374,205 @@ test.group('Architecture proposals - review', (group) => {
     assert.equal(failed.body().error.failure, 'invalid')
     assert.equal(failed.body().error.problems[0].code, 'duplicate_key')
     assert.equal((await elementOf(project.id, 'billing')).kind, 'system')
+  })
+
+  test('an update of an element created in the same batch is accepted once it exists', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project, components } = await proposalSetup(
+      client,
+      'proposals-same-batch-update@example.com',
+    )
+    const { proposal } = await propose(project, [paymentsBatch(components.id)[0], DESCRIBE])
+    const [create, update] = await itemsOf(proposal)
+    assert.deepEqual(update.dependsOn, [create.id])
+    ;(await accept(client, user, create.id)).assertStatus(200)
+
+    const accepted = await accept(client, user, update.id)
+    accepted.assertStatus(200)
+    assert.equal(accepted.body().item.status, 'accepted')
+    const payments = await elementOf(project.id, 'payments')
+    assert.equal(payments.description, DESCRIBE.description)
+    assert.equal(accepted.body().item.elementId, payments.id)
+    assert.equal(accepted.body().item.before.key, 'payments')
+  })
+
+  test('a deprecation of an element created in the same batch is accepted', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project, components } = await proposalSetup(
+      client,
+      'proposals-same-batch-deprecate@example.com',
+    )
+    const { proposal } = await propose(project, [
+      paymentsBatch(components.id)[0],
+      { op: 'deprecate_element', key: 'payments' },
+    ])
+    const [create, deprecate] = await itemsOf(proposal)
+    ;(await accept(client, user, create.id)).assertStatus(200)
+
+    ;(await accept(client, user, deprecate.id)).assertStatus(200)
+    assert.equal((await elementOf(project.id, 'payments')).status, 'deprecated')
+  })
+
+  test('an element of the batch edited by hand after its creation makes its update stale', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project, components } = await proposalSetup(
+      client,
+      'proposals-same-batch-stale@example.com',
+    )
+    const { proposal } = await propose(project, [paymentsBatch(components.id)[0], DESCRIBE])
+    const [create, update] = await itemsOf(proposal)
+    ;(await accept(client, user, create.id)).assertStatus(200)
+    await renameInModel(project, 'payments', 'Billing')
+
+    const stale = await accept(client, user, update.id)
+    stale.assertStatus(409)
+    assert.equal(stale.body().error.code, 'stale')
+    assert.isNull((await elementOf(project.id, 'payments')).description)
+  })
+
+  test('a creation already true of the model binds its update to the element that holds it', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project, components } = await proposalSetup(
+      client,
+      'proposals-same-batch-noop@example.com',
+    )
+    const { proposal } = await propose(project, [paymentsBatch(components.id)[0], DESCRIBE])
+    const [create, update] = await itemsOf(proposal)
+    // The owner draws the same component by hand meanwhile: the creation changes nothing now.
+    const api = await elementOf(project.id, 'api')
+    const made = await createElement(project, {
+      key: 'payments',
+      kind: 'component',
+      parentId: api.id,
+      label: 'Payments',
+    })
+    if (!made.ok) throw new Error('could not draw payments')
+
+    const accepted = await accept(client, user, create.id)
+    accepted.assertStatus(200)
+    assert.equal(accepted.body().item.elementId, made.value.id)
+    ;(await accept(client, user, update.id)).assertStatus(200)
+    assert.equal((await elementOf(project.id, 'payments')).description, DESCRIBE.description)
+  })
+
+  test('a relation creation already true of the model binds its update to that relation', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await proposalSetup(
+      client,
+      'proposals-same-batch-relation-noop@example.com',
+    )
+    const { proposal } = await propose(project, [REFUNDS, REFUNDS_HTTPS])
+    const [create, update] = await itemsOf(proposal)
+    // The owner draws the same relation by hand meanwhile: the creation changes nothing now.
+    const api = await elementOf(project.id, 'api')
+    const stripe = await elementOf(project.id, 'stripe')
+    const made = await createRelation(project, {
+      fromId: api.id,
+      toId: stripe.id,
+      label: 'Refunds',
+    })
+    if (!made.ok) throw new Error('could not draw the relation')
+
+    const accepted = await accept(client, user, create.id)
+    accepted.assertStatus(200)
+    assert.equal(accepted.body().item.relationId, made.value.id)
+    ;(await accept(client, user, update.id)).assertStatus(200)
+    await made.value.refresh()
+    assert.equal(made.value.technology, 'HTTPS')
+  })
+
+  test('an update of a relation created in the same batch is accepted once it exists', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await proposalSetup(
+      client,
+      'proposals-same-batch-relation@example.com',
+    )
+    const { proposal } = await propose(project, [REFUNDS, REFUNDS_HTTPS])
+    const [create, update] = await itemsOf(proposal)
+    assert.deepEqual(update.dependsOn, [create.id])
+    ;(await accept(client, user, create.id)).assertStatus(200)
+
+    const accepted = await accept(client, user, update.id)
+    accepted.assertStatus(200)
+    const refunds = await ModelRelation.query()
+      .where('projectId', project.id)
+      .where('label', 'Refunds')
+      .firstOrFail()
+    assert.equal(refunds.technology, 'HTTPS')
+    assert.equal(accepted.body().item.relationId, refunds.id)
+  })
+
+  test('a relation of the batch edited by hand after its creation makes its update stale', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await proposalSetup(
+      client,
+      'proposals-same-batch-relation-stale@example.com',
+    )
+    const { proposal } = await propose(project, [REFUNDS, REFUNDS_HTTPS])
+    const [create, update] = await itemsOf(proposal)
+    ;(await accept(client, user, create.id)).assertStatus(200)
+    const refunds = await ModelRelation.query()
+      .where('projectId', project.id)
+      .where('label', 'Refunds')
+      .firstOrFail()
+    const edited = await updateRelation(project, refunds.id, { technology: 'gRPC' })
+    if (!edited.ok) throw new Error('could not edit the relation')
+
+    const stale = await accept(client, user, update.id)
+    stale.assertStatus(409)
+    assert.equal(stale.body().error.code, 'stale')
+    await refunds.refresh()
+    assert.equal(refunds.technology, 'gRPC')
+  })
+
+  test('a removal of a relation created in the same batch is accepted once it exists', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await proposalSetup(
+      client,
+      'proposals-same-batch-relation-remove@example.com',
+    )
+    const { proposal } = await propose(project, [REFUNDS, { ...REFUNDS, op: 'remove_relation' }])
+    const [create, remove] = await itemsOf(proposal)
+    ;(await accept(client, user, create.id)).assertStatus(200)
+
+    ;(await accept(client, user, remove.id)).assertStatus(200)
+    assert.isNull(
+      await ModelRelation.query().where('projectId', project.id).where('label', 'Refunds').first(),
+    )
+  })
+
+  test('a move under an element created in the same batch is accepted once it exists', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await proposalSetup(client, 'proposals-same-batch-parent@example.com')
+    const { proposal } = await propose(project, [
+      { op: 'create_element', key: 'billing', kind: 'container', label: 'Billing' },
+      { op: 'update_element', key: 'orders', parentKey: 'billing' },
+    ])
+    const [create, move] = await itemsOf(proposal)
+    assert.deepEqual(move.dependsOn, [create.id])
+    ;(await accept(client, user, create.id)).assertStatus(200)
+
+    ;(await accept(client, user, move.id)).assertStatus(200)
+    const billing = await elementOf(project.id, 'billing')
+    assert.equal((await elementOf(project.id, 'orders')).parentId, billing.id)
   })
 
   test('accepting twice answers 409 not_pending', async ({ client, assert }) => {

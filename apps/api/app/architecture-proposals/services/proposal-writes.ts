@@ -1,3 +1,4 @@
+import logger from '@adonisjs/core/services/logger'
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import {
@@ -22,14 +23,20 @@ import ArchitectureProposalItem, {
   type ProposalItemBefore,
 } from '#app/architecture-proposals/models/architecture-proposal-item'
 import { proposalsEnabled } from '#app/architecture-proposals/services/owned-proposal'
-import { blockingRefusals } from '#app/architecture-proposals/services/proposal-refusals'
+import {
+  bindRefusals,
+  blockingRefusals,
+  isTextOnlyUpdate,
+} from '#app/architecture-proposals/services/proposal-refusals'
 import {
   cutCodePoints,
   type SourceProblem,
   sourceProblems,
 } from '#app/architecture-proposals/services/proposal-source'
 import {
+  currentFingerprintHash,
   fingerprintHash,
+  fingerprintVariants,
   keysOf,
   type LinkedProjectView,
   linkedProjectViews,
@@ -272,7 +279,8 @@ function sortOut(
   noOps: ReadonlySet<number>,
   hashes: readonly string[],
   pending: ReadonlySet<string>,
-  refused: ReadonlySet<string>,
+  /** The positions of the operations the owner refused. */
+  refused: ReadonlySet<number>,
 ) {
   const dropped = new Map<number, DroppedChange>()
   for (const i of order) {
@@ -281,7 +289,7 @@ function sortOut(
     if (noOps.has(i)) dropped.set(i, { position: i, op, reason: DroppedReason.NoOp })
     else if (pending.has(hash))
       dropped.set(i, { position: i, op, reason: DroppedReason.AlreadyPending })
-    else if (refused.has(hash)) dropped.set(i, { position: i, op, reason: DroppedReason.Refused })
+    else if (refused.has(i)) dropped.set(i, { position: i, op, reason: DroppedReason.Refused })
     else {
       const needs = (dependsOn[i] ?? []).filter(
         (j) => dropped.has(j) && dropped.get(j)?.reason !== DroppedReason.NoOp,
@@ -325,13 +333,61 @@ async function supersedeCodeProposal(
   return old
 }
 
-/** The fingerprints of the operations pending in the project. */
-async function pendingFingerprints(projectId: number, trx: TransactionClientContract) {
-  const rows = await ArchitectureProposalItem.query({ client: trx })
+/**
+ * The fingerprints of the operations pending in the project, as the model names their elements
+ * now (`currentFingerprintHash`): one stored before an element it names existed still matches the
+ * same operation sent once that element is made, under whatever key it has.
+ */
+async function pendingFingerprints(
+  projectId: number,
+  state: ProjectModelState,
+  trx: TransactionClientContract,
+) {
+  const pending = await ArchitectureProposalItem.query({ client: trx })
     .where('projectId', projectId)
     .where('status', ProposalItemStatus.Pending)
-    .select('fingerprintHash')
-  return new Set(rows.map((row) => row.fingerprintHash))
+  if (!pending.length) return new Set<string>()
+  const created = await ArchitectureProposalItem.query({ client: trx })
+    .whereIn('architectureProposalId', [
+      ...new Set(pending.map((item) => item.architectureProposalId)),
+    ])
+    .where('op', 'create_element')
+    .where('status', ProposalItemStatus.Accepted)
+  const createdBy = new Map<number, ArchitectureProposalItem[]>()
+  for (const item of created) {
+    const items = createdBy.get(item.architectureProposalId) ?? []
+    items.push(item)
+    createdBy.set(item.architectureProposalId, items)
+  }
+  return new Set(
+    pending.map((item) =>
+      currentFingerprintHash(item, createdBy.get(item.architectureProposalId) ?? [], state),
+    ),
+  )
+}
+
+/**
+ * The lazy bind of the refusals a batch's text-only updates match (`bindRefusals`), in a short
+ * transaction of its own that commits before the batch is judged under the lock: a batch dropped
+ * whole (`empty`, the common case of an agent sending again only what was refused) rolls its own
+ * transaction back, and the bind must survive it. Same lock order as every write of the model:
+ * the project row first, then the model read again under it. A failure is logged and never fails
+ * the sending: the refusals it would have bound keep no condition and block, which is the safe
+ * side, and the next sending binds them.
+ */
+async function bindRefusalsApart(projectId: number, changes: readonly ModelChange[]) {
+  try {
+    await db.transaction(async (trx) => {
+      const locked = await Project.query({ client: trx }).where('id', projectId).forUpdate().first()
+      if (!locked) return
+      await bindRefusals(projectId, changes, await readModelState(projectId, trx), trx)
+    })
+  } catch (error) {
+    logger.warn(
+      { projectId, code: (error as { code?: unknown }).code ?? null },
+      'architecture proposal refusals could not be bound',
+    )
+  }
 }
 
 /**
@@ -362,6 +418,8 @@ export async function createProposal(
     await linkedProjectViews(project.id),
   )
   if (!first.ok) return { ok: false, reason: 'invalid', problems: first.problems }
+  if (first.batch.changes.some(isTextOnlyUpdate))
+    await bindRefusalsApart(project.id, first.batch.changes)
 
   let stored: {
     superseded: ArchitectureProposal | null
@@ -402,14 +460,22 @@ export async function createProposal(
           : null
       const idByKey = new Map(state.elements.map((element) => [element.key, element.id]))
       const hashes = changes.map((change) => fingerprintHash(change, idByKey))
+      const pending = await pendingFingerprints(project.id, state, trx)
+      const refused = await blockingRefusals(project.id, state, trx)
+      // A refusal recorded before an element it names existed names that element by its key.
+      const refusedAt = new Set(
+        changes.flatMap((change, i) =>
+          fingerprintVariants(change, idByKey).some((hash) => refused.has(hash)) ? [i] : [],
+        ),
+      )
       const sorted = sortOut(
         changes,
         check.order,
         check.dependsOn,
         new Set(check.noOps),
         hashes,
-        await pendingFingerprints(project.id, trx),
-        await blockingRefusals(project.id, state, trx),
+        pending,
+        refusedAt,
       )
       if (!sorted.kept.length)
         throw new ProposalRefused({ ok: false, reason: 'empty', dropped: sorted.dropped })

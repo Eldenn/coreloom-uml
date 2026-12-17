@@ -288,12 +288,11 @@ developer_instructions = "Read and follow AGENTS.md at the repository root; this
       "path": ".codex/agents/implementer.toml",
     },
     {
-      "blockHash": "sha256:2916405362d6286c86ecb509fe0a71a78284b16163f5059d8855809e198a8ee3",
+      "blockHash": "sha256:74dbb76b4ad150984f5ddf3d2eb2be37f592637fb86f339767a36232954f9409",
       "content": "---
 name: "implementer"
 description: "Implements one task and hands it back checked."
 tools: Read, Grep, Glob, Edit, Write, NotebookEdit, Bash
-permissionMode: dontAsk
 ---
 
 Read and follow AGENTS.md at the repository root; this file only adds your role.
@@ -516,7 +515,7 @@ exports[`renderAgentContext > renders the settings each tool enforces from the t
         "hooks": [
           {
             "type": "command",
-            "command": "cd \\"$CLAUDE_PROJECT_DIR\\" && (pnpm lint && pnpm test) >&2 || exit 2"
+            "command": "grep -E '\\"type\\": *\\"subagent\\"' >/dev/null && exit 0; cd \\"$CLAUDE_PROJECT_DIR\\" && (pnpm lint && pnpm test) >&2 || exit 2"
           }
         ]
       }
@@ -737,4 +736,606 @@ exports[`renderAgentContext > writes the architecture model at the top of the Ar
 - Do not add new calls to: **Legacy API** (\`legacy\`, container).
 - Put a new file in the folder of the domain or use case it serves, next to what changes with it; do not create top-level folders named after a technical type (\`controllers/\`, \`utils/\`).
 "
+`;
+
+exports[`teams > AGENTS.md says who the section is for, then how to call each team 1`] = `
+"This section is for the main session, the one the person talks to. Skip it if another agent started you, or if you were started as one of this project's agents (other than \`ceo\`): follow that agent's file instead.
+
+You are in charge of every team below. Read \`.codex/agents/ceo.toml\` or \`.claude/agents/ceo.md\` first and act as it says.
+
+To hand work to a team, pick the one whose purpose fits, and start its lead with the whole task and what it needs to know: it sees nothing of this conversation. Tell it that it is the lead and does this task only. Its report may come in a later turn: until then, change no file and start nothing that depends on it.
+
+Give a small task to one agent rather than a team, and tell a lead to work alone: a team costs several times the tokens of one agent.
+
+When a lead hands back one brief per member, start each member with its brief, then start the lead again with its plan and their results. When its report opens with a question, ask the person, then start it again with its report and the answer.
+
+If your tool cannot start agents, do the work yourself: read the lead's file, then that of each member you need, and take their parts in turn, without handing back briefs. Their files are in \`.codex/agents\` or \`.claude/agents\`.
+
+- **Development**: builds and tests the product. Lead: \`architect\`. Members: \`backend\`, \`frontend\`."
+`;
+
+exports[`teams > writes the files of a lead and of a member 1`] = `
+"---
+name: "architect"
+description: "Reviews a change and reports what it finds."
+tools: Read, Grep, Glob, Edit, Write, NotebookEdit, Agent
+---
+
+Read and follow AGENTS.md at the repository root; this file only adds your role.
+
+## Mission
+
+Review the change.
+
+## Team
+
+You lead the team **Development**: builds and tests the product.
+
+Do only the task you were given. Start no workflow from AGENTS.md, and never start an agent of your own name or the one that started you.
+
+Told to work alone, start no member and skip the rest of this section.
+
+Its members:
+
+- \`backend\` (BACKEND): Reviews a change and reports what it finds.
+- \`frontend\` (FRONTEND): Reviews a change and reports what it finds.
+
+You were given this task because it is worth a team: what falls in a member's field goes to that member, even when you could do it yourself. Split the task into parts that touch different files, naming in each brief the files that member may change. Do two parts that need the same file one after the other. Once all are done, put the results together and check the whole.
+
+Start your own members only, and leave out only one whose field the task does not touch. Give each a brief that stands on its own: it sees nothing of your conversation. Wait for every result before you report. When your \`Agent\` tool offers \`run_in_background\`, set it to \`false\`, and start several members in one message when they work at the same time.
+
+If another agent started you, you cannot ask the person: when a question blocks you, stop and put it first in your report.
+
+If you cannot start an agent, hand back your plan and one brief per member, once. Started again with their results, finish the task alone.
+
+## Forbidden
+
+- You must not run commands.
+- You must not commit.
+- You must not push to any remote.
+- You must not access the network.
+
+## Done when
+
+- The review is posted.
+"
+`;
+
+exports[`teams > writes the files of a lead and of a member 2`] = `
+"---
+name: "backend"
+description: "Reviews a change and reports what it finds."
+tools: Read, Grep, Glob, Edit, Write, NotebookEdit
+---
+
+Read and follow AGENTS.md at the repository root; this file only adds your role.
+
+## Mission
+
+Review the change.
+
+## Team
+
+You work in the team **Development**, led by \`architect\`. Start no other agent and no workflow. Hand your result back to the agent that started you, and your questions with it.
+
+Other members may be changing other files in this same folder. Change only the files your brief names. When a check fails because of a file that is not yours, say so and leave it. Do not commit unless your brief tells you to.
+
+## Done when
+
+- The review is posted.
+"
+`;
+
+exports[`workflows > renders bmad for every target 1`] = `
+[
+  ".agents/skills/workflow-bmad/SKILL.md
+
+---
+name: "workflow-bmad"
+description: "Use for a product or a large feature, built one story at a time with specialist agents."
+---
+
+# Inspired by the BMad Method
+
+Follow the steps below in order, one at a time, and say which step you are starting. The rules of AGENTS.md hold at every step. Do not skip a step or a check: when you cannot do one, stop and ask the person. When a step's agent cannot write files, save for it the document it hands back.
+
+Starts when: A product or a large feature is asked for.
+
+## 1. Clarify
+
+Agent: **Product Manager**. Run this step with the \`product-manager\` agent when your tool can start one; otherwise read \`.agents/roles/product-manager.md\` or \`.codex/agents/product-manager.toml\` first and act as it says.
+
+> Find out what should be true at the end, what must not change, and what is out of scope. Say so if the idea is not worth building.
+
+Next: step 2.
+
+## 2. Requirements
+
+Agent: **Product Manager**. Run this step with the \`product-manager\` agent when your tool can start one; otherwise read \`.agents/roles/product-manager.md\` or \`.codex/agents/product-manager.toml\` first and act as it says.
+
+> Write the requirements in \`docs/specs/\`, each one checkable.
+
+Next: step 3.
+
+## 3. UX and architecture
+
+Agent: **Software Architect**. Run this step with the \`software-architect\` agent when your tool can start one; otherwise read \`.agents/roles/software-architect.md\` or \`.codex/agents/software-architect.toml\` first and act as it says.
+
+> Decide how people will use it and how it is built, and write each decision with its reason next to the requirements.
+
+Next: step 4.
+
+## 4. Stories
+
+Agent: **Sprint Prioritizer**. Run this step with the \`product-sprint-prioritizer\` agent when your tool can start one; otherwise read \`.agents/roles/product-sprint-prioritizer.md\` or \`.codex/agents/product-sprint-prioritizer.toml\` first and act as it says.
+
+> Cut the work into stories that each deliver something, in order, each with its acceptance criteria.
+
+Next: step 5.
+
+## 5. Check: Stories approved
+
+Stop and ask the person: Are these the right stories? Wait for their answer; never answer for them.
+
+- They agree: go to step 6.
+- They do not: go back to step 4.
+
+## 6. Build the story
+
+Agent: **Senior Developer**. Run this step with the \`senior-developer\` agent when your tool can start one; otherwise read \`.agents/roles/senior-developer.md\` or \`.codex/agents/senior-developer.toml\` first and act as it says.
+
+> Build the first story that is not done, and only that one, with its tests.
+
+Next: step 7.
+
+## 7. Check: Tests
+
+Run \`pnpm test\`.
+
+- It passes: go to step 8.
+- It fails: go back to step 6, at most 3 times. After that, stop and ask the person.
+
+## 8. Review
+
+Agent: **Code Reviewer**. Run this step with the \`code-reviewer\` agent when your tool can start one; otherwise read \`.agents/roles/code-reviewer.md\` or \`.codex/agents/code-reviewer.toml\` first and act as it says.
+
+> Read the whole change against what was agreed. List what is wrong or missing, each with its file and line. Fix nothing.
+
+Next: step 9.
+
+## 9. Check: Story done
+
+Stop and ask the person: Is this story done? Wait for their answer; never answer for them.
+
+- They agree: go to step 10.
+- They do not: go back to step 6.
+
+## 10. Retrospective
+
+Agent: **Senior Project Manager**. Run this step with the \`project-manager-senior\` agent when your tool can start one; otherwise read \`.agents/roles/project-manager-senior.md\` or \`.codex/agents/project-manager-senior.toml\` first and act as it says.
+
+> Write what went well, what did not, and what changes in the stories left.
+
+Next: the end.
+
+## End: End
+
+Hand back: One story done, and the stories left in order.
+",
+  ".github/skills/workflow-bmad/SKILL.md
+
+---
+name: "workflow-bmad"
+description: "Use for a product or a large feature, built one story at a time with specialist agents."
+---
+
+# Inspired by the BMad Method
+
+Follow the steps below in order, one at a time, and say which step you are starting. The rules of AGENTS.md hold at every step. Do not skip a step or a check: when you cannot do one, stop and ask the person. When a step's agent cannot write files, save for it the document it hands back.
+
+Starts when: A product or a large feature is asked for.
+
+## 1. Clarify
+
+Agent: **Product Manager**.
+
+> Find out what should be true at the end, what must not change, and what is out of scope. Say so if the idea is not worth building.
+
+Next: step 2.
+
+## 2. Requirements
+
+Agent: **Product Manager**.
+
+> Write the requirements in \`docs/specs/\`, each one checkable.
+
+Next: step 3.
+
+## 3. UX and architecture
+
+Agent: **Software Architect**.
+
+> Decide how people will use it and how it is built, and write each decision with its reason next to the requirements.
+
+Next: step 4.
+
+## 4. Stories
+
+Agent: **Sprint Prioritizer**.
+
+> Cut the work into stories that each deliver something, in order, each with its acceptance criteria.
+
+Next: step 5.
+
+## 5. Check: Stories approved
+
+Stop and ask the person: Are these the right stories? Wait for their answer; never answer for them.
+
+- They agree: go to step 6.
+- They do not: go back to step 4.
+
+## 6. Build the story
+
+Agent: **Senior Developer**.
+
+> Build the first story that is not done, and only that one, with its tests.
+
+Next: step 7.
+
+## 7. Check: Tests
+
+Run \`pnpm test\`.
+
+- It passes: go to step 8.
+- It fails: go back to step 6, at most 3 times. After that, stop and ask the person.
+
+## 8. Review
+
+Agent: **Code Reviewer**.
+
+> Read the whole change against what was agreed. List what is wrong or missing, each with its file and line. Fix nothing.
+
+Next: step 9.
+
+## 9. Check: Story done
+
+Stop and ask the person: Is this story done? Wait for their answer; never answer for them.
+
+- They agree: go to step 10.
+- They do not: go back to step 6.
+
+## 10. Retrospective
+
+Agent: **Senior Project Manager**.
+
+> Write what went well, what did not, and what changes in the stories left.
+
+Next: the end.
+
+## End: End
+
+Hand back: One story done, and the stories left in order.
+",
+  ".claude/skills/workflow-bmad/SKILL.md
+
+---
+name: "workflow-bmad"
+description: "Use for a product or a large feature, built one story at a time with specialist agents."
+---
+
+# Inspired by the BMad Method
+
+Follow the steps below in order, one at a time, and say which step you are starting. The rules of AGENTS.md hold at every step. Do not skip a step or a check: when you cannot do one, stop and ask the person. When a step's agent cannot write files, save for it the document it hands back.
+
+Starts when: A product or a large feature is asked for.
+
+## 1. Clarify
+
+Agent: **Product Manager**. Run this step with the \`product-manager\` agent when your tool can start one; otherwise read \`.claude/agents/product-manager.md\` first and act as it says.
+
+> Find out what should be true at the end, what must not change, and what is out of scope. Say so if the idea is not worth building.
+
+Next: step 2.
+
+## 2. Requirements
+
+Agent: **Product Manager**. Run this step with the \`product-manager\` agent when your tool can start one; otherwise read \`.claude/agents/product-manager.md\` first and act as it says.
+
+> Write the requirements in \`docs/specs/\`, each one checkable.
+
+Next: step 3.
+
+## 3. UX and architecture
+
+Agent: **Software Architect**. Run this step with the \`software-architect\` agent when your tool can start one; otherwise read \`.claude/agents/software-architect.md\` first and act as it says.
+
+> Decide how people will use it and how it is built, and write each decision with its reason next to the requirements.
+
+Next: step 4.
+
+## 4. Stories
+
+Agent: **Sprint Prioritizer**. Run this step with the \`product-sprint-prioritizer\` agent when your tool can start one; otherwise read \`.claude/agents/product-sprint-prioritizer.md\` first and act as it says.
+
+> Cut the work into stories that each deliver something, in order, each with its acceptance criteria.
+
+Next: step 5.
+
+## 5. Check: Stories approved
+
+Stop and ask the person: Are these the right stories? Wait for their answer; never answer for them.
+
+- They agree: go to step 6.
+- They do not: go back to step 4.
+
+## 6. Build the story
+
+Agent: **Senior Developer**. Run this step with the \`senior-developer\` agent when your tool can start one; otherwise read \`.claude/agents/senior-developer.md\` first and act as it says.
+
+> Build the first story that is not done, and only that one, with its tests.
+
+Next: step 7.
+
+## 7. Check: Tests
+
+Run \`pnpm test\`.
+
+- It passes: go to step 8.
+- It fails: go back to step 6, at most 3 times. After that, stop and ask the person.
+
+## 8. Review
+
+Agent: **Code Reviewer**. Run this step with the \`code-reviewer\` agent when your tool can start one; otherwise read \`.claude/agents/code-reviewer.md\` first and act as it says.
+
+> Read the whole change against what was agreed. List what is wrong or missing, each with its file and line. Fix nothing.
+
+Next: step 9.
+
+## 9. Check: Story done
+
+Stop and ask the person: Is this story done? Wait for their answer; never answer for them.
+
+- They agree: go to step 10.
+- They do not: go back to step 6.
+
+## 10. Retrospective
+
+Agent: **Senior Project Manager**. Run this step with the \`project-manager-senior\` agent when your tool can start one; otherwise read \`.claude/agents/project-manager-senior.md\` first and act as it says.
+
+> Write what went well, what did not, and what changes in the stories left.
+
+Next: the end.
+
+## End: End
+
+Hand back: One story done, and the stories left in order.
+",
+]
+`;
+
+exports[`workflows > renders feature for every target 1`] = `
+[
+  ".agents/skills/workflow-feature/SKILL.md
+
+---
+name: "workflow-feature"
+description: "Use for a new feature or a change in behaviour."
+---
+
+# Feature
+
+Follow the steps below in order, one at a time, and say which step you are starting. The rules of AGENTS.md hold at every step. Do not skip a step or a check: when you cannot do one, stop and ask the person. When a step's agent cannot write files, save for it the document it hands back.
+
+Starts when: A ticket asks for a feature or a change in behaviour.
+
+## 1. Prepare
+
+> Create the branch, or the worktree, this work happens in, and do every later step from there.
+
+Next: step 2.
+
+## 2. Plan
+
+Agent: **Software Architect**. Run this step with the \`software-architect\` agent when your tool can start one; otherwise read \`.agents/roles/software-architect.md\` or \`.codex/agents/software-architect.toml\` first and act as it says.
+
+> Read the request and the code it touches. Write in \`docs/plans/\` what will change, where, in which order, and how it will be checked. Change no other file.
+
+Next: step 3.
+
+## 3. Check: Plan approved
+
+Stop and ask the person: Is this plan right? Wait for their answer; never answer for them.
+
+- They agree: go to step 4.
+- They do not: go back to step 2.
+
+## 4. Code
+
+Agent: **Senior Developer**. Run this step with the \`senior-developer\` agent when your tool can start one; otherwise read \`.agents/roles/senior-developer.md\` or \`.codex/agents/senior-developer.toml\` first and act as it says.
+
+> Carry out what was agreed, and nothing more. Add or change the tests that prove it.
+
+Next: step 5.
+
+## 5. Check: Tests
+
+Run \`pnpm test\`.
+
+- It passes: go to step 6.
+- It fails: go back to step 4, at most 3 times. After that, stop and ask the person.
+
+## 6. Review
+
+Agent: **Code Reviewer**. Run this step with the \`code-reviewer\` agent when your tool can start one; otherwise read \`.agents/roles/code-reviewer.md\` or \`.codex/agents/code-reviewer.toml\` first and act as it says.
+
+> Read the whole change against what was agreed. List what is wrong or missing, each with its file and line. Fix nothing.
+
+Next: step 7.
+
+## 7. Check: Change approved
+
+Stop and ask the person: Is the change ready for a pull request? Wait for their answer; never answer for them.
+
+- They agree: go to step 8.
+- They do not: go back to step 4.
+
+## 8. Open the pull request
+
+> Push the branch, open a pull request linked to the ticket, and say in the ticket what was done.
+
+Next: the end.
+
+## End: End
+
+Hand back: A pull request linked to its ticket.
+",
+  ".github/skills/workflow-feature/SKILL.md
+
+---
+name: "workflow-feature"
+description: "Use for a new feature or a change in behaviour."
+---
+
+# Feature
+
+Follow the steps below in order, one at a time, and say which step you are starting. The rules of AGENTS.md hold at every step. Do not skip a step or a check: when you cannot do one, stop and ask the person. When a step's agent cannot write files, save for it the document it hands back.
+
+Starts when: A ticket asks for a feature or a change in behaviour.
+
+## 1. Prepare
+
+> Create the branch, or the worktree, this work happens in, and do every later step from there.
+
+Next: step 2.
+
+## 2. Plan
+
+Agent: **Software Architect**.
+
+> Read the request and the code it touches. Write in \`docs/plans/\` what will change, where, in which order, and how it will be checked. Change no other file.
+
+Next: step 3.
+
+## 3. Check: Plan approved
+
+Stop and ask the person: Is this plan right? Wait for their answer; never answer for them.
+
+- They agree: go to step 4.
+- They do not: go back to step 2.
+
+## 4. Code
+
+Agent: **Senior Developer**.
+
+> Carry out what was agreed, and nothing more. Add or change the tests that prove it.
+
+Next: step 5.
+
+## 5. Check: Tests
+
+Run \`pnpm test\`.
+
+- It passes: go to step 6.
+- It fails: go back to step 4, at most 3 times. After that, stop and ask the person.
+
+## 6. Review
+
+Agent: **Code Reviewer**.
+
+> Read the whole change against what was agreed. List what is wrong or missing, each with its file and line. Fix nothing.
+
+Next: step 7.
+
+## 7. Check: Change approved
+
+Stop and ask the person: Is the change ready for a pull request? Wait for their answer; never answer for them.
+
+- They agree: go to step 8.
+- They do not: go back to step 4.
+
+## 8. Open the pull request
+
+> Push the branch, open a pull request linked to the ticket, and say in the ticket what was done.
+
+Next: the end.
+
+## End: End
+
+Hand back: A pull request linked to its ticket.
+",
+  ".claude/skills/workflow-feature/SKILL.md
+
+---
+name: "workflow-feature"
+description: "Use for a new feature or a change in behaviour."
+---
+
+# Feature
+
+Follow the steps below in order, one at a time, and say which step you are starting. The rules of AGENTS.md hold at every step. Do not skip a step or a check: when you cannot do one, stop and ask the person. When a step's agent cannot write files, save for it the document it hands back.
+
+Starts when: A ticket asks for a feature or a change in behaviour.
+
+## 1. Prepare
+
+> Create the branch, or the worktree, this work happens in, and do every later step from there.
+
+Next: step 2.
+
+## 2. Plan
+
+Agent: **Software Architect**. Run this step with the \`software-architect\` agent when your tool can start one; otherwise read \`.claude/agents/software-architect.md\` first and act as it says.
+
+> Read the request and the code it touches. Write in \`docs/plans/\` what will change, where, in which order, and how it will be checked. Change no other file.
+
+Next: step 3.
+
+## 3. Check: Plan approved
+
+Stop and ask the person: Is this plan right? Wait for their answer; never answer for them.
+
+- They agree: go to step 4.
+- They do not: go back to step 2.
+
+## 4. Code
+
+Agent: **Senior Developer**. Run this step with the \`senior-developer\` agent when your tool can start one; otherwise read \`.claude/agents/senior-developer.md\` first and act as it says.
+
+> Carry out what was agreed, and nothing more. Add or change the tests that prove it.
+
+Next: step 5.
+
+## 5. Check: Tests
+
+Run \`pnpm test\`.
+
+- It passes: go to step 6.
+- It fails: go back to step 4, at most 3 times. After that, stop and ask the person.
+
+## 6. Review
+
+Agent: **Code Reviewer**. Run this step with the \`code-reviewer\` agent when your tool can start one; otherwise read \`.claude/agents/code-reviewer.md\` first and act as it says.
+
+> Read the whole change against what was agreed. List what is wrong or missing, each with its file and line. Fix nothing.
+
+Next: step 7.
+
+## 7. Check: Change approved
+
+Stop and ask the person: Is the change ready for a pull request? Wait for their answer; never answer for them.
+
+- They agree: go to step 8.
+- They do not: go back to step 4.
+
+## 8. Open the pull request
+
+> Push the branch, open a pull request linked to the ticket, and say in the ticket what was done.
+
+Next: the end.
+
+## End: End
+
+Hand back: A pull request linked to its ticket.
+",
+]
 `;

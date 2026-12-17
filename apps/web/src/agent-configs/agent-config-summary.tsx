@@ -1,6 +1,6 @@
 // A configuration: where its files stand (impact) with "Generate" as the main action, then one
-// section at a time (`?section=`): the rules, roles, tools and skills it holds, its tests, and its
-// settings (the project notes, the coding tools, deleting it).
+// section at a time (`?section=`): the rules, roles, teams, workflows, tools and skills it holds, its
+// tests, and its settings (the project notes, the coding tools, deleting it).
 import { FileTextIcon, SparklesIcon } from 'lucide-react'
 import * as React from 'react'
 import { z } from 'zod'
@@ -9,7 +9,9 @@ import { AgentConfigEvals } from '@/agent-configs/agent-config-evals'
 import { AgentConfigRoles } from '@/agent-configs/agent-config-roles'
 import { AgentConfigRules } from '@/agent-configs/agent-config-rules'
 import { AgentConfigSkills } from '@/agent-configs/agent-config-skills'
+import { AgentConfigTeams } from '@/agent-configs/agent-config-teams'
 import { AgentConfigTools } from '@/agent-configs/agent-config-tools'
+import { AgentConfigWorkflows } from '@/agent-configs/agent-config-workflows'
 import { type AgentConfigSection, isNotFound, useTargetOptions } from '@/agent-configs/catalog'
 import { SettingsLayout } from '@/components/settings-layout'
 import { DangerZone, SettingsSection } from '@/components/settings-section'
@@ -52,6 +54,7 @@ export function AgentConfigSummary({
   run,
   onBrowse,
   onShowGeneration,
+  onOpenWorkflow,
   onDeleted,
 }: {
   configId: number
@@ -66,27 +69,41 @@ export function AgentConfigSummary({
   /** Opens the catalog of ready-made rules, on one group when its slot is given. */
   onBrowse: (slot?: string) => void
   onShowGeneration: (id: number) => void
+  onOpenWorkflow: (id: number) => void
   onDeleted: () => void
 }) {
   const t = useT()
   const roles = useFeature('agent-roles')
+  const teams = useFeature('agent-teams') && roles
+  const workflows = useFeature('agent-workflows')
   const tools = useFeature('agent-tools')
   // The server cannot run tests (no sandbox service): no section for them.
   const runs = useEvalRuns(configId, 1)
   const testable = !(runs.isError && isNotFound(runs.error))
 
-  const sections: { id: AgentConfigSection; label: string; count?: number }[] = [
+  const shown: Partial<Record<AgentConfigSection, boolean>> = {
+    roles,
+    teams,
+    workflows,
+    tools,
+    tests: testable,
+  }
+
+  const all: { id: AgentConfigSection; label: string; count?: number }[] = [
     {
       id: 'rules',
       label: t.agents.rulesTitle,
       count: config.readyRules.length + config.rules.length,
     },
-    ...(roles ? [{ id: 'roles' as const, label: t.roles.title, count: config.roles.length }] : []),
-    ...(tools ? [{ id: 'tools' as const, label: t.tools.title, count: config.tools.length }] : []),
+    { id: 'roles', label: t.roles.title, count: config.roles.length },
+    { id: 'teams', label: t.teams.title, count: config.teams.length },
+    { id: 'workflows', label: t.workflows.title, count: config.workflows.length },
+    { id: 'tools', label: t.tools.title, count: config.tools.length },
     { id: 'skills', label: t.agents.sections.skills, count: config.skills.length },
-    ...(testable ? [{ id: 'tests' as const, label: t.agents.sections.tests }] : []),
+    { id: 'tests', label: t.agents.sections.tests },
     { id: 'settings', label: t.agents.sections.settings },
   ]
+  const sections = all.filter(({ id }) => shown[id] !== false)
   const wanted = section ?? (run === undefined ? 'rules' : 'tests')
   const active = sections.some(({ id }) => id === wanted) ? wanted : 'rules'
 
@@ -110,6 +127,18 @@ export function AgentConfigSummary({
           <AgentConfigRules configId={configId} config={config} packs={packs} onBrowse={onBrowse} />
         )}
         {active === 'roles' && <AgentConfigRoles configId={configId} config={config} />}
+        {active === 'teams' && (
+          <AgentConfigTeams
+            configId={configId}
+            config={config}
+            onShowAgents={() => {
+              onSectionChange('roles')
+            }}
+          />
+        )}
+        {active === 'workflows' && (
+          <AgentConfigWorkflows configId={configId} config={config} onOpen={onOpenWorkflow} />
+        )}
         {active === 'tools' && <AgentConfigTools configId={configId} config={config} />}
         {active === 'skills' && <AgentConfigSkills configId={configId} config={config} />}
         {active === 'tests' && (

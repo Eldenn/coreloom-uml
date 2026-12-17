@@ -1,3 +1,4 @@
+import type { RolePlace } from '../render/team.ts'
 import type { Right, Role } from '../roles/role.ts'
 import type { Target } from '../targets.ts'
 import type { AgentTool } from '../tools.ts'
@@ -36,6 +37,8 @@ export type TargetSettings = { path: string; content: string }
 export type RoleContext = TargetContext & {
   /** Whether the `security.sandbox` rule held is `container`. */
   container: boolean
+  /** Where the role stands in the teams; absent for an agent of no team. */
+  place?: RolePlace | null
 }
 
 /** A role as one tool runs it. */

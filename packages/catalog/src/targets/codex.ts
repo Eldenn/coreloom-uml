@@ -1,6 +1,7 @@
 import { HASH_MARKERS, wrapManagedBlock } from '../render/managed-block.ts'
 import { oneLine, stripMarkers, wellFormed } from '../render/markdown.ts'
 import { renderRoleBody } from '../render/role.ts'
+import { agentsBelow, reach, teamLines } from '../render/team.ts'
 import { deniedRights } from '../roles/matrix.ts'
 import type { Right, Role } from '../roles/role.ts'
 import { deniedTools } from '../roles/tools.ts'
@@ -211,8 +212,14 @@ const tomlString = (text: string) =>
   JSON.stringify(wellFormed(text)).replaceAll('\u007f', '\\u007F')
 
 /** The custom agent file a role becomes and the command that starts Codex as it; see (d) above. */
-function renderRole(role: Role, { checks, container, tools }: RoleContext): RoleRender {
-  const has = (right: Right) => role.rights.includes(right)
+/**
+ * An agent inherits the sandbox, the network access and the MCP servers of the session that starts
+ * it, and its own file can replace none of them (subagents page, read 2026-12-17). So the command that
+ * starts a session as a lead, or as the main session's role, opens what the agents below it need.
+ */
+function renderRole(role: Role, { checks, container, tools, place }: RoleContext): RoleRender {
+  const rights = reach(role, place)
+  const has = (right: Right) => rights.includes(right)
   const path = `.codex/agents/${role.slug}.toml`
   const denied = deniedTools(role, tools)
   const body = renderRoleBody(role, {
@@ -220,9 +227,11 @@ function renderRole(role: Role, { checks, container, tools }: RoleContext): Role
     instructionRights: deniedRights(role),
     instructionTools: denied,
     readsWithCommands: true,
+    team: teamLines(role, place),
   })
   // A slug is a bare TOML key and a word of the shell: nothing to quote.
-  const disabled = mcpServers(denied).map(
+  const unused = agentsBelow(place).reduce((left, agent) => deniedTools(agent, left), denied)
+  const disabled = mcpServers(unused).map(
     (server) => ` -c mcp_servers.${server.name}.enabled=false`,
   )
   const sandbox = container

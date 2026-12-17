@@ -79,6 +79,7 @@ export {
   renderAgentContext,
   repositoryChecks,
 } from './render/render-agent-context.ts'
+export { workflowSkillName } from './render/workflow.ts'
 export { deniedRights, roleMatrix } from './roles/matrix.ts'
 export {
   AGENCY_AGENTS_COMMIT,
@@ -174,6 +175,18 @@ export {
 } from './targets/types.ts'
 export { AGENT_FILE_KINDS, AGENTS_FILE, AgentFileKind, TARGETS, Target } from './targets.ts'
 export {
+  type DraftTeam,
+  draftTeamSchema,
+  type Organisation,
+  organisationProblem,
+  parseOrganisation,
+  sameTeam,
+  TEAM_LIMITS,
+  type Team,
+  TeamMode,
+  teamSchema,
+} from './teams/team.ts'
+export {
   type AgentTool,
   agentToolSchema,
   CORELOOM_UML_KEY_ENV,
@@ -209,3 +222,33 @@ export {
   topicsOfSlots,
 } from './topics.ts'
 export { CATALOG_VERSION } from './version.ts'
+export {
+  missingReferences,
+  WORKFLOW_PROBLEM_CODES,
+  type WorkflowProblem,
+  type WorkflowProblemCode,
+  workflowProblems,
+} from './workflows/problems.ts'
+export {
+  templateWorkflow,
+  WORKFLOW_TEMPLATES,
+  type WorkflowTemplate,
+} from './workflows/templates.ts'
+export {
+  type GateCheck,
+  GateCheckKind,
+  normalizeGraph,
+  outputsOf,
+  sameWorkflowContent,
+  WORKFLOW_LIMITS,
+  type Workflow,
+  type WorkflowBox,
+  type WorkflowEdge,
+  type WorkflowGraph,
+  type WorkflowNode,
+  WorkflowNodeKind,
+  WorkflowOutput,
+  workflowGraphSchema,
+  workflowOrder,
+  workflowSchema,
+} from './workflows/workflow.ts'
