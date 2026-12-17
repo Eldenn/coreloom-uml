@@ -70,10 +70,11 @@ export function ImportExportSection() {
       const done = await importBundle.mutateAsync(kept)
       setOpen(null)
       toast.success(t.transfers.imported(done.projects, done.architectures, done.agentConfigs))
-      const { skills, designRecords, roles, workflows, model } = done.skipped
+      const { skills, designRecords, roles, teams, workflows, model } = done.skipped
       if (skills.length) toast.warning(t.transfers.skippedSkills(skills))
       if (designRecords) toast.warning(t.transfers.skippedRecords(designRecords))
       if (roles) toast.warning(t.transfers.skippedRoles(roles))
+      if (teams) toast.warning(t.transfers.skippedTeams(teams))
       if (workflows) toast.warning(t.transfers.skippedWorkflows(workflows))
       if (model) toast.warning(t.transfers.skippedModel(model))
     } catch (error) {

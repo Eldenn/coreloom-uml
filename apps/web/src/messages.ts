@@ -735,6 +735,9 @@ export const en = {
     mergeConflictsHelp: 'These cannot be held together. Choose which to keep.',
     mergeOneRule: 'one choice only',
     mergeRole: (slug: string) => `Role “${slug}”`,
+    mergeTeam: (slug: string) => `Team “${slug}”`,
+    mergeChangedTeams: (names: string) =>
+      `An agent is in one team at most, and the main session’s in none. These teams lost at least one: ${names}.`,
     mergeWorkflow: (slug: string) => `Workflow “${slug}”`,
     mergeFrom: (what: string, source: string) => `${what} (from “${source}”)`,
     mergeChoose: 'Choose what to keep for each conflict.',
@@ -1081,6 +1084,10 @@ export const en = {
     deleteRole: (name: string) => `Delete ${name}`,
     deleteTitle: (name: string) => `Delete the role ${name}?`,
     deleteText: 'Its files go away at the next generation.',
+    deleteNeeded: (team: string) =>
+      `The team ${team} becomes incomplete and is left out of the files.`,
+    inTeam: (team: string) => `Team ${team}`,
+    leads: (team: string) => `Leads ${team}`,
     delete: 'Delete',
     deleted: 'Role deleted',
     saved: 'Role saved',
@@ -1154,7 +1161,7 @@ export const en = {
     },
     matrixTitle: 'What each tool enforces',
     matrixHint:
-      'A refused right is blocked by the tool only when its documentation says so; otherwise the role’s text asks the agent not to use it.',
+      'A refused right is blocked by the tool only when its documentation says so; otherwise the role’s text asks the agent not to use it. The lead of a team and the main session can start other agents, so nothing is blocked for them.',
     matrixCaption: (name: string) => `Rights of ${name} in each tool`,
     matrixRight: 'Right',
     matrixTool: 'Tool',
@@ -1174,6 +1181,75 @@ export const en = {
     },
     launch: (target: string) => `Start it in ${target}`,
     noLaunch: (target: string) => `${target}: have the agent read the role’s file.`,
+  },
+  teams: {
+    title: 'Teams',
+    hint: 'Who works with whom: the main session starts each lead, and the lead starts its members and reports once. Nothing forces the agents to follow the chart.',
+    chart: 'The agents and their teams',
+    mainSession: 'Main session',
+    create: 'New team',
+    createTitle: 'New team',
+    editTitle: 'Edit the team',
+    formHint: 'A lead and its members, for one kind of work.',
+    empty: 'No team yet. Without one, the main session starts each agent by itself.',
+    full: (max: number) => `This configuration holds the most teams it can (${max}).`,
+    needsAgents:
+      'A team needs two agents that lead no other team and whose role the main session does not take.',
+    showAgents: 'Go to the agents',
+    noTarget:
+      'None of the coding tools chosen in the settings gets agent files: teams will not be in the files. Claude Code, Codex and the generic target do.',
+    incomplete: 'Incomplete',
+    noLead: 'No lead: left out of the files',
+    noMember: 'No member: left out of the files',
+    leadValue: (name: string) => `Lead: ${name}`,
+    membersValue: (names: string) => `Members: ${names}`,
+    edit: 'Edit',
+    editOne: (name: string) => `Edit ${name}`,
+    remove: 'Delete',
+    removeOne: (name: string) => `Delete ${name}`,
+    removeTitle: (name: string) => `Delete the team ${name}?`,
+    removeText: 'Its agents stay. The workflow steps given to it will go to nobody in particular.',
+    removed: 'Team deleted',
+    name: 'Name',
+    nameHint: 'Such as “Development” or “Review”.',
+    nameInvalid: 'Use at least one letter or digit.',
+    purpose: 'What work to hand it',
+    purposeHint: 'One line, in English, as the other files your agents read.',
+    lead: 'Lead',
+    leadPlaceholder: 'Choose an agent',
+    leadHint:
+      'It can start other agents, so what it may not do is asked of it, no longer blocked by the tool.',
+    chooseLead: 'Choose a lead.',
+    members: 'Members',
+    membersPlaceholder: 'Choose the agents',
+    membersHint: (max: number) => `The agents the lead starts, up to ${max}.`,
+    chooseMember: 'Choose a member.',
+    inTeam: (name: string, team: string) => `${name} (in ${team})`,
+    isHead: (name: string) => `${name} cannot be chosen: the main session takes its role.`,
+    areLeads: (names: string) => `Cannot be chosen, they lead another team: ${names}.`,
+    leaves: (team: string) => `Will leave the team ${team}.`,
+    leavesIncomplete: (team: string) => `Will leave the team ${team}, which becomes incomplete.`,
+    mode: 'Way of working',
+    modes: { parallel: 'In parallel', together: 'Together' },
+    modeHints: {
+      parallel: 'The lead splits the work, each member does its part, the lead checks the whole.',
+      together:
+        'The lead asks the members for advice, does the work, then has it reviewed by them.',
+    },
+    documentOnly: (lead: string) =>
+      `${lead} may not edit files: the team will hand back a document, not code.`,
+    cost: 'Each agent reads and thinks on its own: a team uses several times the tokens of one agent.',
+    head: 'Role of the main session',
+    headHint:
+      'The session you talk to works with this role and starts the leads. Only an agent of no team can be chosen. It can start other agents, so what it may not do is asked of it, no longer blocked by the tool.',
+    noHead: 'None',
+    headSaved: 'Role of the main session saved',
+    required: 'Required.',
+    tooLong: (max: number) => `At most ${max} characters.`,
+    cancel: 'Cancel',
+    save: 'Save',
+    saved: 'Team saved',
+    failed: 'Something went wrong. Try again.',
   },
   tools: {
     title: 'Tools',
@@ -2221,6 +2297,8 @@ export const en = {
       `${count === 1 ? '1 requirement or decision was' : `${count} requirements and decisions were`} left out: they are not enabled on this account.`,
     skippedRoles: (count: number) =>
       `${count === 1 ? '1 role was' : `${count} roles were`} left out: roles are not enabled on this account.`,
+    skippedTeams: (count: number) =>
+      `${count === 1 ? '1 team was' : `${count} teams were`} left out: teams are not enabled on this account.`,
     skippedWorkflows: (count: number) =>
       `${count === 1 ? '1 workflow was' : `${count} workflows were`} left out: agent workflows are not enabled on this account.`,
     skippedModel: (count: number) =>
@@ -4091,6 +4169,9 @@ export const fr: Messages = {
       'Ces éléments ne peuvent pas être gardés ensemble. Choisissez lequel garder.',
     mergeOneRule: 'un seul choix',
     mergeRole: (slug: string) => `Rôle « ${slug} »`,
+    mergeTeam: (slug: string) => `Équipe « ${slug} »`,
+    mergeChangedTeams: (names: string) =>
+      `Un agent est dans une équipe au plus, et celui de la session principale dans aucune. Ces équipes en ont perdu au moins un : ${names}.`,
     mergeWorkflow: (slug: string) => `Workflow « ${slug} »`,
     mergeFrom: (what: string, source: string) => `${what} (de « ${source} »)`,
     mergeChoose: 'Choisissez quoi garder pour chaque conflit.',
@@ -4447,6 +4528,10 @@ export const fr: Messages = {
     deleteRole: (name: string) => `Supprimer ${name}`,
     deleteTitle: (name: string) => `Supprimer le rôle ${name} ?`,
     deleteText: 'Ses fichiers disparaîtront à la prochaine génération.',
+    deleteNeeded: (team: string) =>
+      `L’équipe ${team} devient incomplète et reste hors des fichiers.`,
+    inTeam: (team: string) => `Équipe ${team}`,
+    leads: (team: string) => `Responsable de ${team}`,
     delete: 'Supprimer',
     deleted: 'Rôle supprimé',
     saved: 'Rôle enregistré',
@@ -4524,7 +4609,7 @@ export const fr: Messages = {
     },
     matrixTitle: 'Ce que chaque outil impose',
     matrixHint:
-      'Un droit refusé n’est bloqué par l’outil que si sa documentation l’établit ; sinon le texte du rôle demande à l’agent de ne pas s’en servir.',
+      'Un droit refusé n’est bloqué par l’outil que si sa documentation l’établit ; sinon le texte du rôle demande à l’agent de ne pas s’en servir. Le responsable d’une équipe et la session principale peuvent lancer d’autres agents : rien n’est donc bloqué pour eux.',
     matrixCaption: (name: string) => `Droits de ${name} dans chaque outil`,
     matrixRight: 'Droit',
     matrixTool: 'Outil',
@@ -4544,6 +4629,80 @@ export const fr: Messages = {
     },
     launch: (target: string) => `Le lancer dans ${target}`,
     noLaunch: (target: string) => `${target} : faites lire le fichier du rôle à l’agent.`,
+  },
+  teams: {
+    title: 'Équipes',
+    hint: 'Qui travaille avec qui : la session principale lance chaque responsable, qui lance ses membres et rend compte une seule fois. Rien n’oblige les agents à suivre l’organigramme.',
+    chart: 'Les agents et leurs équipes',
+    mainSession: 'Session principale',
+    create: 'Nouvelle équipe',
+    createTitle: 'Nouvelle équipe',
+    editTitle: 'Modifier l’équipe',
+    formHint: 'Un responsable et ses membres, pour un type de travail.',
+    empty:
+      'Aucune équipe pour l’instant. Sans équipe, la session principale lance chaque agent elle-même.',
+    full: (max: number) => `Cette configuration a déjà le maximum d’équipes (${max}).`,
+    needsAgents:
+      'Il faut deux agents qui ne dirigent aucune autre équipe et dont la session principale ne prend pas le rôle.',
+    showAgents: 'Aller aux agents',
+    noTarget:
+      'Aucun des outils de code choisis dans les réglages ne reçoit de fichiers d’agents : les équipes ne seront pas dans les fichiers. Claude Code, Codex et la cible générique en reçoivent.',
+    incomplete: 'Incomplète',
+    noLead: 'Sans responsable : hors des fichiers',
+    noMember: 'Sans membre : hors des fichiers',
+    leadValue: (name: string) => `Responsable : ${name}`,
+    membersValue: (names: string) => `Membres : ${names}`,
+    edit: 'Modifier',
+    editOne: (name: string) => `Modifier ${name}`,
+    remove: 'Supprimer',
+    removeOne: (name: string) => `Supprimer ${name}`,
+    removeTitle: (name: string) => `Supprimer l’équipe ${name} ?`,
+    removeText:
+      'Ses agents restent. Les étapes de workflow qui lui sont confiées n’iront plus à personne en particulier.',
+    removed: 'Équipe supprimée',
+    name: 'Nom',
+    nameHint: 'Par exemple « Development » ou « Review ».',
+    nameInvalid: 'Mettez au moins une lettre ou un chiffre.',
+    purpose: 'Quel travail lui confier',
+    purposeHint: 'Une ligne, en anglais, comme les autres fichiers que vos agents lisent.',
+    lead: 'Responsable',
+    leadPlaceholder: 'Choisir un agent',
+    leadHint:
+      'Il peut lancer d’autres agents : ce qu’il n’a pas le droit de faire lui est demandé, l’outil ne le bloque plus.',
+    chooseLead: 'Choisissez un responsable.',
+    members: 'Membres',
+    membersPlaceholder: 'Choisir les agents',
+    membersHint: (max: number) => `Les agents que le responsable lance, ${max} au plus.`,
+    chooseMember: 'Choisissez un membre.',
+    inTeam: (name: string, team: string) => `${name} (dans ${team})`,
+    isHead: (name: string) =>
+      `${name} ne peut pas être choisi : la session principale prend son rôle.`,
+    areLeads: (names: string) =>
+      `Ne peuvent pas être choisis, car responsables d’une autre équipe : ${names}.`,
+    leaves: (team: string) => `Quittera l’équipe ${team}.`,
+    leavesIncomplete: (team: string) => `Quittera l’équipe ${team}, qui devient incomplète.`,
+    mode: 'Façon de travailler',
+    modes: { parallel: 'En parallèle', together: 'Ensemble' },
+    modeHints: {
+      parallel:
+        'Le responsable découpe le travail, chaque membre fait sa part, le responsable vérifie le tout.',
+      together:
+        'Le responsable demande leur avis aux membres, fait le travail, puis le leur fait relire.',
+    },
+    documentOnly: (lead: string) =>
+      `${lead} n’a pas le droit de modifier les fichiers : l’équipe rendra un document, pas du code.`,
+    cost: 'Chaque agent lit et réfléchit de son côté : une équipe consomme plusieurs fois les tokens d’un seul agent.',
+    head: 'Rôle de la session principale',
+    headHint:
+      'La session à qui vous parlez travaille avec ce rôle et lance les responsables. Seul un agent sans équipe peut être choisi. Elle peut lancer d’autres agents : ce qu’elle n’a pas le droit de faire lui est demandé, l’outil ne le bloque plus.',
+    noHead: 'Aucun',
+    headSaved: 'Rôle de la session principale enregistré',
+    required: 'Obligatoire.',
+    tooLong: (max: number) => `${max} caractères au plus.`,
+    cancel: 'Annuler',
+    save: 'Enregistrer',
+    saved: 'Équipe enregistrée',
+    failed: 'Une erreur est survenue. Réessayez.',
   },
   tools: {
     title: 'Outils',
@@ -5620,6 +5779,8 @@ export const fr: Messages = {
       `${count <= 1 ? `${count} exigence ou décision a été laissée` : `${count} exigences et décisions ont été laissées`} de côté : elles ne sont pas activées sur ce compte.`,
     skippedRoles: (count: number) =>
       `${count <= 1 ? `${count} rôle a été laissé` : `${count} rôles ont été laissés`} de côté : les rôles ne sont pas activés sur ce compte.`,
+    skippedTeams: (count: number) =>
+      `${count <= 1 ? `${count} équipe a été laissée` : `${count} équipes ont été laissées`} de côté : les équipes ne sont pas activées sur ce compte.`,
     skippedWorkflows: (count: number) =>
       `${count <= 1 ? `${count} workflow a été laissé` : `${count} workflows ont été laissés`} de côté : les workflows d’agents ne sont pas activés sur ce compte.`,
     skippedModel: (count: number) =>
