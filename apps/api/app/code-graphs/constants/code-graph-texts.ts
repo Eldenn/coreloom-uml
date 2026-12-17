@@ -39,3 +39,13 @@ export const CODE_TEXT_LIMITS = {
 } as const
 
 export const CODE_TEXT_LOCALES = ['en', 'fr'] as const
+
+/**
+ * Why a pass is refused before any call. `not_latest_map`: texts belong to the project, so a pass
+ * runs on its newest ready map only (a pass on an older one would write fingerprints the newest
+ * reads as stale, and the next pass would pay to write them back).
+ */
+export const CodeTextRefusal = {
+  NotLatestMap: 'not_latest_map',
+} as const
+export type CodeTextRefusal = (typeof CodeTextRefusal)[keyof typeof CodeTextRefusal]

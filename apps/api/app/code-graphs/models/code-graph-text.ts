@@ -13,6 +13,10 @@ export default class CodeGraphText extends BaseModel {
   @column()
   declare projectId: number
 
+  /**
+   * Who wrote the row first. Not its owner: a text belongs to whoever owns its project
+   * (`findOwnedCodeGraphText` reads `projects.user_id`), and a later pass keeps this column.
+   */
   @column()
   declare userId: number
 

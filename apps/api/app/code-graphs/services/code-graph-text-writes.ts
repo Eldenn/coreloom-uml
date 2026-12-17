@@ -5,12 +5,10 @@ import { CodeTextKind, CodeTextOrigin } from '#app/code-graphs/constants/code-gr
 import CodeGraphText from '#app/code-graphs/models/code-graph-text'
 import type { Fingerprints } from '#app/code-graphs/services/code-graph-texts'
 
-/** What one pass may write: the subjects asked that need a text, and how many it leaves aside. */
+/** What one pass may write: the subjects asked that need a text. */
 export type TextBatch = {
   modules: ModuleTextSubject[]
   processes: ProcessTextSubject[]
-  /** Keys asked and left aside: unknown to the graph, written by the owner, or up to date. */
-  skipped: number
 }
 
 /**
@@ -45,7 +43,7 @@ export async function textsToWrite(
   }
   const modules = pick(CodeTextKind.Module, subjects.modules, asked.modules)
   const processes = pick(CodeTextKind.Process, subjects.processes, asked.processes)
-  return { modules, processes, skipped: keys.length - modules.length - processes.length }
+  return { modules, processes }
 }
 
 /**

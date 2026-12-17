@@ -1,3 +1,4 @@
+import { codeTextLine } from '@coreloom-uml/llm'
 import vine from '@vinejs/vine'
 import { CODE_TEXT_LIMITS, CODE_TEXT_LOCALES } from '#app/code-graphs/constants/code-graph-texts'
 import { CODE_MAP_LIMITS } from '#app/code-maps/constants/code-map'
@@ -23,9 +24,20 @@ export const writeCodeGraphTextsInput = vine.create(
   }),
 )
 
-const text = (max: number) => vine.string().trim().minLength(1).maxLength(max).optional()
+const text = (max: number) =>
+  vine
+    .string()
+    .trim()
+    .minLength(1)
+    .maxLength(max)
+    .transform((value) => codeTextLine(value, max))
+    .optional()
 
-/** `PATCH /code-graph-texts/:id`: the owner's own name or sentence (or both). */
+/**
+ * `PATCH /code-graph-texts/:id`: the owner's own name or sentence (or both), stored as the model's
+ * is (`codeTextLine`): one line, no tag, no control or format character. A text that leaves
+ * empty is refused (422), like an empty one.
+ */
 export const updateCodeGraphTextInput = vine.create(
   vine.object({
     name: text(CODE_TEXT_LIMITS.nameMaxLength),

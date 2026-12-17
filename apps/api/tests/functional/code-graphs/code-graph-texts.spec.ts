@@ -20,6 +20,7 @@ import {
   CodeTextOrigin,
 } from '#app/code-graphs/constants/code-graph-texts'
 import CodeGraphText from '#app/code-graphs/models/code-graph-text'
+import { storeModelTexts } from '#app/code-graphs/services/code-graph-text-writes'
 import type {
   CodeGraphTextsOutput,
   CodeGraphTextsWrittenOutput,
@@ -228,7 +229,7 @@ test.group('Code graph texts: reading', (group) => {
     assert.include(body.missing.processes, POST_MAP)
   })
 
-  test('list a text of the project, stale once its structure differs', async ({
+  test('list a text of the project; only a text of the model can be stale', async ({
     client,
     assert,
   }) => {
@@ -249,6 +250,17 @@ test.group('Code graph texts: reading', (group) => {
       origin: CodeTextOrigin.Owner,
       fingerprint: '0000000000000000',
     })
+    const byModel = await CodeGraphText.create({
+      ...owned,
+      codeKey: PROJECTS,
+      kind: CodeTextKind.Module,
+      name: 'Projects',
+      sentence: 'Groups the work.',
+      origin: CodeTextOrigin.Model,
+      fingerprint: '0000000000000000',
+      providerKind: PROVIDER.kind,
+      providerModel: PROVIDER.model,
+    })
     await CodeGraphText.create({
       ...owned,
       codeKey: 'domain:apps/api/app/gone',
@@ -260,17 +272,23 @@ test.group('Code graph texts: reading', (group) => {
     })
 
     const body = await texts(client, user, codeMap.id)
-    assert.lengthOf(body.texts, 1)
-    assert.containsSubset(body.texts[0], {
-      id: text.id,
-      kind: 'module',
-      key: CODE_MAPS,
-      name: 'Code maps',
-      origin: 'owner',
-      stale: true,
-      provider: null,
-      element: null,
-    })
+    assert.lengthOf(body.texts, 2)
+    assert.containsSubset(
+      body.texts.find((item) => item.id === text.id),
+      {
+        kind: 'module',
+        key: CODE_MAPS,
+        name: 'Code maps',
+        origin: 'owner',
+        stale: false,
+        provider: null,
+        element: null,
+      },
+    )
+    assert.containsSubset(
+      body.texts.find((item) => item.id === byModel.id),
+      { origin: 'model', stale: true },
+    )
     assert.notInclude(body.missing.modules, CODE_MAPS)
   })
 
@@ -534,5 +552,136 @@ test.group('Code graph texts: written by the owner model', (group) => {
       ).assertStatus(404)
       await updateFlag(flag, ON, user)
     }
+  })
+})
+
+test.group('Code graph texts: review round', (group) => {
+  group.each.setup(() => withDefaultFlags())
+  group.each.setup(() => {
+    drive.fake()
+    return () => drive.restore()
+  })
+  group.each.teardown(() => app.container.restore(LanguageModels))
+
+  test("the database never replaces an owner's text, whatever the caller passes", async ({
+    assert,
+  }) => {
+    const { user, project } = await setup()
+    const row = await CodeGraphText.create({
+      projectId: project.id,
+      userId: user.id,
+      codeKey: CODE_MAPS,
+      kind: CodeTextKind.Module,
+      name: 'Code maps',
+      sentence: 'Mine.',
+      origin: CodeTextOrigin.Owner,
+      fingerprint: '0000000000000000',
+      providerKind: null,
+      providerModel: null,
+    })
+
+    const written = await storeModelTexts(
+      { projectId: project.id, userId: user.id },
+      {
+        [CodeTextKind.Module]: [{ key: CODE_MAPS, name: 'By the model', sentence: 'Theirs.' }],
+        [CodeTextKind.Process]: [],
+      },
+      {
+        [CodeTextKind.Module]: new Map([[CODE_MAPS, '1111111111111111']]),
+        [CodeTextKind.Process]: new Map(),
+      },
+      PROVIDER,
+    )
+
+    assert.deepEqual(written, [])
+    const kept = await CodeGraphText.findOrFail(row.id)
+    assert.containsSubset(kept.serialize(), {
+      name: 'Code maps',
+      sentence: 'Mine.',
+      origin: CodeTextOrigin.Owner,
+      fingerprint: '0000000000000000',
+      providerKind: null,
+    })
+  })
+
+  test('a pass is refused on a map that is not the newest ready one; reading is not', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await setup()
+    const older = await uploaded(client, user, project.id)
+    const newer = await uploaded(client, user, project.id, mapWithOneMoreRoute())
+    const { model, calls } = describingModel()
+    useModel(model)
+
+    const refused = await pass(client, user, older.id, { modules: [CODE_MAPS] })
+    refused.assertStatus(409)
+    assert.containsSubset(refused.body(), {
+      error: { code: 'not_latest_map', latestCodeMapId: newer.id },
+    })
+    assert.deepEqual(calls, [])
+    ;(await client.get(`/code-maps/${older.id}/graph/texts`).loginAs(user)).assertStatus(200)
+    ;(await pass(client, user, newer.id, { modules: [CODE_MAPS] })).assertStatus(200)
+  })
+
+  test("the owner's text is one line without control or format characters", async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await setup()
+    const text = await CodeGraphText.create({
+      projectId: project.id,
+      userId: user.id,
+      codeKey: CODE_MAPS,
+      kind: CodeTextKind.Module,
+      name: 'Code maps',
+      sentence: 'Stores the maps.',
+      origin: CodeTextOrigin.Model,
+      fingerprint: '0000000000000000',
+      providerKind: PROVIDER.kind,
+      providerModel: PROVIDER.model,
+    })
+    const patch = (body: Record<string, string>) =>
+      client.patch(`/code-graph-texts/${text.id}`).headers(json).loginAs(user).json(body)
+
+    const edited = await patch({
+      name: 'Code\u0000maps\u202E',
+      sentence: 'Keeps\nthe\u0085maps\u200Bof the code.',
+    })
+    edited.assertStatus(200)
+    assert.containsSubset((edited.body() as CodeGraphTextUpdatedOutput).text, {
+      name: 'Code maps',
+      sentence: 'Keeps the maps of the code.',
+    })
+    ;(await patch({ name: '\u0000\u200B' })).assertStatus(422)
+    assert.equal((await CodeGraphText.findOrFail(text.id)).name, 'Code maps')
+  })
+
+  test('a text belongs to whoever owns its project', async ({ client }) => {
+    const { user, project } = await setup()
+    const other = await User.create({
+      email: `author-${Date.now()}@example.com`,
+      password: PASSWORD,
+    })
+    await updateFlag(FeatureFlagKey.CodeMaps, ON, other)
+    await updateFlag(FeatureFlagKey.CodeGraph, ON, other)
+    // A row whose author column names another account: the project's owner decides.
+    const text = await CodeGraphText.create({
+      projectId: project.id,
+      userId: other.id,
+      codeKey: CODE_MAPS,
+      kind: CodeTextKind.Module,
+      name: 'Code maps',
+      sentence: 'Stores the maps.',
+      origin: CodeTextOrigin.Model,
+      fingerprint: '0000000000000000',
+      providerKind: null,
+      providerModel: null,
+    })
+    const patch = (who: User) =>
+      client.patch(`/code-graph-texts/${text.id}`).headers(json).loginAs(who).json({ name: 'X' })
+
+    ;(await patch(other)).assertStatus(404)
+    ;(await patch(user)).assertStatus(200)
   })
 })

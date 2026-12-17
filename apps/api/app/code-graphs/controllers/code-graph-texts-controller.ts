@@ -2,7 +2,11 @@ import type { HttpContext } from '@adonisjs/core/http'
 import logger from '@adonisjs/core/services/logger'
 import { textSubjects } from '@coreloom-uml/codemap'
 import { LlmCallError, writeCodeTexts } from '@coreloom-uml/llm'
-import { CodeTextKind, CodeTextOrigin } from '#app/code-graphs/constants/code-graph-texts'
+import {
+  CodeTextKind,
+  CodeTextOrigin,
+  CodeTextRefusal,
+} from '#app/code-graphs/constants/code-graph-texts'
 import { codeGraphOf } from '#app/code-graphs/services/code-graph'
 import { codeGraphRoutesEnabled } from '#app/code-graphs/services/code-graph-flag'
 import { storeModelTexts, textsToWrite } from '#app/code-graphs/services/code-graph-text-writes'
@@ -25,6 +29,7 @@ import type {
   CodeGraphTextsWrittenOutput,
   CodeGraphTextUpdatedOutput,
 } from '#app/code-graphs/validators/code-graph-texts-output'
+import { latestReadyCodeMap } from '#app/code-maps/services/code-conformance'
 import { CODE_MAPS_NOT_FOUND } from '#app/code-maps/services/code-maps-flag'
 import { CODE_MAP_NOT_FOUND } from '#app/code-maps/services/owned-code-map'
 import { llmFailure, userLanguageModel } from '#app/llm/services/language-models'
@@ -34,7 +39,20 @@ const NO_KEY = {
   error: { message: 'Name at least one module or process of the graph to write texts for' },
 } as const
 const NOTHING_TO_EDIT = { error: { message: 'Send a name, a sentence or both' } } as const
+const EMPTY_TEXT = {
+  error: { message: 'A name or a sentence needs a visible character' },
+} as const
 const TEXT_NOT_FOUND = { error: { message: 'Code graph text not found' } } as const
+
+function notLatestMap(latestCodeMapId: number | null) {
+  return {
+    error: {
+      message: 'Texts are written from the newest ready map of the project only',
+      code: CodeTextRefusal.NotLatestMap,
+      latestCodeMapId,
+    },
+  }
+}
 
 /**
  * The texts of a code graph: a name and a sentence per business module and per process, kept by
@@ -76,6 +94,8 @@ export default class CodeGraphTextsController {
     const asked = { modules: input.modules ?? [], processes: input.processes ?? [] }
     const askedCount = asked.modules.length + asked.processes.length
     if (askedCount === 0) return response.unprocessableEntity(NO_KEY)
+    const latest = await latestReadyCodeMap(found.projectId)
+    if (latest?.id !== found.id) return response.conflict(notLatestMap(latest?.id ?? null))
 
     const result = await codeGraphOf(found)
     if ('failure' in result) return response.conflict(graphRefused(result.failure))
@@ -152,6 +172,7 @@ export default class CodeGraphTextsController {
     const { name, sentence } = await request.validateUsing(updateCodeGraphTextInput)
     if (name === undefined && sentence === undefined)
       return response.unprocessableEntity(NOTHING_TO_EDIT)
+    if (name === '' || sentence === '') return response.unprocessableEntity(EMPTY_TEXT)
 
     text.merge({
       ...(name !== undefined ? { name } : {}),

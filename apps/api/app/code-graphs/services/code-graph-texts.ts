@@ -1,11 +1,11 @@
 import type { TextSubjects } from '@coreloom-uml/codemap'
-import { CodeTextKind } from '#app/code-graphs/constants/code-graph-texts'
+import { CodeTextKind, CodeTextOrigin } from '#app/code-graphs/constants/code-graph-texts'
 import CodeGraphText from '#app/code-graphs/models/code-graph-text'
 import type {
   CodeGraphTextOutput,
   CodeGraphTextsOutput,
 } from '#app/code-graphs/validators/code-graph-texts-output'
-import { assertOwner } from '#app/shared/authorization/assert-owner'
+import { findOwnedProject } from '#app/projects/services/owned-project'
 import type User from '#app/users/models/user'
 
 /** The current fingerprint of each subject, by kind then key. */
@@ -19,9 +19,10 @@ export function fingerprintsOf(subjects: TextSubjects): Fingerprints {
 }
 
 /**
- * The one way a text leaves the API. `fingerprint` is the graph's current one for its key (a text
- * is stale when it differs; one whose key the graph does not hold is not stale). Links from
- * architecture model elements to code (#244) fill `element` here.
+ * The one way a text leaves the API. `fingerprint` is the graph's current one for its key: a text
+ * the model wrote is stale when it differs; one the owner wrote never is (no pass replaces it),
+ * nor one whose key the graph does not hold. Links from architecture model elements to code
+ * (#244) fill `element` here.
  */
 export function serializeCodeGraphText(
   text: CodeGraphText,
@@ -34,7 +35,10 @@ export function serializeCodeGraphText(
     name: text.name,
     sentence: text.sentence,
     origin: text.origin,
-    stale: fingerprint !== undefined && fingerprint !== text.fingerprint,
+    stale:
+      text.origin === CodeTextOrigin.Model &&
+      fingerprint !== undefined &&
+      fingerprint !== text.fingerprint,
     provider:
       text.providerKind && text.providerModel
         ? { kind: text.providerKind, model: text.providerModel }
@@ -69,11 +73,16 @@ export async function graphTexts(
   }
 }
 
-/** The text with this id if `user` owns it, else null: callers answer 404 either way. */
+/**
+ * The text with this id if `user` owns its project, else null: callers answer 404 either way.
+ * Ownership is the project's (`findOwnedProject`), never `code_graph_texts.user_id`, which only
+ * records who wrote the row first.
+ */
 export async function findOwnedCodeGraphText(
   id: number,
   user: User,
 ): Promise<CodeGraphText | null> {
   const text = await CodeGraphText.find(id)
-  return text && assertOwner(text, user) ? text : null
+  if (!text) return null
+  return (await findOwnedProject(text.projectId, user)) ? text : null
 }
