@@ -46,35 +46,8 @@ import { useT } from '@/lib/locale'
 import { useElementSheet } from '@/lib/model'
 import type { ProjectDiagram } from '@/lib/project-diagrams'
 import { type Decision, decisionPlan, refusalDecides } from '@/lib/proposal-decisions'
-import { ShownWaiters } from '@/lib/shown-waiters'
 import type { ReviewReads } from '@/model/use-review-reads'
-
-/** How long a decision waits for its card to render the outcome before it settles anyway. */
-const SHOWN_WAIT_MS = 3_000
-
-/**
- * `shown(until)` resolves once this component has rendered (and its children committed) a
- * proposal for which `until` holds, or after `SHOWN_WAIT_MS`. Fed from an effect: by then the
- * card below has the new operations in its props, so its own focus effect, run when the handler's
- * promise resolves, reads the decision.
- */
-function useWhenRendered(proposal: Proposal) {
-  const [waiters] = React.useState(() => new ShownWaiters(proposal, SHOWN_WAIT_MS))
-  React.useEffect(() => {
-    waiters.shown(proposal)
-  }, [waiters, proposal])
-  // A card taken off screen (its proposal gone, the page left) never keeps a handler waiting.
-  React.useEffect(() => {
-    waiters.attach()
-    return () => {
-      waiters.detach()
-    }
-  }, [waiters])
-  return React.useCallback(
-    (until: (proposal: Proposal) => boolean) => waiters.wait(until),
-    [waiters],
-  )
-}
+import { useWhenRendered } from '@/model/use-when-rendered'
 
 /**
  * One proposal to review: Accept, Refuse and Edit on each pending operation, one at a time;
@@ -113,9 +86,9 @@ export function ReviewCard({
    * when the promise resolves, and a button that goes away after that would drop focus on the page.
    * The answer is written into the queries before the mutation resolves (`useAfterDecision`), but
    * their observers tell React later; so this waits for the render that shows the operations the
-   * API surely decided (`decisionPlan`), at most `SHOWN_WAIT_MS`. A refusal that stores a status
-   * (`refusalDecides`) waits the same way for the proposal read again; any other refusal changes
-   * nothing shown and is said at once. The card announces that it failed.
+   * API surely decided (`decisionPlan`), at most `useWhenRendered`'s wait. A refusal that stores a
+   * status (`refusalDecides`) waits the same way for the proposal read again; any other refusal
+   * changes nothing shown and is said at once. The card announces that it failed.
    */
   const run = async (decision: Decision, gesture: () => Promise<unknown>) => {
     const plan = decisionPlan(decision, proposal.items)

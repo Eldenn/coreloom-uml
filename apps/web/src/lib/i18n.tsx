@@ -3087,6 +3087,8 @@ const en = {
     actionLabel: (action: string, target: string) => `${action}: ${target}`,
     refuseRest: 'Refuse the rest',
     announce: (status: string, target: string) => `${status}: ${target}`,
+    /** Said when Propose again keeps the operation refused and lifts its refusal. */
+    proposedAgain: (target: string) => `Proposed again: ${target}`,
     restRefused: 'The rest was refused.',
     failed: 'Couldn’t save that. Try again.',
   },
@@ -6743,6 +6745,7 @@ const fr: Messages = {
     actionLabel: (action, target) => `${action} : ${target}`,
     refuseRest: 'Refuser le reste',
     announce: (status, target) => `${status} : ${target}`,
+    proposedAgain: (target) => `Proposée à nouveau : ${target}`,
     restRefused: 'Le reste a été refusé.',
     failed: 'Enregistrement impossible. Réessayez.',
   },
