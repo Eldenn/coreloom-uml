@@ -25,6 +25,7 @@ import { Route as AuthedWatchRouteImport } from './routes/_authed.watch'
 import { Route as STokenRouteImport } from './routes/s.$token'
 import { Route as AuthedAgentConfigsIndexRouteImport } from './routes/_authed.agent-configs.index'
 import { Route as AuthedAgentConfigsIdRouteImport } from './routes/_authed.agent-configs.$id'
+import { Route as AuthedAgentConfigsTemplatesRouteImport } from './routes/_authed.agent-configs.templates'
 import { Route as AuthedArchitecturesIndexRouteImport } from './routes/_authed.architectures.index'
 import { Route as AuthedArchitecturesIdRouteImport } from './routes/_authed.architectures.$id'
 import { Route as AuthedCliIndexRouteImport } from './routes/_authed.cli.index'
@@ -113,6 +114,12 @@ const AuthedAgentConfigsIdRoute = AuthedAgentConfigsIdRouteImport.update({
   path: '/agent-configs/$id',
   getParentRoute: () => AuthedRoute,
 } as any)
+const AuthedAgentConfigsTemplatesRoute =
+  AuthedAgentConfigsTemplatesRouteImport.update({
+    id: '/agent-configs/templates',
+    path: '/agent-configs/templates',
+    getParentRoute: () => AuthedRoute,
+  } as any)
 const AuthedArchitecturesIndexRoute =
   AuthedArchitecturesIndexRouteImport.update({
     id: '/architectures/',
@@ -170,6 +177,7 @@ export interface FileRoutesByFullPath {
   '/watch': typeof AuthedWatchRoute
   '/s/$token': typeof STokenRoute
   '/agent-configs/$id': typeof AuthedAgentConfigsIdRoute
+  '/agent-configs/templates': typeof AuthedAgentConfigsTemplatesRoute
   '/architectures/$id': typeof AuthedArchitecturesIdRoute
   '/cli/login': typeof AuthedCliLoginRoute
   '/github/app-created': typeof AuthedGithubAppCreatedRoute
@@ -195,6 +203,7 @@ export interface FileRoutesByTo {
   '/watch': typeof AuthedWatchRoute
   '/s/$token': typeof STokenRoute
   '/agent-configs/$id': typeof AuthedAgentConfigsIdRoute
+  '/agent-configs/templates': typeof AuthedAgentConfigsTemplatesRoute
   '/architectures/$id': typeof AuthedArchitecturesIdRoute
   '/cli/login': typeof AuthedCliLoginRoute
   '/github/app-created': typeof AuthedGithubAppCreatedRoute
@@ -222,6 +231,7 @@ export interface FileRoutesById {
   '/_authed/watch': typeof AuthedWatchRoute
   '/s/$token': typeof STokenRoute
   '/_authed/agent-configs/$id': typeof AuthedAgentConfigsIdRoute
+  '/_authed/agent-configs/templates': typeof AuthedAgentConfigsTemplatesRoute
   '/_authed/architectures/$id': typeof AuthedArchitecturesIdRoute
   '/_authed/cli/login': typeof AuthedCliLoginRoute
   '/_authed/github/app-created': typeof AuthedGithubAppCreatedRoute
@@ -249,6 +259,7 @@ export interface FileRouteTypes {
     | '/watch'
     | '/s/$token'
     | '/agent-configs/$id'
+    | '/agent-configs/templates'
     | '/architectures/$id'
     | '/cli/login'
     | '/github/app-created'
@@ -274,6 +285,7 @@ export interface FileRouteTypes {
     | '/watch'
     | '/s/$token'
     | '/agent-configs/$id'
+    | '/agent-configs/templates'
     | '/architectures/$id'
     | '/cli/login'
     | '/github/app-created'
@@ -300,6 +312,7 @@ export interface FileRouteTypes {
     | '/_authed/watch'
     | '/s/$token'
     | '/_authed/agent-configs/$id'
+    | '/_authed/agent-configs/templates'
     | '/_authed/architectures/$id'
     | '/_authed/cli/login'
     | '/_authed/github/app-created'
@@ -436,6 +449,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAgentConfigsIdRouteImport
       parentRoute: typeof AuthedRoute
     }
+    '/_authed/agent-configs/templates': {
+      id: '/_authed/agent-configs/templates'
+      path: '/agent-configs/templates'
+      fullPath: '/agent-configs/templates'
+      preLoaderRoute: typeof AuthedAgentConfigsTemplatesRouteImport
+      parentRoute: typeof AuthedRoute
+    }
     '/_authed/architectures/': {
       id: '/_authed/architectures/'
       path: '/architectures'
@@ -503,6 +523,7 @@ interface AuthedRouteChildren {
   AuthedToolsRoute: typeof AuthedToolsRoute
   AuthedWatchRoute: typeof AuthedWatchRoute
   AuthedAgentConfigsIdRoute: typeof AuthedAgentConfigsIdRoute
+  AuthedAgentConfigsTemplatesRoute: typeof AuthedAgentConfigsTemplatesRoute
   AuthedArchitecturesIdRoute: typeof AuthedArchitecturesIdRoute
   AuthedCliLoginRoute: typeof AuthedCliLoginRoute
   AuthedGithubAppCreatedRoute: typeof AuthedGithubAppCreatedRoute
@@ -522,6 +543,7 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedToolsRoute: AuthedToolsRoute,
   AuthedWatchRoute: AuthedWatchRoute,
   AuthedAgentConfigsIdRoute: AuthedAgentConfigsIdRoute,
+  AuthedAgentConfigsTemplatesRoute: AuthedAgentConfigsTemplatesRoute,
   AuthedArchitecturesIdRoute: AuthedArchitecturesIdRoute,
   AuthedCliLoginRoute: AuthedCliLoginRoute,
   AuthedGithubAppCreatedRoute: AuthedGithubAppCreatedRoute,

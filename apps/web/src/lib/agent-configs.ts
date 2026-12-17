@@ -168,6 +168,8 @@ export function useMergeAgentConfigs() {
       choices?: {
         readyRules: { slot: string; sourceId: number }[]
         roles: { slug: string; sourceId: number }[]
+        teams: { slug: string; sourceId: number }[]
+        workflows: { slug: string; sourceId: number }[]
       }
     }) => client.api.agentConfigs.merges.store({ body }),
     onSuccess: (body) => {

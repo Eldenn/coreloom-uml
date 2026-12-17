@@ -1,5 +1,6 @@
 import testUtils from '@adonisjs/core/services/test_utils'
-import type { Role } from '@coreloom-uml/catalog'
+import type { Role, Team } from '@coreloom-uml/catalog'
+import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import { test } from '@japa/runner'
 import type { TestContext } from '@japa/runner/core'
 import { AGENT_RULES_MAX, AGENT_SKILLS_MAX } from '#app/agent-configs/constants/agent-config'
@@ -7,10 +8,14 @@ import AgentConfig from '#app/agent-configs/models/agent-config'
 import AgentConfigRule from '#app/agent-configs/models/agent-config-rule'
 import AgentConfigSkill from '#app/agent-configs/models/agent-config-skill'
 import { type MergeSource, mergeSources } from '#app/agent-configs/services/agent-config-merge'
+import { createRole } from '#app/agent-configs/services/agent-roles'
+import { createTeam } from '#app/agent-configs/services/agent-teams'
+import { updateFlag } from '#app/feature-flags/services/feature-flags'
 import { SkillStatus } from '#app/skills/constants/skill'
 import CatalogSkill from '#app/skills/models/catalog-skill'
 import User from '#app/users/models/user'
 
+const ON = { enabled: true, rollout: 100, rules: [] }
 const json = { accept: 'application/json' }
 
 type Client = TestContext['client']
@@ -99,6 +104,8 @@ test.group('Agent configs - merge', (group) => {
         },
       ],
       roles: [],
+      teams: [],
+      workflows: [],
     })
     assert.lengthOf(await AgentConfig.query().where('userId', user.id), 2)
 
@@ -199,6 +206,9 @@ test.group('Agent configs - merge', (group) => {
       readyRules: [],
       rules: [],
       roles: [role(name)],
+      teams: [],
+      head: null,
+      workflows: [],
       skillIds: [],
     })
 
@@ -218,11 +228,115 @@ test.group('Agent configs - merge', (group) => {
             ],
           },
         ],
+        teams: [],
+        workflows: [],
       },
     })
     const chosen = mergeSources(sources, { roles: [{ slug: 'reviewer', sourceId: 2 }] })
     assert.equal('merged' in chosen && chosen.merged.roles[0]?.name, 'Strict reviewer')
   })
+
+  const DEV: Team = {
+    slug: 'dev',
+    name: 'Dev',
+    purpose: 'Builds.',
+    mode: 'parallel',
+    lead: 'lead',
+    members: ['a', 'b'],
+  }
+  const teamed = (id: number, teams: Team[], head: string | null = null): MergeSource => ({
+    id,
+    targets: ['cursor'],
+    notes: null,
+    readyRules: [],
+    rules: [],
+    roles: [],
+    teams,
+    head,
+    workflows: [],
+    skillIds: [],
+  })
+  const merged = (sources: MergeSource[], choices = {}) => {
+    const outcome = mergeSources(sources, choices)
+    if (!('merged' in outcome)) throw new Error(JSON.stringify(outcome))
+    const { teams, head, changedTeams } = outcome.merged
+    return { teams, head, changedTeams }
+  }
+
+  test('one team held twice is one, two contents are a conflict', ({ assert }) => {
+    const again = { ...DEV, members: ['b', 'a'] }
+    assert.deepEqual(merged([teamed(1, [DEV]), teamed(2, [again])]).teams, [DEV])
+
+    const sources = [teamed(1, [DEV]), teamed(2, [{ ...DEV, purpose: 'Else.' }])]
+    const outcome = mergeSources(sources)
+    assert.deepEqual('conflicts' in outcome && outcome.conflicts.teams, [
+      {
+        slug: 'dev',
+        options: [
+          { sourceId: 1, name: 'Dev', description: 'Builds. (parallel: lead, a, b)' },
+          { sourceId: 2, name: 'Dev', description: 'Else. (parallel: lead, a, b)' },
+        ],
+      },
+    ])
+    const chosen = merged(sources, { teams: [{ slug: 'dev', sourceId: 2 }] })
+    assert.deepEqual(chosen.teams, [{ ...DEV, purpose: 'Else.' }])
+  })
+
+  test('an agent stays in the first team that has it, and the head in none', ({ assert }) => {
+    const ops = { ...DEV, slug: 'ops', name: 'Ops', lead: 'a', members: ['c', 'boss'] }
+    assert.deepEqual(merged([teamed(1, [DEV]), teamed(2, [ops], null), teamed(3, [], 'boss')]), {
+      teams: [DEV, { ...ops, lead: null, members: ['c'] }],
+      head: 'boss',
+      changedTeams: ['Ops'],
+    })
+    assert.equal(merged([teamed(1, [], 'x'), teamed(2, [], 'y')]).head, 'x')
+
+    const many = Array.from({ length: 6 }, (_, index) => index)
+    const named = (prefix: string) =>
+      many.map((index) => ({ ...DEV, slug: `${prefix}-${index}`, lead: `${prefix}${index}` }))
+    assert.property(mergeSources([teamed(1, named('a')), teamed(2, named('b'))]), 'refused')
+  })
+
+  test('a merge holds the teams of its sources, and says which lost an agent', async ({
+    client,
+    assert,
+  }) => {
+    const user = await makeUser()
+    await updateFlag(FeatureFlagKey.AgentRoles, ON, user)
+    await updateFlag(FeatureFlagKey.AgentTeams, ON, user)
+    const sourceIds: number[] = []
+    for (const [name, agents] of [
+      ['Dev', ['lead', 'shared']],
+      ['Ops', ['sre', 'shared', 'dba']],
+    ] as const) {
+      const id = await createConfig(client, user, { name, targets: ['cursor'] })
+      for (const slug of agents) {
+        const role = { slug, name: slug, description: slug, mission: slug }
+        await createRole(id, user, { ...role, rights: ['read'] })
+      }
+      const [lead, ...members] = agents
+      await createTeam(id, user, { name, purpose: 'Works.', mode: 'parallel', lead, members })
+      sourceIds.push(id)
+    }
+
+    const response = await merge(client, user, { name: 'Merged', sourceIds })
+    response.assertStatus(201)
+    const { config, changedTeams } = response.body()
+    assert.deepEqual(
+      config.teams.map((team: Team) => [team.slug, team.lead, ...team.members]),
+      [
+        ['dev', 'lead', 'shared'],
+        ['ops', 'sre', 'dba'],
+      ],
+    )
+    assert.deepEqual(changedTeams, ['Ops'])
+
+    await updateFlag(FeatureFlagKey.AgentTeams, { ...ON, enabled: false }, user)
+    await merge(client, user, { name: 'Without', sourceIds })
+    const without = await AgentConfig.findByOrFail('name', 'Without')
+    assert.lengthOf(await without.related('teams').query(), 0)
+  })
+
   test('adds up the held skills, each once, within the limit', async ({ client, assert }) => {
     const user = await makeUser()
     const first = await createConfig(client, user, { name: 'First', targets: ['cursor'] })
@@ -266,6 +380,9 @@ test.group('Agent configs - merge', (group) => {
       readyRules: [],
       rules: [],
       roles: [],
+      teams: [],
+      head: null,
+      workflows: [],
       skillIds,
     })
     const half = Array.from({ length: AGENT_SKILLS_MAX }, (_, index) => index)

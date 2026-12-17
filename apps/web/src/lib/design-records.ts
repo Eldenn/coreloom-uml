@@ -4,6 +4,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as React from 'react'
 
+import { proposalKeys } from '@/lib/architecture-proposals'
 import { client, TuyauError } from '@/lib/client'
 import { MODEL_CALL, type StoredProvider } from '@/lib/llm-provider'
 import { callBody } from '@/lib/llm-provider-body'
@@ -181,6 +182,8 @@ function useRefresh(projectId: number) {
       queryClient.invalidateQueries({ queryKey: keys.requirements(projectId) }),
       queryClient.invalidateQueries({ queryKey: keys.decisions(projectId) }),
       queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId) }),
+      // The Model tab's counter counts the coding agents' decisions waiting.
+      queryClient.invalidateQueries({ queryKey: proposalKeys.count(projectId) }),
     ])
 }
 

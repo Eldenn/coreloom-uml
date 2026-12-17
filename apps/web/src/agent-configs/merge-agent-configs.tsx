@@ -36,6 +36,8 @@ interface Conflict {
 
 const ruleKey = (slot: string) => `rule:${slot}`
 const roleKey = (slug: string) => `role:${slug}`
+const teamKey = (slug: string) => `team:${slug}`
+const workflowKey = (slug: string) => `workflow:${slug}`
 
 /** The conflicts the API answered, worded for the screen. */
 function useShownConflicts(
@@ -75,6 +77,22 @@ function useShownConflicts(
         ...conflicts.roles.map(({ slug, options }) => ({
           key: roleKey(slug),
           label: t.agents.mergeRole(slug),
+          options: options.map(({ sourceId, name, description }) => ({
+            sourceId,
+            label: t.agents.mergeFrom(`${name}: ${description}`, sourceName(sourceId)),
+          })),
+        })),
+        ...conflicts.teams.map(({ slug, options }) => ({
+          key: teamKey(slug),
+          label: t.agents.mergeTeam(slug),
+          options: options.map(({ sourceId, name, description }) => ({
+            sourceId,
+            label: t.agents.mergeFrom(`${name}: ${description}`, sourceName(sourceId)),
+          })),
+        })),
+        ...conflicts.workflows.map(({ slug, options }) => ({
+          key: workflowKey(slug),
+          label: t.agents.mergeWorkflow(slug),
           options: options.map(({ sourceId, name, description }) => ({
             sourceId,
             label: t.agents.mergeFrom(`${name}: ${description}`, sourceName(sourceId)),
@@ -177,6 +195,14 @@ export function MergeAgentConfigsDialog({
               slug,
               sourceId: choices[roleKey(slug)] ?? 0,
             })),
+            teams: (conflicts?.teams ?? []).map(({ slug }) => ({
+              slug,
+              sourceId: choices[teamKey(slug)] ?? 0,
+            })),
+            workflows: (conflicts?.workflows ?? []).map(({ slug }) => ({
+              slug,
+              sourceId: choices[workflowKey(slug)] ?? 0,
+            })),
           },
         })
         if ('conflicts' in body) {
@@ -186,6 +212,8 @@ export function MergeAgentConfigsDialog({
         close()
         onMerged()
         toast.success(t.agents.merged)
+        if (body.changedTeams.length > 0)
+          toast.warning(t.agents.mergeChangedTeams(body.changedTeams.join(', ')))
         void navigate({ to: '/agent-configs/$id', params: { id: body.config.id } })
       } catch (error) {
         toast.error(getErrorMessage(error, t.agents.failed))

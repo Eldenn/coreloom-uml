@@ -1,14 +1,16 @@
 // One configuration, on its own page or in its project's "Agent conventions" tab: the catalog of
-// ready-made rules (`?step=rules`, with `pack` and `group`), a generation (`?generation=<id>`) or
-// the summary, one section at a time (`?section=`).
+// ready-made rules (`?step=rules`, with `pack` and `group`), a generation (`?generation=<id>`), a
+// workflow in its editor (`?workflow=<id>`) or the summary, one section at a time (`?section=`).
 import { AgentConfigGeneration } from '@/agent-configs/agent-config-generation'
 import { AgentConfigLibrary } from '@/agent-configs/agent-config-library'
 import { AgentConfigSummary } from '@/agent-configs/agent-config-summary'
+import { AgentConfigWorkflowEditor } from '@/agent-configs/agent-config-workflow-editor'
 import { type AgentConfigSection } from '@/agent-configs/catalog'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAgentConfig, useRulePacks } from '@/lib/agent-configs'
+import { useFeature } from '@/lib/feature-flags'
 import { useT } from '@/lib/locale'
 
 export interface AgentConfigView {
@@ -18,6 +20,8 @@ export interface AgentConfigView {
   /** In the catalog: the slot of the group to land on. */
   group?: string
   generation?: number
+  /** The workflow open in its editor. */
+  workflow?: number
   /** In the summary: the section shown. */
   section?: AgentConfigSection
   /** A convention test to show in the summary. */
@@ -51,9 +55,11 @@ export function AgentConfigTab({
 }) {
   const config = useAgentConfig(configId)
   const packs = useRulePacks()
+  const workflows = useFeature('agent-workflows')
 
   if (config.isPending) return <Skeleton className="h-64 w-full" />
-  if (config.isError) return <LoadFailed onRetry={() => void config.refetch()} />
+  // With data, a failed refetch keeps the screen: an editor open on it would lose its changes.
+  if (config.isLoadingError) return <LoadFailed onRetry={() => void config.refetch()} />
   if (view.generation !== undefined)
     return (
       <AgentConfigGeneration
@@ -64,6 +70,20 @@ export function AgentConfigTab({
         }}
         onSelect={(generation) => {
           onViewChange({ generation })
+        }}
+      />
+    )
+  if (workflows && view.workflow !== undefined)
+    return (
+      <AgentConfigWorkflowEditor
+        configId={configId}
+        config={config.data.config}
+        workflowId={view.workflow}
+        onOpen={(workflow) => {
+          onViewChange({ workflow })
+        }}
+        onBack={() => {
+          onViewChange({ section: 'workflows' })
         }}
       />
     )
@@ -100,6 +120,9 @@ export function AgentConfigTab({
       }}
       onShowGeneration={(generation) => {
         onViewChange({ generation })
+      }}
+      onOpenWorkflow={(workflow) => {
+        onViewChange({ workflow })
       }}
       onDeleted={onDeleted}
     />

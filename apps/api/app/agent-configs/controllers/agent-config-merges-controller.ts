@@ -13,7 +13,8 @@ export default class AgentConfigMergesController {
    * a generation. While a conflict has no choice, nothing is created: 200 with `conflicts`, to
    * send again with `choices`. Held skills add up. 422 when the result would pass a
    * configuration's limits. Roles are merged only while the `agent-roles` flag is on for the
-   * caller.
+   * caller, teams only while `agent-teams` is too, workflows only while `agent-workflows` is.
+   * `changedTeams` names the teams that lost an agent, which is in one team at most.
    */
   async store({ request, auth, response }: HttpContext) {
     const input = await request.validateUsing(mergeAgentConfigsInput)
@@ -22,6 +23,9 @@ export default class AgentConfigMergesController {
     if ('notFound' in result) return response.notFound(AGENT_CONFIG_NOT_FOUND)
     if ('refused' in result) return response.unprocessableEntity(result.refused)
     if ('conflicts' in result) return response.ok({ conflicts: result.conflicts })
-    return response.created(await describeAgentConfig(result.config))
+    return response.created({
+      ...(await describeAgentConfig(result.config)),
+      changedTeams: result.changedTeams,
+    })
   }
 }

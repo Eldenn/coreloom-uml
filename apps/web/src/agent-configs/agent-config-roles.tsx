@@ -54,6 +54,7 @@ import {
 } from '@/lib/agent-roles'
 import { useFeature } from '@/lib/feature-flags'
 import { useT } from '@/lib/locale'
+import { agentTeam } from '@/lib/team-chart'
 import { topicLabel } from '@/skills/skill-values'
 
 /** What the role dialog edits: a stored role, or a new one. */
@@ -114,6 +115,7 @@ export function AgentConfigRoles({ configId, config }: { configId: number; confi
                 key={role.id}
                 configId={configId}
                 role={role}
+                team={agentTeam(config.teams, role.slug)}
                 tools={tools}
                 onEdit={() => {
                   setDraft({ role })
@@ -157,12 +159,15 @@ function RoleTools({ role, tools }: { role: AgentRole; tools: AgentConfig['tools
 function RoleItem({
   configId,
   role,
+  team,
   tools,
   onEdit,
   onDeleted,
 }: {
   configId: number
   role: AgentRole
+  /** The team it is in. */
+  team?: AgentConfig['teams'][number]
   tools: AgentConfig['tools']
   onEdit: () => void
   onDeleted: () => void
@@ -170,6 +175,8 @@ function RoleItem({
   const t = useT()
   const remove = useDeleteRole(configId)
   const readOnly = !role.rights.includes('write')
+  // Without its lead, or its only member, a team is left out of the files.
+  const needed = team?.complete && (team.lead === role.slug || team.members.length === 1)
   return (
     <Item variant="outline" size="sm" className="items-start">
       <ItemContent className="min-w-0 gap-1.5">
@@ -181,6 +188,11 @@ function RoleItem({
           <Badge variant={readOnly ? 'secondary' : 'outline'}>
             {readOnly ? t.roles.readOnly : t.roles.implementer}
           </Badge>
+          {team && (
+            <Badge variant="outline">
+              {team.lead === role.slug ? t.roles.leads(team.name) : t.roles.inTeam(team.name)}
+            </Badge>
+          )}
         </ItemTitle>
         <ItemDescription className="line-clamp-2">{role.description}</ItemDescription>
         <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0" aria-label={t.roles.rights}>
@@ -206,7 +218,9 @@ function RoleItem({
         </Button>
         <Popconfirm
           title={t.roles.deleteTitle(role.name)}
-          description={t.roles.deleteText}
+          description={
+            needed ? `${t.roles.deleteText} ${t.roles.deleteNeeded(team.name)}` : t.roles.deleteText
+          }
           confirmLabel={t.roles.delete}
           cancelLabel={t.roles.cancel}
           destructive

@@ -1,3 +1,5 @@
+import { WORKFLOW_LIMITS } from '@coreloom-uml/catalog'
+
 export { AGENT_FILE_KINDS, AgentFileKind, TARGETS, Target } from '@coreloom-uml/catalog'
 
 /** Where one of the owner's rules comes from: written by hand, or a proposal they accepted. */
@@ -18,6 +20,10 @@ export const AGENT_CATALOG_ID_MAX_LENGTH = 64
 export const AGENT_RULES_MAX = 50
 /** Roles one configuration can hold. */
 export const AGENT_ROLES_MAX = 20
+/** Workflows one configuration can hold. */
+export const AGENT_WORKFLOWS_MAX = WORKFLOW_LIMITS.perConfig
+/** Workflow templates one account can hold. */
+export const WORKFLOW_TEMPLATES_MAX = 50
 /** Skills one configuration can hold. */
 export const AGENT_SKILLS_MAX = 30
 /** Longest skill slug (the `skills.slug` column). */

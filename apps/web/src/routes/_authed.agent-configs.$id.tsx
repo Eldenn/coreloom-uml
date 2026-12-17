@@ -24,13 +24,14 @@ export const Route = createFileRoute('/_authed/agent-configs/$id')({
     stringify: ({ id }) => ({ id: String(id) }),
   },
   // `step=rules` for the catalog of ready-made rules (with `pack=<id>` and `group=<slot>`) and
-  // `generation=<id>` for generated files, `section=<id>` for a section of the summary,
+  // `generation=<id>` for generated files, `workflow=<id>` for a workflow, `section=<id>` for a section of the summary,
   // `run=<id>` for a convention test.
   validateSearch: z.object({
     step: z.enum(['rules']).optional().catch(undefined),
     pack: z.string().optional().catch(undefined),
     group: z.string().optional().catch(undefined),
     generation: z.coerce.number().int().positive().optional().catch(undefined),
+    workflow: z.coerce.number().int().positive().optional().catch(undefined),
     section: z.enum(AGENT_CONFIG_SECTIONS).optional().catch(undefined),
     run: z.coerce.number().int().positive().optional().catch(undefined),
   }),
@@ -75,7 +76,8 @@ function AgentConfigPage() {
   const config = useAgentConfig(id)
 
   if (config.isPending) return <Skeleton className="h-36 w-full" />
-  if (config.isError)
+  // With data, a failed refetch keeps the screen: an editor open on it would lose its changes.
+  if (config.isLoadingError)
     return (
       <Alert variant="destructive">
         <AlertTitle>{t.agents.loadFailed}</AlertTitle>
@@ -93,7 +95,7 @@ function AgentConfigPageView({ config }: { config: AgentConfig }) {
   const t = useT()
   const router = useRouter()
   const navigate = useNavigate({ from: Route.fullPath })
-  const { step, pack, group, generation, section, run } = Route.useSearch()
+  const { step, pack, group, generation, workflow, section, run } = Route.useSearch()
   const projects = useProjects()
   const [renaming, setRenaming] = React.useState(false)
   const [moving, setMoving] = React.useState(false)
@@ -130,7 +132,7 @@ function AgentConfigPageView({ config }: { config: AgentConfig }) {
       />
       <AgentConfigTab
         configId={config.id}
-        view={{ step, pack, group, generation, section, run }}
+        view={{ step, pack, group, generation, workflow, section, run }}
         onViewChange={(view) => void navigate({ search: view })}
         onDeleted={() => void navigate({ to: '/agent-configs', replace: true })}
       />

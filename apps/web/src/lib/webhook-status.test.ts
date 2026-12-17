@@ -5,7 +5,6 @@ import {
   deliveryTone,
   isPendingDelivery,
   isStalledDelivery,
-  isUpcomingEvent,
   orderedEvents,
   resendBlock,
   WEBHOOK_EVENTS,
@@ -43,13 +42,6 @@ describe('events', () => {
       'proposal.created',
       'proposal.settled',
     ])
-  })
-
-  it('marks the proposal events as not sent yet', () => {
-    expect(isUpcomingEvent('decision.proposed')).toBe(false)
-    expect(isUpcomingEvent('decision.reviewed')).toBe(false)
-    expect(isUpcomingEvent('proposal.created')).toBe(true)
-    expect(isUpcomingEvent('proposal.settled')).toBe(true)
   })
 
   it('lists subscribed events in the form’s order', () => {

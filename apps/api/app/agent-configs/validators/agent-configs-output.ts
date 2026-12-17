@@ -2,11 +2,15 @@ import type {
   AgentContextFile,
   AgentContextRole,
   AgentTool,
+  DraftTeam,
   Localized,
   Recommendation,
   Role,
   RoleSuggestion,
   RulePick,
+  Team,
+  Workflow,
+  WorkflowProblem,
 } from '@coreloom-uml/catalog'
 import type { AgentRuleSource, Target } from '#app/agent-configs/constants/agent-config'
 import type { AgentGenerationSkills } from '#app/agent-configs/models/agent-config-generation'
@@ -69,6 +73,49 @@ export type AgentRuleOutput = {
 }
 
 export type AgentRoleOutput = Role & { id: number; createdAt: string; updatedAt: string }
+
+/** A team of a configuration; without a lead or a member, it is left out of the files. */
+export type AgentTeamOutput = DraftTeam & {
+  id: number
+  complete: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+/** A workflow of a configuration, finished or not. */
+export type AgentWorkflowOutput = Workflow & {
+  id: number
+  /** What keeps it out of the generated files; empty once it is finished. */
+  problems: WorkflowProblem[]
+  /** The roles, the teams and the tools it names that the configuration no longer holds: left out of its file. */
+  missing: { nodeId: string; kind: 'role' | 'team' | 'tool'; slug: string }[]
+  createdAt: string
+  updatedAt: string
+}
+
+/** A workflow template of the account's, with the teams its steps name and the whole roles of both. */
+export type WorkflowTemplateOutput = Omit<Workflow, 'slug'> & {
+  id: number
+  roles: Role[]
+  teams: Team[]
+  problems: WorkflowProblem[]
+  createdAt: string
+  updatedAt: string
+}
+
+/** A ready-made workflow (`GET /workflow-templates`). */
+export type ReadyWorkflowTemplateOutput = {
+  slug: string
+  label: Localized
+  hint: Localized
+  /** The method it is inspired by, with the page it was read at; null for one of our own. */
+  source: { name: string; url: string; verifiedOn: string } | null
+  steps: number
+  /** Its command checks are empty: the repository's are filled in once it is used. */
+  graph: Workflow['graph']
+  /** The ready-made roles its steps name. */
+  roles: { slug: string; name: string }[]
+}
 
 /** A variable of a tool that has a value: never the value, its last characters only. */
 export type AgentToolValueOutput = { name: string; hint: string; updatedAt: string }
@@ -205,6 +252,12 @@ export type AgentConfigDetailOutput = AgentConfigOutput & {
   rules: AgentRuleOutput[]
   /** In id order. */
   roles: AgentRoleOutput[]
+  /** In id order; none while `agent-teams` is off for the owner, nor a `head`. */
+  teams: AgentTeamOutput[]
+  /** The slug of the role the main session takes. */
+  head: string | null
+  /** In id order. */
+  workflows: AgentWorkflowOutput[]
   /** In id order. */
   tools: AgentToolOutput[]
   /** The skills it holds (`pull` installs them), by name. */
@@ -226,6 +279,13 @@ export type AgentMergeConflictsOutput = {
   }[]
   /** Different roles with one slug: one source's role is kept. */
   roles: { slug: string; options: { sourceId: number; name: string; description: string }[] }[]
+  /** Different teams with one slug, each described by its purpose and its agents: one source's team is kept. */
+  teams: { slug: string; options: { sourceId: number; name: string; description: string }[] }[]
+  /** Different workflows with one slug: one source's workflow is kept. */
+  workflows: {
+    slug: string
+    options: { sourceId: number; name: string; description: string }[]
+  }[]
 }
 
 /** What regenerating now would change; `null` before the first generation. */
