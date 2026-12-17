@@ -56,7 +56,7 @@ function template(
       const base = { id: idOf(nameOf(part)), name: nameOf(part), position: at(index + 1) }
       if ('step' in part) {
         const { instruction, role = null } = part
-        return { ...base, kind: 'step', instruction, role, tools: [] }
+        return { ...base, kind: 'step', instruction, role, team: null, tools: [] }
       }
       return {
         ...base,

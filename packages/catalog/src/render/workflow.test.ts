@@ -29,6 +29,7 @@ const code: Step = {
   position: at,
   instruction: 'Carry out the plan.',
   role: 'developer',
+  team: null,
   tools: [],
 }
 

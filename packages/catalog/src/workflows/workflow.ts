@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { ROLE_SLUG, ROLE_SLUG_MAX_LENGTH } from '../roles/role.ts'
+import { TEAM_LIMITS } from '../teams/team.ts'
 import { TOOL_SLUG, TOOL_SLUG_MAX_LENGTH, TOOLS_MAX } from '../tools.ts'
 
 /**
@@ -46,7 +47,14 @@ type NodeBase = { id: string; name: string; position: Position }
 
 export type WorkflowNode =
   | (NodeBase & { kind: 'start'; trigger: string; tool: string | null })
-  | (NodeBase & { kind: 'step'; instruction: string; role: string | null; tools: string[] })
+  | (NodeBase & {
+      kind: 'step'
+      instruction: string
+      /** Who does it: an agent, a team, or nobody in particular. Never both. */
+      role: string | null
+      team: string | null
+      tools: string[]
+    })
   | (NodeBase & { kind: 'gate'; check: GateCheck; maxRounds: number })
   | (NodeBase & { kind: 'end'; outcome: string })
 
@@ -114,6 +122,8 @@ const node = z.discriminatedUnion('kind', [
       kind: z.literal('step'),
       instruction: z.string().max(WORKFLOW_LIMITS.instruction),
       role: z.string().max(ROLE_SLUG_MAX_LENGTH).regex(ROLE_SLUG).nullable(),
+      // Absent from what was stored before teams.
+      team: z.string().max(TEAM_LIMITS.slug).regex(ROLE_SLUG).nullable().default(null),
       tools: z
         .array(tool)
         .max(TOOLS_MAX)
@@ -121,7 +131,10 @@ const node = z.discriminatedUnion('kind', [
           message: 'A tool is listed twice',
         }),
     })
-    .strict(),
+    .strict()
+    .refine((step) => step.role === null || step.team === null, {
+      message: 'A step names an agent or a team, not both',
+    }),
   z
     .object({
       ...base,
@@ -181,6 +194,16 @@ export const workflowSchema: z.ZodType<Workflow> = z
     graph,
   })
   .strict()
+
+/** A graph read from the database: one stored before teams has no `team` on its steps. */
+export function normalizeGraph(value: WorkflowGraph): WorkflowGraph {
+  return {
+    ...value,
+    nodes: value.nodes.map((item) =>
+      item.kind === 'step' ? { ...item, team: item.team ?? null } : item,
+    ),
+  }
+}
 
 /** Where a node leads, in the order of its outputs. */
 export function nextNodes(value: WorkflowGraph, from: WorkflowNode): WorkflowNode[] {

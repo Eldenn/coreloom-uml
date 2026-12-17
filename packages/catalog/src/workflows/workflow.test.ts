@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  normalizeGraph,
   sameWorkflowContent,
   type Workflow,
   type WorkflowNode,
@@ -15,6 +16,7 @@ const step = (id: string, instruction = 'Do it.'): WorkflowNode => ({
   position: at,
   instruction,
   role: null,
+  team: null,
   tools: [],
 })
 const gate = (id: string): WorkflowNode => ({
@@ -79,6 +81,31 @@ describe('workflowSchema', () => {
   })
 })
 
+describe('a step and its team', () => {
+  const withStep = (change: object) => ({
+    ...workflow,
+    graph: {
+      ...workflow.graph,
+      nodes: workflow.graph.nodes.map((node) =>
+        node.kind === 'step' ? { ...node, ...change } : node,
+      ),
+    },
+  })
+
+  it('reads one stored before teams as given to none', () => {
+    const old = JSON.parse(JSON.stringify(withStep({ team: undefined }))) as Workflow
+    expect(workflowSchema.parse(old)).toEqual(workflow)
+    expect(normalizeGraph(old.graph)).toEqual(workflow.graph)
+  })
+
+  it('names an agent or a team, not both', () => {
+    expect(workflowSchema.safeParse(withStep({ team: 'dev' })).success).toBe(true)
+    expect(workflowSchema.safeParse(withStep({ team: 'dev', role: 'reviewer' })).success).toBe(
+      false,
+    )
+  })
+})
+
 describe('workflowOrder', () => {
   it('walks from the start, the way that passes first', () => {
     expect(workflowOrder(workflow.graph).map((node) => node.id)).toEqual([
@@ -114,6 +141,13 @@ describe('sameWorkflowContent', () => {
     ) as WorkflowNode[]
     const next = change({ nodes: shuffled.reverse(), edges: [...workflow.graph.edges].reverse() })
     expect(sameWorkflowContent(workflow, next)).toBe(true)
+  })
+
+  it('sees a step given to a team', () => {
+    const nodes = workflow.graph.nodes.map((node) =>
+      node.kind === 'step' ? { ...node, team: 'dev' } : node,
+    )
+    expect(sameWorkflowContent(workflow, change({ nodes }))).toBe(false)
   })
 
   it('sees a changed instruction', () => {

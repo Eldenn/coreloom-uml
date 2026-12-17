@@ -30,6 +30,7 @@ const graph: WorkflowGraph = {
       position: { x: 360, y: 0 },
       instruction: 'Write the code.',
       role: null,
+      team: 'development',
       tools: ['tickets'],
     },
     {

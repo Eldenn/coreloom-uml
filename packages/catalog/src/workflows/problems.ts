@@ -127,19 +127,23 @@ function isRepositoryGlob(path: string): boolean {
   )
 }
 
-/** The roles and tools a workflow names that the configuration no longer has, node by node. */
+/** The roles, teams and tools a workflow names that the configuration no longer has, node by node. */
 export function missingReferences(
   { graph }: Pick<Workflow, 'graph'>,
-  held: { roles: readonly string[]; tools: readonly string[] },
-): { nodeId: string; kind: 'role' | 'tool'; slug: string }[] {
+  held: { roles: readonly string[]; teams: readonly string[]; tools: readonly string[] },
+): { nodeId: string; kind: 'role' | 'team' | 'tool'; slug: string }[] {
   return graph.nodes.flatMap((node) => {
     const roles = node.kind === 'step' && node.role !== null ? [node.role] : []
+    const teams = node.kind === 'step' && node.team !== null ? [node.team] : []
     const tools =
       node.kind === 'step' ? node.tools : node.kind === 'start' && node.tool ? [node.tool] : []
     return [
       ...roles
         .filter((slug) => !held.roles.includes(slug))
         .map((slug) => ({ nodeId: node.id, kind: 'role' as const, slug })),
+      ...teams
+        .filter((slug) => !held.teams.includes(slug))
+        .map((slug) => ({ nodeId: node.id, kind: 'team' as const, slug })),
       ...tools
         .filter((slug) => !held.tools.includes(slug))
         .map((slug) => ({ nodeId: node.id, kind: 'tool' as const, slug })),

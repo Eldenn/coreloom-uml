@@ -1,5 +1,5 @@
 import { BaseModel, column } from '@adonisjs/lucid/orm'
-import type { Role, WorkflowGraph } from '@coreloom-uml/catalog'
+import { normalizeGraph, type Role, type WorkflowGraph } from '@coreloom-uml/catalog'
 import type { DateTime } from 'luxon'
 
 /** A workflow an account keeps to start others from: copied into a configuration, never linked. */
@@ -18,7 +18,7 @@ export default class WorkflowTemplate extends BaseModel {
   declare description: string
 
   /** Names no tool: the tools are a configuration's own. */
-  @column({ prepare: (value: unknown) => JSON.stringify(value) })
+  @column({ prepare: (value: unknown) => JSON.stringify(value), consume: normalizeGraph })
   declare graph: WorkflowGraph
 
   /** The whole roles its steps name, as they were when it was made. */
