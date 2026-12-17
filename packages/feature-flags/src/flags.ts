@@ -23,6 +23,7 @@ export const FeatureFlagKey = {
   CodeGraph: 'code-graph',
   ArchitectureAgents: 'architecture-agents',
   AgentWorkflows: 'agent-workflows',
+  AgentTeams: 'agent-teams',
 } as const
 
 export type FeatureFlagKey = (typeof FeatureFlagKey)[keyof typeof FeatureFlagKey]
@@ -187,6 +188,14 @@ export const FEATURE_FLAGS: readonly FeatureFlagDeclaration[] = [
     name: 'Agent workflows',
     description:
       'Workflows in agent conventions: the steps coding agents follow for a kind of work, drawn as a graph and generated as a skill.',
+    tags: ['agents'],
+    defaultState: OFF,
+  },
+  {
+    key: FeatureFlagKey.AgentTeams,
+    name: 'Agent teams',
+    description:
+      'Teams in agent conventions: agents grouped under a lead that starts them, and workflow steps given to a team. Needs the agent roles.',
     tags: ['agents'],
     defaultState: OFF,
   },

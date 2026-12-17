@@ -54,7 +54,7 @@ export class AgentConfigReadyRuleSchema extends BaseModel {
 }
 
 export class AgentConfigRoleSchema extends BaseModel {
-  static $columns = ['agentConfigId', 'createdAt', 'description', 'done', 'escalation', 'forbidden', 'id', 'mission', 'name', 'rights', 'scope', 'slug', 'source', 'tools', 'updatedAt'] as const
+  static $columns = ['agentConfigId', 'createdAt', 'description', 'done', 'escalation', 'forbidden', 'id', 'mission', 'name', 'rights', 'scope', 'slug', 'source', 'teamId', 'tools', 'updatedAt'] as const
   $columns = AgentConfigRoleSchema.$columns
   @column()
   declare agentConfigId: number
@@ -82,6 +82,8 @@ export class AgentConfigRoleSchema extends BaseModel {
   declare slug: string
   @column()
   declare source: any | null
+  @column()
+  declare teamId: number | null
   @column()
   declare tools: any | null
   @column.dateTime({ autoCreate: true, autoUpdate: true })
@@ -120,6 +122,29 @@ export class AgentConfigSkillSchema extends BaseModel {
   declare id: number
   @column()
   declare skillId: number
+}
+
+export class AgentConfigTeamSchema extends BaseModel {
+  static $columns = ['agentConfigId', 'createdAt', 'id', 'leadRoleId', 'mode', 'name', 'purpose', 'slug', 'updatedAt'] as const
+  $columns = AgentConfigTeamSchema.$columns
+  @column()
+  declare agentConfigId: number
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare leadRoleId: number | null
+  @column()
+  declare mode: string
+  @column()
+  declare name: string
+  @column()
+  declare purpose: string
+  @column()
+  declare slug: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
 }
 
 export class AgentConfigToolValueSchema extends BaseModel {
@@ -204,10 +229,12 @@ export class AgentConfigWorkflowSchema extends BaseModel {
 }
 
 export class AgentConfigSchema extends BaseModel {
-  static $columns = ['createdAt', 'id', 'name', 'notes', 'projectId', 'revision', 'targets', 'updatedAt', 'userId'] as const
+  static $columns = ['createdAt', 'headRoleId', 'id', 'name', 'notes', 'projectId', 'revision', 'targets', 'updatedAt', 'userId'] as const
   $columns = AgentConfigSchema.$columns
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
+  @column()
+  declare headRoleId: number | null
   @column({ isPrimary: true })
   declare id: number
   @column()
@@ -1738,7 +1765,7 @@ export class WebhookEndpointSchema extends BaseModel {
 }
 
 export class WorkflowTemplateSchema extends BaseModel {
-  static $columns = ['createdAt', 'description', 'graph', 'id', 'name', 'roles', 'updatedAt', 'userId'] as const
+  static $columns = ['createdAt', 'description', 'graph', 'id', 'name', 'roles', 'teams', 'updatedAt', 'userId'] as const
   $columns = WorkflowTemplateSchema.$columns
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
@@ -1752,6 +1779,8 @@ export class WorkflowTemplateSchema extends BaseModel {
   declare name: string
   @column()
   declare roles: any
+  @column()
+  declare teams: any
   @column.dateTime({ autoCreate: true, autoUpdate: true })
   declare updatedAt: DateTime
   @column()

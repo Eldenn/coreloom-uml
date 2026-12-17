@@ -12,6 +12,10 @@ export default class AgentConfigRole extends BaseModel {
   @column()
   declare agentConfigId: number
 
+  /** The team it leads or works in. Written by `agent-teams.ts` only. */
+  @column()
+  declare teamId: number | null
+
   /** Unique within its configuration. */
   @column()
   declare slug: string
