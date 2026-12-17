@@ -1,15 +1,9 @@
 import type { FetchLike } from './api.ts'
 import { CliError, ExitCode } from './errors.ts'
-import {
-  type ConfigSummary,
-  type Connection,
-  listConfigs,
-  listProjects,
-  login,
-} from './instance.ts'
+import { type ConfigSummary, type Connection, listConfigs, login } from './instance.ts'
 import type { Io } from './io.ts'
 import { MANIFEST_FILE, readManifest } from './manifest.ts'
-import { pull } from './pull.ts'
+import { type PullOptions, pull } from './pull.ts'
 import { resolveApiKey, resolveApiUrl } from './settings.ts'
 
 export type InitOptions = {
@@ -43,38 +37,65 @@ async function connect(options: InitOptions, env: NodeJS.ProcessEnv): Promise<Co
   })
 }
 
-/** Which conventions to write: the only ones, else picked from the list in a terminal. */
+/** Files to write: those of one project that follows the conventions, or made outside any. */
+type Choice = {
+  value: string
+  label: string
+  hint: string
+  source: Pick<PullOptions, 'config' | 'project'>
+}
+
+/** Each project with its conventions, then the conventions no project follows. */
+function choicesOf(configs: ConfigSummary[]): Choice[] {
+  return [
+    ...configs.flatMap((config) =>
+      config.projects.map((project) => ({
+        value: `${config.id}/${project.id}`,
+        label: `${project.name}: ${config.name}`,
+        hint: `project #${project.id}`,
+        source: { project: String(project.id) },
+      })),
+    ),
+    ...configs
+      .filter((config) => config.projects.length === 0)
+      .map((config) => ({
+        value: String(config.id),
+        label: config.name,
+        hint: `no project, #${config.id}`,
+        source: { config: String(config.id) },
+      })),
+  ]
+}
+
+/** Which files to write: the only ones, else picked from the list in a terminal. */
 async function pick(
   options: InitOptions,
   connection: Connection,
   configs: ConfigSummary[],
-): Promise<ConfigSummary> {
-  const [only] = configs
+): Promise<Choice> {
+  const choices = choicesOf(configs)
+  const [only] = choices
   if (!only) {
     throw new CliError(
       `No agent conventions on ${connection.apiUrl} yet: create them in the app ` +
         '(Agent conventions), generate their files, then run "coreloom-uml init" again.',
     )
   }
-  if (configs.length === 1) return only
-  const projects = new Map((await listProjects(connection)).map((p) => [p.id, p.name]))
-  const label = (config: ConfigSummary) =>
-    config.projectId
-      ? (projects.get(config.projectId) ?? `project ${config.projectId}`)
-      : 'no project'
+  if (choices.length === 1) return only
   if (!options.io.interactive) {
-    const list = configs.map((c) => `  ${c.id}  ${c.name} (${label(c)})`).join('\n')
-    throw new CliError(`Several agent conventions: pick one with "pull --config <id>".\n${list}`)
+    const list = choices
+      .map(({ label, source }) => {
+        const flag = source.project ? `--project ${source.project}` : `--config ${source.config}`
+        return `  coreloom-uml pull ${flag}  ${label}`
+      })
+      .join('\n')
+    throw new CliError(`Several agent conventions: pick one.\n${list}`)
   }
   const chosen = await options.io.select(
     'Which agent conventions should this repository follow?',
-    configs.map((config) => ({
-      value: String(config.id),
-      label: config.name,
-      hint: `${label(config)} · #${config.id}`,
-    })),
+    choices.map(({ value, label, hint }) => ({ value, label, hint })),
   )
-  const found = configs.find((config) => String(config.id) === chosen)
+  const found = choices.find(({ value }) => value === chosen)
   if (!found) throw new CliError('Nothing picked.')
   return found
 }
@@ -97,14 +118,14 @@ export async function init(options: InitOptions): Promise<ExitCode> {
   }
 
   const connection = await connect(options, env)
-  const config = await pick(options, connection, await listConfigs(connection))
-  io.log(`Writing "${config.name}" (#${config.id}) from ${connection.apiUrl}.\n`)
+  const choice = await pick(options, connection, await listConfigs(connection))
+  io.log(`Writing "${choice.label}" (${choice.hint}) from ${connection.apiUrl}.\n`)
 
   const code = await pull({
     cwd,
     io,
     apiUrl: connection.apiUrl,
-    config: String(config.id),
+    ...choice.source,
     ...(options.dryRun && { dryRun: true }),
     ...(options.yes && { yes: true }),
     ...(options.env && { env: options.env }),

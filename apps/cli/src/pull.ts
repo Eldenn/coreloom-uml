@@ -6,6 +6,7 @@ import {
   type FetchLike,
   fetchLatestGeneration,
   type Generation,
+  ProjectRequired,
   type Source,
 } from './api.ts'
 import { lineDiff } from './diff.ts'
@@ -33,7 +34,7 @@ export type PullOptions = {
   apiUrl?: string
   /** The configuration's id (in its page URL). */
   config?: string
-  /** The id of the project the configuration sits in, instead of `config`. */
+  /** The id of the project whose files are wanted, instead of `config`. */
   project?: string
   dryRun?: boolean
   yes?: boolean
@@ -59,12 +60,52 @@ function resolveSource(options: PullOptions, manifest: Manifest | null): Source 
   if (options.project) return { projectId: parseId(options.project, 'project') }
   if (manifest)
     return 'configId' in manifest
-      ? { configId: manifest.configId }
+      ? {
+          configId: manifest.configId,
+          ...(manifest.projectId !== undefined && { projectId: manifest.projectId }),
+        }
       : { projectId: manifest.projectId }
   throw new CliError(
     'No configuration yet: run "coreloom-uml init" to pick one, or pass --config <id> ' +
       '(the id is in the agent conventions page URL).',
   )
+}
+
+/**
+ * Both ids of what was pulled, as far as the API says: `mcp run` names the conventions, and the
+ * next pull asks by project, which may follow others since the last one.
+ */
+function followedBy(source: Source, generation: Generation): Source {
+  const configId = generation.agentConfigId ?? ('configId' in source ? source.configId : null)
+  const projectId = generation.projectId ?? source.projectId
+  const project = projectId === undefined ? null : { projectId }
+  return configId === null ? (project ?? source) : { configId, ...project }
+}
+
+/**
+ * The source's latest generation, and what the manifest names from now on: when several projects
+ * share the configuration, a terminal is asked which one this repository is.
+ */
+async function latest(
+  io: Io,
+  source: Source,
+  connection: { apiUrl: string; apiKey: string; fetch?: FetchLike },
+): Promise<{ followed: Source; generation: Generation }> {
+  const from = async (asked: Source) => {
+    const generation = await fetchLatestGeneration({ ...connection, source: asked })
+    return { followed: followedBy(asked, generation), generation }
+  }
+  try {
+    return await from(source)
+  } catch (error) {
+    if (!(error instanceof ProjectRequired) || !io.interactive) throw error
+    const chosen = await io.select(
+      'Several projects share these agent conventions. Which one is this repository?',
+      error.projects.map(({ id, name }) => ({ value: String(id), label: name, hint: `#${id}` })),
+    )
+    if (!chosen) throw error
+    return from({ ...source, projectId: Number(chosen) })
+  }
 }
 
 function describe(change: FileChange): string {
@@ -190,20 +231,19 @@ export async function pull(options: PullOptions): Promise<ExitCode> {
   const env = options.env ?? process.env
   const manifest = await readManifest(cwd)
 
-  const source = resolveSource(options, manifest)
+  const asked = resolveSource(options, manifest)
   const apiUrl = await resolveApiUrl(options.apiUrl, manifest?.apiUrl, env)
   const apiKey = await requireApiKey(env, apiUrl)
 
-  const generation = await fetchLatestGeneration({
+  const { followed, generation } = await latest(io, asked, {
     apiUrl,
     apiKey,
-    source,
     ...(options.fetch ? { fetch: options.fetch } : {}),
   })
   const changes = await planPull(cwd, generation, manifest)
 
   io.log(
-    `Generation #${generation.id} (revision ${generation.revision}) of ${describeSource(source)}:`,
+    `Generation #${generation.id} (revision ${generation.revision}) of ${describeSource(followed)}:`,
   )
   for (const change of changes) io.log(`  ${describe(change)}`)
 
@@ -279,9 +319,7 @@ export async function pull(options: PullOptions): Promise<ExitCode> {
   }
   const next: Manifest = {
     apiUrl,
-    // Pulled by its project, the manifest names the conventions themselves from now on, which
-    // `mcp run` asks for.
-    ...(generation.agentConfigId ? { configId: generation.agentConfigId } : source),
+    ...followed,
     generationId: generation.id,
     revision: generation.revision,
     files,

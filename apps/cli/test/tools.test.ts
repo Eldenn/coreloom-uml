@@ -173,8 +173,7 @@ describe('pull', () => {
       yes: true,
     })
     const manifest = await readManifest(dir.path)
-    expect(manifest).toMatchObject({ configId: 3 })
-    expect(manifest).not.toHaveProperty('projectId')
+    expect(manifest).toMatchObject({ configId: 3, projectId: 7 })
   })
 })
 
