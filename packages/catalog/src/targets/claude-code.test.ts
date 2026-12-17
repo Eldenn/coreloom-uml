@@ -93,6 +93,11 @@ describe('claude code role', () => {
     })
   })
 
+  it('lets a role that writes ask for what its rules do not allow', () => {
+    const { frontmatter } = agentFile(render(withRights(['read', 'write', 'run-checks'])))
+    expect(frontmatter.permissionMode).toBeUndefined()
+  })
+
   it('enforces nothing once the role can run commands', () => {
     const role = withRights(['read', 'run-checks'])
     const instructions = {

@@ -95,8 +95,9 @@ const DEFAULT_DENY = [
  * Since (b) does not hold, a role with `Bash` has nothing enforced, `write` included: a shell
  * command can create or change a file, and the prompt that would stop it is answered by the
  * person, or skipped in the container. `permissionMode: dontAsk` is still written for a role
- * that runs checks without the shell (it holds when the agent runs as a subagent), but no right
- * is called enforced because of it.
+ * that runs checks without the shell nor `write` (it holds when the agent runs as a subagent), but
+ * no right is called enforced because of it. A role that writes does not get it: every edit is a
+ * call "that would otherwise prompt" in Manual mode, so it could change no file there.
  *
  * Tools of a role. Subagents page read again 2026-12-06: "The `tools` and `disallowedTools` fields
  * also take entries for a whole MCP server", `mcp__<server>__*` in `tools` giving "every tool from
@@ -217,7 +218,7 @@ function renderRole(role: Role, { checks, container, tools: attached }: RoleCont
     `name: ${JSON.stringify(role.slug)}`,
     `description: ${JSON.stringify(wellFormed(oneLine(stripMarkers(role.description))))}`,
     `tools: ${tools.join(', ')}`,
-    ...(has('run-checks') && !has('shell') ? ['permissionMode: dontAsk'] : []),
+    ...(has('run-checks') && !has('shell') && !has('write') ? ['permissionMode: dontAsk'] : []),
   ]
   const body = renderRoleBody(role, {
     checks,
@@ -238,7 +239,13 @@ function renderRole(role: Role, { checks, container, tools: attached }: RoleCont
   }
 }
 
-/** Runs the checks from the project root; a failure goes to the model, which keeps working. */
+/**
+ * Runs the checks from the project root; a failure goes to the model, which keeps working. Not while
+ * a subagent works: the session stops to wait for it, and the files are half written. Claude Code
+ * gives the hook what still runs (`background_tasks`, hooks page read 2026-12-17: "let hooks
+ * distinguish 'session is done' from 'session is paused waiting for background work'"), then stops
+ * again once it is back. Quotes of the conversation are escaped in that JSON, so they match nothing.
+ */
 function stopCommand(checks: string[]): string {
-  return `cd "$CLAUDE_PROJECT_DIR" && (${checks.join(' && ')}) >&2 || exit 2`
+  return `grep -E '"type": *"subagent"' >/dev/null && exit 0; cd "$CLAUDE_PROJECT_DIR" && (${checks.join(' && ')}) >&2 || exit 2`
 }

@@ -680,7 +680,7 @@ describe('renderAgentContext', () => {
     const claude = JSON.parse(settings(unsafe, '.claude/settings.json') ?? '')
     expect(claude.permissions.allow).toEqual(['Bash(pnpm lint)'])
     expect(claude.hooks.Stop[0].hooks[0].command).toBe(
-      'cd "$CLAUDE_PROJECT_DIR" && (pnpm lint) >&2 || exit 2',
+      `grep -E '"type": *"subagent"' >/dev/null && exit 0; cd "$CLAUDE_PROJECT_DIR" && (pnpm lint) >&2 || exit 2`,
     )
     // A rule the group does not have denies no package manager.
     expect(claude.permissions.deny.join()).not.toMatch(/npm|yarn|bun/)
