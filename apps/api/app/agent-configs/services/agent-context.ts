@@ -134,13 +134,15 @@ export async function projectContext(config: AgentConfig): Promise<AgentContextP
 }
 
 /**
- * Loads the teams and the head role; none of them while `agent-teams` is off for the owner, whatever
+ * Loads the teams and the head role, once the roles are; none of them while `agent-teams` is off for the owner, whatever
  * is stored.
  */
 async function loadOrganisation(config: AgentConfig) {
   if (await agentTeamsEnabled(await User.findOrFail(config.userId))) {
     await config.load('teams', (query) => query.orderBy('id', 'asc'))
-    await config.load('headRole')
+    // Among the roles already loaded: a row just created has no `headRoleId` to preload from.
+    const head = config.roles.find((role) => role.id === config.headRoleId)
+    config.$setRelated('headRole', head ?? null)
   } else {
     config.$setRelated('teams', [])
     config.$setRelated('headRole', null)

@@ -13,12 +13,14 @@ import {
   type MergeSource,
   mergeSources,
 } from '#app/agent-configs/services/agent-config-merge'
+import { insertTeams } from '#app/agent-configs/services/agent-teams'
 import { withoutTools } from '#app/agent-configs/services/agent-workflows'
 import {
   findOwnedAgentConfig,
   projectHasAgentConfig,
 } from '#app/agent-configs/services/owned-agent-config'
 import { agentRolesEnabled } from '#app/agent-configs/services/roles-flag'
+import { agentTeamsEnabled } from '#app/agent-configs/services/teams-flag'
 import { agentWorkflowsEnabled } from '#app/agent-configs/services/workflows-flag'
 import Project from '#app/projects/models/project'
 import { findOwnedProject } from '#app/projects/services/owned-project'
@@ -155,7 +157,7 @@ function mergedWorkflow(row: AgentConfigWorkflow): Workflow {
 /**
  * The caller's configurations named by `sourceIds`, in that order, as `mergeSources` reads them;
  * null when one is missing or not the caller's. Roles are read only while `agent-roles` is on,
- * workflows only while `agent-workflows` is.
+ * teams only while `agent-teams` is too, workflows only while `agent-workflows` is.
  */
 export async function mergeSourcesOf(
   user: User,
@@ -163,12 +165,14 @@ export async function mergeSourcesOf(
   client?: TransactionClientContract,
 ): Promise<MergeSource[] | null> {
   const withRoles = await agentRolesEnabled(user)
+  const withTeams = await agentTeamsEnabled(user)
   const withWorkflows = await agentWorkflowsEnabled(user)
   const rows = await AgentConfig.query({ client })
     .whereIn('id', sourceIds)
     .preload('readyRules', (query) => query.orderBy('id', 'asc'))
     .preload('rules', (query) => query.orderBy('position', 'asc').orderBy('id', 'asc'))
     .preload('roles', (query) => query.orderBy('id', 'asc'))
+    .preload('teams', (query) => query.orderBy('id', 'asc'))
     .preload('workflows', (query) => query.orderBy('id', 'asc'))
     .preload('skills', (query) => query.orderBy('id', 'asc'))
   const sources = sourceIds.flatMap((id) => rows.filter((row) => row.id === id))
@@ -181,6 +185,8 @@ export async function mergeSourcesOf(
     readyRules: source.readyRules,
     rules: source.rules,
     roles: withRoles ? source.roles.map((role) => role.toRole()) : [],
+    teams: withTeams ? source.teams.map((team) => team.toTeam(source.roles)) : [],
+    head: (withTeams && source.roles.find((role) => role.id === source.headRoleId)?.slug) || null,
     workflows: withWorkflows ? source.workflows.map(mergedWorkflow) : [],
     skillIds: source.skills.map((row) => row.skillId),
   }))
@@ -196,7 +202,9 @@ export async function mergeAgentConfigs(
   input: { name: string; sourceIds: number[]; choices?: MergeChoices },
   client?: TransactionClientContract,
 ): Promise<
-  { notFound: true } | Exclude<MergeOutcome, { merged: unknown }> | { config: AgentConfig }
+  | { notFound: true }
+  | Exclude<MergeOutcome, { merged: unknown }>
+  | { config: AgentConfig; changedTeams: string[] }
 > {
   return (client ?? db).transaction(async (trx) => {
     const sources = await mergeSourcesOf(user, input.sourceIds, trx)
@@ -235,6 +243,7 @@ export async function mergeAgentConfigs(
       merged.roles.map((role) => ({ ...role, agentConfigId })),
       { client: trx },
     )
+    await insertTeams(config, merged.teams, merged.head, trx)
     await AgentConfigWorkflow.createMany(
       merged.workflows.map((workflow) => ({ ...workflow, agentConfigId })),
       { client: trx },
@@ -243,6 +252,6 @@ export async function mergeAgentConfigs(
       merged.skillIds.map((skillId) => ({ skillId, agentConfigId })),
       { client: trx },
     )
-    return { config }
+    return { config, changedTeams: merged.changedTeams }
   })
 }

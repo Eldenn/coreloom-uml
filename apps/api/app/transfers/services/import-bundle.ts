@@ -1,13 +1,16 @@
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
+import { draftTeamSchema, organisationProblem } from '@coreloom-uml/catalog'
 import { DateTime } from 'luxon'
 import AgentConfig from '#app/agent-configs/models/agent-config'
 import { cleanNotes } from '#app/agent-configs/services/agent-config-writes'
 import { createRole } from '#app/agent-configs/services/agent-roles'
 import { addRule, replaceReadyRules } from '#app/agent-configs/services/agent-rules'
 import { replaceAgentSkills } from '#app/agent-configs/services/agent-skills'
+import { insertTeams } from '#app/agent-configs/services/agent-teams'
 import { createWorkflow, withoutTools } from '#app/agent-configs/services/agent-workflows'
 import { agentRolesEnabled } from '#app/agent-configs/services/roles-flag'
+import { agentTeamsEnabled } from '#app/agent-configs/services/teams-flag'
 import { agentWorkflowsEnabled } from '#app/agent-configs/services/workflows-flag'
 import { ArchitectureVisibility } from '#app/architectures/constants/visibility'
 import Architecture from '#app/architectures/models/architecture'
@@ -56,6 +59,8 @@ export type ImportResult = {
     designRecords: number
     /** Roles, while `agent-roles` is off for the caller. */
     roles: number
+    /** Teams, while `agent-teams` or `agent-roles` is off for the caller. */
+    teams: number
     /** Workflows, while `agent-workflows` is off for the caller. */
     workflows: number
     /** Elements and relations of architecture models, while `architecture-model` is off. */
@@ -66,7 +71,7 @@ export type ImportResult = {
 type Run = {
   user: User
   trx: TransactionClientContract
-  flags: { records: boolean; roles: boolean; workflows: boolean; model: boolean }
+  flags: { records: boolean; roles: boolean; teams: boolean; workflows: boolean; model: boolean }
   /** The new id of each view, by its reference in the file. */
   diagrams: Map<number, number>
   result: ImportResult
@@ -213,6 +218,16 @@ async function importAgentConfig(run: Run, projectId: number | null, bundle: Age
     run.result.skipped.roles += bundle.roles.length
   }
 
+  const teams = bundle.teams ?? []
+  const head = bundle.head ?? null
+  const slugs = bundle.roles.map((role) => role.slug)
+  const problem =
+    teams.map((team) => draftTeamSchema.safeParse(team).error?.issues[0]?.message).find(Boolean) ??
+    organisationProblem({ teams, head }, slugs)
+  if (problem) refuse(`${bundle.name}: ${problem}`)
+  if (run.flags.teams) await insertTeams(config, teams, head, trx)
+  else run.result.skipped.teams += teams.length
+
   const workflows = bundle.workflows ?? []
   if (run.flags.workflows) {
     for (const workflow of workflows) {
@@ -231,9 +246,9 @@ async function importAgentConfig(run: Run, projectId: number | null, bundle: Age
         .whereIn('slug', bundle.skills)
         .whereRaw(INSTALLABLE_SQL)
     : []
-  const slugs = served.map((skill) => skill.slug)
-  run.result.skipped.skills.push(...bundle.skills.filter((slug) => !slugs.includes(slug)))
-  if (slugs.length) refused(await replaceAgentSkills(config.id, user, () => slugs, trx))
+  const skills = served.map((skill) => skill.slug)
+  run.result.skipped.skills.push(...bundle.skills.filter((slug) => !skills.includes(slug)))
+  if (skills.length) refused(await replaceAgentSkills(config.id, user, () => skills, trx))
 
   run.result.agentConfigs += 1
 }
@@ -342,6 +357,7 @@ export async function importBundle(user: User, bundle: Bundle): Promise<ImportRe
   const flags = {
     records: await designRecordsEnabled(user),
     roles: await agentRolesEnabled(user),
+    teams: await agentTeamsEnabled(user),
     workflows: await agentWorkflowsEnabled(user),
     model: await modelEnabled(user),
   }
@@ -355,7 +371,7 @@ export async function importBundle(user: User, bundle: Bundle): Promise<ImportRe
         projects: 0,
         architectures: 0,
         agentConfigs: 0,
-        skipped: { skills: [], designRecords: 0, roles: 0, workflows: 0, model: 0 },
+        skipped: { skills: [], designRecords: 0, roles: 0, teams: 0, workflows: 0, model: 0 },
       },
     }
     for (const project of bundle.projects) await importProject(run, project)

@@ -279,6 +279,8 @@ export type AgentMergeConflictsOutput = {
   }[]
   /** Different roles with one slug: one source's role is kept. */
   roles: { slug: string; options: { sourceId: number; name: string; description: string }[] }[]
+  /** Different teams with one slug, each with its purpose: one source's team is kept. */
+  teams: { slug: string; options: { sourceId: number; name: string; description: string }[] }[]
   /** Different workflows with one slug: one source's workflow is kept. */
   workflows: {
     slug: string

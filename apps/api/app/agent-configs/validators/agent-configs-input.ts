@@ -112,7 +112,7 @@ export const updateAgentConfigInput = vine.create(
 /**
  * `POST /agent-configs/merge`: the caller's configurations to merge, in order, and the new one's
  * name. `choices` settles the conflicts a first call answered: for a group of ready-made rules
- * (`slot`), a role or a workflow (`slug`), the source whose version is kept.
+ * (`slot`), a role, a team or a workflow (`slug`), the source whose version is kept.
  */
 export const mergeAgentConfigsInput = vine.create(
   vine.object({
@@ -132,6 +132,15 @@ export const mergeAgentConfigsInput = vine.create(
           .array(
             vine.object({
               slug: vine.string().trim().minLength(1).maxLength(ROLE_SLUG_MAX_LENGTH),
+              sourceId: projectIdInput(),
+            }),
+          )
+          .maxLength(AGENT_MERGE_CHOICES_MAX)
+          .optional(),
+        teams: vine
+          .array(
+            vine.object({
+              slug: vine.string().trim().minLength(1).maxLength(TEAM_LIMITS.slug),
               sourceId: projectIdInput(),
             }),
           )
@@ -261,7 +270,9 @@ export const updateAgentRoleInput = (() => {
   )
 })()
 
-const roleSlug = () => vine.string().trim().maxLength(ROLE_SLUG_MAX_LENGTH).regex(ROLE_SLUG)
+export const roleSlug = () => vine.string().trim().maxLength(ROLE_SLUG_MAX_LENGTH).regex(ROLE_SLUG)
+
+export const teamSlug = () => vine.string().trim().maxLength(TEAM_LIMITS.slug).regex(ROLE_SLUG)
 
 /**
  * A team's fields: shape, lengths and markers only. The service checks the whole team, then the
