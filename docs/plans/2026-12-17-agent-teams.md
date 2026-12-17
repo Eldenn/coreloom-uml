@@ -1,6 +1,7 @@
 # Agent teams: the organisation chart of a configuration's agents — design (2026-12-17)
 
-Status: waiting for the owner's approval.
+Status: approved by the owner on 2026-12-17.
+Plan: `2026-12-17-agent-teams-steps.md`.
 Builds on `2026-12-16-agent-workflows.md`, merged with #295 to #298.
 
 ## Goal
