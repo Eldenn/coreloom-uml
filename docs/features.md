@@ -386,8 +386,9 @@ can be read). The `installation`, `installation_repositories` and
 ## Agent conventions
 
 An agent configuration (`app/agent-configs/`, tables `agent_configs`, `agent_config_ready_rules`,
-`agent_config_rules`, `agent_config_generations`) sits in one of the owner's projects (at most one
-per project) or outside any, like an architecture. It has a name and holds the ready-made
+`agent_config_rules`, `agent_config_generations`) belongs to the account. A
+project follows one configuration at most (`projects.agent_config_id`) and any number of projects
+can follow the same one, so one way of working is written once; none may follow it too. It has a name and holds the ready-made
 rules accepted from the catalog, the owner's own rules, the owner's notes and the target tools.
 Those are the source of truth; files only exist in its generations, rendered by
 `renderAgentContext` from `packages/catalog`.
@@ -396,21 +397,27 @@ Those are the source of truth; files only exist in its generations, rendered by
   `many`) and their ready-made rules with the lines they write, and `applied` on the rules that
   also produce a generated file besides AGENTS.md. The web app always shows the server's version.
 - `GET /agent-configs` lists them (`?projectId=`, `?search=` on the name, paginated);
-  `POST /agent-configs` creates one (`projectId` omitted or `null`: outside any project; 409 when
-  the project already holds one); `GET|PATCH|DELETE /agent-configs/:id` reads, updates (omitted
-  fields are left as is, `projectId` moves it, `null` takes it out of its project) and deletes it;
+  `POST /agent-configs` creates one (`projectId` omitted or `null`: no project follows it yet; 409 when
+  the project already follows one); `GET|PATCH|DELETE /agent-configs/:id` reads, updates (omitted
+  fields are left as is) and deletes it, its projects staying without conventions;
+  `PUT /projects/:id/agent-config` `{ agentConfigId }` makes a project follow a configuration in
+  place of the one it has, or none (`null`), and deletes nothing;
   `PUT …/ready-rules/:slot` replaces the ready-made rules held for one group (`[]` removes
   them; checked with the catalog's `acceptedProblem`, 422 otherwise);
   `POST|PATCH|DELETE …/rules[/:ruleId]` manage the owner's own rules (50 at most, in any of the
   catalog's sections).
-- `POST …/generations` renders the current state into an immutable generation (files with their
-  managed block and `blockHash`, recommendations; the newest 50 are kept). `GET …/generations`
-  lists them, `GET …/generations/latest` is what the CLI pulls. CLIs that name a configuration
-  by its project still pull `GET /projects/:id/agent-config/generations/latest`.
+- `POST …/generations` renders the current state into immutable generations (files with their
+  managed block and `blockHash`, recommendations), one for each project whose files are out of date
+  or were never made, or for all of them when none is; the newest 50 of each project are kept.
+  `GET …/generations` lists them (`?projectId=`). The CLI pulls a project's files from
+  `GET /projects/:id/agent-config/generations/latest`, whichever configuration it follows, or a
+  configuration's from `GET …/generations/latest`, which answers 409 with the projects when
+  several follow it.
 - The `Project` section of the files and the diagrams rule proposals can read come from the
-  project's architectures; outside a project, from the owner's architectures outside any project,
+  architectures of the project the files are for; outside a project, from the owner's architectures outside any project,
   with the configuration's name as the project's.
-- Every read and write of the configuration returns `impact`: the latest generation's inputs and
+- Every read and write of the configuration returns `impacts`, one entry per project that follows
+  it (or one with no project): that project's latest generation's inputs and
   the current state are both rendered with the current catalog and compared, giving `stale`, the
   changed slots and, per file, the changed sections (`null` before the first generation).
 - `revision` goes up on every change to the ready-made rules held, the owner's rules, notes or
@@ -418,14 +425,15 @@ Those are the source of truth; files only exist in its generations, rendered by
 - No input may contain the `coreloom-uml:` marker prefix (422).
 
 On the web, the « Agent conventions » page (`/agent-configs`, in the sidebar and ⌘K) lists every
-configuration with the project that holds it, if any, and creates one with or without a project;
-each has its own page (`/agent-configs/:id`), where it can be renamed or moved to another project
-or out of any. A project page's « Agent conventions » tab shows that project's configuration, or
-creates one in it. Both (`apps/web/src/agent-configs/`) walk through it: choose the target tools, browse the ready-made rules by pack (search, « Applied »
+configuration with the projects that follow it, if any, and creates one with or without a project;
+each has its own page (`/agent-configs/:id`), where it can be renamed, and whose « Projects »
+section adds a project, removes one and shows where the files of each stand. A project page's
+« Agent conventions » tab shows the configuration the project follows and with whom it shares it,
+and changes or removes it; a project without one picks an existing configuration or creates one. Both (`apps/web/src/agent-configs/`) walk through it: choose the target tools, browse the ready-made rules by pack (search, « Applied »
 and « Held » filters) and accept them one by one, each change saved at once, write or accept
 other rules, generate, then read the files, their
 changes since the previous generation and the recommendations, and copy the CLI command that
-installs them. When `impact.stale` is true the tab shows a « To regenerate » badge and lists what a
+installs them. When the project's `impact.stale` is true the tab shows a « To regenerate » badge and lists what a
 new generation would change.
 
 The CLI (`apps/cli`, published as `@coreloom-uml/cli`, see its
