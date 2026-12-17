@@ -11,7 +11,7 @@ import {
   skillAffinitySchema,
   skillSchema,
 } from './schemas.ts'
-import { RESERVED_SECTIONS, SHARED_SECTIONS, sectionOrder } from './sections.ts'
+import { RESERVED_SECTIONS, ruleSections, SHARED_SECTIONS, sectionOrder } from './sections.ts'
 import { SKILL_SEARCH_PLAN } from './skill-search-plan.ts'
 import { SKILL_TARGET_SOURCES, SKILLS, SKILLS_MAX, SKILLS_VERIFIED_ON } from './skills.ts'
 import { SLOTS } from './slots.ts'
@@ -79,7 +79,7 @@ describe('the real catalog', () => {
       expect(SHARED_SECTIONS).not.toContain(section)
       expect(RESERVED_SECTIONS).not.toContain(section)
     }
-    expect(sectionOrder(RULE_PACKS).slice(3, -4)).toEqual(own)
+    expect(sectionOrder(RULE_PACKS).slice(3, -5)).toEqual(own)
   })
 
   it('keeps every line in English, on one line, without markers', () => {
@@ -231,6 +231,12 @@ describe('rulePackSchema', () => {
   })
 })
 
+it('keeps the sections the renderer writes alone out of the owner’s rules', () => {
+  expect(ruleSections([frontendReact])).not.toContain('Teams')
+  expect(ruleSections([frontendReact])).not.toContain('Project notes')
+  expect(ruleSections([frontendReact])).toContain('Workflow')
+})
+
 describe('sectionOrder', () => {
   it('returns the sections in render order', () => {
     expect(sectionOrder([frontendReact])).toEqual([
@@ -240,6 +246,7 @@ describe('sectionOrder', () => {
       ...frontendReact.sections,
       'Testing',
       'Workflow',
+      'Teams',
       'Tooling',
       'Project notes',
     ])
@@ -247,7 +254,7 @@ describe('sectionOrder', () => {
 
   it('merges sections in pack order without duplicates', () => {
     const other = { sections: ['Node', 'React'] }
-    expect(sectionOrder([frontendReact, other]).slice(3, -4)).toEqual([
+    expect(sectionOrder([frontendReact, other]).slice(3, -5)).toEqual([
       ...frontendReact.sections,
       'Node',
     ])

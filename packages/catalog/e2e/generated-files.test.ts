@@ -46,6 +46,7 @@ import {
   type Role,
   RULE_PACKS,
   renderAgentContext,
+  type Team,
 } from '../src/index.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -91,7 +92,7 @@ const DOCS: AgentTool = {
 const TOOLS = [DOCS, CORELOOM_UML_TOOL]
 
 /** Renders for every tool with settings, with this `workflow.autonomy` rule held. */
-function render(autonomy: string, roles: Role[] = [], tools: AgentTool[] = []) {
+function render(autonomy: string, roles: Role[] = [], tools: AgentTool[] = [], teams: Team[] = []) {
   return renderAgentContext({
     project: {
       name: 'Shop',
@@ -130,6 +131,7 @@ function render(autonomy: string, roles: Role[] = [], tools: AgentTool[] = []) {
     targets: ['claude-code', 'codex', 'gemini-cli'],
     roles,
     tools,
+    teams,
   })
 }
 
@@ -193,6 +195,23 @@ const tooled = render(
   TOOLS,
 )
 const withRoleTools = write('role-tools', tooled.files)
+/** A lead that may only read, and the member it starts, which writes. */
+const teamed = render(
+  'disagree',
+  [role('lead', ['read']), role('writer', ['read', 'write'])],
+  [],
+  [
+    {
+      slug: 'team',
+      name: 'Team',
+      purpose: 'Builds.',
+      mode: 'parallel',
+      lead: 'lead',
+      members: ['writer'],
+    },
+  ],
+)
+const withTeam = write('team', teamed.files)
 
 describe.skipIf(CODEX === null)('Codex', () => {
   const RULES = '.codex/rules/coreloom-uml.rules'
@@ -326,6 +345,18 @@ describe.skipIf(CODEX === null)('Codex', () => {
         ),
       ).toThrow()
       expect(codex(withRoleTools, ...options, 'debug', 'prompt-input', 'hello')).toContain('hello')
+    })
+
+    it('starts a lead that may only read in a sandbox its members can write in', {
+      timeout: 60_000,
+    }, () => {
+      trust(withTeam)
+      const launch = teamed.roles.find((item) => item.target === 'codex' && item.slug === 'lead')
+      const options = /^codex (.+?) "/.exec(launch?.launch ?? '')?.[1]?.split(' ') ?? []
+      const prompt = codex(withTeam, ...options, 'debug', 'prompt-input', 'hello')
+      expect(prompt.match(SANDBOX)?.[1]).toBe('workspace-write')
+      expect(prompt).toContain(offered('lead'))
+      expect(prompt).toContain(offered('writer'))
     })
 
     it('reads each agent file, and leaves out one it cannot read', { timeout: 60_000 }, () => {
@@ -475,6 +506,13 @@ describe('Claude Code', () => {
           'Read, Grep, Glob, WebFetch, WebSearch, mcp__docs__*',
         )
         expect(agents(withRoleTools)).toEqual(expect.arrayContaining(['fetcher', 'checker']))
+      })
+
+      it('loads a lead, which may start agents, and its member', { timeout: 60_000 }, () => {
+        const tools = (slug: string) => frontmatter(withTeam, `.claude/agents/${slug}.md`).tools
+        expect(tools('lead')).toBe('Read, Grep, Glob, Agent')
+        expect(tools('writer')).not.toContain('Agent')
+        expect(agents(withTeam)).toEqual(expect.arrayContaining(['lead', 'writer']))
       })
 
       it('loads each agent file, and leaves out one it cannot read', { timeout: 60_000 }, () => {

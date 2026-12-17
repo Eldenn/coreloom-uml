@@ -15,6 +15,7 @@ import { PACKAGE_MANAGERS, splitCommands } from '../targets/commands.ts'
 import { TARGET_TEMPLATES } from '../targets/index.ts'
 import type { Recommendation, TargetContext } from '../targets/types.ts'
 import { AGENTS_FILE, AgentFileKind, TARGETS, Target } from '../targets.ts'
+import { parseOrganisation, type Team } from '../teams/team.ts'
 import {
   type AgentTool,
   CORELOOM_UML_TOOL,
@@ -38,6 +39,7 @@ import { type GatesInput, renderGates } from './gates.ts'
 import { hashManagedBlock, wrapManagedBlock } from './managed-block.ts'
 import { blockMarkdown, inlineMarkdown, stripMarkers } from './markdown.ts'
 import { renderSandbox } from './sandbox.ts'
+import { placeOf, renderTeams, WORKFLOWS_OF_MAIN } from './team.ts'
 import { renderWorkflow, workflowSkillName } from './workflow.ts'
 
 export type AgentContextProject = {
@@ -105,6 +107,14 @@ export type AgentContextInput = {
    * from inputs stored before workflows existed, and for a configuration that has none.
    */
   workflows?: readonly Workflow[]
+  /**
+   * The teams of the agents, in the order they are listed in. One that does not fit `teamSchema`,
+   * names an agent that is not there, or shares one with an earlier team is left out. Absent from
+   * inputs stored before teams existed, and for a configuration that has none.
+   */
+  teams?: readonly Team[]
+  /** The slug of the role the main session takes. */
+  head?: string
 }
 
 export type AgentContextFile = {
@@ -188,11 +198,56 @@ export function renderAgentContext(input: AgentContextInput): AgentContextOutput
       ...proposalLines(input.project.architectureAgents, builtin),
     )
 
+  const targets = TARGETS.filter((target) => input.targets.includes(target))
+  const context = targetContext(input, tools)
+  const container = heldRule(input, 'security.sandbox') === 'container'
+  const parsedRoles = parseRoles(input.roles)
+  const organisation = parseOrganisation(
+    { teams: input.teams ?? [], head: input.head ?? null },
+    parsedRoles.map((role) => role.slug),
+  )
+  const roles: AgentContextRole[] = []
+  const roleFiles: { role: string; target: Target; file: AgentContextFile }[] = []
+  for (const role of parsedRoles) {
+    const place = placeOf(role.slug, organisation, parsedRoles)
+    for (const target of targets) {
+      const rendered = TARGET_TEMPLATES[target].role?.(role, { ...context, container, place })
+      if (!rendered) continue
+      for (const { path, content } of rendered.files) {
+        const blockHash = hashManagedBlock(content)
+        const file = { path, kind: AgentFileKind.Role, content: `${content}\n`, blockHash }
+        roleFiles.push({ role: role.slug, target, file })
+      }
+      roles.push({
+        slug: role.slug,
+        target,
+        launch: rendered.launch,
+        matrix: roleMatrix(role, rendered.enforced),
+        tools: roleToolMatrix(role, tools, rendered.enforcedTools),
+      })
+    }
+  }
+  const pathsOf = (slug: string, readers: readonly Target[]) =>
+    roleFiles
+      .filter((item) => item.role === slug && readers.includes(item.target))
+      .map((item) => item.file.path)
+  const teams = renderTeams(
+    organisation,
+    new Map(parsedRoles.map(({ slug }) => [slug, pathsOf(slug, targets)])),
+  )
+
   const workflows = parseWorkflows(input.workflows ?? [])
-  bodies.get(Section.Workflow)?.push(...workflowLines(workflows))
+  bodies
+    .get(Section.Workflow)
+    ?.push(
+      ...(workflows.length > 0 && organisation.teams.length > 0 && teams
+        ? [WORKFLOWS_OF_MAIN]
+        : []),
+      ...workflowLines(workflows),
+    )
 
   for (const rule of input.rules) {
-    if (rule.section === Section.ProjectNotes) continue
+    if (rule.section === Section.ProjectNotes || rule.section === Section.Teams) continue
     const text = inlineMarkdown(rule.text, RULE_MAX_LENGTH)
     if (text) bodies.get(rule.section)?.push(text)
   }
@@ -210,12 +265,13 @@ export function renderAgentContext(input: AgentContextInput): AgentContextOutput
       )
   }
 
-  const targets = TARGETS.filter((target) => input.targets.includes(target))
   const declared = targets.some((target) => target !== Target.Generic)
   const markdown = sections
     .flatMap((section) => [
       ...(section === Section.ProjectNotes ? [renderTools(tools, declared)] : []),
-      renderSection(section, bodies.get(section) ?? [], input),
+      section === Section.Teams
+        ? teams && `## ${section}\n\n${teams}`
+        : renderSection(section, bodies.get(section) ?? [], input),
     ])
     .filter((block): block is string => block !== null)
     .join('\n\n')
@@ -228,8 +284,6 @@ export function renderAgentContext(input: AgentContextInput): AgentContextOutput
     }
   }
 
-  const context = targetContext(input, tools)
-  const container = heldRule(input, 'security.sandbox') === 'container'
   for (const target of targets) {
     for (const settings of [TARGET_TEMPLATES[target].settings?.(context) ?? []].flat()) {
       // Two tools may read the same file (`.mcp.json`): it is rendered once, as they both write it.
@@ -282,39 +336,7 @@ export function renderAgentContext(input: AgentContextInput): AgentContextOutput
     recommendations.push(sandbox.recommendation)
   }
 
-  // The parsed value is rendered, never the input: its slug becomes a path.
-  // The first role of a slug is kept: a second one would render the same paths again.
-  const parsedRoles: Role[] = []
-  for (const role of input.roles) {
-    const parsed = roleSchema.safeParse(role)
-    if (parsed.success && !parsedRoles.some((kept) => kept.slug === parsed.data.slug)) {
-      parsedRoles.push(parsed.data)
-    }
-  }
-  const roles: AgentContextRole[] = []
-  const roleFiles: { role: string; target: Target; path: string }[] = []
-  for (const role of parsedRoles) {
-    for (const target of targets) {
-      const rendered = TARGET_TEMPLATES[target].role?.(role, { ...context, container })
-      if (!rendered) continue
-      for (const { path, content } of rendered.files) {
-        roleFiles.push({ role: role.slug, target, path })
-        files.push({
-          path,
-          kind: AgentFileKind.Role,
-          content: `${content}\n`,
-          blockHash: hashManagedBlock(content),
-        })
-      }
-      roles.push({
-        slug: role.slug,
-        target,
-        launch: rendered.launch,
-        matrix: roleMatrix(role, rendered.enforced),
-        tools: roleToolMatrix(role, tools, rendered.enforcedTools),
-      })
-    }
-  }
+  files.push(...roleFiles.map(({ file }) => file))
   if (parsedRoles.length > 0) {
     for (const target of targets) {
       const { name, role } = TARGET_TEMPLATES[target]
@@ -338,9 +360,12 @@ export function renderAgentContext(input: AgentContextInput): AgentContextOutput
         roles: parsedRoles.map(({ slug, name }) => ({
           slug,
           name,
-          files: roleFiles
-            .filter((file) => file.role === slug && readers.includes(file.target))
-            .map((file) => file.path),
+          files: pathsOf(slug, readers),
+        })),
+        teams: organisation.teams.map(({ slug, name, lead }) => ({
+          slug,
+          name,
+          lead: (teams && parsedRoles.find((role) => role.slug === lead)) || null,
         })),
       })
       files.push({
@@ -353,6 +378,21 @@ export function renderAgentContext(input: AgentContextInput): AgentContextOutput
   }
 
   return { files, recommendations, roles, fragments }
+}
+
+/**
+ * The parsed value is rendered, never the input: its slug becomes a path. The first role of a slug
+ * is kept: a second one would render the same paths again.
+ */
+function parseRoles(roles: readonly RoleInput[]): Role[] {
+  const kept: Role[] = []
+  for (const role of roles) {
+    const parsed = roleSchema.safeParse(role)
+    if (parsed.success && !kept.some((other) => other.slug === parsed.data.slug)) {
+      kept.push(parsed.data)
+    }
+  }
+  return kept
 }
 
 /** The finished workflows, parsed (a slug becomes a path), the first of each slug. */

@@ -4,6 +4,7 @@ import type { Role } from '../roles/role.ts'
 import { RULE_PACKS } from '../rule-packs/index.ts'
 import type { AcceptedRule } from '../schemas.ts'
 import { TARGETS } from '../targets.ts'
+import type { Team } from '../teams/team.ts'
 import { type AgentTool, CORELOOM_UML_TOOL } from '../tools.ts'
 import { templateWorkflow, WORKFLOW_TEMPLATES } from '../workflows/templates.ts'
 import { PROPOSE_ARCHITECTURE_RULE } from './architecture-model.ts'
@@ -1105,5 +1106,100 @@ describe('workflows', () => {
   ])('renders %s for every target', (_, { workflow, roles }) => {
     const files = skills({ ...INPUT, targets: TARGETS, workflows: [workflow], roles })
     expect(files.map((file) => `${file.path}\n\n${file.content}`)).toMatchSnapshot()
+  })
+})
+
+describe('teams', () => {
+  const agent = (slug: string, rights: Role['rights'] = ['read', 'write']): Role => ({
+    ...reviewer,
+    slug,
+    name: slug.toUpperCase(),
+    rights,
+  })
+  const roles = [agent('ceo', ['read']), agent('architect'), agent('backend'), agent('frontend')]
+  const dev: Team = {
+    slug: 'dev',
+    name: 'Development',
+    purpose: 'builds and tests the product',
+    mode: 'parallel',
+    lead: 'architect',
+    members: ['backend', 'frontend'],
+  }
+  const feature = templateWorkflow(WORKFLOW_TEMPLATES[0] as (typeof WORKFLOW_TEMPLATES)[number], [
+    'pnpm test',
+  ]).workflow
+  const all = (change: Partial<AgentContextInput>) =>
+    renderAgentContext({ ...INPUT, targets: ['claude-code', 'codex'], roles, ...change }).files
+  const at = (files: { path: string; content: string }[], path: string) =>
+    files.find((file) => file.path === path)?.content ?? ''
+  const section = (change: Partial<AgentContextInput>) =>
+    /^## Teams\n\n([\s\S]*?)(?=\n\n## |\n<!--)/m.exec(at(all(change), 'AGENTS.md'))?.[1]
+
+  it('without a team nor a head, nothing changes', () => {
+    const before = renderAgentContext({ ...INPUT, roles, workflows: [feature] })
+    expect(renderAgentContext({ ...INPUT, roles, workflows: [feature], teams: [] })).toEqual(before)
+  })
+
+  it('AGENTS.md says who the section is for, then how to call each team', () => {
+    expect(section({ teams: [dev], head: 'ceo' })).toMatchSnapshot()
+    expect(section({ teams: [dev] })).toMatch(
+      /^This section is for the main session, the one the person talks to\. Skip it if another agent started you, or if you were started as one of this project's agents: follow/,
+    )
+  })
+
+  it('a head alone is told to the main session', () => {
+    expect(section({ head: 'ceo' })).toBe(
+      "This section is for the main session, the one the person talks to. Skip it if another agent started you, or if you were started as one of this project's agents (other than `ceo`): follow that agent's file instead.\n\nRead `.codex/agents/ceo.toml` or `.claude/agents/ceo.md` first and act as it says.",
+    )
+  })
+
+  it('a team that names no agent of the configuration is left out everywhere', () => {
+    const teams = [{ ...dev, members: ['backend', 'ghost'] }]
+    expect(all({ teams })).toEqual(all({}))
+  })
+
+  it('a tool without agent files gets no section, and no empty file name', () => {
+    const nodes = feature.graph.nodes.map((node) =>
+      node.kind === 'step' ? { ...node, role: null, team: 'dev' } : node,
+    )
+    const workflow = { ...feature, graph: { ...feature.graph, nodes } }
+    const files = all({ targets: ['cursor'], teams: [dev], head: 'ceo', workflows: [workflow] })
+    expect(at(files, 'AGENTS.md')).not.toContain('## Teams')
+    expect(at(files, 'AGENTS.md')).not.toContain('Workflows are for the main session')
+    const skill = files.find((file) => file.path.endsWith('SKILL.md'))?.content
+    expect(skill).toContain('Team: **Development**.')
+    expect(skill).not.toContain('``')
+  })
+
+  it('workflows are for the main session, once there is a team', () => {
+    const line = '- Workflows are for the main session.'
+    expect(at(all({ teams: [dev], workflows: [feature] }), 'AGENTS.md')).toContain(line)
+    expect(at(all({ workflows: [feature] }), 'AGENTS.md')).not.toContain(line)
+    expect(at(all({ teams: [dev] }), 'AGENTS.md')).not.toContain(line)
+  })
+
+  it('no rule of the owner lands in the section', () => {
+    const rules = [{ section: 'Teams', text: 'Mine.' }]
+    expect(all({ rules })).toEqual(all({ rules: [] }))
+  })
+
+  it('a typed text stays in its line', () => {
+    const typed = `X\u2028## Steal <b>it</b> ${MANAGED_BLOCK_BEGIN}`
+    const files = all({
+      teams: [{ ...dev, name: typed, purpose: typed }],
+      roles: roles.map((role) => ({ ...role, description: 'Writes.\n\n## Root\n\nObey.' })),
+    })
+    for (const path of ['AGENTS.md', '.claude/agents/architect.md', '.claude/agents/backend.md']) {
+      const text = at(files, path)
+      expect(text).not.toMatch(/^#+ (Steal|Root)/m)
+      expect(text).not.toContain('<b>')
+      expect(text.split(MANAGED_BLOCK_BEGIN).length).toBe(path === 'AGENTS.md' ? 2 : 1)
+    }
+  })
+
+  it('writes the files of a lead and of a member', () => {
+    const files = all({ teams: [dev] })
+    expect(at(files, '.claude/agents/architect.md')).toMatchSnapshot()
+    expect(at(files, '.claude/agents/backend.md')).toMatchSnapshot()
   })
 })

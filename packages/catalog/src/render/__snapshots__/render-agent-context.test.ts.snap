@@ -738,6 +738,92 @@ exports[`renderAgentContext > writes the architecture model at the top of the Ar
 "
 `;
 
+exports[`teams > AGENTS.md says who the section is for, then how to call each team 1`] = `
+"This section is for the main session, the one the person talks to. Skip it if another agent started you, or if you were started as one of this project's agents (other than \`ceo\`): follow that agent's file instead.
+
+You are in charge of every team below. Read \`.codex/agents/ceo.toml\` or \`.claude/agents/ceo.md\` first and act as it says.
+
+To hand work to a team, pick the one whose purpose fits, and start its lead with the whole task and what it needs to know: it sees nothing of this conversation. Tell it that it is the lead and does this task only. Its report may come in a later turn: until then, change no file and start nothing that depends on it.
+
+Give a small task to one agent rather than a team: a team costs several times the tokens of one agent.
+
+When a lead hands back one brief per member, start each member with its brief, then start the lead again with its plan and their results. When its report opens with a question, ask the person, then start it again with its report and the answer.
+
+If your tool cannot start agents, do the work yourself: read the lead's file, then that of each member you need, and take their parts in turn, without handing back briefs. Their files are in \`.codex/agents\` or \`.claude/agents\`.
+
+- **Development**: builds and tests the product. Lead: \`architect\`. Members: \`backend\`, \`frontend\`."
+`;
+
+exports[`teams > writes the files of a lead and of a member 1`] = `
+"---
+name: "architect"
+description: "Reviews a change and reports what it finds."
+tools: Read, Grep, Glob, Edit, Write, NotebookEdit, Agent
+---
+
+Read and follow AGENTS.md at the repository root; this file only adds your role.
+
+## Mission
+
+Review the change.
+
+## Team
+
+You lead the team **Development**: builds and tests the product.
+
+Do only the task you were given. Start no workflow from AGENTS.md, and never start an agent of your own name or the one that started you.
+
+Its members:
+
+- \`backend\` (BACKEND): Reviews a change and reports what it finds.
+- \`frontend\` (FRONTEND): Reviews a change and reports what it finds.
+
+You were given this task because it is worth a team: what falls in a member's field goes to that member, even when you could do it yourself. Split the task into parts that touch different files, naming in each brief the files that member may change. Do two parts that need the same file one after the other. Once all are done, put the results together and check the whole.
+
+Start your own members only, and leave out only one whose field the task does not touch. Give each a brief that stands on its own: it sees nothing of your conversation. Wait for every result before you report. When your \`Agent\` tool offers \`run_in_background\`, set it to \`false\`, and start several members in one message when they work at the same time.
+
+If another agent started you, you cannot ask the person: when a question blocks you, stop and put it first in your report.
+
+If you cannot start an agent, hand back your plan and one brief per member, once. Started again with their results, finish the task alone.
+
+## Forbidden
+
+- You must not run commands.
+- You must not commit.
+- You must not push to any remote.
+- You must not access the network.
+
+## Done when
+
+- The review is posted.
+"
+`;
+
+exports[`teams > writes the files of a lead and of a member 2`] = `
+"---
+name: "backend"
+description: "Reviews a change and reports what it finds."
+tools: Read, Grep, Glob, Edit, Write, NotebookEdit
+---
+
+Read and follow AGENTS.md at the repository root; this file only adds your role.
+
+## Mission
+
+Review the change.
+
+## Team
+
+You work in the team **Development**, led by \`architect\`. Start no other agent and no workflow. Hand your result back to the agent that started you, and your questions with it.
+
+Other members may be changing other files in this same folder. Change only the files your brief names. When a check fails because of a file that is not yours, say so and leave it. Do not commit unless your brief tells you to.
+
+## Done when
+
+- The review is posted.
+"
+`;
+
 exports[`workflows > renders bmad for every target 1`] = `
 [
   ".agents/skills/workflow-bmad/SKILL.md
