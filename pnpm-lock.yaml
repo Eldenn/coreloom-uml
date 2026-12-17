@@ -615,6 +615,9 @@ importers:
       '@biomejs/biome':
         specifier: 2.4.16
         version: 2.4.16
+      '@coreloom-uml/codemap':
+        specifier: workspace:*
+        version: link:../codemap
       '@coreloom-uml/config':
         specifier: workspace:*
         version: link:../config
