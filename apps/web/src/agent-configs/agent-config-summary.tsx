@@ -1,11 +1,12 @@
 // A configuration: where its files stand (impact) with "Generate" as the main action, then one
 // section at a time (`?section=`): the rules, roles, teams, workflows, tools and skills it holds, its
-// tests, and its settings (the project notes, the coding tools, deleting it).
+// tests, the projects that follow it, and its settings (the project notes, the coding tools, deleting it).
 import { FileTextIcon, SparklesIcon } from 'lucide-react'
 import * as React from 'react'
 import { z } from 'zod'
 
 import { AgentConfigEvals } from '@/agent-configs/agent-config-evals'
+import { AgentConfigProjects } from '@/agent-configs/agent-config-projects'
 import { AgentConfigRoles } from '@/agent-configs/agent-config-roles'
 import { AgentConfigRules } from '@/agent-configs/agent-config-rules'
 import { AgentConfigSkills } from '@/agent-configs/agent-config-skills'
@@ -29,8 +30,10 @@ import {
 import { Button } from '@/components/ui/button'
 import { useAppForm } from '@/components/ui/form'
 import { toast } from '@/components/ui/sonner'
+import { impactFor, toGenerate } from '@/lib/agent-config-projects'
 import {
   type AgentConfig,
+  type AgentConfigSummary as AgentConfigListed,
   type AgentImpact,
   NOTES_MAX_LENGTH,
   type RulePack,
@@ -47,7 +50,8 @@ import { useT } from '@/lib/locale'
 export function AgentConfigSummary({
   configId,
   config,
-  impact,
+  impacts,
+  projectId,
   packs,
   section,
   onSectionChange,
@@ -59,7 +63,9 @@ export function AgentConfigSummary({
 }: {
   configId: number
   config: AgentConfig
-  impact: AgentImpact
+  impacts: AgentImpact[]
+  /** The project whose page shows them; none on their own page. */
+  projectId?: number
   packs: RulePack[]
   /** The section shown: the tests for a test to show, else the rules. */
   section?: AgentConfigSection
@@ -101,6 +107,7 @@ export function AgentConfigSummary({
     { id: 'tools', label: t.tools.title, count: config.tools.length },
     { id: 'skills', label: t.agents.sections.skills, count: config.skills.length },
     { id: 'tests', label: t.agents.sections.tests },
+    { id: 'projects', label: t.agents.sections.projects, count: config.projects.length },
     { id: 'settings', label: t.agents.sections.settings },
   ]
   const sections = all.filter(({ id }) => shown[id] !== false)
@@ -111,8 +118,8 @@ export function AgentConfigSummary({
     <div className="flex flex-col gap-6">
       <GenerateBar
         configId={configId}
-        config={config}
-        impact={impact}
+        impacts={impacts}
+        projectId={projectId}
         onShowGeneration={onShowGeneration}
       />
       <SettingsLayout
@@ -144,6 +151,13 @@ export function AgentConfigSummary({
         {active === 'tests' && (
           <AgentConfigEvals configId={configId} name={config.name} packs={packs} run={run} />
         )}
+        {active === 'projects' && (
+          <AgentConfigProjects
+            configId={configId}
+            impacts={impacts}
+            onShowGeneration={onShowGeneration}
+          />
+        )}
         {active === 'settings' && (
           <>
             <NotesCard configId={configId} config={config} />
@@ -159,7 +173,7 @@ export function AgentConfigSummary({
 /** What the impact says, as one sentence: the changed groups of rules and the files they touch. */
 function useImpactText() {
   const t = useT()
-  return (impact: NonNullable<AgentImpact>) => {
+  return (impact: NonNullable<AgentImpact['impact']>) => {
     const files = impact.files
       .map((file) => {
         switch (file.change) {
@@ -178,28 +192,70 @@ function useImpactText() {
   }
 }
 
+/** What the button renders: several projects' files, another project's alone, or these. */
+function useGenerateLabel(impacts: AgentImpact[], shown: AgentImpact | undefined) {
+  const t = useT()
+  const made = toGenerate(impacts)
+  if (made.length > 1) return t.agents.generateProjects(made.length)
+  const other = made.find((item) => item !== shown)?.project
+  if (other) return t.agents.generateFor(other.name)
+  return shown?.latestGeneration ? t.agents.regenerate : t.agents.generate
+}
+
+/** Where the files of all the projects stand, on the conventions' own page. */
+function ProjectsStanding({
+  impacts,
+  action,
+}: {
+  impacts: AgentImpact[]
+  action: React.ReactNode
+}) {
+  const t = useT()
+  const waiting = impacts.filter(({ impact }) => impact === null || impact.stale)
+  return (
+    <Alert variant={waiting.length > 0 ? 'warning' : 'success'}>
+      <AlertTitle>
+        {waiting.length > 0
+          ? t.agents.projectsWaiting(waiting.length, impacts.length)
+          : t.agents.projectsUpToDate(impacts.length)}
+      </AlertTitle>
+      <AlertDescription>
+        {waiting.flatMap(({ project }) => project?.name ?? []).join(', ') || t.agents.intro}
+      </AlertDescription>
+      <div className="col-start-2 mt-2 flex flex-wrap gap-2">{action}</div>
+    </Alert>
+  )
+}
+
 function GenerateBar({
   configId,
-  config,
-  impact,
+  impacts,
+  projectId,
   onShowGeneration,
 }: {
   configId: number
-  config: AgentConfig
-  impact: AgentImpact
+  impacts: AgentImpact[]
+  projectId?: number
   onShowGeneration: (id: number) => void
 }) {
   const t = useT()
   const generate = useGenerate(configId)
   const impactText = useImpactText()
-  const latest = config.latestGeneration
-  const stale = impact?.stale ?? false
+  // One project's files, or a summary of them all when nothing says which project is meant.
+  const shown = impactFor(impacts, projectId)
+  const impact = shown?.impact ?? null
+  const latest = shown?.latestGeneration ?? null
+  const label = useGenerateLabel(impacts, shown)
 
   const run = () => {
     generate.mutate(undefined, {
-      onSuccess: (generation) => {
+      onSuccess: (generations) => {
         toast.success(t.agents.generated)
-        onShowGeneration(generation.id)
+        // This project's, when its files were among those made.
+        const own = generations.find(
+          (generation) => shown && generation.projectId === (shown.project?.id ?? null),
+        )
+        if (own) onShowGeneration(own.id)
       },
       onError: (error) => toast.error(getErrorMessage(error, t.agents.failed)),
     })
@@ -207,7 +263,7 @@ function GenerateBar({
 
   const action = (
     <Button onClick={run} disabled={generate.isPending} aria-busy={generate.isPending || undefined}>
-      <SparklesIcon /> {latest ? t.agents.regenerate : t.agents.generate}
+      <SparklesIcon /> {label}
     </Button>
   )
   const view = latest && (
@@ -221,7 +277,8 @@ function GenerateBar({
     </Button>
   )
 
-  if (latest && stale && impact)
+  if (!shown) return <ProjectsStanding impacts={impacts} action={action} />
+  if (latest && impact?.stale)
     return (
       <Alert variant="warning">
         <AlertTitle>{t.agents.staleTitle}</AlertTitle>
@@ -320,12 +377,13 @@ function DeleteConfig({
 }) {
   const t = useT()
   const remove = useDeleteAgentConfig(configId)
+  const text = t.agents.deleteText(config.projects.map(({ name }) => name))
   return (
     <DangerZone
-      description={t.agents.deleteText}
+      description={text}
       actionLabel={t.agents.deleteConfig}
       confirmTitle={t.agents.deleteTitle}
-      confirmDescription={t.agents.deleteText}
+      confirmDescription={text}
       resourceName={config.name}
       pending={remove.isPending}
       onConfirm={async () => {
@@ -343,24 +401,26 @@ function DeleteConfig({
 
 /** Asks before deleting a configuration: from its own page and from the list's menu. */
 export function DeleteAgentConfigDialog({
-  configId,
+  config,
   open,
   onOpenChange,
   onDeleted,
 }: {
-  configId: number
+  config: AgentConfigListed
   open: boolean
   onOpenChange: (open: boolean) => void
   onDeleted?: () => void
 }) {
   const t = useT()
-  const remove = useDeleteAgentConfig(configId)
+  const remove = useDeleteAgentConfig(config.id)
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{t.agents.deleteTitle}</AlertDialogTitle>
-          <AlertDialogDescription>{t.agents.deleteText}</AlertDialogDescription>
+          <AlertDialogDescription>
+            {t.agents.deleteText(config.projects.map(({ name }) => name))}
+          </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>{t.agents.cancel}</AlertDialogCancel>

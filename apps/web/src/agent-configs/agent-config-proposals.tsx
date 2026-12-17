@@ -325,7 +325,10 @@ function DiagramPicker({
             {diagram.title}
             <span className="text-muted-foreground">
               {' '}
-              · {diagram.architecture} · {kinds[diagram.kind]}
+              {[diagram.project, diagram.architecture, kinds[diagram.kind]]
+                .filter(Boolean)
+                .map((part) => `· ${part}`)
+                .join(' ')}
             </span>
           </FieldLabel>
         </Field>

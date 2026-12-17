@@ -9,9 +9,9 @@ import { PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import * as React from 'react'
 import { z } from 'zod'
 
-import { AgentConfigSetup } from '@/agent-configs/agent-config-setup'
-import { AgentConfigTab, type AgentConfigView } from '@/agent-configs/agent-config-tab'
+import { type AgentConfigView } from '@/agent-configs/agent-config-tab'
 import { AGENT_CONFIG_SECTIONS } from '@/agent-configs/catalog'
+import { ProjectAgentConfig } from '@/agent-configs/project-agent-config'
 import { ArchitectureList, CreateArchitectureDialog } from '@/architectures/architecture-list'
 import { CodeTab } from '@/code-maps/code-tab'
 import { ConformanceBadge } from '@/code-maps/conformance-badge'
@@ -23,6 +23,7 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { DesignTab } from '@/design/design-tab'
+import { impactFor } from '@/lib/agent-config-projects'
 import { useAgentConfig, useAgentConfigs } from '@/lib/agent-configs'
 import { useArchitectures } from '@/lib/architectures'
 import {
@@ -336,53 +337,6 @@ function ProjectActions({
   )
 }
 
-/** The project's configuration (at most one), or the setup that creates one in it. */
-function ProjectAgentConfig({
-  project,
-  view,
-  onViewChange,
-}: {
-  project: Project
-  view: AgentConfigView
-  onViewChange: (view: AgentConfigView) => void
-}) {
-  const t = useT()
-  const configs = useAgentConfigs({ projectId: project.id })
-  if (configs.isPending) return <Skeleton className="h-64 w-full" />
-  if (configs.isLoadingError)
-    return (
-      <Alert variant="destructive">
-        <AlertTitle>{t.agents.loadFailed}</AlertTitle>
-        <AlertDescription>
-          <Button variant="outline" size="sm" onClick={() => void configs.refetch()}>
-            {t.agents.retry}
-          </Button>
-        </AlertDescription>
-      </Alert>
-    )
-  const config = configs.data.data.at(0)
-  if (!config)
-    return (
-      <AgentConfigSetup
-        projectId={project.id}
-        defaultName={project.name}
-        onCreated={() => {
-          onViewChange({})
-        }}
-      />
-    )
-  return (
-    <AgentConfigTab
-      configId={config.id}
-      view={view}
-      onViewChange={onViewChange}
-      onDeleted={() => {
-        onViewChange({})
-      }}
-    />
-  )
-}
-
 /** "Needs regenerating" next to the tab's name, in words, when the latest files are stale. */
 /** What the newest ready map finds against the diagrams; nothing while the project has no map. */
 function CodeBadge({ project }: { project: Project }) {
@@ -394,12 +348,12 @@ function AgentConfigBadge({ project }: { project: Project }) {
   const configs = useAgentConfigs({ projectId: project.id })
   const config = configs.data?.data.at(0)
   if (project.agentConfigCount === 0 || !config) return null
-  return <StaleBadge configId={config.id} />
+  return <StaleBadge configId={config.id} projectId={project.id} />
 }
 
-function StaleBadge({ configId }: { configId: number }) {
+function StaleBadge({ configId, projectId }: { configId: number; projectId: number }) {
   const t = useT()
   const config = useAgentConfig(configId)
-  if (!config.data?.impact?.stale) return null
+  if (!impactFor(config.data?.impacts ?? [], projectId)?.impact?.stale) return null
   return <Badge variant="warning">{t.agents.stale}</Badge>
 }

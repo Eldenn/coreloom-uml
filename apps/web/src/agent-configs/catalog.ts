@@ -15,6 +15,7 @@ export const AGENT_CONFIG_SECTIONS = [
   'tools',
   'skills',
   'tests',
+  'projects',
   'settings',
 ] as const
 export type AgentConfigSection = (typeof AGENT_CONFIG_SECTIONS)[number]

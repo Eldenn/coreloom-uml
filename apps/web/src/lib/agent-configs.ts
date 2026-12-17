@@ -19,7 +19,8 @@ export type AgentConfig = ConfigBody['config']
 export type AgentConfigSummary = Awaited<
   ReturnType<typeof client.api.agentConfigs.index>
 >['data'][number]
-export type AgentImpact = ConfigBody['impact']
+/** Where the files of one project that follows it stand (or those made outside any project). */
+export type AgentImpact = ConfigBody['impacts'][number]
 export type AgentRule = AgentConfig['rules'][number]
 /** A ready-made rule a configuration holds: its group's slot, its id, its typed text if any. */
 export type HeldRule = AgentConfig['readyRules'][number]
@@ -180,17 +181,32 @@ export function useMergeAgentConfigs() {
   })
 }
 
-/** Renames it, moves it (`projectId`, `null` out of its project) or changes its source. */
+/** Renames it or changes its source. */
 export function useUpdateAgentConfig(id: number) {
   const setConfig = useSetConfig(id)
   const invalidate = useInvalidateSets()
   return useMutation({
-    mutationFn: (body: Partial<ConfigFields>) =>
+    mutationFn: (body: Partial<Omit<ConfigFields, 'projectId'>>) =>
       client.api.agentConfigs.update({ params: { id }, body }),
     onSuccess: (body) => {
       setConfig(body)
       return invalidate()
     },
+  })
+}
+
+/** Which conventions a project follows, in place of those it has; `null` for none any more. */
+export function useSetProjectAgentConfig() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ projectId, ...body }: { projectId: number; agentConfigId: number | null }) =>
+      client.api.projects.agentConfig.update({ params: { id: projectId }, body }),
+    // Both conventions change (the ones left, the ones taken), and the project's counts.
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: agentConfigKeys.all }),
+        queryClient.invalidateQueries({ queryKey: projectKeys.all }),
+      ]),
   })
 }
 
@@ -318,13 +334,15 @@ export function useDeleteRule(configId: number) {
   })
 }
 
+/** One generation for each project whose files are out of date, or for all when none is. */
 export function useGenerate(configId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async () =>
-      (await client.api.agentConfigs.generations.store({ params: { id: configId } })).generation,
-    onSuccess: async (generation) => {
-      queryClient.setQueryData(agentConfigKeys.generation(configId, generation.id), generation)
+      (await client.api.agentConfigs.generations.store({ params: { id: configId } })).generations,
+    onSuccess: async (generations) => {
+      for (const generation of generations)
+        queryClient.setQueryData(agentConfigKeys.generation(configId, generation.id), generation)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: agentConfigKeys.detail(configId), exact: true }),
         queryClient.invalidateQueries({ queryKey: agentConfigKeys.generations(configId) }),
@@ -333,14 +351,22 @@ export function useGenerate(configId: number) {
   })
 }
 
-/** Newest first, without the files. */
-export function useGenerations(configId: number) {
+/**
+ * Those made for one project, or outside any (`null`), newest first and without the files; waits
+ * while the project is not known yet.
+ *
+ * ponytail: those made outside any project are picked from the newest 50 of the configuration; a
+ * filter of their own in the API if an owner misses one.
+ */
+export function useGenerations(configId: number, projectId: number | null | undefined) {
   return useQuery({
-    queryKey: [...agentConfigKeys.generations(configId), 'list'],
+    enabled: projectId !== undefined,
+    select: ({ data }) => data.filter((generation) => generation.projectId === projectId),
+    queryKey: [...agentConfigKeys.generations(configId), 'list', projectId],
     queryFn: () =>
       client.api.agentConfigs.generations.index({
         params: { id: configId },
-        query: { perPage: 50 },
+        query: { perPage: 50, ...(projectId ? { projectId } : {}) },
       }),
   })
 }
