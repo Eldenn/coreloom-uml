@@ -132,6 +132,8 @@ router
 const projectsController = () => import('#app/projects/controllers/projects-controller')
 const agentWorkflowsController = () =>
   import('#app/agent-configs/controllers/agent-config-workflows-controller')
+const agentTeamsController = () =>
+  import('#app/agent-configs/controllers/agent-config-teams-controller')
 const agentConfigController = () => import('#app/agent-configs/controllers/agent-config-controller')
 const agentRulesController = () =>
   import('#app/agent-configs/controllers/agent-config-rules-controller')
@@ -553,6 +555,15 @@ router
     router
       .delete('/:id/roles/:roleId', [agentRolesController, 'destroy'])
       .as('agent_configs.roles.destroy')
+    // Behind the `agent-teams` and `agent-roles` flags: 404 while either is off for the caller.
+    router.post('/:id/teams', [agentTeamsController, 'store']).as('agent_configs.teams.store')
+    router
+      .patch('/:id/teams/:teamId', [agentTeamsController, 'update'])
+      .as('agent_configs.teams.update')
+    router
+      .delete('/:id/teams/:teamId', [agentTeamsController, 'destroy'])
+      .as('agent_configs.teams.destroy')
+    router.put('/:id/head', [agentTeamsController, 'updateHead']).as('agent_configs.head.update')
     // Behind the `agent-workflows` flag: 404 while it is off for the caller.
     router
       .post('/:id/workflows', [agentWorkflowsController, 'store'])
@@ -592,6 +603,7 @@ router
   .where('id', router.matchers.number())
   .where('ruleId', router.matchers.number())
   .where('roleId', router.matchers.number())
+  .where('teamId', router.matchers.number())
   .where('workflowId', router.matchers.number())
   .where('toolId', router.matchers.number())
   .where('generationId', router.matchers.number())

@@ -2,6 +2,7 @@ import type {
   AgentContextFile,
   AgentContextRole,
   AgentTool,
+  DraftTeam,
   Localized,
   Recommendation,
   Role,
@@ -71,6 +72,14 @@ export type AgentRuleOutput = {
 }
 
 export type AgentRoleOutput = Role & { id: number; createdAt: string; updatedAt: string }
+
+/** A team of a configuration; without a lead or a member, it is left out of the files. */
+export type AgentTeamOutput = DraftTeam & {
+  id: number
+  complete: boolean
+  createdAt: string
+  updatedAt: string
+}
 
 /** A workflow of a configuration, finished or not. */
 export type AgentWorkflowOutput = Workflow & {
@@ -241,6 +250,10 @@ export type AgentConfigDetailOutput = AgentConfigOutput & {
   rules: AgentRuleOutput[]
   /** In id order. */
   roles: AgentRoleOutput[]
+  /** In id order; none while `agent-teams` is off for the owner, nor a `head`. */
+  teams: AgentTeamOutput[]
+  /** The slug of the role the main session takes. */
+  head: string | null
   /** In id order. */
   workflows: AgentWorkflowOutput[]
   /** In id order. */

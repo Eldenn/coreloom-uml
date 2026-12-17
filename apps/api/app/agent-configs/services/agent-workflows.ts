@@ -23,6 +23,7 @@ import {
   findOwnedAgentConfig,
 } from '#app/agent-configs/services/owned-agent-config'
 import { agentRolesEnabled } from '#app/agent-configs/services/roles-flag'
+import { slugOf, unusedName } from '#app/agent-configs/services/slugs'
 import { PgErrorCode } from '#app/shared/database/pg-error'
 import type User from '#app/users/models/user'
 
@@ -111,29 +112,6 @@ export function withoutTools(graph: unknown): unknown {
     }),
   }
 }
-
-/** The text, or the text with the first number from 2 that none of `taken` is, within `max`. */
-export function unusedName(
-  text: string,
-  separator: string,
-  taken: readonly string[],
-  max: number,
-): string {
-  for (let copy = 1; ; copy++) {
-    const suffix = copy === 1 ? '' : `${separator}${copy}`
-    const name = text.slice(0, max - suffix.length).replace(/[\s-]+$/, '') + suffix
-    if (!taken.includes(name)) return name
-  }
-}
-
-/** A slug from a template's name; one without a Latin letter or a digit gives none. */
-const slugOf = (name: string) =>
-  name
-    .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '') || 'custom'
 
 /** A ready-made template by its slug, or one of the account's by its id. */
 export type FromTemplate = ({ template: string } | { templateId: number }) & {

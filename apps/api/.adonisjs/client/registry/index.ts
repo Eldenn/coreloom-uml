@@ -600,6 +600,30 @@ const routes = {
     tokens: [{"old":"/agent-configs/:id/roles/:roleId","type":0,"val":"agent-configs","end":""},{"old":"/agent-configs/:id/roles/:roleId","type":1,"val":"id","end":""},{"old":"/agent-configs/:id/roles/:roleId","type":0,"val":"roles","end":""},{"old":"/agent-configs/:id/roles/:roleId","type":1,"val":"roleId","end":""}],
     types: placeholder as Registry['agent_configs.roles.destroy']['types'],
   },
+  'agent_configs.teams.store': {
+    methods: ["POST"],
+    pattern: '/agent-configs/:id/teams',
+    tokens: [{"old":"/agent-configs/:id/teams","type":0,"val":"agent-configs","end":""},{"old":"/agent-configs/:id/teams","type":1,"val":"id","end":""},{"old":"/agent-configs/:id/teams","type":0,"val":"teams","end":""}],
+    types: placeholder as Registry['agent_configs.teams.store']['types'],
+  },
+  'agent_configs.teams.update': {
+    methods: ["PATCH"],
+    pattern: '/agent-configs/:id/teams/:teamId',
+    tokens: [{"old":"/agent-configs/:id/teams/:teamId","type":0,"val":"agent-configs","end":""},{"old":"/agent-configs/:id/teams/:teamId","type":1,"val":"id","end":""},{"old":"/agent-configs/:id/teams/:teamId","type":0,"val":"teams","end":""},{"old":"/agent-configs/:id/teams/:teamId","type":1,"val":"teamId","end":""}],
+    types: placeholder as Registry['agent_configs.teams.update']['types'],
+  },
+  'agent_configs.teams.destroy': {
+    methods: ["DELETE"],
+    pattern: '/agent-configs/:id/teams/:teamId',
+    tokens: [{"old":"/agent-configs/:id/teams/:teamId","type":0,"val":"agent-configs","end":""},{"old":"/agent-configs/:id/teams/:teamId","type":1,"val":"id","end":""},{"old":"/agent-configs/:id/teams/:teamId","type":0,"val":"teams","end":""},{"old":"/agent-configs/:id/teams/:teamId","type":1,"val":"teamId","end":""}],
+    types: placeholder as Registry['agent_configs.teams.destroy']['types'],
+  },
+  'agent_configs.head.update': {
+    methods: ["PUT"],
+    pattern: '/agent-configs/:id/head',
+    tokens: [{"old":"/agent-configs/:id/head","type":0,"val":"agent-configs","end":""},{"old":"/agent-configs/:id/head","type":1,"val":"id","end":""},{"old":"/agent-configs/:id/head","type":0,"val":"head","end":""}],
+    types: placeholder as Registry['agent_configs.head.update']['types'],
+  },
   'agent_configs.workflows.store': {
     methods: ["POST"],
     pattern: '/agent-configs/:id/workflows',

@@ -13,11 +13,11 @@ import WorkflowTemplate from '#app/agent-configs/models/workflow-template'
 import { rolesOf } from '#app/agent-configs/services/agent-roles'
 import {
   checkWorkflow,
-  unusedName,
   type WorkflowFields,
   withoutTools,
 } from '#app/agent-configs/services/agent-workflows'
 import { findOwnedAgentConfig } from '#app/agent-configs/services/owned-agent-config'
+import { unusedName } from '#app/agent-configs/services/slugs'
 import { assertOwner } from '#app/shared/authorization/assert-owner'
 import User from '#app/users/models/user'
 

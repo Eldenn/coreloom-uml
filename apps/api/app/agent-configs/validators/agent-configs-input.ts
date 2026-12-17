@@ -10,6 +10,8 @@ import {
   ROLE_SLUG,
   ROLE_SLUG_MAX_LENGTH,
   RULE_VALUE_MAX_LENGTH,
+  TEAM_LIMITS,
+  TeamMode,
   TOOL_INSTRUCTIONS_MAX_LENGTH,
   TOOL_LIST_MAX,
   TOOL_NAME_MAX_LENGTH,
@@ -258,6 +260,40 @@ export const updateAgentRoleInput = (() => {
     }),
   )
 })()
+
+const roleSlug = () => vine.string().trim().maxLength(ROLE_SLUG_MAX_LENGTH).regex(ROLE_SLUG)
+
+/**
+ * A team's fields: shape, lengths and markers only. The service checks the whole team, then the
+ * teams together, with the catalog, a 422 otherwise.
+ */
+export const teamFields = () => ({
+  name: vine.string().trim().minLength(1).maxLength(TEAM_LIMITS.name).use(withoutMarkers()),
+  purpose: vine.string().trim().minLength(1).maxLength(TEAM_LIMITS.purpose).use(withoutMarkers()),
+  mode: vine.enum(Object.values(TeamMode)),
+  lead: roleSlug(),
+  members: vine.array(roleSlug()).maxLength(TEAM_LIMITS.members),
+})
+
+/** `POST /agent-configs/:id/teams`; agents are named by their slugs. */
+export const createAgentTeamInput = vine.create(vine.object(teamFields()))
+
+/** `PATCH /agent-configs/:id/teams/:teamId`: omitted fields are left as is. */
+export const updateAgentTeamInput = (() => {
+  const { name, purpose, mode, lead, members } = teamFields()
+  return vine.create(
+    vine.object({
+      name: name.optional(),
+      purpose: purpose.optional(),
+      mode: mode.optional(),
+      lead: lead.optional(),
+      members: members.optional(),
+    }),
+  )
+})()
+
+/** `PUT /agent-configs/:id/head`: the role the main session takes, null for none. */
+export const updateAgentHeadInput = vine.create(vine.object({ role: roleSlug().nullable() }))
 
 /**
  * `POST /agent-configs/:id/workflows` with `template`: a ready-made workflow, and `withRoles` the
