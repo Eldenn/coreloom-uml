@@ -288,12 +288,11 @@ developer_instructions = "Read and follow AGENTS.md at the repository root; this
       "path": ".codex/agents/implementer.toml",
     },
     {
-      "blockHash": "sha256:2916405362d6286c86ecb509fe0a71a78284b16163f5059d8855809e198a8ee3",
+      "blockHash": "sha256:74dbb76b4ad150984f5ddf3d2eb2be37f592637fb86f339767a36232954f9409",
       "content": "---
 name: "implementer"
 description: "Implements one task and hands it back checked."
 tools: Read, Grep, Glob, Edit, Write, NotebookEdit, Bash
-permissionMode: dontAsk
 ---
 
 Read and follow AGENTS.md at the repository root; this file only adds your role.
@@ -516,7 +515,7 @@ exports[`renderAgentContext > renders the settings each tool enforces from the t
         "hooks": [
           {
             "type": "command",
-            "command": "cd \\"$CLAUDE_PROJECT_DIR\\" && (pnpm lint && pnpm test) >&2 || exit 2"
+            "command": "grep -E '\\"type\\": *\\"subagent\\"' >/dev/null && exit 0; cd \\"$CLAUDE_PROJECT_DIR\\" && (pnpm lint && pnpm test) >&2 || exit 2"
           }
         ]
       }
