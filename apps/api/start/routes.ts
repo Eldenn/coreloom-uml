@@ -187,6 +187,8 @@ const codeMapConformanceController = () =>
 const codeMapSuggestionsController = () =>
   import('#app/code-maps/controllers/code-map-suggestions-controller')
 const codeGraphsController = () => import('#app/code-graphs/controllers/code-graphs-controller')
+const codeGraphTextsController = () =>
+  import('#app/code-graphs/controllers/code-graph-texts-controller')
 router
   .group(() => {
     router
@@ -223,6 +225,9 @@ router
     router
       .get('/code-maps/:id/graph/nodes', [codeGraphsController, 'node'])
       .as('code_maps.graph.node')
+    router
+      .get('/code-maps/:id/graph/texts', [codeGraphTextsController, 'index'])
+      .as('code_maps.graph.texts.index')
     router
       .patch('/code-map-suggestions/:id', [codeMapSuggestionsController, 'update'])
       .as('code_map_suggestions.update')

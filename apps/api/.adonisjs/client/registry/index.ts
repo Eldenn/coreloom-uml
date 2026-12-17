@@ -216,6 +216,12 @@ const routes = {
     tokens: [{"old":"/code-maps/:id/graph/nodes","type":0,"val":"code-maps","end":""},{"old":"/code-maps/:id/graph/nodes","type":1,"val":"id","end":""},{"old":"/code-maps/:id/graph/nodes","type":0,"val":"graph","end":""},{"old":"/code-maps/:id/graph/nodes","type":0,"val":"nodes","end":""}],
     types: placeholder as Registry['code_maps.graph.node']['types'],
   },
+  'code_maps.graph.texts.index': {
+    methods: ["GET","HEAD"],
+    pattern: '/code-maps/:id/graph/texts',
+    tokens: [{"old":"/code-maps/:id/graph/texts","type":0,"val":"code-maps","end":""},{"old":"/code-maps/:id/graph/texts","type":1,"val":"id","end":""},{"old":"/code-maps/:id/graph/texts","type":0,"val":"graph","end":""},{"old":"/code-maps/:id/graph/texts","type":0,"val":"texts","end":""}],
+    types: placeholder as Registry['code_maps.graph.texts.index']['types'],
+  },
   'code_map_suggestions.update': {
     methods: ["PATCH"],
     pattern: '/code-map-suggestions/:id',

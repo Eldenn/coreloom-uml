@@ -427,6 +427,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/code-graphs/controllers/code-graphs-controller').default['node']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'code_maps.graph.texts.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/code-maps/:id/graph/texts'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/code-graphs/controllers/code-graph-texts-controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/code-graphs/controllers/code-graph-texts-controller').default['index']>>>
+    }
+  }
   'code_map_suggestions.update': {
     methods: ["PATCH"]
     pattern: '/code-map-suggestions/:id'

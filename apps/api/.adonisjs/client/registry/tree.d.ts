@@ -93,6 +93,9 @@ export interface ApiDefinition {
     graph: {
       show: typeof routes['code_maps.graph.show']
       node: typeof routes['code_maps.graph.node']
+      texts: {
+        index: typeof routes['code_maps.graph.texts.index']
+      }
     }
   }
   codeMapSuggestions: {
