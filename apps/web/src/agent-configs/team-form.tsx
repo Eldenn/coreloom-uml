@@ -91,6 +91,18 @@ function TeamNotes({
   )
 }
 
+/** Closed while it saves, the form has nothing left to say to a screen that has moved on. */
+function useShown() {
+  const shown = React.useRef(false)
+  React.useEffect(() => {
+    shown.current = true
+    return () => {
+      shown.current = false
+    }
+  }, [])
+  return shown
+}
+
 export function TeamForm({
   configId,
   config,
@@ -107,14 +119,7 @@ export function TeamForm({
   const t = useT().teams
   const schema = useTeamSchema()
   const save = useSaveTeam(configId)
-  // Closed while it saves, the form has nothing left to say to a screen that has moved on.
-  const shown = React.useRef(false)
-  React.useEffect(() => {
-    shown.current = true
-    return () => {
-      shown.current = false
-    }
-  }, [])
+  const shown = useShown()
   const { options, refused } = useAgentOptions(config, team)
   const defaultValues: TeamFields = {
     name: team?.name ?? '',
