@@ -75,6 +75,21 @@ describe('textSubjects', () => {
     expect(JSON.stringify(subjects)).not.toMatch(/"line":/)
   })
 
+  it('gives the same fingerprints when only the line and the contentHash of symbols change', () => {
+    const moved: CodeMap = {
+      ...map,
+      nodes: map.nodes.map((node) =>
+        node.contentHash === undefined
+          ? node
+          : { ...node, line: (node.line ?? 1) + 7, contentHash: 'f'.repeat(64) },
+      ),
+    }
+    expect(
+      moved.nodes.filter((node) => node.contentHash === 'f'.repeat(64)).length,
+    ).toBeGreaterThan(100)
+    expect(textSubjects(buildArchitectureGraph(moved))).toEqual(subjects)
+  })
+
   it('gives the same fingerprints for the same graph, and changes only the module touched', () => {
     expect(textSubjects(buildArchitectureGraph(map))).toEqual(subjects)
     const changed = textSubjects(buildArchitectureGraph(withOneMoreRoute()))

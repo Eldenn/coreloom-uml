@@ -3,9 +3,14 @@ import { gunzipSync, gzipSync } from 'node:zlib'
 import app from '@adonisjs/core/services/app'
 import drive from '@adonisjs/drive/services/main'
 import {
+  ARCHITECTURE_GRAPH_LIMITS,
+  ARCHITECTURE_GRAPH_VERSION,
+  type ArchitectureGraph,
   buildArchitectureGraph,
   type CodeMap as CodeMapValue,
+  parseArchitectureGraph,
   parseCodeMap,
+  STEP_ORDER,
   textSubjects,
 } from '@coreloom-uml/codemap'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
@@ -26,6 +31,7 @@ import type {
   CodeGraphTextsWrittenOutput,
   CodeGraphTextUpdatedOutput,
 } from '#app/code-graphs/validators/code-graph-texts-output'
+import CodeMap from '#app/code-maps/models/code-map'
 import type { CodeMapOutput } from '#app/code-maps/validators/code-maps-output'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
 import LanguageModels from '#app/llm/services/language-models'
@@ -684,4 +690,112 @@ test.group('Code graph texts: review round', (group) => {
     ;(await patch(other)).assertStatus(404)
     ;(await patch(user)).assertStatus(200)
   })
+})
+
+/** Within what the proxy allows one request (100 s): the model's call has 80 s of it. */
+const AT_LIMITS_BUDGET_MS = { read: 10_000, preamble: 10_000 }
+
+/**
+ * A graph at `ARCHITECTURE_GRAPH_LIMITS`: 2,000 modules, 18,000 entities, 60,000 edges and 5,000
+ * processes of 60 steps each.
+ */
+function graphAtLimits(): ArchitectureGraph {
+  const modules = ARCHITECTURE_GRAPH_LIMITS.nodes / 10 - 1
+  const domain = (index: number) => `domain:apps/x/app/m${index}`
+  const nodes: ArchitectureGraph['nodes'] = [{ key: 'app:apps/x', kind: 'application', name: 'x' }]
+  for (let index = 0; index < modules; index += 1) {
+    nodes.push({
+      key: domain(index),
+      kind: 'domain',
+      name: `m${index}`,
+      parent: 'app:apps/x',
+      path: `apps/x/app/m${index}`,
+      counts: { files: 10, routes: 3, jobs: 1, processes: 3, entities: 9 },
+    })
+  }
+  for (let index = 0; nodes.length < ARCHITECTURE_GRAPH_LIMITS.nodes; index += 1) {
+    nodes.push({
+      key: `table:apps/x t${index}`,
+      kind: 'entity',
+      name: `t${index}`,
+      parent: domain(index % modules),
+      fields: Array.from({ length: 10 }, (_, field) => ({
+        key: `column:apps/x t${index}.column_${field}`,
+        name: `column_${field}`,
+        type: 'integer',
+      })),
+    })
+  }
+  const edges: ArchitectureGraph['edges'] = []
+  for (let index = 0; index < modules; index += 1) {
+    for (let step = 1; step <= 30 && edges.length < ARCHITECTURE_GRAPH_LIMITS.edges; step += 1) {
+      edges.push({
+        from: domain(index),
+        to: domain((index + step) % modules),
+        kind: 'depends',
+        count: step,
+      })
+    }
+  }
+  const processes: ArchitectureGraph['processes'] = Array.from(
+    { length: ARCHITECTURE_GRAPH_LIMITS.processes },
+    (_, index) => ({
+      key: `route:apps/x GET /p${index}`,
+      kind: 'route',
+      name: `GET /p${index}`,
+      parent: domain(index % modules),
+      route: { method: 'GET', path: `/p${index}` },
+      stepOrder: STEP_ORDER,
+      steps: Array.from({ length: ARCHITECTURE_GRAPH_LIMITS.steps }, (__, step) => ({
+        key: `apps/x/app/f${index}.ts#F${index}.s${step}`,
+        name: `F${index}.s${step}`,
+        depth: step === 0 ? 0 : 1,
+        path: `apps/x/app/f${index}.ts`,
+      })),
+    }),
+  )
+  return { version: ARCHITECTURE_GRAPH_VERSION, nodes, edges, processes }
+}
+
+test.group('Code graph texts: at the graph limits', (group) => {
+  group.each.setup(() => withDefaultFlags())
+  group.each.setup(() => {
+    drive.fake()
+    return () => drive.restore()
+  })
+  group.each.teardown(() => app.container.restore(LanguageModels))
+
+  test('reading the texts and the preamble of a pass stay within budget', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await setup()
+    const codeMap = await uploaded(client, user, project.id)
+    const graph = graphAtLimits()
+    assert.isNotNull(parseArchitectureGraph(graph))
+    const row = await CodeMap.findOrFail(codeMap.id)
+    if (!row.graphKey) throw new Error('no stored graph')
+    const bytes = Buffer.from(JSON.stringify(graph))
+    await drive.use().put(row.graphKey, gzipSync(bytes))
+    const { model, calls } = describingModel()
+    useModel(model)
+
+    let started = performance.now()
+    const read = await texts(client, user, codeMap.id)
+    const readMs = Math.round(performance.now() - started)
+    assert.lengthOf(read.missing.modules, ARCHITECTURE_GRAPH_LIMITS.nodes / 10 - 1)
+    assert.lengthOf(read.missing.processes, ARCHITECTURE_GRAPH_LIMITS.processes)
+
+    started = performance.now()
+    const keys = read.missing.modules.slice(0, CODE_TEXT_LIMITS.modulesPerRequest)
+    ;(await pass(client, user, codeMap.id, { modules: keys })).assertStatus(200)
+    const passMs = Math.round(performance.now() - started)
+    assert.deepEqual(calls, [{ modules: CODE_TEXT_LIMITS.modulesPerRequest, processes: 0 }])
+
+    console.info(
+      `graph at limits: ${bytes.length} bytes inflated; GET texts ${readMs} ms; POST with an instant model ${passMs} ms`,
+    )
+    assert.isBelow(readMs, AT_LIMITS_BUDGET_MS.read)
+    assert.isBelow(passMs, AT_LIMITS_BUDGET_MS.preamble)
+  }).timeout(60_000)
 })

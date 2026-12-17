@@ -82,23 +82,55 @@ function withFingerprint<T extends object>(subject: T): T & { fingerprint: strin
   return { ...subject, fingerprint: structureFingerprint(subject) }
 }
 
+/** Pushes `value` onto the list of `key` in `index`. */
+function push<T>(index: Map<string, T[]>, key: string | undefined, value: T): void {
+  if (key === undefined) return
+  const list = index.get(key)
+  if (list) list.push(value)
+  else index.set(key, [value])
+}
+
 /**
  * The subjects of a graph's texts, sorted by key: every business module (`domain` or folder
  * `module`) and every process. Pure: the same graph gives the same subjects and fingerprints.
  * A module's fingerprint changes when its name, path, counts, entities, processes or the modules
  * and stores around it change; a process's when its route, its module or its tree of calls does.
  * Line numbers and the code inside a function are not part of it: the texts are written from the
- * structure, which they still describe after such a change.
+ * structure, which they still describe after such a change. Linear in the graph: nodes,
+ * processes and edges are indexed once, by parent, by `from` and by `to`.
  */
 export function textSubjects(graph: ArchitectureGraph): TextSubjects {
   const byKey = new Map(graph.nodes.map((node) => [node.key, node]))
   const nameOf = (key: string | undefined) => (key ? byKey.get(key)?.name : undefined)
+  const isModule = (key: string) => {
+    const kind = byKey.get(key)?.kind
+    return kind !== undefined && MODULE_KINDS.has(kind)
+  }
+
+  const entitiesOf = new Map<string, GraphNode[]>()
+  for (const node of graph.nodes) if (node.kind === 'entity') push(entitiesOf, node.parent, node)
+  const processesOf = new Map<string, GraphProcess[]>()
+  for (const process of graph.processes) push(processesOf, process.parent, process)
+  const dependsOn = new Map<string, string[]>()
+  const usedBy = new Map<string, string[]>()
+  const reaches = new Map<string, string[]>()
+  for (const edge of graph.edges) {
+    if (edge.kind === 'depends' && isModule(edge.to) && isModule(edge.from)) {
+      push(dependsOn, edge.from, edge.to)
+      push(usedBy, edge.to, edge.from)
+    } else if (edge.kind === 'depends' && isModule(edge.to)) {
+      push(dependsOn, edge.from, edge.to)
+    } else if (edge.kind === 'stores' || edge.kind === 'calls') {
+      push(reaches, edge.from, edge.to)
+    }
+  }
+  const named = (keys: readonly string[] | undefined) =>
+    sortedNames((keys ?? []).flatMap((key) => nameOf(key) ?? []))
 
   const modules = graph.nodes
     .filter((node) => MODULE_KINDS.has(node.kind))
     .map((node): ModuleTextSubject => {
-      const entities = graph.nodes
-        .filter((child) => child.parent === node.key && child.kind === 'entity')
+      const entities = (entitiesOf.get(node.key) ?? [])
         .slice(0, TEXT_SUBJECT_LIMITS.entities)
         .map((entity) => ({
           name: entity.name,
@@ -106,16 +138,12 @@ export function textSubjects(graph: ArchitectureGraph): TextSubjects {
             .slice(0, TEXT_SUBJECT_LIMITS.fields)
             .map((field) => (field.type ? `${field.name} ${field.type}` : field.name)),
         }))
-      const processes = graph.processes
-        .filter((process) => process.parent === node.key)
+      const processes = (processesOf.get(node.key) ?? [])
         .slice(0, TEXT_SUBJECT_LIMITS.processes)
         .map((process) => {
           const route = routeText(process)
           return route ? { name: process.name, route } : { name: process.name }
         })
-      const out = graph.edges.filter((edge) => edge.from === node.key)
-      const isModule = (key: string) => MODULE_KINDS.has(byKey.get(key)?.kind ?? 'entity')
-      const named = (keys: string[]) => keys.flatMap((key) => nameOf(key) ?? [])
       return withFingerprint({
         key: node.key,
         name: node.name,
@@ -124,24 +152,9 @@ export function textSubjects(graph: ArchitectureGraph): TextSubjects {
         ...(node.counts ? { counts: node.counts } : {}),
         entities,
         processes,
-        dependsOn: sortedNames(
-          named(
-            out.filter((edge) => edge.kind === 'depends' && isModule(edge.to)).map((e) => e.to),
-          ),
-        ),
-        usedBy: sortedNames(
-          named(
-            graph.edges
-              .filter((edge) => edge.kind === 'depends' && edge.to === node.key)
-              .filter((edge) => isModule(edge.from))
-              .map((edge) => edge.from),
-          ),
-        ),
-        reaches: sortedNames(
-          named(
-            out.filter((edge) => edge.kind === 'stores' || edge.kind === 'calls').map((e) => e.to),
-          ),
-        ),
+        dependsOn: named(dependsOn.get(node.key)),
+        usedBy: named(usedBy.get(node.key)),
+        reaches: named(reaches.get(node.key)),
       })
     })
 
