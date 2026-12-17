@@ -107,6 +107,14 @@ export function TeamForm({
   const t = useT().teams
   const schema = useTeamSchema()
   const save = useSaveTeam(configId)
+  // Closed while it saves, the form has nothing left to say to a screen that has moved on.
+  const shown = React.useRef(false)
+  React.useEffect(() => {
+    shown.current = true
+    return () => {
+      shown.current = false
+    }
+  }, [])
   const { options, refused } = useAgentOptions(config, team)
   const defaultValues: TeamFields = {
     name: team?.name ?? '',
@@ -123,7 +131,7 @@ export function TeamForm({
       try {
         const saved = await save.mutateAsync({ teamId: team?.id, ...fields })
         toast.success(t.saved)
-        onDone(saved.team)
+        if (shown.current) onDone(saved.team)
       } catch (error) {
         toast.error(roleErrorMessage(error, t.failed))
       }
