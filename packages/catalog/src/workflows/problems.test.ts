@@ -12,6 +12,7 @@ const NODES: Record<string, (id: string) => WorkflowNode> = {
     position: at,
     instruction: 'Do it.',
     role: null,
+    team: null,
     tools: [],
   }),
   gate: (id) => gate(id, { kind: 'approval', question: 'Right?' }),
@@ -159,10 +160,23 @@ describe('missingReferences', () => {
       return node.kind === 'step' ? { ...node, role: 'reviewer', tools: ['linear', 'figma'] } : node
     })
     expect(
-      missingReferences({ graph: { ...graph, nodes } }, { roles: [], tools: ['linear'] }),
+      missingReferences(
+        { graph: { ...graph, nodes } },
+        { roles: [], teams: [], tools: ['linear'] },
+      ),
     ).toEqual([
       { nodeId: 'step-a', kind: 'role', slug: 'reviewer' },
       { nodeId: 'step-a', kind: 'tool', slug: 'figma' },
     ])
+  })
+
+  it('names the node of a team that is gone', () => {
+    const graph = draw('step-a step-b', '')
+    const nodes = graph.nodes.map((node) =>
+      node.kind === 'step' ? { ...node, team: node.id === 'step-a' ? 'dev' : 'ops' } : node,
+    )
+    expect(
+      missingReferences({ graph: { ...graph, nodes } }, { roles: [], teams: ['dev'], tools: [] }),
+    ).toEqual([{ nodeId: 'step-b', kind: 'team', slug: 'ops' }])
   })
 })

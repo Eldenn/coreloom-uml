@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { AgentTool } from '../tools.ts'
 import type { GateCheck, Workflow, WorkflowNode } from '../workflows/workflow.ts'
 import { MARKER_PREFIX } from './markdown.ts'
-import { renderWorkflow } from './workflow.ts'
+import { renderWorkflow, type WorkflowTeam } from './workflow.ts'
 
 const at = { x: 0, y: 0 }
 const linear: AgentTool = {
@@ -29,6 +29,7 @@ const code: Step = {
   position: at,
   instruction: 'Carry out the plan.',
   role: 'developer',
+  team: null,
   tools: [],
 }
 
@@ -188,5 +189,45 @@ Hand back: A pull request linked to its ticket.`,
 
   it('names a node left without a name by what it is', () => {
     expect(renderWorkflow(workflow({ step: { name: ' ' } }), CONTEXT)).toContain('## 1. Step\n')
+  })
+})
+
+describe('a step given to an agent of the chart', () => {
+  const rendered = (place: 'lead' | 'head') =>
+    renderWorkflow(workflow(), { ...CONTEXT, roles: [{ ...developer, place }] })
+
+  it('asks a lead to do it alone: the step was not given to its team', () => {
+    expect(rendered('lead')).toContain(
+      ' first and act as it says. Tell it to work alone, without its team.\n',
+    )
+  })
+
+  it('is done by the main session when it holds that role', () => {
+    expect(rendered('head')).toContain(
+      `\n\nAgent: **${developer.name}**. That is you, the main session: do this step yourself, and start no agent for it.\n\n`,
+    )
+  })
+})
+
+describe('a step given to a team', () => {
+  const step = { role: null, team: 'dev' }
+  const lead = { slug: 'architect', name: 'Architect' }
+  const rendered = (teams: WorkflowTeam[]) =>
+    renderWorkflow(workflow({ step }), { ...CONTEXT, teams })
+
+  it('goes to its lead, as AGENTS.md says', () => {
+    expect(rendered([{ slug: 'dev', name: 'Development', lead }])).toContain(
+      "\n\nTeam: **Development**, led by **Architect**. Hand this step to it as the `Teams` section of AGENTS.md says: the `architect` agent gets this step's instruction and what the earlier steps produced, and does this step only.\n\n",
+    )
+  })
+
+  it('only names the team when no agent has a file', () => {
+    expect(rendered([{ slug: 'dev', name: 'Development', lead: null }])).toContain(
+      '\n\nTeam: **Development**.\n\n',
+    )
+  })
+
+  it('goes to nobody once the team is gone', () => {
+    expect(rendered([])).not.toContain('Team:')
   })
 })

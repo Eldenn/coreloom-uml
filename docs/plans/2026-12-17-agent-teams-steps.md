@@ -102,16 +102,16 @@ export function sameTeam(a: DraftTeam, b: DraftTeam): boolean
 - Changes in `workflow.ts`: a step is `{ kind: 'step'; instruction: string; role: string | null; team: string | null; tools: string[] }`. The schema reads a missing `team` as `null` and refuses a step that names both a role and a team. `workflowSchema` becomes `z.ZodType<Workflow, WorkflowInput>`, where `WorkflowInput` leaves a step's `team` optional. `normalizeGraph(graph: WorkflowInput['graph']): WorkflowGraph` gives every step its `team`, for graphs read from the database.
 - Changes in `problems.ts`: `missingReferences(workflow, held: { roles; teams; tools })` also answers `kind: 'team'`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `team.test.ts`: refuses no member, 6 members, a member twice, the lead among the members, a name of two lines, an unknown key. `organisationProblem` names each of its causes. `parseOrganisation` leaves out the second team that has an agent of the first, but keeps it when the first was itself left out; a team with the head in it; a team naming an unknown agent; an unknown head. `sameTeam` ignores the order of members.
   - `workflow.test.ts`: `a step without team reads as null`; `a step cannot name an agent and a team`; `sameWorkflowContent` is `false` when only `team` changes.
   - `problems.test.ts`: a step whose team is not held is `{ nodeId, kind: 'team', slug }`.
   - `workflow-graph.test.ts` (web): a graph with a step given to a team comes back equal (`sameGraph`).
   - `agent-config-workflows.spec.ts` (API): a row whose steps have no `team` is answered with `null`, and moving a box of it does not change the revision.
-- [ ] **Step 2: Run** `pnpm --filter @coreloom-uml/catalog exec vitest run --dir src teams workflows`. Expected: FAIL, `team.ts` missing.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** `pnpm check-types && pnpm test`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(catalog): teams of agents, and workflow steps given to one`.
+- [x] **Step 2: Run** `pnpm --filter @coreloom-uml/catalog exec vitest run --dir src teams workflows`. Expected: FAIL, `team.ts` missing.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** `pnpm check-types && pnpm test`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(catalog): teams of agents, and workflow steps given to one`.
 
 ### Task 2: Rendering
 
@@ -175,17 +175,17 @@ A step given to a team, in place of the agent's line: ``Team: **<name>**, led by
 - Claude Code: `Agent` ends the `tools` list of a lead and of the head; the head gets `Skill` before it, since `claude --agent` limits the session to that list and the workflows are skills. For both, `enforced` and `enforcedTools` are `[]`, and all their denied rights and tools go to `instructionRights` and `instructionTools`. The template's comment says why, quoting the subagents page ("any type list inside the parentheses is ignored") with the date it was read.
 - Codex: the launch command of a lead and of the head takes its sandbox, its network access and its `web_search` from `reach`; `mcp_servers.<name>.enabled=false` only for servers that neither it nor anyone below may use.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `render-agent-context.test.ts`: `without a team nor a head, the bytes are those of today` (existing snapshots unchanged); `the Teams section opens by saying who it is for`; a head alone; a head with two targets names both its files; a team with an unknown member is left out everywhere; `with Cursor alone there is no Teams section and no empty file name`; `an owner's rule cannot land in Teams`; `the Workflow section says who it is for once there is a team`; `a name or a description holding a heading, raw HTML or a marker stays in its line`.
   - `team.test.ts`: the lead's text in each mode, with and without `write`; the member's text in each mode; `placeOf` for a lead, a member, the head and an agent of no team; `reach`.
   - `workflow.test.ts`: a step given to a team; a step whose team is not held has no agent line.
   - `claude-code.test.ts`: `a lead and the head may start agents, a member may not`; `nothing is enforced for a lead that cannot run commands`; a member keeps what it had enforced.
   - `codex.test.ts`: a read-only lead with a member that writes, and a read-only head above a team that writes, are launched in `workspace-write`.
-- [ ] **Step 2: Run** `pnpm --filter @coreloom-uml/catalog test`. Expected: the new ones fail, no existing snapshot changes.
-- [ ] **Step 3: Implement**, and bump the version in both files.
-- [ ] **Step 4: Add to `e2e/generated-files.test.ts`**: a team of a lead and a member, whose files Claude Code and Codex both list, the lead's `tools` being `Read, Grep, Glob, Agent`; and the launch command of a read-only lead with a writing member, taken by Codex.
-- [ ] **Step 5: Run** `pnpm --filter @coreloom-uml/catalog test:e2e && pnpm lint && pnpm check-types && pnpm test`. Expected: PASS (Codex's cases skipped locally when absent).
-- [ ] **Step 6: Commit** `feat(catalog): render the teams, their leads and their members`, with `.changeset/agent-teams-catalog.md`, and open pull request A.
+- [x] **Step 2: Run** `pnpm --filter @coreloom-uml/catalog test`. Expected: the new ones fail, no existing snapshot changes.
+- [x] **Step 3: Implement**, and bump the version in both files.
+- [x] **Step 4: Add to `e2e/generated-files.test.ts`**: a team of a lead and a member, whose files Claude Code and Codex both list, the lead's `tools` being `Read, Grep, Glob, Agent`; and the launch command of a read-only lead with a writing member, taken by Codex.
+- [x] **Step 5: Run** `pnpm --filter @coreloom-uml/catalog test:e2e && pnpm lint && pnpm check-types && pnpm test`. Expected: PASS (Codex's cases skipped locally when absent).
+- [x] **Step 6: Commit** `feat(catalog): render the teams, their leads and their members`, with `.changeset/agent-teams-catalog.md`, and open pull request A.
 
 ---
 

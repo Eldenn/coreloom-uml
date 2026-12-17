@@ -67,7 +67,12 @@ function nodeData(node: WorkflowNode): Record<string, unknown> {
     case 'start':
       return { trigger: node.trigger, tool: node.tool ?? NO_CHOICE }
     case 'step':
-      return { instruction: node.instruction, role: node.role ?? NO_CHOICE, tools: node.tools }
+      return {
+        instruction: node.instruction,
+        role: node.role ?? NO_CHOICE,
+        team: node.team,
+        tools: node.tools,
+      }
     case 'gate':
       return { check: node.check, maxRounds: node.maxRounds }
     case 'end':
@@ -126,6 +131,7 @@ function fromNode({ id, type, name = '', position, data = {} }: EditorNode): Wor
         kind: 'step',
         instruction: text(data.instruction),
         role: choice(data.role),
+        team: choice(data.team),
         tools: Array.isArray(data.tools) ? (data.tools as string[]) : [],
       }
   }

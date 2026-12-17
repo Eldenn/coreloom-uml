@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
-
+import type { RolePlace } from '../render/team.ts'
 import { roleMatrix } from '../roles/matrix.ts'
 import { presetRole, ROLE_PRESETS } from '../roles/presets/index.ts'
 import type { Right, Role } from '../roles/role.ts'
+import type { Team } from '../teams/team.ts'
+import type { AgentTool } from '../tools.ts'
 import { codex } from './codex.ts'
 import type { RoleContext, RoleRender } from './types.ts'
 
@@ -224,5 +226,52 @@ describe('codex role', () => {
     expect(checked).toContain(
       '- You must not run commands other than the checks listed under "Done when" and those that read the repository.',
     )
+  })
+})
+
+describe('codex role above others', () => {
+  const tool = (slug: string): AgentTool => ({
+    slug,
+    name: slug,
+    kind: 'mcp-http',
+    url: `https://${slug}.example.com/mcp`,
+    headers: [],
+    env: [],
+    instructions: null,
+    source: 'custom',
+  })
+  const writer: Role = {
+    ...withRights(['read', 'write', 'network']),
+    slug: 'writer',
+    tools: ['docs'],
+  }
+  const team: Team = {
+    slug: 'team',
+    name: 'Team',
+    purpose: 'Builds.',
+    mode: 'parallel',
+    lead: 'reviewer',
+    members: ['writer'],
+  }
+
+  it.each([
+    ['a lead', { kind: 'lead', team, below: [writer] }],
+    ['the main session’s role', { kind: 'head', below: [writer] }],
+  ] satisfies [string, RolePlace][])('opens for %s what the agents below need', (_, place) => {
+    const role = { ...reviewer, tools: [] }
+    const rendered = render(role, { ...context, tools: [tool('docs'), tool('crm')], place })
+    expect(rendered.launch).toBe(
+      `codex --sandbox workspace-write -c sandbox_workspace_write.network_access=true -c mcp_servers.crm.enabled=false ${ACT}`,
+    )
+    // The role itself is still told what it may not do.
+    const text = agentFile(rendered).developer_instructions
+    expect(text).toContain('- You must not edit or create files.')
+    expect(text).toContain('use **docs**')
+  })
+
+  it('leaves a member its own', () => {
+    expect(
+      render(reviewer, { ...context, place: { kind: 'member', team, lead: writer } }).launch,
+    ).toBe(render(reviewer).launch)
   })
 })

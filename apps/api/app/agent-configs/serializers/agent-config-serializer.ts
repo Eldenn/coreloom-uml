@@ -96,6 +96,7 @@ export function serializeAgentWorkflow(
 ): AgentWorkflowOutput {
   const held = {
     roles: config.roles.map((role) => role.slug),
+    teams: [],
     tools: config.tools.map((tool) => tool.slug),
   }
   return {

@@ -9,10 +9,29 @@ import {
 } from '../workflows/workflow.ts'
 import { blockMarkdown, inlineMarkdown, oneLine, stripMarkers, wellFormed } from './markdown.ts'
 
-/** A role a step may name: `files` are its files for the tools that read this copy of the skill. */
-export type WorkflowRole = { slug: string; name: string; files: readonly string[] }
+/**
+ * A role a step may name: `files` are its files for the tools that read this copy of the skill,
+ * `place` is set when it leads a team or is the main session's.
+ */
+export type WorkflowRole = {
+  slug: string
+  name: string
+  files: readonly string[]
+  place?: 'lead' | 'head'
+}
 
-type WorkflowContext = { roles: readonly WorkflowRole[]; tools: readonly AgentTool[] }
+/** A team a step may name; `lead` is null when no agent has a file, so that none can be started. */
+export type WorkflowTeam = {
+  slug: string
+  name: string
+  lead: { slug: string; name: string } | null
+}
+
+type WorkflowContext = {
+  roles: readonly WorkflowRole[]
+  teams?: readonly WorkflowTeam[]
+  tools: readonly AgentTool[]
+}
 
 /** The skill's `name`, which is also its folder's. */
 export const workflowSkillName = (slug: string): string => `workflow-${slug}`
@@ -23,7 +42,7 @@ const INTRO =
 const FALLBACK_NAMES = { start: 'Start', step: 'Step', gate: 'Check', end: 'End' } as const
 
 /**
- * The whole `SKILL.md` of a workflow without a problem, without a final line break. A role or a
+ * The whole `SKILL.md` of a workflow without a problem, without a final line break. A role, a team or a
  * tool the configuration no longer holds is left out.
  */
 export function renderWorkflow(workflow: Workflow, context: WorkflowContext): string {
@@ -54,6 +73,7 @@ export function renderWorkflow(workflow: Workflow, context: WorkflowContext): st
       ? [
           `## ${index + 1}. ${nameOf(node)}`,
           ...agentLine(node.role, context.roles),
+          ...teamLine(node.team, context.teams ?? []),
           ...toolsLine(node.tools, context.tools),
           instructionMarkdown(node.instruction),
           `Next: ${destination(node, 'next').text}.`,
@@ -106,9 +126,26 @@ function agentLine(slug: string | null, roles: readonly WorkflowRole[]): string[
   if (!role) return []
   const name = `Agent: **${inlineMarkdown(role.name)}**.`
   if (role.files.length === 0) return [name]
+  if (role.place === 'head') {
+    return [
+      `${name} That is you, the main session: do this step yourself, and start no agent for it.`,
+    ]
+  }
   const files = role.files.map((file) => `\`${file}\``).join(' or ')
+  // A lead's file calls its team; only a step given to the team does.
+  const alone = role.place === 'lead' ? ' Tell it to work alone, without its team.' : ''
   return [
-    `${name} Run this step with the \`${role.slug}\` agent when your tool can start one; otherwise read ${files} first and act as it says.`,
+    `${name} Run this step with the \`${role.slug}\` agent when your tool can start one; otherwise read ${files} first and act as it says.${alone}`,
+  ]
+}
+
+function teamLine(slug: string | null, teams: readonly WorkflowTeam[]): string[] {
+  const team = teams.find((item) => item.slug === slug)
+  if (!team) return []
+  const name = `Team: **${inlineMarkdown(team.name)}**`
+  if (!team.lead) return [`${name}.`]
+  return [
+    `${name}, led by **${inlineMarkdown(team.lead.name)}**. Hand this step to it as the \`Teams\` section of AGENTS.md says: the \`${team.lead.slug}\` agent gets this step's instruction and what the earlier steps produced, and does this step only.`,
   ]
 }
 

@@ -1,5 +1,5 @@
 import { BaseModel, column } from '@adonisjs/lucid/orm'
-import type { Workflow, WorkflowGraph } from '@coreloom-uml/catalog'
+import { normalizeGraph, type Workflow, type WorkflowGraph } from '@coreloom-uml/catalog'
 import type { DateTime } from 'luxon'
 
 /** A workflow of a configuration, finished or still a draft: only a finished one is rendered. */
@@ -21,7 +21,7 @@ export default class AgentConfigWorkflow extends BaseModel {
   @column()
   declare description: string
 
-  @column({ prepare: (value: unknown) => JSON.stringify(value) })
+  @column({ prepare: (value: unknown) => JSON.stringify(value), consume: normalizeGraph })
   declare graph: WorkflowGraph
 
   @column.dateTime({ autoCreate: true })

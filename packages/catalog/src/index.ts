@@ -175,6 +175,18 @@ export {
 } from './targets/types.ts'
 export { AGENT_FILE_KINDS, AGENTS_FILE, AgentFileKind, TARGETS, Target } from './targets.ts'
 export {
+  type DraftTeam,
+  draftTeamSchema,
+  type Organisation,
+  organisationProblem,
+  parseOrganisation,
+  sameTeam,
+  TEAM_LIMITS,
+  type Team,
+  TeamMode,
+  teamSchema,
+} from './teams/team.ts'
+export {
   type AgentTool,
   agentToolSchema,
   CORELOOM_UML_KEY_ENV,
@@ -225,6 +237,7 @@ export {
 export {
   type GateCheck,
   GateCheckKind,
+  normalizeGraph,
   outputsOf,
   sameWorkflowContent,
   WORKFLOW_LIMITS,

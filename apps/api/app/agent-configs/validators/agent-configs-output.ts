@@ -77,8 +77,8 @@ export type AgentWorkflowOutput = Workflow & {
   id: number
   /** What keeps it out of the generated files; empty once it is finished. */
   problems: WorkflowProblem[]
-  /** The roles and the tools it names that the configuration no longer holds: left out of its file. */
-  missing: { nodeId: string; kind: 'role' | 'tool'; slug: string }[]
+  /** The roles, the teams and the tools it names that the configuration no longer holds: left out of its file. */
+  missing: { nodeId: string; kind: 'role' | 'team' | 'tool'; slug: string }[]
   createdAt: string
   updatedAt: string
 }

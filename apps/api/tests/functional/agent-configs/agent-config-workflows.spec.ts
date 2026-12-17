@@ -271,6 +271,31 @@ test.group('Agent configs - workflow routes', (group) => {
     ;(await post(client, user, config.id, { ...DRAFT, slug: 'eleventh' })).assertStatus(422)
   })
 
+  test('a workflow stored before teams reads as given to none and is not changed by a move', async ({
+    client,
+    assert,
+  }) => {
+    const { user, config } = await setup()
+    const { id } = await config.related('workflows').create(fromTemplate('feature'))
+    const { graph } = await AgentConfigWorkflow.findOrFail(id)
+    const old = {
+      ...graph,
+      nodes: graph.nodes.map((node) => ({ ...node, team: undefined })),
+    }
+    await AgentConfigWorkflow.query()
+      .where('id', id)
+      .update({ graph: JSON.stringify(old) })
+
+    const workflow = await AgentConfigWorkflow.findOrFail(id)
+    assert.isTrue(steps(workflow.graph).every((step) => step.team === null))
+    const moved = {
+      ...old,
+      nodes: old.nodes.map((node) => ({ ...node, position: { x: 7, y: 7 } })),
+    }
+    ;(await patch(client, user, workflow, { graph: moved })).assertStatus(200)
+    assert.equal(await revisionOf(config.id), 1)
+  })
+
   test('a moved node does not bump the revision, another text does', async ({ client, assert }) => {
     const { user, config } = await setup()
     const workflow = await config.related('workflows').create(fromTemplate('feature'))

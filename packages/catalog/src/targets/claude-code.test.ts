@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
-
+import type { RolePlace } from '../render/team.ts'
 import { roleMatrix } from '../roles/matrix.ts'
 import { presetRole, ROLE_PRESETS } from '../roles/presets/index.ts'
 import type { Right, Role } from '../roles/role.ts'
+import type { Team } from '../teams/team.ts'
 import { claudeCode } from './claude-code.ts'
 import type { RoleContext, RoleRender } from './types.ts'
 
@@ -191,5 +192,43 @@ describe('claude code role', () => {
     expect(checked).toContain(
       '- You must not run commands other than the checks listed under "Done when".',
     )
+  })
+})
+
+describe('claude code role in a team', () => {
+  const member: Role = { ...reviewer, slug: 'dev', rights: ['read', 'write'] }
+  const team: Team = {
+    slug: 'team',
+    name: 'Team',
+    purpose: 'Builds.',
+    mode: 'parallel',
+    lead: 'reviewer',
+    members: ['dev'],
+  }
+  const tools = (place: RolePlace, role = reviewer) =>
+    agentFile(render(role, { ...context, place })).frontmatter.tools
+
+  it('a lead and the main session’s role may start agents, a member may not', () => {
+    expect(tools({ kind: 'lead', team, below: [member] })).toBe('Read, Grep, Glob, Agent')
+    expect(tools({ kind: 'head', below: [member] })).toBe('Read, Grep, Glob, Skill, Agent')
+    expect(tools({ kind: 'member', team, lead: reviewer }, member)).toBe(
+      'Read, Grep, Glob, Edit, Write, NotebookEdit',
+    )
+  })
+
+  it('enforces nothing for who may start agents, and asks it in the text instead', () => {
+    for (const place of [
+      { kind: 'lead', team, below: [member] },
+      { kind: 'head', below: [member] },
+    ] satisfies RolePlace[]) {
+      const rendered = render(reviewer, { ...context, place })
+      expect(rendered.enforced).toEqual([])
+      expect(agentFile(rendered).body).toContain('- You must not edit or create files.')
+    }
+  })
+
+  it('a member keeps what the tool refuses it', () => {
+    const rendered = render(member, { ...context, place: { kind: 'member', team, lead: reviewer } })
+    expect(rendered.enforced).toEqual(['run-checks', 'shell', 'commit', 'push', 'network'])
   })
 })

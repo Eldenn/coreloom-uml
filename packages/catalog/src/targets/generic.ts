@@ -1,4 +1,5 @@
 import { renderRoleBody } from '../render/role.ts'
+import { teamLines } from '../render/team.ts'
 import { deniedRights } from '../roles/matrix.ts'
 import { deniedTools } from '../roles/tools.ts'
 import { Target } from '../targets.ts'
@@ -21,6 +22,7 @@ export const generic: TargetTemplate = {
           checks: context.checks,
           instructionRights: deniedRights(role),
           instructionTools: deniedTools(role, context.tools),
+          team: teamLines(role, context.place),
         }),
       },
     ],
