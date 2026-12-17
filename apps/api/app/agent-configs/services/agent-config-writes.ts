@@ -15,15 +15,11 @@ import {
 } from '#app/agent-configs/services/agent-config-merge'
 import { insertTeams } from '#app/agent-configs/services/agent-teams'
 import { withoutTools } from '#app/agent-configs/services/agent-workflows'
-import {
-  findOwnedAgentConfig,
-  projectHasAgentConfig,
-} from '#app/agent-configs/services/owned-agent-config'
+import { findOwnedAgentConfig } from '#app/agent-configs/services/owned-agent-config'
 import { agentRolesEnabled } from '#app/agent-configs/services/roles-flag'
 import { agentTeamsEnabled } from '#app/agent-configs/services/teams-flag'
 import { agentWorkflowsEnabled } from '#app/agent-configs/services/workflows-flag'
 import Project from '#app/projects/models/project'
-import { findOwnedProject } from '#app/projects/services/owned-project'
 import { assertOwner } from '#app/shared/authorization/assert-owner'
 import type User from '#app/users/models/user'
 
@@ -33,16 +29,26 @@ import type User from '#app/users/models/user'
  */
 
 /**
- * Locks the project row until the transaction ends, so two requests cannot both find it empty,
- * then tells whether another configuration than `exceptId` already sits in it.
+ * Makes an owned project follow existing agent conventions of `user`, or none (`null`)
+ * (`PUT /projects/:id/agent-config`, `set_project_agent_config`): the only way a link changes. The
+ * revision stays as it is, since nothing the projects share changed. The configuration is locked
+ * before the project, as everywhere both are.
  */
-export async function lockProjectHasConfig(
+export async function setProjectAgentConfig(
   projectId: number,
-  exceptId: number | undefined,
-  trx: TransactionClientContract,
-) {
-  await Project.query({ client: trx }).where('id', projectId).forUpdate()
-  return projectHasAgentConfig(projectId, exceptId, trx)
+  agentConfigId: number | null,
+  user: User,
+  client?: TransactionClientContract,
+): Promise<{ projectNotFound: true } | { notFound: true } | { project: Project }> {
+  return (client ?? db).transaction(async (trx) => {
+    if (agentConfigId !== null && !(await findOwnedAgentConfig(agentConfigId, user, trx)))
+      return { notFound: true as const }
+    const project = await Project.query({ client: trx }).where('id', projectId).forUpdate().first()
+    if (!project || !assertOwner(project, user)) return { projectNotFound: true as const }
+    project.agentConfigId = agentConfigId
+    await project.save()
+    return { project }
+  })
 }
 
 /** Blank notes are stored as none; omitted notes stay omitted. */
@@ -60,23 +66,23 @@ export type CreateAgentConfigFields = {
 /**
  * Creates agent conventions of `user`, in `projectId` when given (`POST /agent-configs`,
  * `create_agent_config`): `notFound` when that project is not the caller's, `conflict` when it
- * already holds a configuration.
+ * already follows a configuration.
  */
 export async function createAgentConfig(
   user: User,
   { name, projectId, targets, notes }: CreateAgentConfigFields,
   client?: TransactionClientContract,
 ): Promise<{ notFound: true } | { conflict: true } | { config: AgentConfig }> {
-  const project = projectId ? await findOwnedProject(projectId, user) : null
-  if (projectId && !project) return { notFound: true }
-
   return (client ?? db).transaction(async (trx) => {
-    if (project && (await lockProjectHasConfig(project.id, undefined, trx)))
-      return { conflict: true }
+    // Locked, so two requests cannot both find it without conventions.
+    const project = projectId
+      ? await Project.query({ client: trx }).where('id', projectId).forUpdate().first()
+      : null
+    if (projectId && (!project || !assertOwner(project, user))) return { notFound: true as const }
+    if (project && project.agentConfigId !== null) return { conflict: true as const }
     const config = await AgentConfig.create(
       {
         userId: user.id,
-        projectId: project?.id ?? null,
         name,
         targets,
         notes: cleanNotes(notes) ?? null,
@@ -84,13 +90,17 @@ export async function createAgentConfig(
       },
       { client: trx },
     )
+    if (project) {
+      project.agentConfigId = config.id
+      await project.save()
+    }
     return { config }
   })
 }
 
 /**
  * Deletes owned agent conventions: their ready-made rules, rules, roles, workflows and generations
- * go with them. The one code path of `DELETE /agent-configs/:id` and `delete_agent_config`.
+ * go with them; the projects that follow them are left without any. The one code path of `DELETE /agent-configs/:id` and `delete_agent_config`.
  */
 export async function deleteAgentConfig(config: AgentConfig, client?: TransactionClientContract) {
   if (client) config.useTransaction(client)
@@ -99,27 +109,21 @@ export async function deleteAgentConfig(config: AgentConfig, client?: Transactio
 
 export type UpdateAgentConfigFields = {
   name?: string
-  projectId?: number | null
   targets?: Target[]
   notes?: string | null
 }
 
 /**
  * Changes owned agent conventions (`PATCH /agent-configs/:id`, `update_agent_config`): omitted
- * fields stay as they are, `projectId` moves them (null takes them out of their project). The
- * revision goes up only when what the files are rendered from changed (targets, notes).
- * `projectNotFound` when that project is not the caller's, `conflict` when it holds another.
+ * fields stay as they are. The revision goes up only when what the files are rendered from
+ * changed (targets, notes), for every project that follows them.
  */
 export async function updateAgentConfig(
   configId: number,
   user: User,
   input: UpdateAgentConfigFields,
   client?: TransactionClientContract,
-): Promise<
-  { notFound: true } | { projectNotFound: true } | { conflict: true } | { config: AgentConfig }
-> {
-  if (input.projectId && !(await findOwnedProject(input.projectId, user)))
-    return { projectNotFound: true }
+): Promise<{ notFound: true } | { config: AgentConfig }> {
   const notes = cleanNotes(input.notes)
 
   return (client ?? db).transaction(async (trx) => {
@@ -127,11 +131,6 @@ export async function updateAgentConfig(
     if (!config) return { notFound: true as const }
     config.useTransaction(trx)
 
-    if (input.projectId !== undefined && input.projectId !== config.projectId) {
-      if (input.projectId !== null && (await lockProjectHasConfig(input.projectId, config.id, trx)))
-        return { conflict: true as const }
-      config.projectId = input.projectId
-    }
     if (input.name !== undefined) config.name = input.name
 
     const targets = input.targets ?? config.targets
@@ -216,7 +215,6 @@ export async function mergeAgentConfigs(
     const config = await AgentConfig.create(
       {
         userId: user.id,
-        projectId: null,
         name: input.name,
         targets: merged.targets,
         notes: merged.notes,

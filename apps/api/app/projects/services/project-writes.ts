@@ -34,7 +34,7 @@ export async function updateProject(
 
 /**
  * Deletes an owned project: its architectures go with it (cascade), and with them their diagrams
- * and share links; its agent conventions and code maps too. The one code path of
+ * and share links; its code maps and the files generated for it too. Its agent conventions stay. The one code path of
  * `DELETE /projects/:id` and `delete_project`. It answers the deletion of the code maps' files,
  * which the cascade cannot reach and nothing can roll back: run it once the row is gone for good
  * (after `client` commits).

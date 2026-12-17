@@ -5,7 +5,7 @@ import { createRole, removeRole, updateRole } from '#app/agent-configs/services/
 import {
   AGENT_CONFIG_NOT_FOUND,
   AGENT_ROLE_SLUG_TAKEN,
-  agentConfigImpact,
+  agentConfigImpacts,
   findOwnedAgentConfig,
 } from '#app/agent-configs/services/owned-agent-config'
 import { AGENT_ROLES_NOT_FOUND, agentRolesEnabled } from '#app/agent-configs/services/roles-flag'
@@ -47,7 +47,7 @@ export default class AgentConfigRolesController {
     if ('conflict' in result) return response.conflict(AGENT_ROLE_SLUG_TAKEN)
     return response.created({
       role: serializeAgentRole(result.role),
-      impact: await agentConfigImpact(result.config),
+      impacts: await agentConfigImpacts(result.config),
     })
   }
 
@@ -64,7 +64,7 @@ export default class AgentConfigRolesController {
     if ('conflict' in result) return response.conflict(AGENT_ROLE_SLUG_TAKEN)
     return response.ok({
       role: serializeAgentRole(result.role),
-      impact: await agentConfigImpact(result.config),
+      impacts: await agentConfigImpacts(result.config),
     })
   }
 

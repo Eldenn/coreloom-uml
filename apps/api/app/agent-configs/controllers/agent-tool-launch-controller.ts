@@ -17,6 +17,7 @@ import {
 import { AGENT_TOOLS_NOT_FOUND, agentToolsEnabled } from '#app/agent-configs/services/tools-flag'
 import type { AgentToolLaunchOutput } from '#app/agent-configs/validators/agent-configs-output'
 import { ApiTokenAbility } from '#app/api-tokens/constants/api-token'
+import { findOwnedProject } from '#app/projects/services/owned-project'
 
 const SECRETS_ABILITY_NEEDED = {
   error: { message: `This API token does not have the "${ApiTokenAbility.Secrets}" ability.` },
@@ -29,6 +30,9 @@ const LAUNCH_TOOL_NOT_FOUND = {
 } as const
 const TOOL_DETACHED = {
   error: { message: 'This tool is no longer attached: pull the conventions again' },
+} as const
+const PROJECT_LEFT = {
+  error: { message: 'This project no longer follows these conventions' },
 } as const
 
 /**
@@ -47,7 +51,8 @@ export function overTls(protocol: string, forwardedProto: string | undefined, ho
 /**
  * What `coreloom-uml mcp run <slug>` reads each time it starts a server: the server as the
  * generation the repository pulled froze it (so a server never runs differently from what `pull`
- * showed), and the values its variables take now. API tokens only, with the `secrets` ability
+ * showed), and the values its variables take now, as long
+ * as the project it was made for still follows these conventions. API tokens only, with the `secrets` ability
  * (given alone, see `SECRETS_ALONE`), over TLS, behind `agent-tools`. A value is answered here
  * and nowhere else; each read is logged with the variables' names, never a value.
  */
@@ -69,6 +74,11 @@ export default class AgentToolLaunchController {
       .where('id', params.generationId)
       .first()
     if (!generation) return response.notFound(AGENT_GENERATION_NOT_FOUND)
+    // The values are the conventions': a project that left them reads none any more.
+    if (generation.projectId !== null) {
+      const project = await findOwnedProject(generation.projectId, user)
+      if (project?.agentConfigId !== config.id) return response.notFound(PROJECT_LEFT)
+    }
 
     const frozen = parseTools(generation.inputs.tools ?? []).find(
       (tool) => tool.slug === params.slug && tool.kind !== ToolKind.Api,

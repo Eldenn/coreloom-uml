@@ -1,5 +1,5 @@
-import { BaseModel, belongsTo, column, hasMany, hasOne } from '@adonisjs/lucid/orm'
-import type { BelongsTo, HasMany, HasOne } from '@adonisjs/lucid/types/relations'
+import { BaseModel, belongsTo, column, hasMany } from '@adonisjs/lucid/orm'
+import type { BelongsTo, HasMany } from '@adonisjs/lucid/types/relations'
 import type { DateTime } from 'luxon'
 import AgentConfig from '#app/agent-configs/models/agent-config'
 import Architecture from '#app/architectures/models/architecture'
@@ -11,9 +11,9 @@ import User from '#app/users/models/user'
 
 /**
  * A project: the container of one piece of design work, owned by one user.
- * It holds the project's artifacts: architectures (sets of UML diagrams), at
- * most one agent configuration, code maps (the structure of its code), requirements,
- * decisions and the elements of its architecture model. A new kind of artifact gets its own table
+ * It holds the project's artifacts: architectures (sets of UML diagrams), code maps (the structure of its code), requirements,
+ * decisions and the elements of its architecture model. It follows at most one agent configuration,
+ * which other projects may follow too. A new kind of artifact gets its own table
  * with a `project_id` and a relation here.
  */
 export default class Project extends BaseModel {
@@ -29,6 +29,10 @@ export default class Project extends BaseModel {
   @column()
   declare description: string | null
 
+  /** The agent conventions it follows. Written by `agent-config-writes.ts` only. */
+  @column()
+  declare agentConfigId: number | null
+
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
 
@@ -41,8 +45,8 @@ export default class Project extends BaseModel {
   @hasMany(() => Architecture)
   declare architectures: HasMany<typeof Architecture>
 
-  @hasOne(() => AgentConfig)
-  declare agentConfig: HasOne<typeof AgentConfig>
+  @belongsTo(() => AgentConfig)
+  declare agentConfig: BelongsTo<typeof AgentConfig>
 
   @hasMany(() => CodeMap)
   declare codeMaps: HasMany<typeof CodeMap>

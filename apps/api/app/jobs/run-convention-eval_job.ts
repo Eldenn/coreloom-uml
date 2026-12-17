@@ -13,7 +13,7 @@ import { DateTime } from 'luxon'
 import AgentConfig from '#app/agent-configs/models/agent-config'
 import AgentConfigRule from '#app/agent-configs/models/agent-config-rule'
 import { heldReadyRules } from '#app/agent-configs/serializers/agent-config-serializer'
-import { currentInputs, render } from '#app/agent-configs/services/agent-context'
+import { neutralContext, render, sharedInputs } from '#app/agent-configs/services/agent-context'
 import type { AgentReadyRuleOutput } from '#app/agent-configs/validators/agent-configs-output'
 import {
   CONVENTION_EVAL_LIMITS,
@@ -141,7 +141,8 @@ export default class RunConventionEvalJob extends Job<RunConventionEvalJobData, 
     // The hand-written tasks are path I's only: path II runs the assistant's tasks alone.
     const tasks = route.path === EvalPath.Cli ? tasksFor(held) : []
 
-    const inputs = await currentInputs(config)
+    // The shared rules are what is tested: the architecture of no project, whoever follows them.
+    const inputs = { ...(await sharedInputs(config)), project: neutralContext(config) }
     const target = { [EvalAgent.ClaudeCode]: Target.ClaudeCode, [EvalAgent.Codex]: Target.Codex }
     const extra = route.agent === EvalAgent.Harness ? null : target[route.agent]
     const rendered = render({

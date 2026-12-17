@@ -308,8 +308,13 @@ async function apply(
   const refused = await known.currentProblem(parsed.data, user)
   if (refused) return failed(ActionFailure.Conflict, refused)
   const now = await currentState(known, parsed.data, user)
-  const said = { impact: action.impact ?? null, before: action.before ?? null }
-  if (!isDeepStrictEqual({ impact: now.impact, before: now.before }, said)) {
+  const said = {
+    impact: action.impact ?? null,
+    before: action.before ?? null,
+    projects: action.projects ?? null,
+  }
+  const { impact, before, projects } = now
+  if (!isDeepStrictEqual({ impact, before, projects }, said)) {
     // Still pending, with what it would do now: the owner decides again on a true card.
     return { next: { ...action, ...now, subject }, problem: null, changed: true }
   }

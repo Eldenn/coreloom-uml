@@ -16,8 +16,8 @@ import User from '#app/users/models/user'
 const json = { prepare: (value: unknown) => JSON.stringify(value) }
 
 /**
- * Agent conventions: what AGENTS.md and its pointer files are rendered from, in one of the
- * owner's projects (at most one per project) or outside any. Ready-made rules, the owner's own
+ * Agent conventions: what AGENTS.md and its pointer files are rendered from, shared by any number
+ * of the owner's projects (a project has at most one) or outside any. Ready-made rules, the owner's own
  * rules, notes, roles, teams, tools, workflows and targets are the source of truth; the files only exist in
  * its generations.
  */
@@ -27,10 +27,6 @@ export default class AgentConfig extends BaseModel {
 
   @column()
   declare userId: number
-
-  /** One of the owner's projects, or null outside any; a project has at most one configuration. */
-  @column()
-  declare projectId: number | null
 
   @column()
   declare name: string
@@ -58,8 +54,9 @@ export default class AgentConfig extends BaseModel {
   @belongsTo(() => User)
   declare user: BelongsTo<typeof User>
 
-  @belongsTo(() => Project)
-  declare project: BelongsTo<typeof Project>
+  /** The projects it serves, each with generations of its own. */
+  @hasMany(() => Project)
+  declare projects: HasMany<typeof Project>
 
   @hasMany(() => AgentConfigReadyRule)
   declare readyRules: HasMany<typeof AgentConfigReadyRule>

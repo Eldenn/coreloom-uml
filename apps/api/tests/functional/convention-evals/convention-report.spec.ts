@@ -37,7 +37,6 @@ async function setup() {
   })
   const config = await AgentConfig.create({
     userId: user.id,
-    projectId: null,
     name: 'Reported',
     targets: ['generic'],
     notes: null,

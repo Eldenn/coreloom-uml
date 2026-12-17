@@ -5,6 +5,7 @@ import { test } from '@japa/runner'
 import type { TestContext } from '@japa/runner/core'
 import { AGENT_RULES_MAX, AGENT_SKILLS_MAX } from '#app/agent-configs/constants/agent-config'
 import AgentConfig from '#app/agent-configs/models/agent-config'
+import AgentConfigGeneration from '#app/agent-configs/models/agent-config-generation'
 import AgentConfigRule from '#app/agent-configs/models/agent-config-rule'
 import AgentConfigSkill from '#app/agent-configs/models/agent-config-skill'
 import { type MergeSource, mergeSources } from '#app/agent-configs/services/agent-config-merge'
@@ -123,8 +124,8 @@ test.group('Agent configs - merge', (group) => {
     second.assertStatus(201)
     const { config } = second.body()
     assert.equal(config.name, 'Merged')
-    assert.isNull(config.projectId)
-    assert.isNull(config.latestGeneration)
+    assert.deepEqual(config.projects, [])
+    assert.lengthOf(await AgentConfigGeneration.query().where('agentConfigId', config.id), 0)
     assert.sameMembers(config.targets, ['claude-code', 'cursor'])
     assert.equal(config.notes, 'Node 22.')
     assert.sameDeepMembers(config.readyRules, [

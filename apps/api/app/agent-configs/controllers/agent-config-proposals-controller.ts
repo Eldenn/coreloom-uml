@@ -11,7 +11,7 @@ import {
 import { AgentProposalSource } from '#app/agent-configs/constants/agent-config'
 import type AgentConfig from '#app/agent-configs/models/agent-config'
 import { readConfigDiagrams } from '#app/agent-configs/services/agent-config-diagrams'
-import { currentInputs, render } from '#app/agent-configs/services/agent-context'
+import { neutralContext, render, sharedInputs } from '#app/agent-configs/services/agent-context'
 import {
   AGENT_CONFIG_NOT_FOUND,
   findOwnedAgentConfig,
@@ -96,7 +96,7 @@ async function propose(
 
 /** What is already in the file, and the sections a rule may go to. */
 async function existingSource(config: AgentConfig) {
-  const inputs = await currentInputs(config)
+  const inputs = { ...(await sharedInputs(config)), project: neutralContext(config) }
   return {
     sections: ruleSections(RULE_PACKS),
     existing: [...render(inputs).fragments, ...inputs.rules],

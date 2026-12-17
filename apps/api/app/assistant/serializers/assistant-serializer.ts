@@ -56,7 +56,13 @@ export function serializeChange(
   return { ...change, index }
 }
 
-/** Actions stored before `impact` and `before` existed answer them as null. */
+/** Actions stored before `impact`, `before` and `projects` existed answer them as null. */
 export function serializeAction(action: StoredAction, index: number): ActionOutput {
-  return { ...action, impact: action.impact ?? null, before: action.before ?? null, index }
+  return {
+    ...action,
+    impact: action.impact ?? null,
+    before: action.before ?? null,
+    projects: action.projects ?? null,
+    index,
+  }
 }

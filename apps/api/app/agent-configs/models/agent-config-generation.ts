@@ -23,7 +23,7 @@ export type AgentGenerationSkills = SkillSuggestions & {
 const json = { prepare: (value: unknown) => JSON.stringify(value) }
 
 /**
- * A frozen render of one revision of a configuration: never edited, only replaced by a newer
+ * A frozen render of one revision of a configuration for one of its projects: never edited, only replaced by a newer
  * one. `inputs` is what it was rendered from, so the render can be replayed.
  */
 export default class AgentConfigGeneration extends BaseModel {
@@ -32,6 +32,10 @@ export default class AgentConfigGeneration extends BaseModel {
 
   @column()
   declare agentConfigId: number
+
+  /** The project whose name, architecture and records it holds; null when made outside any. */
+  @column()
+  declare projectId: number | null
 
   @column()
   declare revision: number

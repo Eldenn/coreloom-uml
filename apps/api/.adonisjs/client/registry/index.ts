@@ -132,6 +132,12 @@ const routes = {
     tokens: [{"old":"/projects/:id/agent-config/generations/latest","type":0,"val":"projects","end":""},{"old":"/projects/:id/agent-config/generations/latest","type":1,"val":"id","end":""},{"old":"/projects/:id/agent-config/generations/latest","type":0,"val":"agent-config","end":""},{"old":"/projects/:id/agent-config/generations/latest","type":0,"val":"generations","end":""},{"old":"/projects/:id/agent-config/generations/latest","type":0,"val":"latest","end":""}],
     types: placeholder as Registry['projects.agent_config.generations.latest']['types'],
   },
+  'projects.agent_config.update': {
+    methods: ["PUT"],
+    pattern: '/projects/:id/agent-config',
+    tokens: [{"old":"/projects/:id/agent-config","type":0,"val":"projects","end":""},{"old":"/projects/:id/agent-config","type":1,"val":"id","end":""},{"old":"/projects/:id/agent-config","type":0,"val":"agent-config","end":""}],
+    types: placeholder as Registry['projects.agent_config.update']['types'],
+  },
   'projects.code_maps.index': {
     methods: ["GET","HEAD"],
     pattern: '/projects/:id/code-maps',

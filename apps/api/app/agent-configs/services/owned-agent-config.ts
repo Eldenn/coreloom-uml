@@ -1,9 +1,19 @@
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import AgentConfig from '#app/agent-configs/models/agent-config'
 import AgentConfigGeneration from '#app/agent-configs/models/agent-config-generation'
-import { serializeAgentConfigDetail } from '#app/agent-configs/serializers/agent-config-serializer'
+import {
+  serializeAgentConfigDetail,
+  serializeAgentGenerationSummary,
+} from '#app/agent-configs/serializers/agent-config-serializer'
 import { listConfigDiagrams } from '#app/agent-configs/services/agent-config-diagrams'
-import { computeImpact, currentInputs } from '#app/agent-configs/services/agent-context'
+import {
+  computeImpact,
+  projectContext,
+  sharedInputs,
+} from '#app/agent-configs/services/agent-context'
+import { linkedProjects } from '#app/agent-configs/services/project-link'
+import type { AgentConfigImpactOutput } from '#app/agent-configs/validators/agent-configs-output'
+import Project from '#app/projects/models/project'
 import { assertOwner } from '#app/shared/authorization/assert-owner'
 import type User from '#app/users/models/user'
 
@@ -45,22 +55,51 @@ export async function findOwnedAgentConfig(
   return config
 }
 
-/** Whether another configuration than `exceptId` already sits in this project. */
-export async function projectHasAgentConfig(
-  projectId: number,
-  exceptId?: number,
-  client?: TransactionClientContract,
-): Promise<boolean> {
-  const query = AgentConfig.query({ client }).where('projectId', projectId)
-  if (exceptId !== undefined) query.whereNot('id', exceptId)
-  return (await query.first()) !== null
+/** Whether this project already follows agent conventions. */
+export async function projectHasAgentConfig(projectId: number): Promise<boolean> {
+  return (await Project.find(projectId))?.agentConfigId != null
 }
 
-export function latestGeneration(config: AgentConfig): Promise<AgentConfigGeneration | null> {
-  return AgentConfigGeneration.query()
-    .where('agentConfigId', config.id)
-    .orderBy('id', 'desc')
-    .first()
+/**
+ * The newest generation made for one project, or outside any (`null`). Never the configuration's
+ * newest whatever its project: it would hold another project's architecture.
+ */
+export function latestGeneration(
+  config: AgentConfig,
+  projectId: number | null,
+): Promise<AgentConfigGeneration | null> {
+  const query = AgentConfigGeneration.query().where('agentConfigId', config.id)
+  if (projectId === null) query.whereNull('projectId')
+  else query.where('projectId', projectId)
+  return query.orderBy('id', 'desc').first()
+}
+
+/**
+ * The newest generation of a configuration asked for by itself: its one project's, or the one made
+ * outside any. `several` when many projects follow it, since nothing says whose files are wanted.
+ */
+export async function soleGeneration(
+  config: AgentConfig,
+): Promise<
+  { generation: AgentConfigGeneration | null } | { several: { id: number; name: string }[] }
+> {
+  const projects = await linkedProjects(config)
+  if (projects.length > 1) return { several: projects.map(({ id, name }) => ({ id, name })) }
+  return { generation: await latestGeneration(config, projects[0]?.id ?? null) }
+}
+
+/** The 409 of a configuration asked for by itself while several projects follow it. */
+export function projectRequired(projects: { id: number; name: string }[]) {
+  const names = projects.map(({ id, name }) => `${id} (${name})`).join(', ')
+  return {
+    error: {
+      message:
+        `Several projects follow these agent conventions: ${names}. ` +
+        'Pull the files of one with "coreloom-uml pull --project <id>".',
+      reason: 'project_required' as const,
+      projects,
+    },
+  }
 }
 
 /** Records a change to what the files are rendered from. */
@@ -70,10 +109,27 @@ export async function bumpRevision(config: AgentConfig, client: TransactionClien
   await config.save()
 }
 
-/** What regenerating now would change; `null` before the first generation. */
-export async function agentConfigImpact(config: AgentConfig) {
-  const inputs = await currentInputs(config)
-  return computeImpact(config, inputs, await latestGeneration(config))
+/**
+ * What regenerating now would change for each project that follows the configuration, or outside
+ * any when none does.
+ *
+ * ponytail: two renders and a few queries per project on each write; answer it on its own route if
+ * conventions shared by dozens of projects get slow.
+ */
+export async function agentConfigImpacts(config: AgentConfig): Promise<AgentConfigImpactOutput[]> {
+  const shared = await sharedInputs(config)
+  const projects = await linkedProjects(config)
+  const impacts: AgentConfigImpactOutput[] = []
+  for (const project of projects.length > 0 ? projects : [null]) {
+    const latest = await latestGeneration(config, project?.id ?? null)
+    const inputs = latest && { ...shared, project: await projectContext(config, project) }
+    impacts.push({
+      project: project && { id: project.id, name: project.name },
+      latestGeneration: latest && serializeAgentGenerationSummary(latest),
+      impact: inputs && computeImpact(config, inputs, latest),
+    })
+  }
+  return impacts
 }
 
 /**
@@ -92,14 +148,19 @@ export async function loadToolsWithValues(config: AgentConfig) {
   )
 }
 
-/** The body most endpoints answer with: the configuration in full and its impact. */
+/** The body most endpoints answer with: the configuration in full and its impacts. */
+/** The projects a generation makes files for: those whose files are stale or missing, else all. */
+export function toGenerate<T extends { impact: { stale: boolean } | null }>(items: T[]): T[] {
+  const needed = items.filter(({ impact }) => impact === null || impact.stale)
+  return needed.length > 0 ? needed : items
+}
+
 export async function describeAgentConfig(config: AgentConfig) {
-  const inputs = await currentInputs(config)
+  const impacts = await agentConfigImpacts(config)
   await config.load('skills', (query) => query.preload('skill'))
   await loadToolsWithValues(config)
-  const latest = await latestGeneration(config)
   return {
-    config: serializeAgentConfigDetail(config, latest, await listConfigDiagrams(config)),
-    impact: computeImpact(config, inputs, latest),
+    config: serializeAgentConfigDetail(config, await listConfigDiagrams(config)),
+    impacts,
   }
 }

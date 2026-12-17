@@ -8,7 +8,7 @@ import { BaseModel, column } from '@adonisjs/lucid/orm'
 import { DateTime } from 'luxon'
 
 export class AgentConfigGenerationSchema extends BaseModel {
-  static $columns = ['agentConfigId', 'catalogVersion', 'createdAt', 'files', 'id', 'inputs', 'recommendations', 'revision', 'roles', 'skills', 'updatedAt'] as const
+  static $columns = ['agentConfigId', 'catalogVersion', 'createdAt', 'files', 'id', 'inputs', 'projectId', 'recommendations', 'revision', 'roles', 'skills', 'updatedAt'] as const
   $columns = AgentConfigGenerationSchema.$columns
   @column()
   declare agentConfigId: number
@@ -22,6 +22,8 @@ export class AgentConfigGenerationSchema extends BaseModel {
   declare id: number
   @column()
   declare inputs: any
+  @column()
+  declare projectId: number | null
   @column()
   declare recommendations: any
   @column()
@@ -229,7 +231,7 @@ export class AgentConfigWorkflowSchema extends BaseModel {
 }
 
 export class AgentConfigSchema extends BaseModel {
-  static $columns = ['createdAt', 'headRoleId', 'id', 'name', 'notes', 'projectId', 'revision', 'targets', 'updatedAt', 'userId'] as const
+  static $columns = ['createdAt', 'headRoleId', 'id', 'name', 'notes', 'revision', 'targets', 'updatedAt', 'userId'] as const
   $columns = AgentConfigSchema.$columns
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
@@ -241,8 +243,6 @@ export class AgentConfigSchema extends BaseModel {
   declare name: string
   @column()
   declare notes: string | null
-  @column()
-  declare projectId: number | null
   @column()
   declare revision: number
   @column()
@@ -1229,8 +1229,10 @@ export class ModelViewElementSchema extends BaseModel {
 }
 
 export class ProjectSchema extends BaseModel {
-  static $columns = ['createdAt', 'description', 'id', 'name', 'updatedAt', 'userId'] as const
+  static $columns = ['agentConfigId', 'createdAt', 'description', 'id', 'name', 'updatedAt', 'userId'] as const
   $columns = ProjectSchema.$columns
+  @column()
+  declare agentConfigId: number | null
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
   @column()
