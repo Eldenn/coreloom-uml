@@ -16,7 +16,9 @@ import {
   SHELL,
   writeCloneCredential,
 } from '#app/assistant/services/repository-commands'
-import RepositorySandbox from '#app/assistant/services/repository-sandbox'
+import RepositorySandbox, {
+  type OpenRepositorySandbox,
+} from '#app/assistant/services/repository-sandbox'
 import { SOURCE_READ_LIMITS } from '#app/code-maps/constants/code-map'
 import type CodeMap from '#app/code-maps/models/code-map'
 import { parseGithubRepository } from '#app/code-maps/services/github-repository'
@@ -112,48 +114,17 @@ export async function readSource(
   const absent = (absence: SourceAbsence) =>
     done({ excerpts: [], omitted: 0, absence, commands: 0 })
 
-  const repository = codeMap.repositoryUrl ? parseGithubRepository(codeMap.repositoryUrl) : null
-  if (!repository) return absent(SourceAbsence.NoRepository)
-  const commit = codeMap.commitSha
-  if (!commit || !isCommitId(commit)) return absent(SourceAbsence.NoCommit)
+  const target = sourceCommit(codeMap)
+  if (typeof target === 'string') return absent(target)
   const paths = listed.paths.filter(isRepositoryPath)
   if (paths.length === 0) return absent(SourceAbsence.NotFound)
 
-  let access: Awaited<ReturnType<typeof repositoryToken>>
-  try {
-    access = await repositoryToken(user.id, repository.url)
-  } catch {
-    return absent(SourceAbsence.Unreadable)
-  }
-  if (typeof access === 'string') return absent(SourceAbsence.Unreadable)
-  const revoke = revokeOnce(access, TokenFlow.Source)
-  const files: SourceFile[] = []
-  let outputs: SourceExcerpt[] = []
-  try {
-    if (access && !(await stillGranted(access, user.id, repository))) {
-      return absent(SourceAbsence.Unreadable)
-    }
-    const sandboxes = await app.container.make(RepositorySandbox)
-    const sandbox = await sandboxes.create(SOURCE_READ_LIMITS.sandboxTimeoutMs)
-    if (!sandbox) return absent(SourceAbsence.Unreadable)
-    try {
-      const root = REPOSITORY_SANDBOX.root
-      if (access && !(await writeCloneCredential(sandbox, root, access.token))) {
-        return absent(SourceAbsence.Unreadable)
-      }
-      const fetched = await sandbox.run(
-        CLONE_AT,
-        {
-          REPO_ROOT: root,
-          REPO_URL: `${repository.url}.git`,
-          REPO_COMMIT: commit,
-          ...cloneKillSeconds(SOURCE_READ_LIMITS.cloneTimeoutMs),
-        },
-        SOURCE_READ_LIMITS.cloneTimeoutMs,
-      )
-      // The commit is in, or never will be: the token has no use left.
-      await revoke()
-      if (fetched.exitCode !== 0) return absent(SourceAbsence.Unreadable)
+  const read = await atCommit(
+    target,
+    user,
+    SOURCE_READ_LIMITS,
+    TokenFlow.Source,
+    async (sandbox, root) => {
       // The files are in the sandbox: reading one needs no token.
       const answers = await Promise.all(
         paths.map((path) => sandbox.run(READ_FILE, { REPO_ROOT: root, READ_PATH: path })),
@@ -161,8 +132,9 @@ export async function readSource(
       // A file the sandbox does not give (missing, binary, too large) is left out; a sandbox
       // that answers for none is a refusal.
       if (answers.every((answer) => answer.exitCode === REPOSITORY_SANDBOX.goneExitCode)) {
-        return absent(SourceAbsence.Unreadable)
+        return SourceAbsence.Unreadable
       }
+      const files: SourceFile[] = []
       answers.forEach((answer, index) => {
         const whole = Buffer.byteLength(answer.output) <= GITHUB_SOURCE_LIMITS.fileBytes
         if (answer.exitCode === 0 && whole && !answer.output.includes('\u0000')) {
@@ -171,6 +143,7 @@ export async function readSource(
       })
       // The model's commands run only once the sandbox is cut off, and nothing with the token
       // runs after them.
+      let outputs: SourceExcerpt[] = []
       if (explorer && files.length > 0 && (await sandbox.isolate())) {
         outputs = await exploreSource(explorer.model, {
           task: explorer.task,
@@ -189,14 +162,11 @@ export async function readSource(
             ),
         })
       }
-    } finally {
-      await sandboxes.kill(sandbox.sandboxId)
-    }
-  } catch {
-    return absent(SourceAbsence.Unreadable)
-  } finally {
-    await revoke()
-  }
+      return { files, outputs }
+    },
+  )
+  if (typeof read === 'string') return absent(read)
+  const { files, outputs } = read
   if (files.length === 0) return absent(SourceAbsence.NotFound)
   const excerpts = excerptSource(files, nodes)
   return done({
@@ -205,6 +175,88 @@ export async function readSource(
     absence: null,
     commands: outputs.length,
   })
+}
+
+/** The repository and the commit a map was read at, or why the source cannot be read. */
+export type SourceCommit = {
+  repository: { owner: string; name: string; url: string }
+  commit: string
+}
+
+/** The map's GitHub repository and commit, or the absence that says which one it lacks. */
+export function sourceCommit(
+  codeMap: CodeMap,
+): SourceCommit | typeof SourceAbsence.NoRepository | typeof SourceAbsence.NoCommit {
+  const repository = codeMap.repositoryUrl ? parseGithubRepository(codeMap.repositoryUrl) : null
+  if (!repository) return SourceAbsence.NoRepository
+  const commit = codeMap.commitSha
+  if (!commit || !isCommitId(commit)) return SourceAbsence.NoCommit
+  return { repository, commit }
+}
+
+/** How long the sandbox of one read lives, and how long the fetch of the commit may take. */
+export type SourceSandboxLimits = { sandboxTimeoutMs: number; cloneTimeoutMs: number }
+
+type Unreadable = typeof SourceAbsence.Unreadable
+
+/**
+ * Runs `use` in a `RepositorySandbox` of its own holding the commit of `target` (`CLONE_AT`).
+ * A private repository is fetched with an installation token (`repositoryToken`) made only once
+ * GitHub said the user still reads it (`stillGranted`), handed to that one fetch
+ * (`writeCloneCredential`) and revoked as soon as the fetch answered, and again in a `finally`
+ * whatever happens. The sandbox is killed in a `finally`. Answers what `use` answers, or
+ * `unreadable` when anything before it failed or anything threw; never throws, never logs.
+ */
+export async function atCommit<T extends object>(
+  target: SourceCommit,
+  user: User,
+  limits: SourceSandboxLimits,
+  flow: TokenFlow,
+  use: (sandbox: OpenRepositorySandbox, root: string) => Promise<T | Unreadable>,
+): Promise<T | Unreadable> {
+  const { repository, commit } = target
+  let access: Awaited<ReturnType<typeof repositoryToken>>
+  try {
+    access = await repositoryToken(user.id, repository.url)
+  } catch {
+    return SourceAbsence.Unreadable
+  }
+  if (typeof access === 'string') return SourceAbsence.Unreadable
+  const revoke = revokeOnce(access, flow)
+  try {
+    if (access && !(await stillGranted(access, user.id, repository))) {
+      return SourceAbsence.Unreadable
+    }
+    const sandboxes = await app.container.make(RepositorySandbox)
+    const sandbox = await sandboxes.create(limits.sandboxTimeoutMs)
+    if (!sandbox) return SourceAbsence.Unreadable
+    try {
+      const root = REPOSITORY_SANDBOX.root
+      if (access && !(await writeCloneCredential(sandbox, root, access.token))) {
+        return SourceAbsence.Unreadable
+      }
+      const fetched = await sandbox.run(
+        CLONE_AT,
+        {
+          REPO_ROOT: root,
+          REPO_URL: `${repository.url}.git`,
+          REPO_COMMIT: commit,
+          ...cloneKillSeconds(limits.cloneTimeoutMs),
+        },
+        limits.cloneTimeoutMs,
+      )
+      // The commit is in, or never will be: the token has no use left.
+      await revoke()
+      if (fetched.exitCode !== 0) return SourceAbsence.Unreadable
+      return await use(sandbox, root)
+    } finally {
+      await sandboxes.kill(sandbox.sandboxId)
+    }
+  } catch {
+    return SourceAbsence.Unreadable
+  } finally {
+    await revoke()
+  }
 }
 
 /**
