@@ -25,6 +25,14 @@ export {
   SYSTEM_KEY_PREFIX,
 } from './code-graph-levels.ts'
 export {
+  type ModuleTextSubject,
+  type ProcessTextSubject,
+  structureFingerprint,
+  TEXT_SUBJECT_LIMITS,
+  type TextSubjects,
+  textSubjects,
+} from './code-graph-subjects.ts'
+export {
   appKey,
   CODE_MAP_LIMITS,
   CODE_MAP_VERSION,

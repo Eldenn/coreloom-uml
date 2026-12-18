@@ -194,6 +194,8 @@ const codeMapConformanceController = () =>
 const codeMapSuggestionsController = () =>
   import('#app/code-maps/controllers/code-map-suggestions-controller')
 const codeGraphsController = () => import('#app/code-graphs/controllers/code-graphs-controller')
+const codeGraphTextsController = () =>
+  import('#app/code-graphs/controllers/code-graph-texts-controller')
 router
   .group(() => {
     router
@@ -230,6 +232,9 @@ router
     router
       .get('/code-maps/:id/graph/nodes', [codeGraphsController, 'node'])
       .as('code_maps.graph.node')
+    router
+      .get('/code-maps/:id/graph/texts', [codeGraphTextsController, 'index'])
+      .as('code_maps.graph.texts.index')
     router
       .patch('/code-map-suggestions/:id', [codeMapSuggestionsController, 'update'])
       .as('code_map_suggestions.update')
@@ -490,6 +495,22 @@ router
   .where('id', router.matchers.number())
   .where('diagramId', router.matchers.number())
   .use([middleware.auth(), llmThrottle])
+
+/*
+| The texts of a code graph written by the user's own model (behind `code-maps` and `code-graph`):
+| one batch of keys a request, the provider in the body, its key the account's (never sent,
+| stored or logged). The owner's edit makes a text theirs. Session only.
+*/
+router
+  .post('/code-maps/:id/graph/texts', [codeGraphTextsController, 'store'])
+  .as('code_maps.graph.texts.store')
+  .where('id', router.matchers.number())
+  .use([middleware.auth(), llmThrottle])
+router
+  .patch('/code-graph-texts/:id', [codeGraphTextsController, 'update'])
+  .as('code_graph_texts.update')
+  .where('id', router.matchers.number())
+  .use(middleware.auth())
 
 /*
 | A process no diagram documents, drawn by the user's own model (provider and key in the body,

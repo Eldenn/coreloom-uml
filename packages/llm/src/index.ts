@@ -72,6 +72,21 @@ export {
   jsonFromText,
 } from './claude-code.ts'
 export {
+  CODE_TEXT_NAME_MAX_LENGTH,
+  CODE_TEXT_SENTENCE_MAX_LENGTH,
+  CODE_TEXTS_PROMPT_CHARS,
+  CODE_TEXTS_TIMEOUT_MS,
+  type CodeText,
+  type CodeTextModule,
+  type CodeTextProcess,
+  type CodeTextsResult,
+  type CodeTextsSource,
+  cleanCodeTexts,
+  codeTextLine,
+  codeTextsPrompt,
+  writeCodeTexts,
+} from './code-graph-texts.ts'
+export {
   CODEX_OAUTH,
   CODEX_OAUTH_TIMEOUT_MS,
   type CodexCredential,
