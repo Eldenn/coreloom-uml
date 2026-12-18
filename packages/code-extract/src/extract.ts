@@ -12,6 +12,7 @@ import { readUsages, readValidators } from './adonis/code.ts'
 import { isMigrationPath, readMigration } from './adonis/migrations.ts'
 import { isGeneratedSchema, readModels } from './adonis/models.ts'
 import { readNamedMiddleware, readRoutes } from './adonis/routes.ts'
+import { readDataAccess } from './data-access.ts'
 import { emptyFacts, type FileFacts } from './facts.ts'
 import { ALL_FRAMEWORKS, type Framework } from './frameworks.ts'
 import { EXTRACT_LIMITS, type ExtractLimits } from './limits.ts'
@@ -29,7 +30,7 @@ import { walk } from './syntax.ts'
 import { readEntities } from './typeorm/entities.ts'
 
 /** This extractor, as it signs the maps it adds facts to. Raise `version` when its output changes. */
-export const EXTRACTOR = { name: 'code-extract', version: '2' } as const
+export const EXTRACTOR = { name: 'code-extract', version: '3' } as const
 
 export type ExtractOptions = PathFilter & {
   limits?: ExtractLimits
@@ -146,6 +147,8 @@ export function readFileFacts(
     facts.nest = app.facts
     facts.usages.push(...app.enqueues)
   }
+  // Lucid and Prisma calls only where the package declares them; TypeORM's by their imports.
+  facts.dataAccess = readDataAccess(program, symbols, bounds, frameworks, limits)
   // A walk stopped at the deadline read part of the file: none of it is kept.
   if (Date.now() > deadline) return { file: { path, text }, failure: 'time', truncated }
   return { file: { path, text, symbols, facts }, truncated }

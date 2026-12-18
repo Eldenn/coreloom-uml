@@ -73,6 +73,29 @@ export type UsageFact = Usage & {
   from: string | undefined
 }
 
+/**
+ * What names the table a call reads or writes: a Lucid model or a TypeORM entity (by its class,
+ * checked to be one when linking), a Prisma model (by its client's accessor, `prisma.user`), or
+ * a table written as a literal (`db.from('users')`).
+ */
+export type TableTarget =
+  | { orm: 'lucid' | 'typeorm'; model: SymbolRef }
+  | { orm: 'prisma'; accessor: string }
+  | { orm: 'sql'; table: string }
+
+/**
+ * A read or a write of a table by the code of a declaration (`data-access.ts`). `confidence` is
+ * `extracted` when the receiver's type or the model class is written in the code, `inferred`
+ * when the reader deduced it (a variable a model call returned, a transaction's client).
+ */
+export type DataAccessFact = {
+  access: 'reads' | 'writes'
+  target: TableTarget
+  confidence: 'extracted' | 'inferred'
+  /** The declaration of the file it is in (`Class.method`), undefined at the top level. */
+  from: string | undefined
+}
+
 /** A TypeORM entity column; `enumRef` names the enum a `type: 'enum'` column takes its values from. */
 export type EntityColumnFact = ColumnFact & { enumRef?: SymbolRef }
 
@@ -140,6 +163,8 @@ export type FileFacts = {
   /** The enums the file's DTOs check against (`@IsEnum`). */
   enumRefs: EnumRefFact[]
   usages: UsageFact[]
+  /** The tables the file's code reads and writes through an ORM, each fact once. */
+  dataAccess: DataAccessFact[]
   /** Set for a file of a NestJS package. */
   nest: NestFacts | undefined
   entities: EntityFact[]
@@ -157,6 +182,7 @@ export function emptyFacts(): FileFacts {
     validators: [],
     enumRefs: [],
     usages: [],
+    dataAccess: [],
     nest: undefined,
     entities: [],
     prisma: undefined,

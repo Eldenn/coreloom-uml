@@ -29,9 +29,29 @@ export type LinkCounts = {
   validates: number
   guards: number
   dispatches: number
+  /** `reads` and `writes` edges added (`link-data.ts`). */
+  reads: number
+  writes: number
   externals: number
   apps: number
   domains: number
+}
+
+/**
+ * The tables an ORM maps, filled while linking models, entities and Prisma schemas, so that a
+ * call naming one (`link-data.ts`) finds its table in constant time: a Lucid model's and a
+ * TypeORM entity's by `file\0class`, a Prisma model's by its package and its client's accessor
+ * (`prisma.user` for `model User`), and by the accessor alone across the repository.
+ */
+export type OrmTables = {
+  lucid: Map<string, string>
+  typeorm: Map<string, string>
+  prisma: Map<string, Map<string, string>>
+  prismaAnywhere: Map<string, Set<string>>
+}
+
+export function emptyOrmTables(): OrmTables {
+  return { lucid: new Map(), typeorm: new Map(), prisma: new Map(), prismaAnywhere: new Map() }
 }
 
 export type Context = {
@@ -42,6 +62,7 @@ export type Context = {
   counts: LinkCounts
   /** Epoch milliseconds past which the loops stop (`linkFacts`). */
   deadline: number
+  tables: OrmTables
 }
 
 /** Loop steps between two looks at the clock in the containers and hashes. */
