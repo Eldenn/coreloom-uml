@@ -655,6 +655,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirements/controllers/requirements-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'projects.requirements.extractions.store': {
+    methods: ["POST"]
+    pattern: '/projects/:id/requirements/extractions'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/requirements/validators/requirements-input').extractRequirementsInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/requirements/validators/requirements-input').extractRequirementsInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/requirements/controllers/requirement-extractions-controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirements/controllers/requirement-extractions-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'requirements.update': {
     methods: ["PATCH"]
     pattern: '/requirements/:id'
