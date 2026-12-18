@@ -1,5 +1,8 @@
 import { test } from '@japa/runner'
-import { isUntracedOutgoingRequest } from '#app/shared/telemetry/untraced-requests'
+import {
+  isUntracedIncomingRequest,
+  isUntracedOutgoingRequest,
+} from '#app/shared/telemetry/untraced-requests'
 import { webhookRequestHeaders } from '#app/webhooks/services/webhook-signature'
 
 test.group('Telemetry - untraced outgoing requests', () => {
@@ -22,5 +25,33 @@ test.group('Telemetry - untraced outgoing requests', () => {
     assert.isFalse(
       isUntracedOutgoingRequest({ headers: ['user-agent', 'coreloom-uml-webhooks'] as never }),
     )
+  })
+})
+
+test.group('Telemetry - untraced incoming requests', () => {
+  test('the code panel makes no span, its query whatever it holds', ({ assert }) => {
+    for (const url of [
+      '/code-maps/12/source?path=apps%2Fapi%2Fsecret.ts&from=1&to=20',
+      '/code-maps/12/source',
+      '/code-maps/12/source/?path=a.ts',
+      '//code-maps//12//source?path=a.ts',
+      '/code-maps/12/source#x',
+    ]) {
+      assert.isTrue(isUntracedIncomingRequest({ url }), url)
+    }
+  })
+
+  test('every other route is traced as before', ({ assert }) => {
+    for (const url of [
+      undefined,
+      '/',
+      '/code-maps/12',
+      '/code-maps/12/graph?key=src%2Fa.ts',
+      '/code-maps/12/source-files',
+      '/projects/1/code-maps/source',
+      '/health?path=/code-maps/12/source',
+    ]) {
+      assert.isFalse(isUntracedIncomingRequest({ url }), String(url))
+    }
   })
 })

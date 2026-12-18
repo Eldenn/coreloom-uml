@@ -1,4 +1,4 @@
-import type { RequestOptions } from 'node:http'
+import type { IncomingMessage, RequestOptions } from 'node:http'
 import { WEBHOOK_USER_AGENT } from '#app/webhooks/constants/webhooks'
 
 /**
@@ -22,4 +22,22 @@ export function isUntracedOutgoingRequest(request: Pick<RequestOptions, 'headers
     }
   }
   return false
+}
+
+/**
+ * The incoming routes that make no OpenTelemetry span: the code panel
+ * (`GET /code-maps/:id/source`), whose query names a file of the owner's repository, which
+ * `@opentelemetry/instrumentation-http` would put in `url.query`. Matched on the path alone,
+ * repeated and trailing slashes folded, whatever the method.
+ */
+const UNTRACED_INCOMING_PATH = /^\/code-maps\/[^/]+\/source$/
+
+/**
+ * `ignoreIncomingRequestHook` of the HTTP instrumentation (`instrumentation.ts`): true for a
+ * request to a route of `UNTRACED_INCOMING_PATH`. Reads nothing but the URL; never throws.
+ */
+export function isUntracedIncomingRequest(request: Pick<IncomingMessage, 'url'>): boolean {
+  const path = (request.url ?? '').split(/[?#]/, 1)[0] ?? ''
+  const folded = path.replace(/\/{2,}/g, '/').replace(/\/+$/, '')
+  return UNTRACED_INCOMING_PATH.test(folded)
 }

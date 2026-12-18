@@ -1,3 +1,5 @@
+import { GITHUB_SOURCE_LIMITS } from '#app/github/constants/github'
+
 /** Where a code map came from. */
 export const CodeMapSource = {
   /** Sent by the CLI with an API token. */
@@ -117,6 +119,25 @@ export const SOURCE_READ_LIMITS = {
   /** The sandbox ends by itself after this, should the API die first. */
   sandboxTimeoutMs: 90_000,
   /** Past it nothing is read and the drawing goes on from the structure. */
+  cloneTimeoutMs: 30_000,
+} as const
+
+/**
+ * The code panel (`GET /code-maps/:id/source`, `services/code-source-view.ts`): one text file of
+ * the map's repository at its commit, read in a sandbox of its own for that one request. A whole
+ * file is answered up to `GITHUB_SOURCE_LIMITS.fileBytes` (what `READ_FILE` gives); a range is at
+ * most `lines` lines.
+ */
+export const CODE_SOURCE_VIEW_LIMITS = {
+  /** Lines of a range, at most. */
+  lines: 500,
+  /** A whole file, at most: `READ_FILE` cuts one byte past it, and a larger one has no text. */
+  fileBytes: GITHUB_SOURCE_LIMITS.fileBytes,
+  /** Reads a minute per user, past which the route answers 429. */
+  perMinute: 20,
+  /** The sandbox ends by itself after this, should the API die first. */
+  sandboxTimeoutMs: 60_000,
+  /** Past it the file is answered as unreadable. */
   cloneTimeoutMs: 30_000,
 } as const
 

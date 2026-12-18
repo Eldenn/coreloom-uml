@@ -99,6 +99,9 @@ export interface ApiDefinition {
         store: typeof routes['code_maps.graph.texts.store']
       }
     }
+    source: {
+      show: typeof routes['code_maps.source.show']
+    }
   }
   codeMapSuggestions: {
     update: typeof routes['code_map_suggestions.update']

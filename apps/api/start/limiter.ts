@@ -3,6 +3,7 @@ import { AGENT_TOOL_VALUE_READS_PER_MINUTE } from '#app/agent-configs/constants/
 import { API_TOKEN_REQUESTS_PER_MINUTE } from '#app/api-tokens/constants/api-token'
 import { TERMINAL_COMMANDS_PER_MINUTE } from '#app/assistant/constants/repository'
 import { CLI_LOGIN_REQUESTS_PER_MINUTE } from '#app/cli-logins/constants/cli-login'
+import { CODE_SOURCE_VIEW_LIMITS } from '#app/code-maps/constants/code-map'
 import { LLM_REQUESTS_PER_MINUTE } from '#app/llm/constants/llm'
 import {
   WEBHOOK_TESTS_PER_MINUTE,
@@ -89,4 +90,17 @@ export const webhookWritesThrottle = limiter.define('webhook_writes', ({ auth })
     .allowRequests(WEBHOOK_WRITES_PER_MINUTE)
     .every('1 minute')
     .usingKey(`webhook_writes_${auth.getUserOrFail().id}`)
+})
+
+/**
+ * Per-user throttle on the code panel's reads (`GET /code-maps/:id/source`): each starts a
+ * sandbox and fetches a commit. Session only: a token is answered 404 by the controller without
+ * spending the owner's budget.
+ */
+export const codeSourceViewThrottle = limiter.define('code_source_view', ({ auth }) => {
+  if (auth.authenticatedViaGuard !== 'web') return limiter.noLimit()
+  return limiter
+    .allowRequests(CODE_SOURCE_VIEW_LIMITS.perMinute)
+    .every('1 minute')
+    .usingKey(`code_source_view_${auth.getUserOrFail().id}`)
 })
