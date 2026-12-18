@@ -637,7 +637,8 @@ test.group('Code maps - the code panel', (group) => {
   }) => {
     const { user, codeMap } = await setup(client)
     const github = useFakes()
-    assert.isTrue(await acquireSourceView(user.id))
+    const holder = await acquireSourceView(user.id)
+    assert.isString(holder)
     // Held for at most the sandbox's life, should the process die mid-read.
     const ttl = await redis.ttl(sourceViewLockKey(user.id))
     assert.isAbove(ttl, 0)
@@ -653,7 +654,7 @@ test.group('Code maps - the code panel', (group) => {
       const other = await setup(client)
       ;(await view(client, other.user, other.codeMap.id)).assertStatus(200)
     } finally {
-      await releaseSourceView(user.id)
+      await releaseSourceView(user.id, holder as string)
     }
 
     // A read that fails gives the slot back.
@@ -666,6 +667,26 @@ test.group('Code maps - the code panel', (group) => {
     assert.equal(await redis.exists(sourceViewLockKey(user.id)), 0)
   })
 
+  test('a read gives back only its own slot, never one taken since by another read', async ({
+    assert,
+  }) => {
+    const user = await makeUser('lock')
+    const key = sourceViewLockKey(user.id)
+    const first = await acquireSourceView(user.id)
+    assert.isString(first)
+    assert.isNull(await acquireSourceView(user.id))
+    // The first read's slot expires; a second read takes it.
+    await redis.del(key)
+    const second = await acquireSourceView(user.id)
+    assert.isString(second)
+    assert.notEqual(second, first)
+    // The first read ends late: its release leaves the second read's slot in place.
+    await releaseSourceView(user.id, first as string)
+    assert.equal(await redis.get(key), second)
+    assert.isNull(await acquireSourceView(user.id))
+    await releaseSourceView(user.id, second as string)
+    assert.equal(await redis.exists(key), 0)
+  })
   test('a cross-site request reads 404 like a token: no client header, or not a fetch', async ({
     client,
     assert,

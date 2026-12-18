@@ -41,7 +41,8 @@ export default class CodeMapSourceController {
     // A path no map can hold never costs a read of the map.
     if (!isViewablePath(path)) return response.notFound(FILE_NOT_FOUND)
 
-    if (!(await acquireSourceView(user.id))) return response.tooManyRequests(SOURCE_VIEW_BUSY)
+    const holder = await acquireSourceView(user.id)
+    if (!holder) return response.tooManyRequests(SOURCE_VIEW_BUSY)
     try {
       if (!isFileOfMap(await readCodeMapFile(found.storageKey), path)) {
         return response.notFound(FILE_NOT_FOUND)
@@ -57,7 +58,7 @@ export default class CodeMapSourceController {
       response.header('Cache-Control', 'no-store')
       return response.ok(answer)
     } finally {
-      await releaseSourceView(user.id)
+      await releaseSourceView(user.id, holder)
     }
   }
 }
