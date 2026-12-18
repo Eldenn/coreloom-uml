@@ -13,6 +13,7 @@ import {
 import CodeMap from '#app/code-maps/models/code-map'
 import { mapRepository } from '#app/code-maps/services/code-map-extraction'
 import { pruneCodeMaps } from '#app/code-maps/services/code-map-pruning'
+import { codeMapReady } from '#app/code-maps/services/code-map-ready'
 import { deleteCodeMapFiles, storeCodeMapFile } from '#app/code-maps/services/code-map-storage'
 import { readCodeMapValue } from '#app/code-maps/services/code-map-upload'
 import { isFeatureEnabled } from '#app/feature-flags/services/feature-flags'
@@ -122,10 +123,11 @@ export default class ImportGithubCodeMapJob extends Job<ImportGithubCodeMapJobDa
       )
     }
     let dropped: (string | null)[] = []
+    let ready: CodeMap | null = null
     try {
-      const stored = await db.transaction(async (trx) => {
+      ready = await db.transaction(async (trx) => {
         const row = await CodeMap.query({ client: trx }).where('id', codeMap.id).forUpdate().first()
-        if (!row) return false
+        if (!row) return null
         row.merge({
           status: CodeMapStatus.Ready,
           // A map whose extractor failed is still ready: graphify's, with the reason.
@@ -140,15 +142,16 @@ export default class ImportGithubCodeMapJob extends Job<ImportGithubCodeMapJobDa
         })
         await row.useTransaction(trx).save()
         dropped = await pruneCodeMaps(row.projectId, trx)
-        return true
+        return row
       })
       // The map was deleted while it was read: its file goes too.
-      if (!stored) dropped = [storageKey]
+      if (!ready) dropped = [storageKey]
     } catch (error) {
       await deleteCodeMapFiles([storageKey])
       throw error
     }
     await deleteCodeMapFiles(dropped)
+    if (ready) await codeMapReady(ready, read.map)
     this.logger.info(
       { codeMapId: codeMap.id, nodes: header.nodeCount, edges: header.edgeCount },
       'GitHub code map stored',
