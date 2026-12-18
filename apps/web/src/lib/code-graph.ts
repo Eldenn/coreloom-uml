@@ -139,26 +139,20 @@ export function useUpdateCodeGraphText(mapId: number) {
 }
 
 /**
- * Why the code panel has no text for a file (plan, decision 5: `SourceAbsence`, plus a file too
- * large or not text). `unavailable`: this build has no source route yet (see `readCodeSource`).
+ * Why a file has no text in the code panel's answer: `SourceViewAbsence` of the API
+ * (`apps/api/app/code-maps/services/code-source-view.ts` on feat/code-tab-api).
  */
-export type CodeSourceReason =
-  | 'no_repository'
-  | 'no_commit'
-  | 'unreadable'
-  | 'not_found'
-  | 'too_large'
-  | 'binary'
-  | 'unavailable'
+export type CodeSourceAbsence =
+  'no_repository' | 'no_commit' | 'unreadable' | 'not_text' | 'too_large' | 'out_of_range'
 
-/** One file of the map's repository at its commit, or a range of its lines, or why there is none. */
-export interface CodeSourceAnswer {
-  path: string
-  /** The number of the first line of `text`. */
-  startLine: number
-  text: string | null
-  reason: CodeSourceReason | null
-}
+/**
+ * `GET /code-maps/:id/source`, as `CodeSourceViewOutput` of feat/code-tab-api answers it: the
+ * file's text (whole, or the lines asked for, `from`–`to` inclusive), or why it has none.
+ */
+export type CodeSourceAnswer = { codeMapId: number; path: string; commitSha: string | null } & (
+  | { text: string; from: number; to: number; lineCount: number; absence: null }
+  | { text: null; absence: CodeSourceAbsence }
+)
 
 /** Lines of one range at most (`CODE_SOURCE_VIEW_LIMITS.lines` of the API). */
 export const CODE_SOURCE_RANGE_MAX = 500
@@ -182,21 +176,22 @@ export function sourceRequest(target: CodeTarget) {
 
 /**
  * `GET /code-maps/:id/source?path=&from=&to=`: the owner's session only, answered with
- * `Cache-Control: no-store`.
+ * `Cache-Control: no-store`. Null: this build cannot read it yet.
  *
- * TODO(#223, merge of feat/code-tab-api): the route is not in this branch's Tuyau registry yet.
- * Once it is, replace the body with
- *   `client.api.codeMaps.source({ params: { id: mapId }, query: { path, from, to } })`
- * mapped to `CodeSourceAnswer` (or derive the type from the route's answer and drop
- * `unavailable`). Until then no code is read and the panel says so.
+ * TODO(#223, merge of feat/code-tab-api): the route (`code_maps.source.show`) is not in this
+ * branch's Tuyau registry yet. At the merge, replace the body with
+ *   `client.api.codeMaps.source.show({ params: { id: mapId }, query: { path, ...(from === null
+ *   ? {} : { from, to }) } })`,
+ * derive `CodeSourceAnswer` from it and drop the null (and `code.reasons.unavailable` in
+ * messages.ts). Until then no code is read and the panel says so.
  */
 function readCodeSource(
   _mapId: number,
-  path: string,
-  from: number | null,
+  _path: string,
+  _from: number | null,
   _to: number | null,
-): Promise<CodeSourceAnswer> {
-  return Promise.resolve({ path, startLine: from ?? 1, text: null, reason: 'unavailable' })
+): Promise<CodeSourceAnswer | null> {
+  return Promise.resolve(null)
 }
 
 /**

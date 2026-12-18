@@ -162,6 +162,45 @@ test.describe('with code-graph on', () => {
     ])
   })
 
+  // TODO(#223, merge of feat/code-tab-api): turn `fixme` into `test` once `readCodeSource`
+  // (src/lib/code-graph.ts) calls the route; until then the panel says the code cannot be shown.
+  test.fixme('reads a node’s code on demand, at its line, and never keeps it', async ({ page }) => {
+    const api = await openWorkspace(page, { flags: ['code-graph'] })
+    const asked: string[] = []
+    api.on('GET', `/code-maps/${String(MAP_ID)}/source`, (url) => {
+      asked.push(url.search)
+      return {
+        body: {
+          codeMapId: MAP_ID,
+          path: url.searchParams.get('path'),
+          commitSha: COMMIT,
+          text: 'export async function createProject() {\n  return null\n}\n',
+          from: 2,
+          to: 4,
+          lineCount: 60,
+          absence: null,
+        },
+      }
+    })
+    const where = 'apps/api/app/projects/services/project-writes.ts:12'
+    const showCode = async () => {
+      await openPanel(page, 'Create a project')
+      await page.getByRole('button', { name: `Show the code of ${where}` }).click()
+      await expect(page.getByText('export async function createProject() {')).toBeVisible()
+    }
+    await page.goto(CODE_TAB)
+    await expand(page, 'api')
+    await expand(page, 'Projects')
+    await showCode()
+    expect(asked).toEqual([
+      `?path=${encodeURIComponent('apps/api/app/projects/services/project-writes.ts')}&from=2&to=201`,
+    ])
+    // Closed, then shown again: read again, since nothing of it was kept.
+    await page.keyboard.press('Escape')
+    await showCode()
+    expect(asked).toHaveLength(2)
+  })
+
   test('a process lists its calls by name, never numbered, with links at the commit', async ({
     page,
   }) => {

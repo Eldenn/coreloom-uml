@@ -46,10 +46,16 @@ function SourceBody({ mapId, target }: { mapId: number; target: CodeTarget }) {
         <AlertDescription>{t.failed}</AlertDescription>
       </Alert>
     )
+  if (source.data === null)
+    return (
+      <p role="status" className="m-0 text-[13px] text-muted-foreground">
+        {t.reasons.unavailable}
+      </p>
+    )
   if (source.data.text === null)
     return (
       <p role="status" className="m-0 text-[13px] text-muted-foreground">
-        {t.reasons[source.data.reason ?? 'unreadable']}
+        {t.reasons[source.data.absence]}
       </p>
     )
   return (
@@ -57,7 +63,7 @@ function SourceBody({ mapId, target }: { mapId: number; target: CodeTarget }) {
       code={source.data.text}
       language={extensionOf(target.path)}
       title={pathLine(target.path, target.line)}
-      startLine={source.data.startLine}
+      startLine={source.data.from}
       {...(target.line ? { highlight: [target.line] } : {})}
       maxHeight="28rem"
     />
