@@ -170,7 +170,7 @@ function NodeDetails({
   const node = level.data.node ?? undefined
   // A process is not a node: its key opens a level that holds it alone.
   const process = entry?.process ?? (node ? undefined : level.data.processes[0])
-  const routes = level.data.processes.filter((item) => item.route && item !== process)
+  const routes = level.data.processes.filter((item) => item.route && item.key !== process?.key)
   return (
     <>
       {process?.route && (

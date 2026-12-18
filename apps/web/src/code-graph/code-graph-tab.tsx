@@ -153,17 +153,24 @@ function useGraphKinds(): CodeGraphKinds {
   )
 }
 
-/** The height left for the graph under its top edge, so that it fills the window. */
+/**
+ * The height left for the graph under its top edge, so that it fills the window; measured again
+ * when the window or what stands above the graph (the texts pass, a notice) changes size.
+ */
 function useAvailableHeight(target: React.RefObject<HTMLElement | null>): number {
   const [height, setHeight] = React.useState(MIN_GRAPH_HEIGHT)
   React.useEffect(() => {
     const measure = () => {
-      const top = target.current?.getBoundingClientRect().top ?? 0
+      const top = (target.current?.getBoundingClientRect().top ?? 0) + window.scrollY
       setHeight(Math.max(MIN_GRAPH_HEIGHT, Math.floor(window.innerHeight - top - BOTTOM_GAP)))
     }
     measure()
+    const above = target.current?.parentElement
+    const observer = new ResizeObserver(measure)
+    if (above) observer.observe(above)
     window.addEventListener('resize', measure)
     return () => {
+      observer.disconnect()
       window.removeEventListener('resize', measure)
     }
   }, [target])
