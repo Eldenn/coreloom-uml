@@ -270,6 +270,12 @@ function GraphCanvas({
         height={height}
         previousPositions={previousPositions}
         onLayout={keep}
+        // TODO(coreloom-ui): React Flow draws each node with an inline `pointer-events: none`
+        // (CodeGraph's nodes are neither selectable nor draggable and it passes no node handler),
+        // so a pointer could not reach a node's buttons. Until CodeGraph sets
+        // `style.pointerEvents: 'all'` on its nodes, this public `className` lets its buttons take
+        // the pointer again (a child with `pointer-events: auto` does, under a `none` parent).
+        className="[&_button]:pointer-events-auto"
         selected={selected}
         onSelect={(key) => {
           setSelected(key)
