@@ -415,6 +415,30 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/code-maps/controllers/code-map-suggestions-controller').default['index']>>>
     }
   }
+  'code_maps.graph.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/code-maps/:id/graph'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/code-graphs/controllers/code-graphs-controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/code-graphs/controllers/code-graphs-controller').default['show']>>>
+    }
+  }
+  'code_maps.graph.node': {
+    methods: ["GET","HEAD"]
+    pattern: '/code-maps/:id/graph/nodes'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQueryForGet<InferInput<(typeof import('#app/code-graphs/validators/code-graphs-input').codeGraphNodeInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/code-graphs/controllers/code-graphs-controller').default['node']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/code-graphs/controllers/code-graphs-controller').default['node']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'code_map_suggestions.update': {
     methods: ["PATCH"]
     pattern: '/code-map-suggestions/:id'

@@ -5,6 +5,7 @@ import { CODE_MAP_LIMITS, CodeMapSource, CodeMapStatus } from '#app/code-maps/co
 import CodeMap from '#app/code-maps/models/code-map'
 import { serializeCodeMap } from '#app/code-maps/serializers/code-map-serializer'
 import { pruneCodeMaps } from '#app/code-maps/services/code-map-pruning'
+import { codeMapReady } from '#app/code-maps/services/code-map-ready'
 import {
   deleteCodeMapFiles,
   readDetectedCodeMap,
@@ -94,6 +95,7 @@ export default class CodeMapsController {
       throw error
     }
     await deleteCodeMapFiles(dropped)
+    await codeMapReady(codeMap, result.map)
 
     return response.created({ codeMap: serializeCodeMap(codeMap) })
   }

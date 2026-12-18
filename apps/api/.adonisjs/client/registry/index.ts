@@ -210,6 +210,18 @@ const routes = {
     tokens: [{"old":"/code-maps/:id/suggestions","type":0,"val":"code-maps","end":""},{"old":"/code-maps/:id/suggestions","type":1,"val":"id","end":""},{"old":"/code-maps/:id/suggestions","type":0,"val":"suggestions","end":""}],
     types: placeholder as Registry['code_maps.suggestions.index']['types'],
   },
+  'code_maps.graph.show': {
+    methods: ["GET","HEAD"],
+    pattern: '/code-maps/:id/graph',
+    tokens: [{"old":"/code-maps/:id/graph","type":0,"val":"code-maps","end":""},{"old":"/code-maps/:id/graph","type":1,"val":"id","end":""},{"old":"/code-maps/:id/graph","type":0,"val":"graph","end":""}],
+    types: placeholder as Registry['code_maps.graph.show']['types'],
+  },
+  'code_maps.graph.node': {
+    methods: ["GET","HEAD"],
+    pattern: '/code-maps/:id/graph/nodes',
+    tokens: [{"old":"/code-maps/:id/graph/nodes","type":0,"val":"code-maps","end":""},{"old":"/code-maps/:id/graph/nodes","type":1,"val":"id","end":""},{"old":"/code-maps/:id/graph/nodes","type":0,"val":"graph","end":""},{"old":"/code-maps/:id/graph/nodes","type":0,"val":"nodes","end":""}],
+    types: placeholder as Registry['code_maps.graph.node']['types'],
+  },
   'code_map_suggestions.update': {
     methods: ["PATCH"],
     pattern: '/code-map-suggestions/:id',

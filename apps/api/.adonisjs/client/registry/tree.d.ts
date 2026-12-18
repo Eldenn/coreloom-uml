@@ -91,6 +91,10 @@ export interface ApiDefinition {
       index: typeof routes['code_maps.suggestions.index']
       store: typeof routes['code_maps.suggestions.store']
     }
+    graph: {
+      show: typeof routes['code_maps.graph.show']
+      node: typeof routes['code_maps.graph.node']
+    }
   }
   codeMapSuggestions: {
     update: typeof routes['code_map_suggestions.update']

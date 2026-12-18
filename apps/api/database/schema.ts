@@ -572,7 +572,7 @@ export class CodeMapSuggestionSchema extends BaseModel {
 }
 
 export class CodeMapSchema extends BaseModel {
-  static $columns = ['branch', 'commitSha', 'createdAt', 'edgeCount', 'extractor', 'extractorVersion', 'failureReason', 'id', 'nodeCount', 'projectId', 'repositoryUrl', 'source', 'status', 'storageKey', 'suggestedAt', 'updatedAt', 'userId'] as const
+  static $columns = ['branch', 'commitSha', 'createdAt', 'edgeCount', 'extractor', 'extractorVersion', 'failureReason', 'graphFailure', 'graphKey', 'id', 'nodeCount', 'projectId', 'repositoryUrl', 'source', 'status', 'storageKey', 'suggestedAt', 'updatedAt', 'userId'] as const
   $columns = CodeMapSchema.$columns
   @column()
   declare branch: string | null
@@ -588,6 +588,10 @@ export class CodeMapSchema extends BaseModel {
   declare extractorVersion: string
   @column()
   declare failureReason: string | null
+  @column()
+  declare graphFailure: string | null
+  @column()
+  declare graphKey: string | null
   @column({ isPrimary: true })
   declare id: number
   @column()

@@ -180,7 +180,8 @@ router
 | read and replace one diagram's links, `?diagramId=` naming a diagram of the map's project.
 | `processes` lists the flows from the entry points that no diagram documents. `conformance`
 | weighs how every diagram of the project matches a map (its newest ready one by default), for
-| `coreloom-uml check --conformance` in CI. No model is called.
+| `coreloom-uml check --conformance` in CI. `graph` answers the map's code graph one level at a
+| time (behind `code-graph` too), `graph/nodes?key=` one node opened. No model is called.
 */
 const codeMapsController = () => import('#app/code-maps/controllers/code-maps-controller')
 const codeMapLinksController = () => import('#app/code-maps/controllers/code-map-links-controller')
@@ -192,6 +193,7 @@ const codeMapConformanceController = () =>
   import('#app/code-maps/controllers/code-map-conformance-controller')
 const codeMapSuggestionsController = () =>
   import('#app/code-maps/controllers/code-map-suggestions-controller')
+const codeGraphsController = () => import('#app/code-graphs/controllers/code-graphs-controller')
 router
   .group(() => {
     router
@@ -224,6 +226,10 @@ router
     router
       .get('/code-maps/:id/suggestions', [codeMapSuggestionsController, 'index'])
       .as('code_maps.suggestions.index')
+    router.get('/code-maps/:id/graph', [codeGraphsController, 'show']).as('code_maps.graph.show')
+    router
+      .get('/code-maps/:id/graph/nodes', [codeGraphsController, 'node'])
+      .as('code_maps.graph.node')
     router
       .patch('/code-map-suggestions/:id', [codeMapSuggestionsController, 'update'])
       .as('code_map_suggestions.update')
