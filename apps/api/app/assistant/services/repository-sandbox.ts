@@ -277,7 +277,9 @@ export function handle(
         if (error instanceof CommandExitError) {
           return { exitCode: error.exitCode, output: error.stdout }
         }
-        if (error instanceof TimeoutError) return { exitCode: 124, output: '' }
+        if (error instanceof TimeoutError) {
+          return { exitCode: REPOSITORY_SANDBOX.timedOutExitCode, output: '' }
+        }
         return { exitCode: REPOSITORY_SANDBOX.goneExitCode, output: '' }
       }
     },
