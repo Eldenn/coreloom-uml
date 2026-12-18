@@ -40,6 +40,28 @@ describe('visiblePieces', () => {
     expect(countHidden(text)).toBe(5)
   })
 
+  it('marks variation selectors (GlassWorm), an emoji’s U+FE0F included, and other fillers', () => {
+    // GlassWorm hides a payload in variation selectors after a visible character.
+    const text = 'a\uFE00\uFE0F\u{E0100}\u{E01EF}b\u034F\u180B\u180F\u{1D173}\u{1D17A}\u2065❤\uFE0F'
+    const marks = visiblePieces(text).flatMap((piece) =>
+      'hidden' in piece ? [piece.codePoint] : [],
+    )
+    expect(marks).toEqual([
+      'U+FE00',
+      'U+FE0F',
+      'U+E0100',
+      'U+E01EF',
+      'U+034F',
+      'U+180B',
+      'U+180F',
+      'U+1D173',
+      'U+1D17A',
+      'U+2065',
+      'U+FE0F',
+    ])
+    expect(countHidden(text)).toBe(11)
+  })
+
   it('gives a plain line back whole, and keeps other scripts as they are', () => {
     expect(visiblePieces('const café = "日本語 עברית"')).toEqual([
       { at: 0, text: 'const café = "日本語 עברית"' },

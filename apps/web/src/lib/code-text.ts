@@ -4,15 +4,19 @@
 // mark naming its code point, so what is read is what the file holds. Pure, tested in Node.
 
 /**
- * U+00AD soft hyphen, U+061C Arabic letter mark, U+115F/U+1160 Hangul fillers, U+17B4/U+17B5,
- * U+180E Mongolian vowel separator, U+200B–U+200F (zero-width, LRM, RLM), U+2028/U+2029 (line and
- * paragraph separators), U+202A–U+202E (embeddings and overrides), U+2060–U+2064 and U+2066–U+206F
- * (word joiner, isolates, deprecated formatting), U+3164 Hangul filler, U+FEFF (zero-width
- * no-break space, BOM), U+FFA0, U+FFF9–U+FFFB (interlinear annotations) and the tag characters
- * U+E0000–U+E007F.
+ * U+00AD soft hyphen, U+034F combining grapheme joiner, U+061C Arabic letter mark, U+115F/U+1160
+ * Hangul fillers, U+17B4/U+17B5, U+180B–U+180F (Mongolian variation selectors and vowel
+ * separator), U+200B–U+200F (zero-width, LRM, RLM), U+2028/U+2029 (line and paragraph
+ * separators), U+202A–U+202E (embeddings and overrides), U+2060–U+206F (word joiner, invisible
+ * operators, isolates, deprecated formatting; U+2065 included), U+3164 Hangul filler, U+FE00–U+FE0F
+ * and U+E0100–U+E01EF (variation selectors: GlassWorm hides payloads in them; an emoji's U+FE0F is
+ * marked too, code is not prose), U+FEFF (zero-width no-break space, BOM), U+FFA0, U+FFF9–U+FFFB
+ * (interlinear annotations), U+1D173–U+1D17A (musical formatting) and the tag characters
+ * U+E0000–U+E007F. The joiners and selectors that combine with the character before them are
+ * written outside the main class (`no-misleading-character-class`).
  */
 const HIDDEN =
-  /[\u00AD\u061C\u115F\u1160\u180E\u200B\u200C\u200E\u200F\u2028-\u202E\u2060-\u2064\u2066-\u206F\u3164\uFEFF\uFFA0\uFFF9-\uFFFB\u{E0000}-\u{E007F}]|\u200D|\u17B4|\u17B5/gu
+  /[\u00AD\u061C\u115F\u1160\u180E\u200B\u200C\u200E\u200F\u2028-\u202E\u2060-\u206F\u3164\uFEFF\uFFA0\uFFF9-\uFFFB\u{1D173}-\u{1D17A}\u{E0000}-\u{E007F}]|\u200D|\u17B4|\u17B5|\u034F|\u180B|\u180C|\u180D|\u180F|[\uFE00-\uFE0F]|[\u{E0100}-\u{E01EF}]/gu
 
 /**
  * A piece of a line, with where it starts in it (`at`, a stable key): text as it is, or one hidden
