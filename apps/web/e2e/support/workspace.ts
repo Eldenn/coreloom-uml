@@ -3,6 +3,8 @@
 import type { Page } from '@playwright/test'
 
 import {
+  architecture,
+  ARCHITECTURE_ID,
   codeMap,
   codeMapDetail,
   conformance,
@@ -48,6 +50,9 @@ export async function openWorkspace(page: Page, options: WorkspaceOptions = {}):
     .on('GET', `/code-maps/${String(MAP_ID)}`, { body: { codeMap: codeMapDetail } })
     .on('GET', `/projects/${String(PROJECT_ID)}/code-maps/conformance`, { body: conformance })
     .on('GET', `/code-maps/${String(MAP_ID)}/suggestions`, { body: suggestions })
+    // The architecture editor, and the code reviews it reads while `code-graph` is off.
+    .on('GET', `/architectures/${String(ARCHITECTURE_ID)}`, { body: { architecture } })
+    .on('GET', `/projects/${String(PROJECT_ID)}/code-reviews`, { body: paginated([]) })
     .on('GET', `/code-maps/${String(MAP_ID)}/graph`, { body: overview })
     .on('GET', `/code-maps/${String(MAP_ID)}/graph/texts`, { body: texts })
     .on('GET', `/code-maps/${String(MAP_ID)}/graph/nodes`, (url) => {

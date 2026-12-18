@@ -68,78 +68,84 @@ async function armLayoutDone(page: Page) {
     page.evaluate(() => (window as unknown as { layoutDone?: Promise<number> }).layoutDone ?? 0)
 }
 
-test('a graph at the list limits lays out and opens within its budgets, CPU slowed down 4×', async ({
-  page,
-}) => {
-  test.slow()
-  const api = await openWorkspace(page, { flags: ['code-graph'] })
-  api
-    .on('GET', `/code-maps/${String(MAP_ID)}/graph`, { body: largeOverview })
-    .on('GET', `/code-maps/${String(MAP_ID)}/graph/texts`, {
-      body: {
-        codeMapId: MAP_ID,
-        texts: [],
-        missing: {
-          modules: largeOverview.nodes.filter((n) => n.kind === 'domain').map((n) => n.key),
-          processes: [],
-        },
-      },
-    })
-    .on('GET', `/code-maps/${String(MAP_ID)}/graph/nodes`, (url) => {
-      const key = url.searchParams.get('key')
-      if (key === BIG_MODULE) return { body: bigModuleLevel }
-      return {
+test(
+  'a graph at the list limits lays out and opens within its budgets, CPU slowed down 4×',
+  // `@perf`: left out of `test:e2e` (and so of CI); run by its path.
+  { tag: '@perf' },
+  async ({ page }) => {
+    test.slow()
+    const api = await openWorkspace(page, { flags: ['code-graph'] })
+    api
+      .on('GET', `/code-maps/${String(MAP_ID)}/graph`, { body: largeOverview })
+      .on('GET', `/code-maps/${String(MAP_ID)}/graph/texts`, {
         body: {
           codeMapId: MAP_ID,
-          node: largeOverview.nodes.find((n) => n.key === key) ?? null,
-          children: largeOverview.nodes.filter((n) => n.parent === key),
-          processes: [],
-          edges: [],
-          truncated: false,
+          texts: [],
+          missing: {
+            modules: largeOverview.nodes.filter((n) => n.kind === 'domain').map((n) => n.key),
+            processes: [],
+          },
         },
-      }
+      })
+      .on('GET', `/code-maps/${String(MAP_ID)}/graph/nodes`, (url) => {
+        const key = url.searchParams.get('key')
+        if (key === BIG_MODULE) return { body: bigModuleLevel }
+        return {
+          body: {
+            codeMapId: MAP_ID,
+            node: largeOverview.nodes.find((n) => n.key === key) ?? null,
+            children: largeOverview.nodes.filter((n) => n.parent === key),
+            processes: [],
+            edges: [],
+            truncated: false,
+          },
+        }
+      })
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU_THROTTLE })
+
+    await page.goto(`/projects/${String(PROJECT_ID)}?tab=code`)
+    await graphNode(page, BIG_APP).waitFor()
+    const firstLayout = await now(page)
+
+    await graphNode(page, BIG_APP).focus()
+    await page.keyboard.press('Space')
+    const expandApp = page.getByRole('button', { name: `Expand ${BIG_APP_LABEL}`, exact: true })
+    await expandApp.waitFor()
+    const appStart = await now(page)
+    const appDrawn = await armLayoutDone(page)
+    await expandApp.click()
+    const openApplication = (await appDrawn()) - appStart
+
+    const moduleStart = await now(page)
+    await graphNode(page, BIG_MODULE).focus()
+    await page.keyboard.press('Space')
+    const expandModule = page.getByRole('button', {
+      name: `Expand ${BIG_MODULE_LABEL}`,
+      exact: true,
     })
-  const cdp = await page.context().newCDPSession(page)
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU_THROTTLE })
+    // The button shows once the module's level is read and drawn as a closed group.
+    await expandModule.waitFor()
+    const moduleDrawn = await armLayoutDone(page)
+    await expandModule.click()
+    const openModule = (await moduleDrawn()) - moduleStart
+    // The level was drawn inside the module (in the graph's state, whether in view or not).
+    await expect(
+      page.getByRole('button', { name: `Collapse ${BIG_MODULE_LABEL}`, exact: true }),
+    ).toBeVisible()
 
-  await page.goto(`/projects/${String(PROJECT_ID)}?tab=code`)
-  await graphNode(page, BIG_APP).waitFor()
-  const firstLayout = await now(page)
+    const measured = {
+      firstLayout: Math.round(firstLayout),
+      openApplication: Math.round(openApplication),
+      openModule: Math.round(openModule),
+    }
+    test
+      .info()
+      .annotations.push({ type: 'timings (ms, CPU 4x)', description: JSON.stringify(measured) })
+    console.log(`code graph timings at CPU ${String(CPU_THROTTLE)}x: ${JSON.stringify(measured)}`)
 
-  await graphNode(page, BIG_APP).focus()
-  await page.keyboard.press('Space')
-  const expandApp = page.getByRole('button', { name: `Expand ${BIG_APP_LABEL}`, exact: true })
-  await expandApp.waitFor()
-  const appStart = await now(page)
-  const appDrawn = await armLayoutDone(page)
-  await expandApp.click()
-  const openApplication = (await appDrawn()) - appStart
-
-  const moduleStart = await now(page)
-  await graphNode(page, BIG_MODULE).focus()
-  await page.keyboard.press('Space')
-  const expandModule = page.getByRole('button', { name: `Expand ${BIG_MODULE_LABEL}`, exact: true })
-  // The button shows once the module's level is read and drawn as a closed group.
-  await expandModule.waitFor()
-  const moduleDrawn = await armLayoutDone(page)
-  await expandModule.click()
-  const openModule = (await moduleDrawn()) - moduleStart
-  // The level was drawn inside the module (in the graph's state, whether in view or not).
-  await expect(
-    page.getByRole('button', { name: `Collapse ${BIG_MODULE_LABEL}`, exact: true }),
-  ).toBeVisible()
-
-  const measured = {
-    firstLayout: Math.round(firstLayout),
-    openApplication: Math.round(openApplication),
-    openModule: Math.round(openModule),
-  }
-  test
-    .info()
-    .annotations.push({ type: 'timings (ms, CPU 4x)', description: JSON.stringify(measured) })
-  console.log(`code graph timings at CPU ${String(CPU_THROTTLE)}x: ${JSON.stringify(measured)}`)
-
-  expect(measured.firstLayout).toBeLessThan(BUDGET_MS.firstLayout)
-  expect(measured.openApplication).toBeLessThan(BUDGET_MS.openApplication)
-  expect(measured.openModule).toBeLessThan(BUDGET_MS.openModule)
-})
+    expect(measured.firstLayout).toBeLessThan(BUDGET_MS.firstLayout)
+    expect(measured.openApplication).toBeLessThan(BUDGET_MS.openApplication)
+    expect(measured.openModule).toBeLessThan(BUDGET_MS.openModule)
+  },
+)

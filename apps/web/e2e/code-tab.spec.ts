@@ -3,10 +3,18 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Page, test } from '@playwright/test'
 
-import { COMMIT, MAP_ID, PROJECT_ID, PROJECTS_MODULE, TRICKY_SENTENCE } from './fixtures/code-graph'
+import {
+  ARCHITECTURE_ID,
+  COMMIT,
+  MAP_ID,
+  PROJECT_ID,
+  PROJECTS_MODULE,
+  TRICKY_SENTENCE,
+} from './fixtures/code-graph'
 import { openWorkspace } from './support/workspace'
 
 const CODE_TAB = `/projects/${String(PROJECT_ID)}?tab=code`
+const EDITOR = `/architectures/${String(ARCHITECTURE_ID)}?diagram=901`
 const OLD_VIEWS = [
   'Map',
   'Proposed diagrams',
@@ -23,6 +31,16 @@ function node(page: Page, label: string) {
 }
 
 const SOURCE = `/code-maps/${String(MAP_ID)}/source`
+/**
+ * The reads of the old Code tab and of the conformance counts: the conformance, the suggestions,
+ * a map's detail, its undocumented processes and its links to a diagram.
+ */
+const OLD_READS = new RegExp(
+  `^GET (/projects/${String(PROJECT_ID)}/code-maps/conformance|/code-maps/${String(MAP_ID)}(/suggestions|/processes|/links.*)?)(\\?.*)?$`,
+)
+/** The code reviews the architecture editor reads for a view's findings. */
+const CODE_REVIEWS = `GET /projects/${String(PROJECT_ID)}/code-reviews`
+const LEVELS = `/code-maps/${String(MAP_ID)}/graph/nodes`
 const WRITES = 'apps/api/app/projects/services/project-writes.ts'
 
 /** The source route's answer: `text` as the lines from `from` on, of a 60-line file. */
@@ -95,6 +113,30 @@ test.describe('with code-graph on', () => {
       .analyze()
     expect(axe.violations).toEqual([])
     expect(api.unhandled).toEqual([])
+    // Nothing of the old screen is read: no conformance, suggestions, map detail or processes.
+    expect(api.calls.filter((call) => OLD_READS.test(call))).toEqual([])
+  })
+
+  test('a search pick inside a closed application reads that application’s level', async ({
+    page,
+  }) => {
+    const api = await openWorkspace(page, { flags: ['code-graph'] })
+    await page.goto(CODE_TAB)
+    await expect(node(page, 'api')).toBeVisible()
+    await page.getByRole('button', { name: 'Search', exact: true }).click()
+    await page.getByPlaceholder('Search by name or kind…').fill('code-maps')
+    await page.keyboard.press('Enter')
+    // The pick opens the application around the module and selects the module, in one handler:
+    // both levels are read, neither request overwrites the other.
+    await expect(node(page, 'code-maps')).toHaveAttribute('aria-pressed', 'true')
+    await expect
+      .poll(() => api.calls)
+      .toEqual(
+        expect.arrayContaining([
+          `GET ${LEVELS}?key=${encodeURIComponent('app:apps/api')}`,
+          `GET ${LEVELS}?key=${encodeURIComponent('domain:apps/api/app/code-maps')}`,
+        ]),
+      )
   })
 
   test('keeps the layout per project and gives it back on the next visit', async ({ page }) => {
@@ -200,6 +242,11 @@ test.describe('with code-graph on', () => {
       { search: `?path=${encodeURIComponent(WRITES)}&from=2&to=201`, client: 'web' },
     ])
     await expect(page.getByText('Lines 2–4 of 60')).toBeVisible()
+    // The panel open with code shown passes axe too.
+    const axe = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .analyze()
+    expect(axe.violations).toEqual([])
     // The path is never in the browser's address.
     expect(page.url()).not.toContain('project-writes')
     // Closed, then shown again: read again, since nothing of it was kept.
@@ -227,7 +274,8 @@ test.describe('with code-graph on', () => {
     await expect(
       panel.getByText(/Another file of yours is being read: one at a time/),
     ).toBeVisible()
-    // No retry by itself, neither by the query nor by the HTTP client.
+    // No retry by itself, neither by the query nor by the HTTP client. A deliberate bound, not a
+    // wait for something to happen: Ky's first retry of a 429 would come after 300 ms.
     await page.waitForTimeout(1500)
     expect(reads).toBe(1)
     await panel.getByRole('button', { name: 'Try again' }).click()
@@ -239,8 +287,10 @@ test.describe('with code-graph on', () => {
     page,
   }) => {
     const api = await openWorkspace(page, { flags: ['code-graph'] })
-    // CVE-2021-42574's early return, then a line of 512,000 characters (a minified file).
-    const trojan = 'if (isAdmin) {\u202E \u2066// Check if admin\u2069 \u2066 return\u200B;\n'
+    // CVE-2021-42574's early return, a GlassWorm-like run of variation selectors, then a line of
+    // 512,000 characters (a minified file).
+    const trojan =
+      'if (isAdmin) {\u202E \u2066// Check if admin\u2069 \u2066 return\u200B;\nconst k = "a\uFE01\u{E0100}"\n'
     api.on('GET', SOURCE, (url) => sourceAnswer(url, `${trojan}${'x'.repeat(512_000)}\n`))
     await page.goto(CODE_TAB)
     await expand(page, 'api')
@@ -249,15 +299,19 @@ test.describe('with code-graph on', () => {
     await page.getByRole('button', { name: `Show the code of ${WRITES}:12` }).click()
     const panel = page.getByRole('dialog', { name: 'Create a project' })
     await expect(
-      panel.getByText(/This code holds 5 invisible or direction-changing characters/),
+      panel.getByText(/This code holds 7 invisible or direction-changing characters/),
     ).toBeVisible()
     await expect(panel.getByText('Shown without colours', { exact: false })).toBeVisible()
     const code = panel.locator('[data-slot="code-viewer"] pre')
     await expect(code.locator('[data-hidden-char="U+202E"]')).toHaveText('⟨U+202E⟩')
-    await expect(code.locator('[data-hidden-char]')).toHaveCount(5)
+    await expect(code.locator('[data-hidden-char="U+FE01"]')).toHaveText('⟨U+FE01⟩')
+    await expect(code.locator('[data-hidden-char="U+E0100"]')).toHaveText('⟨U+E0100⟩')
+    await expect(code.locator('[data-hidden-char]')).toHaveCount(7)
     // None of them reaches the DOM as itself.
     const drawn = await code.evaluate((element) => element.textContent)
-    expect(drawn).not.toMatch(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/u)
+    expect(drawn).not.toMatch(
+      /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]|[\uFE00-\uFE0F]|[\u{E0100}-\u{E01EF}]/u,
+    )
   })
 
   test('a pointer selects a node and opens its panel', async ({ page }) => {
@@ -267,6 +321,60 @@ test.describe('with code-graph on', () => {
     await expect(node(page, 'api')).toHaveAttribute('aria-pressed', 'true')
     await node(page, 'Postgres').dblclick()
     await expect(page.getByRole('dialog', { name: 'Postgres' })).toBeVisible()
+  })
+
+  test('a drag on a node does not pan the canvas, one on the background does', async ({ page }) => {
+    await openWorkspace(page, { flags: ['code-graph'] })
+    await page.goto(CODE_TAB)
+    const viewport = page.locator('.react-flow__viewport')
+    const transform = () => viewport.evaluate((element) => getComputedStyle(element).transform)
+    await expect(node(page, 'Postgres')).toBeVisible()
+    // The layout settles (and fits the view) first.
+    await expect(page.locator('[data-slot="code-graph"]:not([aria-busy])')).toHaveCount(1)
+    const drag = async (from: { x: number; y: number }) => {
+      await page.mouse.move(from.x, from.y)
+      await page.mouse.down()
+      await page.mouse.move(from.x + 80, from.y + 60, { steps: 8 })
+      await page.mouse.up()
+    }
+    const center = async () => {
+      const box = await node(page, 'Postgres').boundingBox()
+      if (!box) throw new Error('Postgres is not drawn')
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    }
+
+    // On a node: its buttons are CodeGraph's `nopan` targets, so the view stays.
+    const atRest = await transform()
+    await drag(await center())
+    expect(await transform()).toBe(atRest)
+
+    // On the background (a point of the canvas where nothing is drawn): the view pans.
+    const empty = await page.evaluate(() => {
+      const pane = document.querySelector('.react-flow__pane')
+      const box = pane?.getBoundingClientRect()
+      if (!pane || !box) return null
+      for (let y = box.top + 20; y < box.bottom - 20; y += 20)
+        for (let x = box.left + 20; x < box.right - 20; x += 20)
+          if (document.elementFromPoint(x, y) === pane) return { x, y }
+      return null
+    })
+    if (!empty) throw new Error('No empty place on the canvas')
+    await drag(empty)
+    await expect.poll(transform).not.toBe(atRest)
+
+    // Touch (DevTools protocol): one finger on a node does not pan either.
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 })
+    const finger = await center()
+    const beforeTouch = await transform()
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] })
+    for (let step = 1; step <= 8; step++)
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: finger.x - step * 10, y: finger.y - step * 6 }],
+      })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    expect(await transform()).toBe(beforeTouch)
   })
 
   test('a process lists its calls by name, never numbered, with links at the commit', async ({
@@ -361,5 +469,35 @@ test.describe('with code-graph off', () => {
     await expect(page.getByRole('group', { name: 'Code graph of the project' })).toHaveCount(0)
     expect(api.calls.filter((call) => call.includes('/graph'))).toEqual([])
     expect(api.unhandled).toEqual([])
+    // The conformance is read, and its count shows beside the tab's name.
+    expect(api.calls).toContain(`GET /projects/${String(PROJECT_ID)}/code-maps/conformance`)
+    await expect(page.getByRole('tab', { name: /^Code/ })).toContainText('2')
+  })
+
+  test('the architecture editor reads the code reviews for a view’s findings', async ({ page }) => {
+    const api = await openWorkspace(page)
+    await page.goto(EDITOR)
+    await expect(page.getByRole('region', { name: 'Platform' })).toBeVisible()
+    await expect.poll(() => api.calls).toContain(CODE_REVIEWS)
+  })
+})
+
+test.describe('the old views are gone with code-graph on', () => {
+  test('no conformance count beside the Code tab, nor its read', async ({ page }) => {
+    const api = await openWorkspace(page, { flags: ['code-graph'] })
+    await page.goto(`/projects/${String(PROJECT_ID)}`)
+    await expect(page.getByRole('tab', { name: 'Code', exact: true })).toBeVisible()
+    await page.getByRole('tab', { name: 'Code', exact: true }).click()
+    await expect(node(page, 'api')).toBeVisible()
+    expect(api.calls.filter((call) => OLD_READS.test(call))).toEqual([])
+  })
+
+  test('the architecture editor reads no code review', async ({ page }) => {
+    const api = await openWorkspace(page, { flags: ['code-graph'] })
+    await page.goto(EDITOR)
+    await expect(page.getByRole('region', { name: 'Platform' })).toBeVisible()
+    // Bounded: the editor has settled (its view is drawn) and no review was asked for.
+    await expect(page.getByRole('button', { name: 'Components', exact: true })).toBeVisible()
+    expect(api.calls).not.toContain(CODE_REVIEWS)
   })
 })

@@ -2,6 +2,7 @@
 // code map, and the code graph of that map (a system of a normal size: three applications, a
 // library, a worker, stores and an outside service; the API's modules; one module's level).
 // Typed with the app's own types of the API's answers, so a change of shape fails `check-types`.
+import type { ArchitectureDetail } from '../../src/lib/architectures'
 import type { User } from '../../src/lib/client'
 import type {
   CodeGraphLevel,
@@ -84,7 +85,7 @@ export const codeMapDetail: CodeMapDetail = {
   },
 }
 
-/** What the newest map finds against the diagrams: nothing, the project has none. */
+/** What the newest map finds against the diagrams: two differences, which the old tab's badge counts. */
 export const conformance: CodeConformance = {
   codeMap: {
     id: MAP_ID,
@@ -93,7 +94,7 @@ export const conformance: CodeConformance = {
     commitSha: COMMIT,
     createdAt: codeMap.createdAt,
   },
-  counts: { error: 0, warning: 0 },
+  counts: { error: 0, warning: 2 },
   diagrams: [],
   notChecked: 0,
   undocumentedProcesses: 0,
@@ -103,6 +104,33 @@ export const suggestions: CodeMapSuggestions = {
   codeMapId: MAP_ID,
   suggestedAt: null,
   suggestions: [],
+}
+
+export const ARCHITECTURE_ID = 90
+
+/** An architecture of the project with one empty view, for the architecture editor. */
+export const architecture: ArchitectureDetail = {
+  id: ARCHITECTURE_ID,
+  projectId: PROJECT_ID,
+  title: 'Platform',
+  description: null,
+  visibility: 'private',
+  modelLinked: false,
+  createdAt: '2026-12-10T09:00:00.000Z',
+  updatedAt: '2026-12-10T09:00:00.000Z',
+  diagrams: [
+    {
+      id: 901,
+      title: 'Components',
+      kind: 'component',
+      format: 'json',
+      content: null,
+      position: 0,
+      version: 1,
+      modelRevision: null,
+      updatedAt: '2026-12-10T09:00:00.000Z',
+    },
+  ],
 }
 
 const API = 'app:apps/api'
