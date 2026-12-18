@@ -216,6 +216,7 @@ migrations, then the API, the web app and the job worker). It needs the `E2B_*` 
 | `pnpm build` | Build every workspace (cached by Turborepo) |
 | `pnpm lint` | Lint the repository (Biome for `apps/api`, ESLint + Prettier for `apps/web`) |
 | `pnpm test` | Run the tests |
+| `pnpm --filter @coreloom-uml/web test:e2e` | Run the web app's screen tests (Playwright + axe, API mocked, no backend; `pnpm --filter @coreloom-uml/web exec playwright install chromium` once) |
 | `pnpm check-types` | Type-check every workspace |
 | `pnpm changeset` | Add a changeset for the current pull request (required) |
 
@@ -293,8 +294,10 @@ public issue.
 
 ## Not yet included
 
-- **`apps/web` screen tests.** They will be Playwright + axe, as in coreloom-ui. Vitest only runs
-  Node unit tests there (`src/**/*.test.ts`). `apps/api` is covered by Japa.
+- **Screen tests beyond the Code tab.** `apps/web` has Playwright + axe screen tests, as in
+  coreloom-ui (`e2e/`, the API mocked from fixtures), for the project's Code tab only; the other
+  screens have none yet. Vitest runs the Node unit tests (`src/**/*.test.ts`); `apps/api` is
+  covered by Japa.
 
 ## Contributing
 
