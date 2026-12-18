@@ -350,6 +350,12 @@ test.group('GitHub code maps: job', (group) => {
       storedHash,
       keyContentHashes(project.id, EXTRACTED_MAP as CodeMapValue).nodes[1]?.contentHash,
     )
+    // The map's code graph is computed as it becomes ready, and stored beside it.
+    assert.match(row.graphKey ?? '', new RegExp(`^code-graphs/${project.id}/`))
+    const graph = JSON.parse(
+      gunzipSync(await drive.use().getBytes(row.graphKey ?? '')).toString('utf8'),
+    ) as { version: number }
+    assert.equal(graph.version, 1)
   })
 
   test('with code-graph off, runs CLONE and MAP only', async ({ assert }) => {
@@ -363,6 +369,8 @@ test.group('GitHub code maps: job', (group) => {
       [CLONE, MAP],
     )
     assert.equal((await CodeMap.findOrFail(pending.id)).extractor, 'graphify')
+    // No graph while the flag is off: the graph route computes it on its first read.
+    assert.isNull((await CodeMap.findOrFail(pending.id)).graphKey)
   })
 
   test('an extractor that fails leaves graphify map, stored with the reason', async ({

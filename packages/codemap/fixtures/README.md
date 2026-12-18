@@ -18,3 +18,27 @@ GRAPHIFY_BACKEND=none GRAPHIFY_QUERY_LOG_DISABLE=1 graphify cluster-only . --no-
 
 Regenerate them when the importer moves to a newer graphify, and update the tests with what
 changed.
+
+## `coreloom-uml-map.json.gz`
+
+A version 2 map of this whole repository at commit `c999728`, gzipped (about 11,000 nodes and
+39,000 edges, 760 KB): graphify's graph of a clean copy of the repository, then our extractor
+(`packages/code-extract`) on the same copy, as the GitHub import's `EXTRACT` line runs it. The
+`code-graph-levels` tests read it as "this repository". Its `contentHash`es are the extractor's
+plain sha256 (the API keys them per project only when it stores a map). To regenerate it, from
+the repository root, with graphify 0.9.108 (`uvx --from graphifyy==0.9.108 graphify` when it is
+not installed):
+
+```sh
+mkdir -p /tmp/coreloom-map/repo
+git archive <commit> | tar -x -C /tmp/coreloom-map/repo
+(cd /tmp/coreloom-map/repo &&
+  GRAPHIFY_BACKEND=none GRAPHIFY_QUERY_LOG_DISABLE=1 graphify update . --no-cluster --force &&
+  GRAPHIFY_BACKEND=none GRAPHIFY_QUERY_LOG_DISABLE=1 graphify cluster-only . --no-viz --no-label)
+pnpm --filter @coreloom-uml/code-extract build
+node packages/code-extract/dist/code-extract.mjs /tmp/coreloom-map/repo \
+  /tmp/coreloom-map/repo/graphify-out/graph.json packages/codemap/fixtures/coreloom-uml-map.json.gz
+```
+
+(The bundle refuses to overwrite a file: delete the old fixture first.) Then update the tests of
+`src/code-graph-levels.test.ts` with what changed in the repository.
