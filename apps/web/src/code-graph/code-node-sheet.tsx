@@ -437,8 +437,16 @@ function TextForm({
     defaultValues: { name: text.name, sentence: text.sentence },
     validators: {
       onSubmit: z.object({
-        name: z.string().trim().min(1, t.nameRequired).max(TEXT_MAX.name),
-        sentence: z.string().trim().min(1, t.sentenceRequired).max(TEXT_MAX.sentence),
+        name: z
+          .string()
+          .trim()
+          .min(1, t.nameRequired)
+          .max(TEXT_MAX.name, t.nameTooLong(TEXT_MAX.name)),
+        sentence: z
+          .string()
+          .trim()
+          .min(1, t.sentenceRequired)
+          .max(TEXT_MAX.sentence, t.sentenceTooLong(TEXT_MAX.sentence)),
       }),
     },
     onSubmit: async ({ value }) => {
