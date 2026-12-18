@@ -8,6 +8,9 @@ import { useT } from '@/lib/locale'
 
 export type Project = Awaited<ReturnType<typeof client.api.projects.show>>['project']
 
+/** As `agentConfigKeys.all` (that module imports this one): conventions name their projects. */
+const AGENT_CONFIGS = ['agent-configs'] as const
+
 export const projectKeys = {
   all: ['projects'] as const,
   list: (search: string) => ['projects', 'list', search] as const,
@@ -53,12 +56,15 @@ export function useUpdateProject(id: number) {
       client.api.projects.update({ params: { id }, body }),
     onSuccess: ({ project }) => {
       queryClient.setQueryData(projectKeys.detail(id), project)
-      return queryClient.invalidateQueries({ queryKey: projectKeys.all })
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: projectKeys.all }),
+        queryClient.invalidateQueries({ queryKey: AGENT_CONFIGS }),
+      ])
     },
   })
 }
 
-/** Its architectures go with it. */
+/** Its architectures go with it; the agent conventions it follows stay. */
 export function useDeleteProject() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -68,6 +74,7 @@ export function useDeleteProject() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: projectKeys.all }),
         queryClient.invalidateQueries({ queryKey: architectureKeys.all }),
+        queryClient.invalidateQueries({ queryKey: AGENT_CONFIGS }),
       ])
     },
   })

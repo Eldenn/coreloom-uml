@@ -32,7 +32,6 @@ async function makeConfig() {
   })
   return AgentConfig.create({
     userId: user.id,
-    projectId: null,
     name: 'Storefront',
     targets: [],
     revision: 1,
@@ -179,7 +178,7 @@ test.group('Agent configs - roles routes', (group) => {
       escalation: null,
       source: null,
     })
-    assert.property(response.body(), 'impact')
+    assert.property(response.body(), 'impacts')
     assert.equal(await revisionOf(configId), before + 1)
   })
 
@@ -308,7 +307,7 @@ function generate(client: Client, user: User, configId: number) {
 async function impactOf(client: Client, user: User, configId: number) {
   const response = await client.get(`/agent-configs/${configId}`).headers(json).loginAs(user)
   response.assertStatus(200)
-  return response.body().impact as { files: { path: string; change: string }[] }
+  return response.body().impacts[0].impact as { files: { path: string; change: string }[] }
 }
 
 test.group('Agent configs - roles in generations', (group) => {
@@ -323,7 +322,7 @@ test.group('Agent configs - roles in generations', (group) => {
 
     const response = await generate(client, user, configId)
     response.assertStatus(201)
-    const generation = response.body().generation
+    const generation = response.body().generations[0]
     const paths = generation.files.map((file: { path: string }) => file.path)
     for (const path of REVIEWER_FILES) assert.include(paths, path)
     assert.lengthOf(generation.roles, 2)

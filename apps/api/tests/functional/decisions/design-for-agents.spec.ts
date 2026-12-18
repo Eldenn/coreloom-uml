@@ -153,17 +153,17 @@ test.group('Requirements and decisions for coding agents - generated files', (gr
     const f = await setup('design-agents-md@example.com')
     const config = await AgentConfig.create({
       userId: f.user.id,
-      projectId: f.project.id,
       name: 'Shop rules',
       targets: ['generic'],
     })
+    await f.project.merge({ agentConfigId: config.id }).save()
     const generate = async () => {
       const response = await client
         .post(`/agent-configs/${config.id}/generations`)
         .headers(json)
         .loginAs(f.user)
       response.assertStatus(201)
-      const files = response.body().generation.files as { path: string; content: string }[]
+      const files = response.body().generations[0].files as { path: string; content: string }[]
       return files.find((file) => file.path === 'AGENTS.md')?.content ?? ''
     }
 
@@ -181,9 +181,9 @@ test.group('Requirements and decisions for coding agents - generated files', (gr
     assert.notInclude(agents, 'Mails in the request')
 
     const detail = () => client.get(`/agent-configs/${config.id}`).headers(json).loginAs(f.user)
-    assert.isFalse((await detail()).body().impact.stale)
+    assert.isFalse((await detail()).body().impacts[0].impact.stale)
     await f.accepted.merge({ status: 'superseded' }).save()
-    const impact = (await detail()).body().impact
+    const impact = (await detail()).body().impacts[0].impact
     assert.isTrue(impact.stale)
     assert.deepEqual(impact.files[0], {
       path: 'AGENTS.md',

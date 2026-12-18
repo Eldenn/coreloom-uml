@@ -43,21 +43,23 @@ export function findAction(name: string): AssistantAction | undefined {
 
 /**
  * What a card says of the state an action would change, read now: what a deletion takes with it,
- * the state it replaces, and whether it can be undone. Read when the action is proposed and again
+ * the state it replaces, the projects that share it, and whether it can be undone. Read when the action is proposed and again
  * when it is accepted, so an action never does more than its card said.
  */
 export async function currentState(
   action: Extract<AssistantAction, { kind: typeof AssistantToolKind.Write }>,
   input: unknown,
   user: User,
-): Promise<Pick<StoredAction, 'impact' | 'before' | 'destructive'>> {
+): Promise<Pick<StoredAction, 'impact' | 'before' | 'projects' | 'destructive'>> {
   // Only what goes with it: a count of zero says nothing.
   const counts = Object.entries(await action.impact(input, user)).filter(([, count]) => count > 0)
   const before = await action.before(input, user)
   const impact = counts.length > 0 ? Object.fromEntries(counts) : null
+  const projects = await action.projects(input, user)
   return {
     impact,
     before,
+    projects: projects.length > 0 ? projects : null,
     destructive:
       typeof action.destructive === 'function'
         ? action.destructive(before, impact ?? {})

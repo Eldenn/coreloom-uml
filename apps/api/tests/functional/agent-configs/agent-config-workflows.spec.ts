@@ -56,7 +56,6 @@ function makeUser() {
 function makeConfig(user: User) {
   return AgentConfig.create({
     userId: user.id,
-    projectId: null,
     name: 'Storefront',
     targets: ['claude-code'],
     revision: 1,
@@ -372,15 +371,15 @@ test.group('Agent configs - workflows in generations', (group) => {
       .headers(json)
       .loginAs(user)
     generated.assertStatus(201)
-    const files: AgentContextFile[] = generated.body().generation.files
+    const files: AgentContextFile[] = generated.body().generations[0].files
     assert.equal(files.find((file) => file.path === SKILL)?.kind, 'role')
 
     const nodes = workflow.graph.nodes.map((node) =>
       node.kind === 'step' ? { ...node, instruction: 'Something else.' } : node,
     )
     const edited = await patch(client, user, workflow, { graph: { ...workflow.graph, nodes } })
-    assert.isTrue(edited.body().impact.stale)
-    assert.deepInclude(edited.body().impact.files, {
+    assert.isTrue(edited.body().impacts[0].impact.stale)
+    assert.deepInclude(edited.body().impacts[0].impact.files, {
       path: SKILL,
       sections: [],
       change: 'modified',

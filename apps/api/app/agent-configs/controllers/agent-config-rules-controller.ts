@@ -1,7 +1,7 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { serializeAgentRule } from '#app/agent-configs/serializers/agent-config-serializer'
 import { addRule, removeRule, updateRule } from '#app/agent-configs/services/agent-rules'
-import { agentConfigImpact } from '#app/agent-configs/services/owned-agent-config'
+import { agentConfigImpacts } from '#app/agent-configs/services/owned-agent-config'
 import {
   createAgentRuleInput,
   updateAgentRuleInput,
@@ -18,7 +18,7 @@ export default class AgentConfigRulesController {
     if ('refused' in result) return response.unprocessableEntity(result.refused)
     return response.created({
       rule: serializeAgentRule(result.rule),
-      impact: await agentConfigImpact(result.config),
+      impacts: await agentConfigImpacts(result.config),
     })
   }
 
@@ -32,7 +32,7 @@ export default class AgentConfigRulesController {
     if ('refused' in result) return response.unprocessableEntity(result.refused)
     return response.ok({
       rule: serializeAgentRule(result.rule),
-      impact: await agentConfigImpact(result.config),
+      impacts: await agentConfigImpacts(result.config),
     })
   }
 

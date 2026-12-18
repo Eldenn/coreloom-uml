@@ -70,7 +70,6 @@ async function setup() {
   await turnOn(user)
   const config = await AgentConfig.create({
     userId: user.id,
-    projectId: null,
     name: 'Storefront',
     targets: ['generic'],
     revision: 1,
@@ -580,7 +579,6 @@ test.group('Assistant actions - convention tests', (group) => {
     const { user, config, conversation } = await setup()
     const second = await AgentConfig.create({
       userId: user.id,
-      projectId: null,
       name: 'Backoffice',
       targets: ['generic'],
       revision: 1,

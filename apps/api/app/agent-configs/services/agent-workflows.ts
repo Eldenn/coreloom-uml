@@ -18,7 +18,7 @@ import { AGENT_ROLES_MAX, AGENT_WORKFLOWS_MAX } from '#app/agent-configs/constan
 import type AgentConfig from '#app/agent-configs/models/agent-config'
 import AgentConfigWorkflow from '#app/agent-configs/models/agent-config-workflow'
 import WorkflowTemplate from '#app/agent-configs/models/workflow-template'
-import { currentInputs, inputsChecks } from '#app/agent-configs/services/agent-context'
+import { inputsChecks, sharedInputs } from '#app/agent-configs/services/agent-context'
 import { createRole, rolesOf, TOO_MANY_ROLES } from '#app/agent-configs/services/agent-roles'
 import { createTeam, TOO_MANY_TEAMS, teamsOf } from '#app/agent-configs/services/agent-teams'
 import {
@@ -184,7 +184,7 @@ async function workflowFromTemplate(
   from: FromTemplate,
   trx: TransactionClientContract,
 ): Promise<Outcome<{ workflow: Workflow; ledInstead: string[] }>> {
-  const read = await readTemplate(from, user, inputsChecks(await currentInputs(config)), trx)
+  const read = await readTemplate(from, user, inputsChecks(await sharedInputs(config)), trx)
   if (!('workflow' in read)) return read
   const { workflow, roles, teams } = read
 

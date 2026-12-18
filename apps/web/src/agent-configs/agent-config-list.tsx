@@ -1,5 +1,5 @@
-// Agent conventions as rows, and the dialogs that create, rename and move one: used by the page of
-// all configurations (in a project or not) and by a configuration's own page.
+// Agent conventions as rows, and the dialogs that create and rename one: used by the page of all
+// configurations (in a project or not) and by a configuration's own page.
 import { Link, useNavigate } from '@tanstack/react-router'
 import { BotIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import * as React from 'react'
@@ -7,7 +7,6 @@ import { z } from 'zod'
 
 import { AgentConfigSetupContent } from '@/agent-configs/agent-config-setup'
 import { DeleteAgentConfigDialog } from '@/agent-configs/agent-config-summary'
-import { ProjectLabel } from '@/architectures/architecture-list'
 import { ItemContextMenu } from '@/assistant/item-context-menu'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -42,18 +41,15 @@ import {
 import { useContextActions } from '@/lib/assistant-context'
 import { getErrorMessage } from '@/lib/client'
 import { useT } from '@/lib/locale'
-import { NO_PROJECT, type Project, toProjectId, useProjectOptions } from '@/lib/projects'
 
 export function AgentConfigList({
   query,
   searching,
-  projects,
   onCreate,
   selection,
 }: {
   query: ReturnType<typeof useAgentConfigs>
   searching: boolean
-  projects: readonly Project[]
   onCreate: () => void
   /** Makes the rows selectable: the selected ids, and what ticking a row does. */
   selection?: AgentConfigSelection
@@ -98,7 +94,7 @@ export function AgentConfigList({
   return (
     <ItemGroup className="gap-2">
       {query.data.data.map((config) => (
-        <AgentConfigRow key={config.id} config={config} projects={projects} selection={selection} />
+        <AgentConfigRow key={config.id} config={config} selection={selection} />
       ))}
     </ItemGroup>
   )
@@ -111,11 +107,9 @@ export interface AgentConfigSelection {
 
 function AgentConfigRow({
   config,
-  projects,
   selection,
 }: {
   config: AgentConfigSummary
-  projects: readonly Project[]
   selection?: AgentConfigSelection
 }) {
   const t = useT()
@@ -147,7 +141,7 @@ function AgentConfigRow({
           </ItemMedia>
           <ItemContent>
             <ItemTitle>
-              {/* The whole row opens the configuration; the project link stays clickable on top. */}
+              {/* The whole row opens the configuration; the project links stay clickable on top. */}
               <Link
                 to="/agent-configs/$id"
                 params={{ id: config.id }}
@@ -157,7 +151,7 @@ function AgentConfigRow({
               </Link>
             </ItemTitle>
             <ItemDescription className="relative">
-              <ProjectLabel projects={projects} projectId={config.projectId} />
+              <ConfigProjects config={config} />
             </ItemDescription>
           </ItemContent>
           <ItemActions>
@@ -179,12 +173,30 @@ function AgentConfigRow({
           </ItemActions>
         </Item>
       </ItemContextMenu>
-      <DeleteAgentConfigDialog
-        configId={config.id}
-        open={confirming}
-        onOpenChange={setConfirming}
-      />
+      <DeleteAgentConfigDialog config={config} open={confirming} onOpenChange={setConfirming} />
     </>
+  )
+}
+
+/** Every project that follows a configuration, each a link to its own page. */
+export function ConfigProjects({ config }: { config: Pick<AgentConfigSummary, 'projects'> }) {
+  const t = useT()
+  if (config.projects.length === 0)
+    return <span className="text-sm text-muted-foreground">{t.architectures.noProject}</span>
+  return (
+    <span className="flex flex-wrap gap-x-3 gap-y-1">
+      {config.projects.map((project) => (
+        <Link
+          key={project.id}
+          to="/projects/$projectId"
+          params={{ projectId: project.id }}
+          search={{ tab: 'agents' }}
+          className="text-sm text-muted-foreground underline-offset-4 hover:underline"
+        >
+          {t.architectures.inProject(project.name)}
+        </Link>
+      ))}
+    </span>
   )
 }
 
@@ -278,80 +290,6 @@ export function RenameAgentConfigDialog({
                 {t.agents.cancel}
               </Button>
               <form.SubmitButton>{t.agents.save}</form.SubmitButton>
-            </DialogFooter>
-          </form.AppForm>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-/** Moves a configuration to another project (409 if it already has one), or out of its project. */
-export function MoveAgentConfigDialog({
-  config,
-  open,
-  onOpenChange,
-  onSaved,
-}: {
-  config: AgentConfigSummary
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  onSaved: () => void
-}) {
-  const t = useT()
-  const current = String(config.projectId ?? NO_PROJECT)
-  const targets = useProjectOptions().filter((option) => option.value !== current)
-  const update = useUpdateAgentConfig(config.id)
-  const form = useAppForm({
-    defaultValues: { projectId: '' },
-    validators: {
-      onSubmit: z.object({ projectId: z.string().min(1, t.architectures.moveTargetRequired) }),
-    },
-    onSubmit: async ({ value }) => {
-      try {
-        await update.mutateAsync({ projectId: toProjectId(value.projectId) })
-        form.reset()
-        onOpenChange(false)
-        onSaved()
-        toast.success(t.agents.moved)
-      } catch (error) {
-        toast.error(getErrorMessage(error, t.agents.failed))
-      }
-    },
-  })
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t.architectures.moveTitle(config.name)}</DialogTitle>
-          <DialogDescription>{t.agents.moveDescription}</DialogDescription>
-        </DialogHeader>
-        <form
-          noValidate
-          className="flex flex-col gap-4"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void form.handleSubmit()
-          }}
-        >
-          <form.AppForm>
-            <form.AppField name="projectId">
-              {(field) => (
-                <field.SelectField label={t.architectures.moveTarget} options={targets} />
-              )}
-            </form.AppField>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  onOpenChange(false)
-                }}
-              >
-                {t.agents.cancel}
-              </Button>
-              <form.SubmitButton>{t.architectures.moveSubmit}</form.SubmitButton>
             </DialogFooter>
           </form.AppForm>
         </form>

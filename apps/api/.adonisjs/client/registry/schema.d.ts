@@ -259,6 +259,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/agent-config-generations-controller').default['latestOfProject']>>>
     }
   }
+  'projects.agent_config.update': {
+    methods: ["PUT"]
+    pattern: '/projects/:id/agent-config'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').setProjectAgentConfigInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/agent-configs/validators/agent-configs-input').setProjectAgentConfigInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/project-agent-config-controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/agent-configs/controllers/project-agent-config-controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'projects.code_maps.index': {
     methods: ["GET","HEAD"]
     pattern: '/projects/:id/code-maps'

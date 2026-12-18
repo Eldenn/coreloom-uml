@@ -115,7 +115,6 @@ async function setup() {
 
   const config = await AgentConfig.create({
     userId: user.id,
-    projectId: project.id,
     name: 'Shop conventions',
     targets: ['generic'],
     notes: 'Mind the cart.',
@@ -131,6 +130,7 @@ async function setup() {
     await config.related('readyRules').create({ slot: GROUP.slot, rule: READY.id, value: null })
   }
   await config.related('roles').create(ROLE)
+  await project.merge({ agentConfigId: config.id }).save()
 
   const alone = await Architecture.create({
     userId: user.id,
@@ -218,7 +218,7 @@ test.group('Export and import', (group) => {
       .preload('readyRules')
       .preload('roles')
       .firstOrFail()
-    assert.equal(config.projectId, project.id)
+    assert.equal(project.agentConfigId, config.id)
     assert.equal(config.notes, 'Mind the cart.')
     assert.equal(config.rules[0].text, 'Never log a card number.')
     assert.lengthOf(config.readyRules, GROUP && READY ? 1 : 0)
@@ -231,6 +231,81 @@ test.group('Export and import', (group) => {
         /^(ref|.*Refs?|exportedAt|createdAt)$/.test(key) ? undefined : field,
       )
     assert.equal(plain(again.body()), plain(bundle))
+  })
+
+  test('conventions shared by two projects travel once, and stay shared', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await setup()
+    const { agentConfigId } = await Project.findOrFail(project.id)
+    await Project.create({ userId: user.id, name: 'Blog', agentConfigId })
+    const bundle = (await client.post('/exports').headers(json).loginAs(user).json({})).body()
+    assert.lengthOf(bundle.agentConfigs, 1)
+    assert.deepEqual(
+      bundle.projects.map((item: { agentConfigRef: number }) => item.agentConfigRef),
+      [bundle.agentConfigs[0].ref, bundle.agentConfigs[0].ref],
+    )
+
+    const other = await makeUser()
+    const imported = await upload(client, other, bundle)
+    imported.assertStatus(201)
+    assert.equal(imported.body().imported.agentConfigs, 1)
+    const config = await AgentConfig.findByOrFail('userId', other.id)
+    const followers = await Project.query().where('userId', other.id)
+    assert.deepEqual(
+      followers.map((item) => item.agentConfigId),
+      [config.id, config.id],
+    )
+  })
+
+  test('a project exported alone brings the conventions it follows, not the others', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await setup()
+    await AgentConfig.create({ userId: user.id, name: 'Loose', targets: ['generic'], revision: 1 })
+    const alone = await client
+      .post('/exports')
+      .headers(json)
+      .loginAs(user)
+      .json({ projectIds: [project.id], architectureIds: [], agentConfigIds: [] })
+    assert.deepEqual(
+      alone.body().agentConfigs.map((item: { name: string }) => item.name),
+      ['Shop conventions'],
+    )
+  })
+
+  test('a file from before conventions were shared still reads', async ({ client, assert }) => {
+    const { user } = await setup()
+    const bundle = (await client.post('/exports').headers(json).loginAs(user).json({})).body()
+    const { ref: _ref, ...agentConfig } = bundle.agentConfigs[0]
+    const { agentConfigRef: _link, ...project } = bundle.projects[0]
+    const old = { ...bundle, projects: [{ ...project, agentConfig }], agentConfigs: [agentConfig] }
+
+    const other = await makeUser()
+    ;(await upload(client, other, old)).assertStatus(201)
+    const imported = await Project.findByOrFail('userId', other.id)
+    const configs = await AgentConfig.query().where('userId', other.id)
+    assert.lengthOf(configs, 2)
+    assert.isTrue(configs.some((item) => item.id === imported.agentConfigId))
+  })
+
+  test('refuses conventions the file does not hold, or holds twice', async ({ client, assert }) => {
+    const { user } = await setup()
+    const bundle = (await client.post('/exports').headers(json).loginAs(user).json({})).body()
+    const [config] = bundle.agentConfigs
+    const [project] = bundle.projects
+    for (const change of [
+      { agentConfigs: [] },
+      { agentConfigs: [config, config] },
+      { projects: [{ ...project, agentConfig: config }] },
+    ]) {
+      const other = await makeUser()
+      ;(await upload(client, other, { ...bundle, ...change })).assertStatus(422)
+      assert.lengthOf(await Project.query().where('userId', other.id), 0)
+      assert.lengthOf(await AgentConfig.query().where('userId', other.id), 0)
+    }
   })
 
   test('exports only what is named, and nothing of another account', async ({ client, assert }) => {
@@ -321,7 +396,7 @@ test.group('Export and import', (group) => {
 
     await updateFlag(FeatureFlagKey.AgentWorkflows, OFF, user)
     const without = (await client.post('/exports').headers(json).loginAs(user).json({})).body()
-    assert.notProperty(without.projects[0].agentConfig, 'workflows')
+    assert.notProperty(without.agentConfigs[0], 'workflows')
     const skipped = await upload(client, await makeUser(), bundle)
     skipped.assertStatus(201)
     assert.equal(skipped.body().imported.skipped.workflows, 1)
@@ -343,7 +418,7 @@ test.group('Export and import', (group) => {
     await setHead(config.id, user, 'ceo')
 
     const bundle = (await client.post('/exports').headers(json).loginAs(user).json({})).body()
-    const file = bundle.projects[0].agentConfig
+    const file = bundle.agentConfigs[0]
     const other = await makeUser()
     ;(await upload(client, other, bundle)).assertStatus(201)
     const copy = await AgentConfig.query()
@@ -369,16 +444,16 @@ test.group('Export and import', (group) => {
       { head: 'dev' },
       { head: 'ghost' },
     ]) {
-      const projects = [{ ...bundle.projects[0], agentConfig: { ...file, ...change } }]
+      const agentConfigs = [{ ...file, ...change }]
       const reader = await makeUser()
-      ;(await upload(client, reader, { ...bundle, projects })).assertStatus(422)
+      ;(await upload(client, reader, { ...bundle, agentConfigs })).assertStatus(422)
       assert.lengthOf(await Project.query().where('userId', reader.id), 0)
     }
 
     await updateFlag(FeatureFlagKey.AgentTeams, OFF, user)
     const without = (await client.post('/exports').headers(json).loginAs(user).json({})).body()
-    assert.notProperty(without.projects[0].agentConfig, 'teams')
-    assert.notProperty(without.projects[0].agentConfig, 'head')
+    assert.notProperty(without.agentConfigs[0], 'teams')
+    assert.notProperty(without.agentConfigs[0], 'head')
     const skipped = await upload(client, await makeUser(), bundle)
     skipped.assertStatus(201)
     assert.equal(skipped.body().imported.skipped.teams, 2)

@@ -16,7 +16,7 @@ export type ManifestFile = {
   kind?: 'role'
 }
 
-/** `configId` since configurations can stand outside a project; older manifests hold `projectId`. */
+/** Both ids when the files were made for a project; older manifests hold one or the other. */
 export type Manifest = Source & {
   apiUrl?: string
   generationId: number
@@ -62,9 +62,11 @@ export async function readManifest(root: string): Promise<Manifest | null> {
 }
 
 function readSource(value: Record<string, unknown>): Source | null {
-  if (Number.isInteger(value.configId)) return { configId: value.configId as number }
-  if (Number.isInteger(value.projectId)) return { projectId: value.projectId as number }
-  return null
+  const project = Number.isInteger(value.projectId)
+    ? { projectId: value.projectId as number }
+    : null
+  if (Number.isInteger(value.configId)) return { configId: value.configId as number, ...project }
+  return project
 }
 
 export async function writeManifest(root: string, manifest: Manifest): Promise<void> {

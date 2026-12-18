@@ -74,6 +74,8 @@ type Run = {
   flags: { records: boolean; roles: boolean; teams: boolean; workflows: boolean; model: boolean }
   /** The new id of each view, by its reference in the file. */
   diagrams: Map<number, number>
+  /** The new id of each of the file's agent conventions, by its reference. */
+  agentConfigs: Map<number, number>
   result: ImportResult
 }
 
@@ -177,12 +179,11 @@ async function importArchitecture(
  * New agent conventions holding what the file's hold, each part through the service of its route,
  * which checks it against this instance's catalog. No generation comes with them.
  */
-async function importAgentConfig(run: Run, projectId: number | null, bundle: AgentConfigBundle) {
+async function importAgentConfig(run: Run, bundle: AgentConfigBundle): Promise<number> {
   const { user, trx } = run
   const config = await AgentConfig.create(
     {
       userId: user.id,
-      projectId,
       name: bundle.name,
       targets: bundle.targets,
       notes: cleanNotes(bundle.notes) ?? null,
@@ -251,6 +252,7 @@ async function importAgentConfig(run: Run, projectId: number | null, bundle: Age
   if (skills.length) refused(await replaceAgentSkills(config.id, user, () => skills, trx))
 
   run.result.agentConfigs += 1
+  return config.id
 }
 
 /** The requirements and decisions of the file, their links pointed at the new rows. */
@@ -322,6 +324,14 @@ async function importDesignRecords(
   }
 }
 
+/** The conventions a project of the file follows: by reference, or its own in an older file. */
+async function followedConfig(run: Run, { name, agentConfig, agentConfigRef }: ProjectBundle) {
+  const ref = agentConfigRef ?? null
+  if (ref === null) return agentConfig ? importAgentConfig(run, agentConfig) : null
+  if (agentConfig) refuse(`${name}: its agent conventions come twice.`)
+  return run.agentConfigs.get(ref) ?? refuse(`${name}: its agent conventions are not in the file.`)
+}
+
 async function importProject(run: Run, bundle: ProjectBundle) {
   // A model that does not hold together refuses the file, whether it is imported or left out.
   if (bundle.model) {
@@ -342,7 +352,8 @@ async function importProject(run: Run, bundle: ProjectBundle) {
     const linked = run.flags.model && architecture.modelLinked === true
     await importArchitecture(run, project.id, architecture, linked)
   }
-  if (bundle.agentConfig) await importAgentConfig(run, project.id, bundle.agentConfig)
+  project.agentConfigId = await followedConfig(run, bundle)
+  await project.save()
   if (run.flags.records) await importDesignRecords(run, project, bundle, elements)
   else run.result.skipped.designRecords += bundle.requirements.length + bundle.decisions.length
   run.result.projects += 1
@@ -367,6 +378,7 @@ export async function importBundle(user: User, bundle: Bundle): Promise<ImportRe
       trx,
       flags,
       diagrams: new Map(),
+      agentConfigs: new Map(),
       result: {
         projects: 0,
         architectures: 0,
@@ -374,10 +386,16 @@ export async function importBundle(user: User, bundle: Bundle): Promise<ImportRe
         skipped: { skills: [], designRecords: 0, roles: 0, teams: 0, workflows: 0, model: 0 },
       },
     }
+    // The conventions first: the projects that follow them name them.
+    for (const { ref, ...config } of bundle.agentConfigs) {
+      if (ref !== undefined && run.agentConfigs.has(ref))
+        refuse(`${config.name}: two agent conventions have the same ref.`)
+      const id = await importAgentConfig(run, config)
+      if (ref !== undefined) run.agentConfigs.set(ref, id)
+    }
     for (const project of bundle.projects) await importProject(run, project)
     for (const architecture of bundle.architectures)
       await importArchitecture(run, null, architecture)
-    for (const config of bundle.agentConfigs) await importAgentConfig(run, null, config)
     run.result.skipped.skills = [...new Set(run.result.skipped.skills)]
     return run.result
   })

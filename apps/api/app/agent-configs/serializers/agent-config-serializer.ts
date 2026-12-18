@@ -58,10 +58,11 @@ export function serializeRulePack(pack: RulePack): RulePackOutput {
   }
 }
 
+/** Expects `projects` preloaded, in id order. */
 export function serializeAgentConfig(config: AgentConfig): AgentConfigOutput {
   return {
     id: config.id,
-    projectId: config.projectId,
+    projects: config.projects.map(({ id, name }) => ({ id, name })),
     name: config.name,
     targets: config.targets,
     notes: config.notes,
@@ -104,7 +105,7 @@ export function serializeAgentTeam(row: AgentConfigTeam, config: AgentConfig): A
   }
 }
 
-/** Expects the configuration's `roles`, `teams` and `tools` preloaded (`currentInputs`). */
+/** Expects the configuration's `roles`, `teams` and `tools` preloaded (`sharedInputs`). */
 export function serializeAgentWorkflow(
   workflow: AgentConfigWorkflow,
   config: AgentConfig,
@@ -168,6 +169,7 @@ export function serializeAgentGenerationSummary(
 ): AgentGenerationSummaryOutput {
   return {
     id: generation.id,
+    projectId: generation.projectId,
     revision: generation.revision,
     catalogVersion: generation.catalogVersion,
     paths: generation.files.map((file) => file.path),
@@ -212,13 +214,12 @@ export function byName(rows: AgentConfigSkill[]): AgentConfigSkill[] {
 }
 
 /**
- * Expects `readyRules`, `rules`, `roles`, `teams`, `headRole`, `workflows` and `tools` preloaded (`currentInputs` loads
+ * Expects `readyRules`, `rules`, `roles`, `teams`, `headRole`, `workflows` and `tools` and `projects` preloaded (`agentConfigImpacts` loads
  * them), rules in position order, the others in id order (tools with their `values` for the hints), and
  * `skills` with their `skill`.
  */
 export function serializeAgentConfigDetail(
   config: AgentConfig,
-  latest: AgentConfigGeneration | null,
   diagrams: AgentConfigDetailOutput['diagrams'],
 ): AgentConfigDetailOutput {
   return {
@@ -237,7 +238,6 @@ export function serializeAgentConfigDetail(
       description: skill.description,
       url: skill.url,
     })),
-    latestGeneration: latest ? serializeAgentGenerationSummary(latest) : null,
     diagrams,
   }
 }

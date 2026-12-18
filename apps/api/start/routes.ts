@@ -156,6 +156,13 @@ router
     router
       .get('/:id/agent-config/generations/latest', [agentGenerationsController, 'latestOfProject'])
       .as('projects.agent_config.generations.latest')
+    // The conventions the project follows: existing ones, or none.
+    router
+      .put('/:id/agent-config', [
+        () => import('#app/agent-configs/controllers/project-agent-config-controller'),
+        'update',
+      ])
+      .as('projects.agent_config.update')
   })
   .prefix('/projects')
   .where('id', router.matchers.number())
@@ -514,8 +521,9 @@ router
 | Agent conventions: what AGENTS.md and its pointer files are rendered from
 |--------------------------------------------------------------------------
 |
-| A configuration sits in one of the owner's projects or outside any; its
-| generations are what the CLI pulls (`/:id/generations/latest`).
+| A configuration is followed by any number of the owner's projects, or by none
+| (`PUT /projects/:id/agent-config`); its generations, made for each project, are
+| what the CLI pulls (`/:id/generations/latest`).
 */
 router
   .group(() => {

@@ -169,8 +169,8 @@ export type AgentHeldSkillOutput = {
 /** A configuration's own fields. */
 export type AgentConfigOutput = {
   id: number
-  /** null outside any project. */
-  projectId: number | null
+  /** The projects that follow it, in id order; none outside any project. */
+  projects: { id: number; name: string }[]
   name: string
   targets: Target[]
   notes: string | null
@@ -182,6 +182,8 @@ export type AgentConfigOutput = {
 /** A generation without its files' content. */
 export type AgentGenerationSummaryOutput = {
   id: number
+  /** The project it was made for; null outside any. */
+  projectId: number | null
   revision: number
   catalogVersion: string
   paths: string[]
@@ -215,6 +217,8 @@ export type AgentDiagramOutput = {
   kind: DiagramKind
   /** The title of the architecture it belongs to. */
   architecture: string
+  /** The name of the project of that architecture; null outside any. */
+  project: string | null
 }
 
 /**
@@ -262,8 +266,7 @@ export type AgentConfigDetailOutput = AgentConfigOutput & {
   tools: AgentToolOutput[]
   /** The skills it holds (`pull` installs them), by name. */
   skills: AgentHeldSkillOutput[]
-  latestGeneration: AgentGenerationSummaryOutput | null
-  /** Its diagrams with content, architecture by architecture. */
+  /** The diagrams of all its projects with content, architecture by architecture. */
   diagrams: AgentDiagramOutput[]
 }
 
@@ -288,8 +291,14 @@ export type AgentMergeConflictsOutput = {
   }[]
 }
 
-/** What regenerating now would change; `null` before the first generation. */
-export type AgentConfigImpactOutput = AgentConfigImpact | null
+/** Where the files of one project that follows the configuration stand. */
+export type AgentConfigImpactOutput = {
+  /** null for a configuration no project follows: its files are made outside any. */
+  project: { id: number; name: string } | null
+  latestGeneration: AgentGenerationSummaryOutput | null
+  /** What regenerating now would change; null before the first generation. */
+  impact: AgentConfigImpact | null
+}
 
 /** Shape returned by `GET /agent-configs`. */
 export type AgentConfigsListOutput = Paginated<AgentConfigOutput>

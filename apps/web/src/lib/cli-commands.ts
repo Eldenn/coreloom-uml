@@ -58,15 +58,21 @@ export function repositoryCommands(): CliCommand[] {
   ]
 }
 
-/** One agent conventions' commands: write them into a repository, then keep them up to date. */
+/**
+ * One agent conventions' commands: write them into a repository, then keep them up to date. With
+ * `projectId`, the files are that project's, whichever conventions it follows later.
+ */
 export function agentConfigCommands(
   apiUrl: string,
   configId: number,
-  options: { tools: boolean },
+  options: { tools: boolean; projectId?: number | null },
 ): CliCommand[] {
+  const source = options.projectId
+    ? `--project ${String(options.projectId)}`
+    : `--config ${String(configId)}`
   return [
     cmd('login', `${CLI} login --api-url ${apiUrl}`),
-    cmd('pullConfig', `${CLI} pull --api-url ${apiUrl} --config ${String(configId)}`),
+    cmd('pullConfig', `${CLI} pull --api-url ${apiUrl} ${source}`),
     ...repositoryCommands(),
     ...(options.tools
       ? [
@@ -75,7 +81,7 @@ export function agentConfigCommands(
         ]
       : []),
     cmd('check', `${CLI} check`),
-    cmd('ciPull', `${CLI} pull --api-url ${apiUrl} --config ${String(configId)} --yes`),
+    cmd('ciPull', `${CLI} pull --api-url ${apiUrl} ${source} --yes`),
   ]
 }
 

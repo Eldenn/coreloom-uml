@@ -69,6 +69,8 @@ export type ActionRowLabel =
   | 'linkedPart'
   | 'notes'
   | 'project'
+  | 'conventions'
+  | 'sharedWith'
   | 'skillAdded'
   | 'skillRemoved'
   | 'sources'
@@ -332,10 +334,19 @@ const ROWS: Record<
         : [{ label: 'name', value: subject } satisfies Draft]),
       ...changed(input, was, 'targets', 'targets'),
       ...changed(input, was, 'notes', 'notes'),
-      // `movesTo` is the name of the project they move to; none takes them out of any project.
+      // Cards from before projects could share conventions: `movesTo` names their new project.
       ...(Object.hasOwn(input, 'projectId')
         ? changed({ project: was.movesTo }, was, 'project', 'project')
         : []),
+    ]
+  },
+  // `before` names what the project follows now and what it would follow; none is left empty.
+  set_project_agent_config: (_input, subject, before) => {
+    const { conventions, to, sharedWith } = parsed(before)
+    return [
+      { label: 'project', value: subject },
+      ...changed({ conventions: to }, { conventions }, 'conventions', 'conventions'),
+      { label: 'sharedWith', value: list(sharedWith) },
     ]
   },
   // Left out, the rule is every rule of the slot.
@@ -474,6 +485,7 @@ const DOMAINS: Record<string, ActionDomain> = {
   remove_rule: 'agent-config',
   set_ready_rule: 'agent-config',
   update_agent_config: 'agent-config',
+  set_project_agent_config: 'agent-config',
   remove_ready_rule: 'agent-config',
   change_skills: 'agent-config',
   merge_agent_configs: 'agent-config',

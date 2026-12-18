@@ -45,7 +45,6 @@ async function makeConfig() {
   const user = await makeUser()
   const config = await AgentConfig.create({
     userId: user.id,
-    projectId: null,
     name: 'Storefront',
     targets: ['generic'],
     revision: 1,

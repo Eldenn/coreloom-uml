@@ -63,7 +63,7 @@ async function generate(client: Client, user: User, configId: number): Promise<G
     .orderBy('id', 'desc')
     .firstOrFail()
   return {
-    files: generated.body().generation.files as File[],
+    files: generated.body().generations[0].files as File[],
     project: stored.inputs.project as Record<string, unknown>,
   }
 }
