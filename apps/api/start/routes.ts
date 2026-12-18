@@ -5,6 +5,7 @@ import {
   apiTokenThrottle,
   authThrottle,
   cliLoginThrottle,
+  codeSourceViewHourlyThrottle,
   codeSourceViewThrottle,
   llmThrottle,
   terminalThrottle,
@@ -508,9 +509,11 @@ router
 /*
 | The code panel: one text file of the map's repository at its commit, whole or `?from=&to=`
 | lines, read on demand in a sandbox of its own (behind `code-maps` and `code-graph`). The one
-| answer of the API that holds source code: the owner's session only, a token reading 404 (both
-| guards are taken so the controller can answer it so), `Cache-Control: no-store`, never traced
-| (`isUntracedIncomingRequest`), at most `CODE_SOURCE_VIEW_LIMITS.perMinute` reads a minute.
+| answer of the API that holds source code: the owner's session only, from the web only (a
+| token, or a request without `CODE_PANEL_CLIENT_HEADER` or whose `Sec-Fetch-Dest` is not
+| `empty`, reads 404: both guards are taken so the controller can answer it so),
+| `Cache-Control: no-store`, never traced (`isUntracedIncomingRequest`), one read at a time and
+| at most `CODE_SOURCE_VIEW_LIMITS.perMinute` a minute and `perHour` an hour per user.
 */
 router
   .get('/code-maps/:id/source', [
@@ -519,7 +522,11 @@ router
   ])
   .as('code_maps.source.show')
   .where('id', router.matchers.number())
-  .use([middleware.auth({ guards: ['web', 'api'] }), codeSourceViewThrottle])
+  .use([
+    middleware.auth({ guards: ['web', 'api'] }),
+    codeSourceViewThrottle,
+    codeSourceViewHourlyThrottle,
+  ])
 
 /*
 | A process no diagram documents, drawn by the user's own model (provider and key in the body,

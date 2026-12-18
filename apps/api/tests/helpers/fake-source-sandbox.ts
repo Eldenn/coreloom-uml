@@ -34,7 +34,7 @@ export class FakeSourceSandboxes extends RepositorySandbox {
   /** The environment of every fetch of a commit. */
   fetches: Record<string, string>[] = []
   /** Every command line run, with its environment. */
-  runs: { command: string; envs: Record<string, string> }[] = []
+  runs: { command: string; envs: Record<string, string>; timeoutMs?: number }[] = []
   /** Every secret written to a sandbox (`writeSecret`), in order. */
   writes: { path: string; content: string }[] = []
   killed = 0
@@ -64,8 +64,8 @@ export class FakeSourceSandboxes extends RepositorySandbox {
     let credential: string | undefined
     return {
       sandboxId: 'sbx-source',
-      run: async (command, envs) => {
-        this.runs.push({ command, envs })
+      run: async (command, envs, timeoutMs) => {
+        this.runs.push({ command, envs, timeoutMs })
         if (command === CLONE_AT) {
           fetched = envs
           // The line reads the file and removes it.

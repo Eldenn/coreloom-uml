@@ -2,6 +2,8 @@ import { generateKeyPairSync } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import app from '@adonisjs/core/services/app'
 import drive from '@adonisjs/drive/services/main'
+import limiter from '@adonisjs/limiter/services/main'
+import redis from '@adonisjs/redis/services/main'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import { test } from '@japa/runner'
 import type { TestContext } from '@japa/runner/core'
@@ -11,12 +13,22 @@ import {
   cloneCredential,
   cloneKillSeconds,
   cloneSecretFile,
+  READ_FILE,
 } from '#app/assistant/services/repository-commands'
 import RepositorySandbox, {
   type OpenRepositorySandbox,
 } from '#app/assistant/services/repository-sandbox'
-import { CODE_SOURCE_VIEW_LIMITS, CodeMapStatus } from '#app/code-maps/constants/code-map'
+import {
+  CODE_PANEL_CLIENT_HEADER,
+  CODE_SOURCE_VIEW_LIMITS,
+  CodeMapStatus,
+} from '#app/code-maps/constants/code-map'
 import CodeMap from '#app/code-maps/models/code-map'
+import {
+  acquireSourceView,
+  releaseSourceView,
+  sourceViewLockKey,
+} from '#app/code-maps/services/code-source-view-lock'
 import type { CodeSourceViewOutput } from '#app/code-maps/validators/code-map-source-output'
 import type { CodeMapOutput } from '#app/code-maps/validators/code-maps-output'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
@@ -25,6 +37,7 @@ import GithubApi, { type GithubResult } from '#app/github/services/github-api'
 import Project from '#app/projects/models/project'
 import User from '#app/users/models/user'
 import env from '#start/env'
+import { codeSourceViewHourKey } from '#start/limiter'
 import {
   FakeSourceSandboxes,
   type SourceAnswer,
@@ -42,6 +55,8 @@ import { captureLogs, dumpDatabase } from '#tests/helpers/leaks'
 type Client = TestContext['client']
 
 const json = { accept: 'application/json' }
+/** What the web sends with every code panel read. */
+const PANEL = { ...json, [CODE_PANEL_CLIENT_HEADER.name]: CODE_PANEL_CLIENT_HEADER.value }
 const ON = { enabled: true, rollout: 100, rules: [] }
 const OFF = { enabled: false, rollout: 0, rules: [] }
 const TOKEN = 'ghs_viewSourceInstallationToken0001'
@@ -193,7 +208,7 @@ function view(
   codeMapId: number,
   query?: Record<string, string | number | undefined>,
 ) {
-  return client.get(sourceUrl(codeMapId, query)).headers(json).loginAs(user)
+  return client.get(sourceUrl(codeMapId, query)).headers(PANEL).loginAs(user)
 }
 
 /** An `Authorization` header for a new API token of `user` with these abilities. */
@@ -294,7 +309,7 @@ test.group('Code maps - the code panel', (group) => {
 
     for (const abilities of [['read'], ['read', 'write']]) {
       const authorization = await bearer(client, user, abilities)
-      const token = await client.get(sourceUrl(codeMap.id)).headers({ ...json, authorization })
+      const token = await client.get(sourceUrl(codeMap.id)).headers({ ...PANEL, authorization })
       token.assertStatus(404)
       assert.deepEqual(token.body(), { error: { message: 'Not found' } })
     }
@@ -595,5 +610,146 @@ test.group('Code maps - the code panel', (group) => {
 
     const other = await setup(client)
     ;(await view(client, other.user, other.codeMap.id)).assertStatus(200)
+  })
+
+  test(`past ${String(CODE_SOURCE_VIEW_LIMITS.perHour)} reads an hour, 429 without a sandbox`, async ({
+    client,
+    assert,
+  }) => {
+    const { user, codeMap } = await setup(client)
+    const github = useFakes()
+    ;(await view(client, user, codeMap.id)).assertStatus(200)
+    // The hour's budget spent but for this one read: the minute's is still almost whole.
+    const hourly = limiter.use({ requests: CODE_SOURCE_VIEW_LIMITS.perHour, duration: '1 hour' })
+    await hourly.set(
+      `code_source_view_hourly_${codeSourceViewHourKey(user.id)}`,
+      CODE_SOURCE_VIEW_LIMITS.perHour,
+      '1 hour',
+    )
+    const refused = await view(client, user, codeMap.id)
+    refused.assertStatus(429)
+    assert.lengthOf(github.sandboxes.fetches, 1)
+  })
+
+  test('one read at a time per user: 429 busy while one runs, given back after a failed read', async ({
+    client,
+    assert,
+  }) => {
+    const { user, codeMap } = await setup(client)
+    const github = useFakes()
+    assert.isTrue(await acquireSourceView(user.id))
+    // Held for at most the sandbox's life, should the process die mid-read.
+    const ttl = await redis.ttl(sourceViewLockKey(user.id))
+    assert.isAbove(ttl, 0)
+    assert.isAtMost(ttl, CODE_SOURCE_VIEW_LIMITS.sandboxTimeoutMs / 1000)
+    try {
+      const busy = await view(client, user, codeMap.id)
+      busy.assertStatus(429)
+      assert.deepEqual(busy.body(), {
+        error: { message: 'A file of the code panel is already being read', reason: 'busy' },
+      })
+      assert.lengthOf(github.sandboxes.runs, 0)
+      // Another user is not held by it.
+      const other = await setup(client)
+      ;(await view(client, other.user, other.codeMap.id)).assertStatus(200)
+    } finally {
+      await releaseSourceView(user.id)
+    }
+
+    // A read that fails gives the slot back.
+    github.answer = () => {
+      throw new Error('broken')
+    }
+    ;(await view(client, user, codeMap.id)).assertStatus(200)
+    github.answer = () => SOURCE
+    ;(await view(client, user, codeMap.id)).assertStatus(200)
+    assert.equal(await redis.exists(sourceViewLockKey(user.id)), 0)
+  })
+
+  test('a cross-site request reads 404 like a token: no client header, or not a fetch', async ({
+    client,
+    assert,
+  }) => {
+    const { user, codeMap } = await setup(client)
+    const github = useFakes()
+    const NOT_FOUND = { error: { message: 'Not found' } }
+
+    const bare = await client.get(sourceUrl(codeMap.id)).headers(json).loginAs(user)
+    bare.assertStatus(404)
+    assert.deepEqual(bare.body(), NOT_FOUND)
+    const wrong = await client
+      .get(sourceUrl(codeMap.id))
+      .headers({ ...json, [CODE_PANEL_CLIENT_HEADER.name]: 'cli' })
+      .loginAs(user)
+    wrong.assertStatus(404)
+    for (const dest of ['image', 'script', 'document', 'iframe']) {
+      const embedded = await client
+        .get(sourceUrl(codeMap.id))
+        .headers({ ...PANEL, 'sec-fetch-dest': dest })
+        .loginAs(user)
+      embedded.assertStatus(404)
+      assert.deepEqual(embedded.body(), NOT_FOUND)
+    }
+    assert.lengthOf(github.sandboxes.runs, 0)
+    // None of them spent the owner's budget: the minute's reads are all still there.
+    for (let read = 0; read < CODE_SOURCE_VIEW_LIMITS.perMinute; read += 1) {
+      const fetched = await client
+        .get(sourceUrl(codeMap.id))
+        .headers({ ...PANEL, 'sec-fetch-dest': 'empty' })
+        .loginAs(user)
+      fetched.assertStatus(200)
+    }
+  })
+
+  test('CORS lets the client header through for the web only', async ({ client, assert }) => {
+    const { codeMap } = await setup(client)
+    const preflight = (origin: string) =>
+      client
+        .options(sourceUrl(codeMap.id))
+        .header('origin', origin)
+        .header('access-control-request-method', 'GET')
+        .header('access-control-request-headers', CODE_PANEL_CLIENT_HEADER.name.toLowerCase())
+    const web = new URL(env.get('FRONTEND_URL')).origin
+    const allowed = await preflight(web)
+    assert.equal(allowed.header('access-control-allow-origin'), web)
+    assert.equal(allowed.header('access-control-allow-credentials'), 'true')
+    assert.include(
+      (allowed.header('access-control-allow-headers') ?? '').toLowerCase(),
+      CODE_PANEL_CLIENT_HEADER.name.toLowerCase(),
+    )
+    const foreign = await preflight('https://evil.example')
+    assert.isUndefined(foreign.header('access-control-allow-origin'))
+  })
+
+  test('a malformed path is refused before the map is read', async ({ client, assert }) => {
+    const { user, codeMap } = await setup(client)
+    const github = useFakes()
+    // With the stored map gone, reading it would fail: a 404 proves it was never read.
+    await drive.use().delete(codeMap.storageKey as string)
+    for (const path of [
+      `../${FILE}`,
+      `/${FILE}`,
+      'a//b.ts',
+      'a\\b.ts',
+      'C:/a.ts',
+      'a/./b.ts',
+      'a/',
+    ]) {
+      const response = await view(client, user, codeMap.id, { path })
+      response.assertStatus(404)
+      assert.deepEqual(response.body(), { error: { message: 'No file of this map has this path' } })
+    }
+    assert.lengthOf(github.sandboxes.runs, 0)
+  })
+
+  test(`READ_FILE runs with a timeout of ${String(CODE_SOURCE_VIEW_LIMITS.readTimeoutMs)} ms`, async ({
+    client,
+    assert,
+  }) => {
+    const { user, codeMap } = await setup(client)
+    const github = useFakes()
+    ;(await view(client, user, codeMap.id)).assertStatus(200)
+    const read = github.sandboxes.runs.find((run) => run.command === READ_FILE)
+    assert.equal(read?.timeoutMs, CODE_SOURCE_VIEW_LIMITS.readTimeoutMs)
   })
 })

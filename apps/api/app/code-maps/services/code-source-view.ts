@@ -48,17 +48,18 @@ export type SourceView =
     }
   | { text: null; absence: SourceViewAbsence }
 
-/** True when `range` holds at most `CODE_SOURCE_VIEW_LIMITS.lines` lines, `from` first. */
-export function isAllowedRange({ from, to }: LineRange): boolean {
-  return from >= 1 && to >= from && to - from + 1 <= CODE_SOURCE_VIEW_LIMITS.lines
+/**
+ * True when `path` has the shape of a file a map can hold and the sandbox's line takes
+ * (`isRepoPath` of the map's format and `isRepositoryPath` of GitHub's): checked before the map
+ * is read, so a malformed path never costs that read.
+ */
+export function isViewablePath(path: string): boolean {
+  return isRepoPath(path) && isRepositoryPath(path)
 }
 
-/**
- * True when `path` is a file of the map: a node of kind `file` keyed by it, and a path the
- * sandbox's line takes (`isRepoPath` of the map's format and `isRepositoryPath` of GitHub's).
- */
+/** True when `path` is a file of the map: a node of kind `file` keyed by it. */
 export function isFileOfMap(map: CodeMapFile, path: string): boolean {
-  if (!isRepoPath(path) || !isRepositoryPath(path)) return false
+  if (!isViewablePath(path)) return false
   return map.nodes.some((node) => node.kind === 'file' && node.key === path)
 }
 
@@ -106,7 +107,11 @@ export async function viewSource(
     CODE_SOURCE_VIEW_LIMITS,
     TokenFlow.SourceView,
     async (sandbox, root) => {
-      const file = await sandbox.run(READ_FILE, { REPO_ROOT: root, READ_PATH: path })
+      const file = await sandbox.run(
+        READ_FILE,
+        { REPO_ROOT: root, READ_PATH: path },
+        CODE_SOURCE_VIEW_LIMITS.readTimeoutMs,
+      )
       if (file.exitCode === REPOSITORY_SANDBOX.goneExitCode) return SourceAbsence.Unreadable
       return file
     },

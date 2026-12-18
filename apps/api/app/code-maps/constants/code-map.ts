@@ -139,7 +139,18 @@ export const CODE_SOURCE_VIEW_LIMITS = {
   sandboxTimeoutMs: 60_000,
   /** Past it the file is answered as unreadable. */
   cloneTimeoutMs: 30_000,
+  /** Past it `READ_FILE` is stopped and the file answered as unreadable. */
+  readTimeoutMs: 10_000,
+  /** Reads an hour per user, past which 429: each private read costs the App 3 GitHub calls. */
+  perHour: 200,
 } as const
+
+/**
+ * The header every code panel read carries (`GET /code-maps/:id/source`): a page of another site
+ * cannot send it without a CORS preflight, which only the web's origins pass. The web mirrors
+ * these two values (it cannot import the API): keep both sides equal.
+ */
+export const CODE_PANEL_CLIENT_HEADER = { name: 'X-Coreloom-Client', value: 'web' } as const
 
 export const GITHUB_IMPORT_LIMITS = {
   /**

@@ -4,6 +4,7 @@ import { API_TOKEN_REQUESTS_PER_MINUTE } from '#app/api-tokens/constants/api-tok
 import { TERMINAL_COMMANDS_PER_MINUTE } from '#app/assistant/constants/repository'
 import { CLI_LOGIN_REQUESTS_PER_MINUTE } from '#app/cli-logins/constants/cli-login'
 import { CODE_SOURCE_VIEW_LIMITS } from '#app/code-maps/constants/code-map'
+import { isCodePanelRequest } from '#app/code-maps/services/code-panel-request'
 import { LLM_REQUESTS_PER_MINUTE } from '#app/llm/constants/llm'
 import {
   WEBHOOK_TESTS_PER_MINUTE,
@@ -93,14 +94,29 @@ export const webhookWritesThrottle = limiter.define('webhook_writes', ({ auth })
 })
 
 /**
- * Per-user throttle on the code panel's reads (`GET /code-maps/:id/source`): each starts a
- * sandbox and fetches a commit. Session only: a token is answered 404 by the controller without
- * spending the owner's budget.
+ * Per-user throttles on the code panel's reads (`GET /code-maps/:id/source`), a minute's and an
+ * hour's: each read starts a sandbox and fetches a commit, and a private repository's costs the
+ * GitHub App three API calls. Only a request the controller would answer counts
+ * (`isCodePanelRequest`): a token or a cross-site request reads 404 without spending the
+ * owner's budget.
  */
-export const codeSourceViewThrottle = limiter.define('code_source_view', ({ auth }) => {
-  if (auth.authenticatedViaGuard !== 'web') return limiter.noLimit()
+export const codeSourceViewThrottle = limiter.define('code_source_view', (ctx) => {
+  if (!isCodePanelRequest(ctx)) return limiter.noLimit()
   return limiter
     .allowRequests(CODE_SOURCE_VIEW_LIMITS.perMinute)
     .every('1 minute')
-    .usingKey(`code_source_view_${auth.getUserOrFail().id}`)
+    .usingKey(`code_source_view_${ctx.auth.getUserOrFail().id}`)
+})
+
+/** The key of a user's hourly code panel budget (the limiter prefixes it with its name). */
+export function codeSourceViewHourKey(userId: number): string {
+  return `code_source_view_hourly_${userId}`
+}
+
+export const codeSourceViewHourlyThrottle = limiter.define('code_source_view_hourly', (ctx) => {
+  if (!isCodePanelRequest(ctx)) return limiter.noLimit()
+  return limiter
+    .allowRequests(CODE_SOURCE_VIEW_LIMITS.perHour)
+    .every('1 hour')
+    .usingKey(codeSourceViewHourKey(ctx.auth.getUserOrFail().id))
 })
