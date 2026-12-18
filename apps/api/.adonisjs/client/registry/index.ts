@@ -324,6 +324,12 @@ const routes = {
     tokens: [{"old":"/projects/:id/requirements","type":0,"val":"projects","end":""},{"old":"/projects/:id/requirements","type":1,"val":"id","end":""},{"old":"/projects/:id/requirements","type":0,"val":"requirements","end":""}],
     types: placeholder as Registry['projects.requirements.store']['types'],
   },
+  'projects.requirements.extractions.store': {
+    methods: ["POST"],
+    pattern: '/projects/:id/requirements/extractions',
+    tokens: [{"old":"/projects/:id/requirements/extractions","type":0,"val":"projects","end":""},{"old":"/projects/:id/requirements/extractions","type":1,"val":"id","end":""},{"old":"/projects/:id/requirements/extractions","type":0,"val":"requirements","end":""},{"old":"/projects/:id/requirements/extractions","type":0,"val":"extractions","end":""}],
+    types: placeholder as Registry['projects.requirements.extractions.store']['types'],
+  },
   'requirements.update': {
     methods: ["PATCH"],
     pattern: '/requirements/:id',

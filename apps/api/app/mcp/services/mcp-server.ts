@@ -286,8 +286,9 @@ function registerDesignTools(server: McpServer, user: User) {
     McpTool.ListRequirements,
     {
       description:
-        "Lists what a project's architecture has to hold: each requirement with its quality " +
-        '(performance, availability, security, cost, evolvability, constraint), whether it must ' +
+        'Lists what a project has to hold: each requirement with its category (functional: a ' +
+        'behaviour the code must have; or a quality of the architecture: performance, ' +
+        'availability, security, cost, evolvability, constraint), whether it must ' +
         'or should hold, and the measure that says it is met when there is one. Those that must ' +
         'hold come first. Read before a change that could break one.',
       inputSchema: listRequirementsInput,

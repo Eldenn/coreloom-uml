@@ -81,6 +81,15 @@ test.group('Design review', (group) => {
     // Served by a decision that is still open only: not served yet.
     const open = await requirement(f, 'must', 'The catalogue answers fast.')
     await requirement(f, 'should', 'Hosting stays cheap.')
+    // Code serves a functional requirement, not a decision: never unserved here.
+    await Requirement.create({
+      projectId: f.project.id,
+      userId: f.user.id,
+      category: 'functional',
+      priority: 'must',
+      statement: 'A project keeps its five most recent code maps.',
+      measure: null,
+    })
 
     const sound = await decision(f, 'How are mails sent?', 'accepted')
     await sound.related('requirements').attach([served.id])

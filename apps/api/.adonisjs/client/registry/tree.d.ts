@@ -48,6 +48,9 @@ export interface ApiDefinition {
     requirements: {
       index: typeof routes['projects.requirements.index']
       store: typeof routes['projects.requirements.store']
+      extractions: {
+        store: typeof routes['projects.requirements.extractions.store']
+      }
     }
     decisions: {
       index: typeof routes['projects.decisions.index']

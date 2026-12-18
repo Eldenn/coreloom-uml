@@ -24,6 +24,7 @@ export const FeatureFlagKey = {
   ArchitectureAgents: 'architecture-agents',
   AgentWorkflows: 'agent-workflows',
   AgentTeams: 'agent-teams',
+  RequirementExtraction: 'requirement-extraction',
 } as const
 
 export type FeatureFlagKey = (typeof FeatureFlagKey)[keyof typeof FeatureFlagKey]
@@ -197,6 +198,14 @@ export const FEATURE_FLAGS: readonly FeatureFlagDeclaration[] = [
     description:
       'Teams in agent conventions: agents grouped under a lead that starts them, and workflow steps given to a team. Needs the agent roles.',
     tags: ['agents'],
+    defaultState: OFF,
+  },
+  {
+    key: FeatureFlagKey.RequirementExtraction,
+    name: 'Requirements from a document',
+    description:
+      'Lets the owner of a project have their own model propose requirements from a document they upload (Markdown or PDF), to accept one by one. Needs Requirements and decisions on too.',
+    tags: ['design', 'llm'],
     defaultState: OFF,
   },
 ]
