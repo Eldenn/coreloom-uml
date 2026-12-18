@@ -36,9 +36,6 @@ export type SourceViewAbsence = (typeof SourceViewAbsence)[keyof typeof SourceVi
 /** Lines `from` to `to`, 1-based and inclusive. */
 export type LineRange = { from: number; to: number }
 
-/** What `RepositorySandbox.run` answers for a command past its timeout (`timeout`'s own code). */
-const TIMED_OUT_EXIT_CODE = 124
-
 export type SourceView =
   | {
       text: string
@@ -116,7 +113,7 @@ export async function viewSource(
         CODE_SOURCE_VIEW_LIMITS.readTimeoutMs,
       )
       if (file.exitCode === REPOSITORY_SANDBOX.goneExitCode) return SourceAbsence.Unreadable
-      if (file.exitCode === TIMED_OUT_EXIT_CODE) return SourceAbsence.Unreadable
+      if (file.exitCode === REPOSITORY_SANDBOX.timedOutExitCode) return SourceAbsence.Unreadable
       return file
     },
   )

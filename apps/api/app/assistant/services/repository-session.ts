@@ -218,7 +218,7 @@ export class RepositorySession {
       // ponytail: a large repository pays the first try before the second; remember per
       // repository which one fits if that wait shows.
       cloned = await clone('', REPOSITORY_SANDBOX.fullCloneTimeoutMs)
-      if (cloned.exitCode === 4 || cloned.exitCode === 124) {
+      if (cloned.exitCode === 4 || cloned.exitCode === REPOSITORY_SANDBOX.timedOutExitCode) {
         cloned = await clone('blob:none', REPOSITORY_SANDBOX.cloneTimeoutMs)
       }
     } finally {

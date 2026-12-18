@@ -29,7 +29,7 @@ export type SourceRead = {
 
 /**
  * The file's text, null for a file the sandbox does not give, 'gone' when it stops answering,
- * 'timeout' when the read outlives its timeout (what `run` answers then: exit code 124).
+ * 'timeout' when the read outlives its timeout (`REPOSITORY_SANDBOX.timedOutExitCode`).
  */
 export type SourceAnswer = string | null | 'gone' | 'timeout'
 
@@ -94,7 +94,9 @@ export class FakeSourceSandboxes extends RepositorySandbox {
           credential,
         })
         if (answer === 'gone') return { exitCode: REPOSITORY_SANDBOX.goneExitCode, output: '' }
-        if (answer === 'timeout') return { exitCode: 124, output: '' }
+        if (answer === 'timeout') {
+          return { exitCode: REPOSITORY_SANDBOX.timedOutExitCode, output: '' }
+        }
         return answer === null ? { exitCode: 1, output: '' } : { exitCode: 0, output: answer }
       },
       readFile: async () => null,

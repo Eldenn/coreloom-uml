@@ -80,6 +80,11 @@ export const REPOSITORY_SANDBOX = {
   /** Answered for a command the sandbox never answered (gone, unreachable). */
   goneExitCode: 125,
   /**
+   * Answered for a command past its time: `run`'s own timeout, or a line's `timeout` (`CLONE`,
+   * `CLONE_AT`). One meaning: the command did not finish in time. `MAP_EXIT` keeps codes apart.
+   */
+  timedOutExitCode: 124,
+  /**
    * Answered, without asking E2B, for a command whose line or environment holds a secret given
    * to that sandbox (`writeSecret`), with `refusedOutput`: a code no shell answers by itself (not
    * 126 to 128, nor 128 + a signal), so a refusal is never read as the command's own failure.
