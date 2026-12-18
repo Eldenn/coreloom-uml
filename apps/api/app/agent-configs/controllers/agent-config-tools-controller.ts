@@ -17,7 +17,7 @@ import {
   AGENT_CONFIG_NOT_FOUND,
   AGENT_TOOL_NOT_FOUND,
   AGENT_TOOL_SLUG_TAKEN,
-  agentConfigImpact,
+  agentConfigImpacts,
   findOwnedAgentConfig,
 } from '#app/agent-configs/services/owned-agent-config'
 import { AGENT_TOOLS_NOT_FOUND, agentToolsEnabled } from '#app/agent-configs/services/tools-flag'
@@ -126,7 +126,7 @@ async function answer(result: Extract<ToolOutcome, { tool: unknown }>) {
   )
   return {
     tool: serializeAgentTool(result.tool),
-    impact: await agentConfigImpact(result.config),
+    impacts: await agentConfigImpacts(result.config),
   }
 }
 

@@ -66,7 +66,7 @@ async function agentsMd(client: Client, user: User, configId: number) {
     .headers(json)
     .loginAs(user)
   generated.assertStatus(201)
-  const files = generated.body().generation.files as { path: string; content: string }[]
+  const files = generated.body().generations[0].files as { path: string; content: string }[]
   return files.find((file) => file.path === 'AGENTS.md')?.content ?? ''
 }
 
@@ -162,7 +162,7 @@ test.group('Architecture model - agent conventions', (group) => {
     assert.isTrue(renamed.ok)
 
     const detail = await client.get(`/agent-configs/${configId}`).headers(json).loginAs(user)
-    assert.deepEqual(detail.body().impact, {
+    assert.deepEqual(detail.body().impacts[0].impact, {
       stale: true,
       changedSlots: [],
       files: [{ path: 'AGENTS.md', sections: ['Architecture'], change: 'modified' }],

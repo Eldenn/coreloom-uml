@@ -34,7 +34,6 @@ async function setup({ teams = true, roles = true, agents = AGENTS } = {}) {
   if (roles) await updateFlag(FeatureFlagKey.AgentRoles, ON, user)
   const config = await AgentConfig.create({
     userId: user.id,
-    projectId: null,
     name: 'Storefront',
     targets: ['claude-code'],
     revision: 1,
@@ -276,7 +275,7 @@ test.group('Agent configs - teams read and generated', (group) => {
   const generate = async (client: Client, user: User, config: AgentConfig) => {
     const response = await call(client, user, 'post', `${config.id}/generations`)
     response.assertStatus(201)
-    const files: { path: string; content: string }[] = response.body().generation.files
+    const files: { path: string; content: string }[] = response.body().generations[0].files
     return (path: string) => files.find((file) => file.path === path)?.content ?? ''
   }
   const SKILL = '.claude/skills/workflow-feature/SKILL.md'
@@ -296,7 +295,7 @@ test.group('Agent configs - teams read and generated', (group) => {
     assert.include(file('.claude/agents/architect.md'), 'You lead the team **Development**')
     assert.include(file('.claude/agents/backend.md'), 'led by `architect`')
     assert.include(file(SKILL), 'Team: **Development**')
-    assert.isFalse((await detail(client, user, config)).impact.stale)
+    assert.isFalse((await detail(client, user, config)).impacts[0].impact.stale)
   })
 
   test('deleting the lead leaves the team incomplete and out of the files', async ({
@@ -309,14 +308,14 @@ test.group('Agent configs - teams read and generated', (group) => {
     const lead = config.roles.find((role) => role.slug === 'architect')
     ;(await call(client, user, 'delete', `${config.id}/roles/${lead?.id}`)).assertStatus(204)
 
-    const { config: body, impact } = await detail(client, user, config)
+    const { config: body, impacts } = await detail(client, user, config)
     assert.containsSubset(body.teams, [
       { lead: null, members: ['backend', 'frontend'], complete: false },
     ])
     assert.deepEqual(body.workflows[0].missing, [
       { nodeId: 'build', kind: 'team', slug: 'development' },
     ])
-    assert.isTrue(impact.stale)
+    assert.isTrue(impacts[0].impact.stale)
     const file = await generate(client, user, config)
     assert.notInclude(file('AGENTS.md'), '**Development**')
     assert.notInclude(file('.claude/agents/backend.md'), '## Team')
@@ -341,9 +340,9 @@ test.group('Agent configs - teams read and generated', (group) => {
     const { inputs } = await config.related('generations').query().firstOrFail()
     assert.notProperty(inputs, 'teams')
     assert.notProperty(inputs, 'head')
-    const { config: body, impact } = await detail(client, user, config)
+    const { config: body, impacts } = await detail(client, user, config)
     assert.deepEqual([body.teams, body.head], [[], null])
-    assert.isFalse(impact.stale)
+    assert.isFalse(impacts[0].impact.stale)
   })
 
   test('the flag turned off hides what is stored', async ({ client, assert }) => {

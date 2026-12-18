@@ -84,7 +84,7 @@ export const notesInput = () =>
   vine.string().maxLength(AGENT_NOTES_MAX_LENGTH).use(withoutMarkers()).nullable()
 
 /**
- * `POST /agent-configs`: in `projectId` (one of the caller's projects, which holds no
+ * `POST /agent-configs`: in `projectId` (one of the caller's projects, which follows no
  * configuration yet), or outside any project when it is omitted or null.
  */
 export const createAgentConfigInput = vine.create(
@@ -97,16 +97,20 @@ export const createAgentConfigInput = vine.create(
 )
 
 /**
- * `PATCH /agent-configs/:id`: omitted fields are left as is; `projectId` moves it, null takes it
- * out of its project.
+ * `PATCH /agent-configs/:id`: omitted fields are left as is. The projects that follow it change
+ * with `PUT /projects/:id/agent-config`.
  */
 export const updateAgentConfigInput = vine.create(
   vine.object({
     name: nameInput().optional(),
-    projectId: projectIdInput().nullable().optional(),
     targets: targetsInput().optional(),
     notes: notesInput().optional(),
   }),
+)
+
+/** `PUT /projects/:id/agent-config`: the conventions the project follows from now on, or none. */
+export const setProjectAgentConfigInput = vine.create(
+  vine.object({ agentConfigId: projectIdInput().nullable() }),
 )
 
 /**
@@ -533,6 +537,8 @@ export const agentResearchInput = vine.create(
 /** `GET /agent-configs/:id/generations` query params. */
 export const listAgentGenerationsInput = vine.create(
   vine.object({
+    /** Only those made for this project. */
+    projectId: projectIdInput().optional(),
     page: vine.number().withoutDecimals().min(1).optional(),
     perPage: vine.number().withoutDecimals().min(1).optional(),
   }),

@@ -22,6 +22,7 @@ import { erRelationMarks } from './uml-mermaid-er.ts'
 import { stateRegions } from './uml-mermaid-state.ts'
 import { activityToPlantUml } from './uml-plantuml-activity.ts'
 import { deploymentToPlantUml, usecaseToPlantUml, wrap } from './uml-plantuml-elements.ts'
+import { escapeDiagram } from './uml-plantuml-escape.ts'
 import { componentToPlantUml, packageToPlantUml } from './uml-plantuml-structure.ts'
 import { layoutLine } from './uml-text.ts'
 
@@ -225,7 +226,8 @@ function c4ToPlantUml(d: C4Diagram): string {
  * comment line that keeps the positions (for a reader that only needs the model).
  */
 function toPlantUml(diagram: UmlSpec, options: { layout?: boolean } = {}): string {
-  const text = plantText(diagram)
+  // Every writer gets the texts escaped, so none of them can hand the preprocessor a directive.
+  const text = plantText(escapeDiagram(diagram))
   const line = options.layout === false ? null : layoutLine(diagram, "'")
   if (!line) return text
   // Inside the diagram: PlantUML reads nothing after @enduml.

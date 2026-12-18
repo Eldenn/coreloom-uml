@@ -156,6 +156,13 @@ router
     router
       .get('/:id/agent-config/generations/latest', [agentGenerationsController, 'latestOfProject'])
       .as('projects.agent_config.generations.latest')
+    // The conventions the project follows: existing ones, or none.
+    router
+      .put('/:id/agent-config', [
+        () => import('#app/agent-configs/controllers/project-agent-config-controller'),
+        'update',
+      ])
+      .as('projects.agent_config.update')
   })
   .prefix('/projects')
   .where('id', router.matchers.number())
@@ -173,7 +180,8 @@ router
 | read and replace one diagram's links, `?diagramId=` naming a diagram of the map's project.
 | `processes` lists the flows from the entry points that no diagram documents. `conformance`
 | weighs how every diagram of the project matches a map (its newest ready one by default), for
-| `coreloom-uml check --conformance` in CI. No model is called.
+| `coreloom-uml check --conformance` in CI. `graph` answers the map's code graph one level at a
+| time (behind `code-graph` too), `graph/nodes?key=` one node opened. No model is called.
 */
 const codeMapsController = () => import('#app/code-maps/controllers/code-maps-controller')
 const codeMapLinksController = () => import('#app/code-maps/controllers/code-map-links-controller')
@@ -185,6 +193,7 @@ const codeMapConformanceController = () =>
   import('#app/code-maps/controllers/code-map-conformance-controller')
 const codeMapSuggestionsController = () =>
   import('#app/code-maps/controllers/code-map-suggestions-controller')
+const codeGraphsController = () => import('#app/code-graphs/controllers/code-graphs-controller')
 router
   .group(() => {
     router
@@ -217,6 +226,10 @@ router
     router
       .get('/code-maps/:id/suggestions', [codeMapSuggestionsController, 'index'])
       .as('code_maps.suggestions.index')
+    router.get('/code-maps/:id/graph', [codeGraphsController, 'show']).as('code_maps.graph.show')
+    router
+      .get('/code-maps/:id/graph/nodes', [codeGraphsController, 'node'])
+      .as('code_maps.graph.node')
     router
       .patch('/code-map-suggestions/:id', [codeMapSuggestionsController, 'update'])
       .as('code_map_suggestions.update')
@@ -516,8 +529,9 @@ router
 | Agent conventions: what AGENTS.md and its pointer files are rendered from
 |--------------------------------------------------------------------------
 |
-| A configuration sits in one of the owner's projects or outside any; its
-| generations are what the CLI pulls (`/:id/generations/latest`).
+| A configuration is followed by any number of the owner's projects, or by none
+| (`PUT /projects/:id/agent-config`); its generations, made for each project, are
+| what the CLI pulls (`/:id/generations/latest`).
 */
 router
   .group(() => {

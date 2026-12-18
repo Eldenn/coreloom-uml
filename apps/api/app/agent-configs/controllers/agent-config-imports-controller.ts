@@ -3,7 +3,7 @@ import logger from '@adonisjs/core/services/logger'
 import { RULE_PACKS, ruleSections } from '@coreloom-uml/catalog'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import { ImportOrigin, importAgentFile, LlmCallError } from '@coreloom-uml/llm'
-import { currentInputs, render } from '#app/agent-configs/services/agent-context'
+import { neutralContext, render, sharedInputs } from '#app/agent-configs/services/agent-context'
 import {
   AGENT_CONFIG_NOT_FOUND,
   findOwnedAgentConfig,
@@ -72,7 +72,7 @@ export default class AgentConfigImportsController {
       return response.badGateway(llmFailure(built.reason))
     }
 
-    const inputs = await currentInputs(config)
+    const inputs = { ...(await sharedInputs(config)), project: neutralContext(config) }
 
     const started = performance.now()
     try {

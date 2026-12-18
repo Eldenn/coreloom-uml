@@ -132,7 +132,8 @@ const pullCommand = defineCommand({
     },
     project: {
       type: 'string',
-      description: 'Id of the project the conventions sit in, instead of --config',
+      description:
+        'Id of the project to write the files of, instead of --config (required when several share them)',
       valueHint: 'id',
     },
     'dry-run': { type: 'boolean', description: 'Show the plan and the diffs, write nothing' },

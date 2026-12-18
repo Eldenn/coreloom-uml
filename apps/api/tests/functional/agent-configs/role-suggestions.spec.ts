@@ -64,7 +64,6 @@ test.group('Agent configs - role suggestions', (group) => {
     const user = await makeUser({ flag: true })
     const config = await AgentConfig.create({
       userId: user.id,
-      projectId: null,
       name: 'Storefront',
       targets: ['claude-code'],
       revision: 1,
@@ -98,7 +97,6 @@ test.group('Agent configs - role suggestions', (group) => {
     const owner = await makeUser({ flag: true })
     const config = await AgentConfig.create({
       userId: owner.id,
-      projectId: null,
       name: 'Storefront',
       targets: [],
       revision: 1,

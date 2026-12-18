@@ -13,7 +13,6 @@ import { Input } from '@/components/ui/input'
 import { useAgentConfigs } from '@/lib/agent-configs'
 import { useFeature } from '@/lib/feature-flags'
 import { useT } from '@/lib/locale'
-import { useProjects } from '@/lib/projects'
 
 export const Route = createFileRoute('/_authed/agent-configs/')({
   // `?new=true` opens the "New agent conventions" dialog (the ⌘K action links here).
@@ -41,7 +40,6 @@ function AgentConfigsPage() {
     }
   }, [search])
   const configs = useAgentConfigs({ search: query })
-  const projects = useProjects()
   const workflows = useFeature('agent-workflows')
   const setCreating = (open: boolean) =>
     void navigate({ search: open ? { new: true } : {}, replace: true })
@@ -84,7 +82,6 @@ function AgentConfigsPage() {
         <AgentConfigList
           query={configs}
           searching={query !== ''}
-          projects={projects.data?.data ?? []}
           onCreate={() => {
             setCreating(true)
           }}

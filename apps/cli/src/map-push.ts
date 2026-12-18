@@ -180,8 +180,7 @@ export async function pushCodeMap(options: MapPushOptions): Promise<StoredCodeMa
 
   const manifest = await readManifest(cwd).catch(() => null)
   const projectRaw =
-    options.project ??
-    (manifest && 'projectId' in manifest ? String(manifest.projectId) : undefined)
+    options.project ?? (manifest?.projectId === undefined ? undefined : String(manifest.projectId))
   if (!projectRaw && !dryRun) {
     throw new CliError(
       'No project: pass --project <id> (the id in the URL of the project page, /projects/<id>).',

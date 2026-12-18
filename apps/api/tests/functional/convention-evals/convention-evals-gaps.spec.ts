@@ -476,7 +476,6 @@ async function makeRun(
   })
   const config = await AgentConfig.create({
     userId: user.id,
-    projectId: null,
     name: 'Swept',
     targets: ['generic'],
     notes: null,

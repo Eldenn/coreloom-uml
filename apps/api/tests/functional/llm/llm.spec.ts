@@ -442,7 +442,13 @@ test.group('LLM - rule proposals from diagrams', (group) => {
       .headers(json)
       .loginAs(user)
     assert.deepEqual(config.body().config.diagrams, [
-      { id: diagram.id, title: 'Order model', kind: 'class', architecture: 'Orders' },
+      {
+        id: diagram.id,
+        title: 'Order model',
+        kind: 'class',
+        architecture: 'Orders',
+        project: 'Storefront',
+      },
     ])
 
     const prompt = JSON.stringify(model.doGenerateCalls[0])

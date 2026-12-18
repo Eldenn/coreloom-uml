@@ -132,6 +132,12 @@ const routes = {
     tokens: [{"old":"/projects/:id/agent-config/generations/latest","type":0,"val":"projects","end":""},{"old":"/projects/:id/agent-config/generations/latest","type":1,"val":"id","end":""},{"old":"/projects/:id/agent-config/generations/latest","type":0,"val":"agent-config","end":""},{"old":"/projects/:id/agent-config/generations/latest","type":0,"val":"generations","end":""},{"old":"/projects/:id/agent-config/generations/latest","type":0,"val":"latest","end":""}],
     types: placeholder as Registry['projects.agent_config.generations.latest']['types'],
   },
+  'projects.agent_config.update': {
+    methods: ["PUT"],
+    pattern: '/projects/:id/agent-config',
+    tokens: [{"old":"/projects/:id/agent-config","type":0,"val":"projects","end":""},{"old":"/projects/:id/agent-config","type":1,"val":"id","end":""},{"old":"/projects/:id/agent-config","type":0,"val":"agent-config","end":""}],
+    types: placeholder as Registry['projects.agent_config.update']['types'],
+  },
   'projects.code_maps.index': {
     methods: ["GET","HEAD"],
     pattern: '/projects/:id/code-maps',
@@ -203,6 +209,18 @@ const routes = {
     pattern: '/code-maps/:id/suggestions',
     tokens: [{"old":"/code-maps/:id/suggestions","type":0,"val":"code-maps","end":""},{"old":"/code-maps/:id/suggestions","type":1,"val":"id","end":""},{"old":"/code-maps/:id/suggestions","type":0,"val":"suggestions","end":""}],
     types: placeholder as Registry['code_maps.suggestions.index']['types'],
+  },
+  'code_maps.graph.show': {
+    methods: ["GET","HEAD"],
+    pattern: '/code-maps/:id/graph',
+    tokens: [{"old":"/code-maps/:id/graph","type":0,"val":"code-maps","end":""},{"old":"/code-maps/:id/graph","type":1,"val":"id","end":""},{"old":"/code-maps/:id/graph","type":0,"val":"graph","end":""}],
+    types: placeholder as Registry['code_maps.graph.show']['types'],
+  },
+  'code_maps.graph.node': {
+    methods: ["GET","HEAD"],
+    pattern: '/code-maps/:id/graph/nodes',
+    tokens: [{"old":"/code-maps/:id/graph/nodes","type":0,"val":"code-maps","end":""},{"old":"/code-maps/:id/graph/nodes","type":1,"val":"id","end":""},{"old":"/code-maps/:id/graph/nodes","type":0,"val":"graph","end":""},{"old":"/code-maps/:id/graph/nodes","type":0,"val":"nodes","end":""}],
+    types: placeholder as Registry['code_maps.graph.node']['types'],
   },
   'code_map_suggestions.update': {
     methods: ["PATCH"],

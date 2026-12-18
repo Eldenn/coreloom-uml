@@ -36,7 +36,6 @@ function makeUser() {
 function makeConfig(user: User) {
   return AgentConfig.create({
     userId: user.id,
-    projectId: null,
     name: 'Storefront',
     targets: ['claude-code'],
     revision: 1,

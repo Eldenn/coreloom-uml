@@ -1,6 +1,8 @@
+import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
-import CodeMap from '#app/code-maps/models/code-map'
+import AgentConfig from '#app/agent-configs/models/agent-config'
 import { deleteCodeMapFiles } from '#app/code-maps/services/code-map-storage'
+import { deleteCodeMapRows } from '#app/code-maps/services/code-map-writes'
 import Project from '#app/projects/models/project'
 import type User from '#app/users/models/user'
 
@@ -34,7 +36,7 @@ export async function updateProject(
 
 /**
  * Deletes an owned project: its architectures go with it (cascade), and with them their diagrams
- * and share links; its agent conventions and code maps too. The one code path of
+ * and share links; its code maps and the files generated for it too. Its agent conventions stay. The one code path of
  * `DELETE /projects/:id` and `delete_project`. It answers the deletion of the code maps' files,
  * which the cascade cannot reach and nothing can roll back: run it once the row is gone for good
  * (after `client` commits).
@@ -43,10 +45,16 @@ export async function deleteProject(
   project: Project,
   client?: TransactionClientContract,
 ): Promise<() => Promise<void>> {
-  const codeMaps = await CodeMap.query({ client })
-    .where('projectId', project.id)
-    .select('storageKey')
-  if (client) project.useTransaction(client)
-  await project.delete()
-  return () => deleteCodeMapFiles(codeMaps.map((codeMap) => codeMap.storageKey))
+  const run = async (trx: TransactionClientContract) => {
+    // The conventions before the project, as everywhere both are locked: deleting them takes the
+    // same rows the other way round.
+    const follows = Project.query({ client: trx }).where('id', project.id).select('agentConfigId')
+    await AgentConfig.query({ client: trx }).whereIn('id', follows).forUpdate()
+    const keys = await deleteCodeMapRows(trx, (query) => query.where('project_id', project.id))
+    project.useTransaction(trx)
+    await project.delete()
+    return keys
+  }
+  const keys = client ? await run(client) : await db.transaction(run)
+  return () => deleteCodeMapFiles(keys)
 }

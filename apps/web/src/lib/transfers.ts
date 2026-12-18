@@ -58,12 +58,23 @@ export function pickAll(bundle: Bundle, picked = true): Picked {
   }
 }
 
+/** Which of the file's conventions a kept project follows: they come with it, ticked or not. */
+export function followedConfigs(bundle: Bundle, picked: Picked): boolean[] {
+  const refs = bundle.projects
+    .filter((_, index) => picked.projects[index])
+    .map((project) => project.agentConfigRef ?? null)
+  return bundle.agentConfigs.map(({ ref }) => ref !== undefined && refs.includes(ref))
+}
+
 /** The file with only the items kept. */
 export function pickBundle(bundle: Bundle, picked: Picked): Bundle {
+  const followed = followedConfigs(bundle, picked)
   return {
     ...bundle,
     projects: bundle.projects.filter((_, index) => picked.projects[index]),
     architectures: bundle.architectures.filter((_, index) => picked.architectures[index]),
-    agentConfigs: bundle.agentConfigs.filter((_, index) => picked.agentConfigs[index]),
+    agentConfigs: bundle.agentConfigs.filter(
+      (_, index) => followed[index] || picked.agentConfigs[index],
+    ),
   }
 }

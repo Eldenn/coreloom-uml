@@ -453,7 +453,7 @@ test.group('Tool catalog - attaching', (group) => {
     generated.assertStatus(201)
     const mcp = generated
       .body()
-      .generation.files.find((file: { path: string }) => file.path === '.mcp.json')
+      .generations[0].files.find((file: { path: string }) => file.path === '.mcp.json')
     assert.include(mcp.content, '"args": [\n        "mcp",\n        "run",\n        "issues"')
   })
 })

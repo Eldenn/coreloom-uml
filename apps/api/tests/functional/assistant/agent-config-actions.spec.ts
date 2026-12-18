@@ -6,6 +6,7 @@ import { type ModelStep, toolCallingModel } from '@coreloom-uml/llm/testing'
 import type { ApiClient } from '@japa/api-client'
 import { test } from '@japa/runner'
 import AgentConfig from '#app/agent-configs/models/agent-config'
+import AgentConfigGeneration from '#app/agent-configs/models/agent-config-generation'
 import AgentConfigReadyRule from '#app/agent-configs/models/agent-config-ready-rule'
 import AgentConfigSkill from '#app/agent-configs/models/agent-config-skill'
 import { heldSkills } from '#app/agent-configs/services/agent-skills'
@@ -43,11 +44,11 @@ async function setup() {
   const project = await Project.create({ userId: user.id, name: 'Shop' })
   const config = await AgentConfig.create({
     userId: user.id,
-    projectId: project.id,
     name: 'Shop rules',
     targets: ['generic'],
     revision: 1,
   })
+  await project.merge({ agentConfigId: config.id }).save()
   return { user, conversation, project, config }
 }
 type Fixture = Awaited<ReturnType<typeof setup>>
@@ -156,43 +157,161 @@ test.group('Assistant actions - agent conventions', (group) => {
       name: 'Storefront',
       notes: 'Node 22.',
       targets: ['generic', 'cursor'],
-      projectId: null,
     })
     assert.equal(action.subject, 'Shop rules')
     assert.deepEqual(JSON.parse(action.before), {
       name: 'Shop rules',
       notes: null,
       targets: ['generic'],
-      project: 'Shop',
-      movesTo: null,
     })
     ;(await answer('accept')).assertStatus(200)
     await f.config.refresh()
     assert.equal(f.config.name, 'Storefront')
     assert.equal(f.config.notes, 'Node 22.')
     assert.deepEqual(f.config.targets, ['generic', 'cursor'])
-    assert.isNull(f.config.projectId)
     assert.equal(f.config.revision, 2)
   })
 
-  test('update_agent_config into a project that holds conventions is not proposed', async ({
+  test('set_project_agent_config: a project picks existing conventions, replaces or leaves them', async ({
     client,
     assert,
   }) => {
     const f = await setup()
-    const other = await AgentConfig.create({
+    const blog = await Project.create({ userId: f.user.id, name: 'Blog' })
+    const held = async () => (await Project.findOrFail(blog.id)).agentConfigId
+
+    const picked = await propose(client, f, 'set_project_agent_config', {
+      projectId: blog.id,
+      agentConfigId: f.config.id,
+    })
+    assert.equal(picked.action.subject, 'Blog')
+    // Accepting it hands Shop's rules, notes and saved tool values to Blog: the card says so.
+    assert.deepEqual(JSON.parse(picked.action.before), {
+      conventions: null,
+      conventionsId: null,
+      to: 'Shop rules',
+      sharedWith: ['Shop'],
+    })
+    assert.isNull(await held())
+    const accepted = await picked.answer('accept')
+    accepted.assertStatus(200)
+    assert.deepEqual(accepted.body().action.result, { kind: 'project', id: blog.id })
+    assert.equal(await held(), f.config.id)
+
+    const again = await propose(client, f, 'set_project_agent_config', {
+      projectId: blog.id,
+      agentConfigId: f.config.id,
+    })
+    assert.isUndefined(again.action)
+    assert.include(again.told, 'already follows')
+
+    const left = await propose(client, f, 'set_project_agent_config', {
+      projectId: blog.id,
+      agentConfigId: null,
+    })
+    assert.deepEqual(JSON.parse(left.action.before), {
+      conventions: 'Shop rules',
+      conventionsId: f.config.id,
+      to: null,
+      sharedWith: [],
+    })
+    ;(await left.answer('accept')).assertStatus(200)
+    assert.isNull(await held())
+  })
+
+  test('set_project_agent_config with conventions or a project of another account is not proposed', async ({
+    client,
+    assert,
+  }) => {
+    const f = await setup()
+    const other = await setup()
+    for (const input of [
+      { projectId: f.project.id, agentConfigId: other.config.id },
+      { projectId: other.project.id, agentConfigId: f.config.id },
+      { projectId: other.project.id, agentConfigId: null },
+    ]) {
+      const { action, told } = await propose(client, f, 'set_project_agent_config', input)
+      assert.isUndefined(action)
+      assert.include(told, 'Not found')
+    }
+  })
+
+  test('a change of shared conventions names every project, and is stale once another follows', async ({
+    client,
+    assert,
+  }) => {
+    const f = await setup()
+    const rule = { agentConfigId: f.config.id, section: 'Workflow', text: 'Small pull requests.' }
+    const alone = await propose(client, f, 'add_rule', rule)
+    assert.isNull(alone.action.projects)
+
+    const blog = await Project.create({
       userId: f.user.id,
-      projectId: null,
-      name: 'Loose',
-      targets: ['generic'],
-      revision: 1,
+      name: 'Blog',
+      agentConfigId: f.config.id,
     })
-    const { action, told } = await propose(client, f, 'update_agent_config', {
-      agentConfigId: other.id,
-      projectId: f.project.id,
+    // Proposed while one project followed them: the owner is told before anything is written.
+    const stale = await alone.answer('accept')
+    stale.assertStatus(409)
+    assert.equal(stale.body().error.code, 'changed')
+    assert.deepEqual(stale.body().action.projects, [
+      { id: f.project.id, name: 'Shop' },
+      { id: blog.id, name: 'Blog' },
+    ])
+    await f.config.refresh()
+    assert.equal(f.config.revision, 1)
+    ;(await alone.answer('accept')).assertStatus(200)
+
+    const inputs = {
+      add_rule: rule,
+      set_ready_rule: {
+        agentConfigId: f.config.id,
+        slot: 'tooling.package-manager',
+        rule: 'pnpm',
+      },
+      update_agent_config: { agentConfigId: f.config.id, notes: 'Node 22.' },
+      delete_agent_config: { agentConfigId: f.config.id },
+    }
+    for (const [name, input] of Object.entries(inputs)) {
+      const { action } = await propose(client, f, name, input)
+      assert.deepEqual(
+        action.projects.map((project: { name: string }) => project.name),
+        ['Shop', 'Blog'],
+        name,
+      )
+    }
+  })
+
+  test('generate_files names only the projects it makes files for', async ({ client, assert }) => {
+    const f = await setup()
+    const blog = await Project.create({
+      userId: f.user.id,
+      name: 'Blog',
+      agentConfigId: f.config.id,
     })
-    assert.isUndefined(action)
-    assert.include(told, 'already has an agent configuration')
+    const both = await propose(client, f, 'generate_files', { agentConfigId: f.config.id })
+    assert.lengthOf(both.action.projects, 2)
+    ;(await both.answer('accept')).assertStatus(200)
+    assert.lengthOf(await AgentConfigGeneration.query().where('agentConfigId', f.config.id), 2)
+
+    await blog.merge({ name: 'Journal' }).save()
+    const one = await propose(client, f, 'generate_files', { agentConfigId: f.config.id })
+    assert.deepEqual(one.action.projects, [{ id: blog.id, name: 'Journal' }])
+  })
+
+  test('the reads answer the projects that follow the conventions', async ({ client, assert }) => {
+    const f = await setup()
+    const { told } = await send(client, f, [
+      {
+        calls: [
+          { tool: 'list_agent_configs', input: {} },
+          { tool: 'read_agent_config', input: { agentConfigId: f.config.id } },
+        ],
+      },
+      { text: 'Read.' },
+    ])
+    const projects = `\\"projects\\":[{\\"id\\":${f.project.id},\\"name\\":\\"Shop\\"`
+    assert.equal(told.split(projects).length, 3)
   })
 
   test('remove_ready_rule: one rule, or the whole slot; a rule not held is not proposed', async ({
@@ -276,7 +395,6 @@ test.group('Assistant actions - agent conventions', (group) => {
     const f = await setup()
     const other = await AgentConfig.create({
       userId: f.user.id,
-      projectId: null,
       name: 'Front',
       targets: ['cursor'],
       revision: 1,
@@ -325,5 +443,6 @@ test.group('Assistant actions - agent conventions', (group) => {
       agentConfigId: f.config.id,
     })
     assert.equal(action.impact.skills, 1)
+    assert.equal(action.impact.projects, 1)
   })
 })

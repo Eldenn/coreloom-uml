@@ -31,6 +31,7 @@ import {
   type AgentFile,
   type AgentGeneration,
   type AgentSkill,
+  useAgentConfig,
   useGeneration,
   useGenerations,
   useGenerationSkillFiles,
@@ -107,8 +108,9 @@ export function AgentConfigGeneration({
 }) {
   const t = useT()
   const generation = useGeneration(configId, generationId)
-  const generations = useGenerations(configId)
-  const list = generations.data?.data ?? []
+  // The previous one is the same project's: another's holds another architecture.
+  const generations = useGenerations(configId, generation.data?.projectId)
+  const list = generations.data ?? []
   // Newest first: the previous generation is the next one in the list.
   const index = list.findIndex((g) => g.id === generationId)
   const previousId = index < 0 ? null : (list.at(index + 1)?.id ?? null)
@@ -213,7 +215,10 @@ export function AgentConfigGeneration({
       <SkillsCard skills={current.skills} onChooseSkills={onBack} />
       <CliCommandsCard
         description={t.agents.installText}
-        commands={agentConfigCommands(apiBaseUrl, configId, { tools: current.tools.length > 0 })}
+        commands={agentConfigCommands(apiBaseUrl, configId, {
+          tools: current.tools.length > 0,
+          projectId: current.projectId,
+        })}
       />
     </div>
   )
@@ -232,6 +237,10 @@ function FilesCard({
 }) {
   const t = useT()
   const skillFiles = useGenerationSkillFiles(configId, generation.id)
+  // Whose files these are: a project's tab can open another project's.
+  const project = useAgentConfig(configId).data?.config.projects.find(
+    ({ id }) => id === generation.projectId,
+  )?.name
   const files = React.useMemo<ShownFile[]>(
     () => [
       ...generation.files,
@@ -249,7 +258,7 @@ function FilesCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{t.agents.generationTitle(generation.revision)}</CardTitle>
+        <CardTitle>{t.agents.generationTitle(generation.revision, project)}</CardTitle>
         <CardDescription>
           {t.agents.generatedAt} <RelativeTime date={generation.createdAt} />. {t.agents.filesHint}
         </CardDescription>

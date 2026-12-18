@@ -1,9 +1,10 @@
 import { readFile } from 'node:fs/promises'
 import { hashManagedBlock } from '@coreloom-uml/catalog'
-import { describeSource, type FetchLike, fetchLatestGeneration } from './api.ts'
+import { describeSource, type FetchLike } from './api.ts'
 import { CliError, ExitCode } from './errors.ts'
 import type { Io } from './io.ts'
 import { containsJson, parseJsonObject } from './json-settings.ts'
+import { latestFor } from './latest.ts'
 import { MANIFEST_FILE, type ManifestFile, readManifest } from './manifest.ts'
 import { resolveSafePath } from './paths.ts'
 import { isJson, locateBlock } from './plan.ts'
@@ -106,12 +107,10 @@ export async function status(options: StatusOptions): Promise<ExitCode> {
   let apiUrl: string
   try {
     apiUrl = await resolveApiUrl(options.apiUrl, manifest.apiUrl, env)
-    const latest = await fetchLatestGeneration({
-      apiUrl,
-      apiKey,
-      source: manifest,
-      ...(options.fetch ? { fetch: options.fetch } : {}),
-    })
+    const latest = await latestFor(
+      { apiUrl, apiKey, ...(options.fetch ? { fetch: options.fetch } : {}) },
+      manifest,
+    )
     latestId = latest.id
     log(
       latest.id === manifest.generationId

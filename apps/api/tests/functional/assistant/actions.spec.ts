@@ -88,10 +88,10 @@ async function setup(email: string, options: { actions?: boolean } = {}) {
   await architecture.related('diagrams').create({ title: 'Main', kind: 'class', position: 0 })
   const config = await AgentConfig.create({
     userId: user.id,
-    projectId: project.id,
     name: 'Shop rules',
     targets: ['generic'],
   })
+  await project.merge({ agentConfigId: config.id }).save()
   const rule = await AgentConfigRule.create({
     agentConfigId: config.id,
     section: SECTION,
@@ -207,7 +207,7 @@ const WRITES: {
       const created = await AgentConfig.findOrFail(result.id)
       assert.equal(created.name, 'Billing rules')
       assert.equal(created.userId, f.user.id)
-      assert.isNull(created.projectId)
+      assert.lengthOf(await created.related('projects').query(), 0)
       assert.deepEqual(created.targets, ['generic'])
       const rules = await AgentConfigRule.query().where('agentConfigId', created.id)
       assert.deepEqual(
@@ -585,12 +585,12 @@ test.group('Assistant actions - proposing', (group) => {
     const input = { name: 'More rules', targets: ['generic'], projectId: empty.id }
     await send(client, fixture, [call('create_agent_config', input), { text: 'Proposed.' }])
     const [, answered] = await stored(fixture.conversation.id)
-    await AgentConfig.create({
+    const byHand = await AgentConfig.create({
       userId: fixture.user.id,
-      projectId: empty.id,
       name: 'By hand',
       targets: ['generic'],
     })
+    await empty.merge({ agentConfigId: byHand.id }).save()
 
     const response = await client
       .post(answerPath(fixture.conversation.id, answered?.id ?? 0, 0, 'accept'))
@@ -598,7 +598,9 @@ test.group('Assistant actions - proposing', (group) => {
       .loginAs(fixture.user)
 
     response.assertStatus(409)
-    assert.lengthOf(await AgentConfig.query().where('projectId', empty.id), 1)
+    await empty.refresh()
+    assert.equal(empty.agentConfigId, byHand.id)
+    assert.lengthOf(await AgentConfig.query().where('name', input.name), 0)
   })
 
   test('find_skills answers links of the catalog', async ({ client, assert }) => {
@@ -1049,7 +1051,7 @@ test.group('Assistant actions - deleting and sharing', (group) => {
     })
     assert.equal(action.subject, 'Shop')
     assert.isTrue(action.destructive)
-    assert.deepEqual(action.impact, { architectures: 1, diagrams: 2, agentConfigs: 1, codeMaps: 2 })
+    assert.deepEqual(action.impact, { architectures: 1, diagrams: 2, codeMaps: 2 })
     assert.isNull(action.before)
     assert.isTrue(await drive.use().exists('code-maps/test/a.json.gz'))
 
@@ -1059,7 +1061,8 @@ test.group('Assistant actions - deleting and sharing', (group) => {
     assert.isNull(accepted.body().action.result)
     assert.isNull(await Project.find(f.project.id))
     assert.isNull(await Architecture.find(f.architecture.id))
-    assert.isNull(await AgentConfig.find(f.config.id))
+    // The conventions are the account's: they outlive a project that followed them.
+    assert.isNotNull(await AgentConfig.find(f.config.id))
     assert.lengthOf(await CodeMap.query().where('projectId', f.project.id), 0)
     assert.isFalse(await drive.use().exists('code-maps/test/a.json.gz'))
     assert.isFalse(await drive.use().exists('code-maps/test/b.json.gz'))
@@ -1105,7 +1108,7 @@ test.group('Assistant actions - deleting and sharing', (group) => {
       agentConfigId: f.config.id,
     })
     assert.equal(action.subject, 'Shop rules')
-    assert.deepEqual(action.impact, { rules: 1 })
+    assert.deepEqual(action.impact, { projects: 1, rules: 1 })
 
     const accepted = await answer('accept')
     accepted.assertStatus(200)
@@ -1157,7 +1160,7 @@ test.group('Assistant actions - deleting and sharing', (group) => {
     const { action } = await propose(client, f, 'delete_agent_config', {
       agentConfigId: f.config.id,
     })
-    assert.deepEqual(action.impact, { rules: 1, readyRules: 1 })
+    assert.deepEqual(action.impact, { projects: 1, rules: 1, readyRules: 1 })
   })
 
   test('leaving protected is destructive: the access code and every grant are lost', async ({
@@ -1708,9 +1711,15 @@ test.group('Assistant actions - roles and generations', (group) => {
     const f = await withRoles('roles-generate-limit@example.com')
     const rows = Array.from({ length: AGENT_GENERATIONS_KEPT }, () => ({
       agentConfigId: f.config.id,
+      projectId: f.project.id,
       revision: 1,
       catalogVersion: CATALOG_VERSION,
-      inputs: {} as AgentConfigGeneration['inputs'],
+      inputs: {
+        project: { name: 'Shop', description: null, architectures: [] },
+        rules: [],
+        notes: null,
+        targets: ['generic'],
+      } as AgentConfigGeneration['inputs'],
       files: [],
       recommendations: [],
       skills: { compatible: [], conflicting: [] },
@@ -1813,9 +1822,15 @@ test.group('Assistant actions - roles and generations', (group) => {
     const f = await withRoles('roles-read@example.com')
     await AgentConfigGeneration.create({
       agentConfigId: f.config.id,
+      projectId: f.project.id,
       revision: 1,
       catalogVersion: CATALOG_VERSION,
-      inputs: {} as AgentConfigGeneration['inputs'],
+      inputs: {
+        project: { name: 'Shop', description: null, architectures: [] },
+        rules: [],
+        notes: null,
+        targets: ['generic'],
+      } as AgentConfigGeneration['inputs'],
       files: [{ path: 'AGENTS.md', kind: 'instructions', content: 'GENERATED-SECRET-CONTENT' }],
       recommendations: [],
       skills: { compatible: [], conflicting: [] },

@@ -72,7 +72,7 @@ const idsInput = () => vine.array(idInput()).maxLength(TRANSFER_LIMITS.items).di
 const refInput = idInput
 
 /**
- * `POST /exports`: what goes in the file. A project comes whole. Architectures and agent
+ * `POST /exports`: what goes in the file. A project comes whole, with the conventions it follows. Architectures and agent
  * conventions named here come by themselves, whatever their project; left out, all those outside
  * any project come. An empty list is none.
  */
@@ -140,6 +140,8 @@ const teamBundle = () => {
 
 const agentConfigBundle = () =>
   vine.object({
+    /** What the projects that follow it name; absent from a file made before that. */
+    ref: refInput().optional(),
     name: agentConfigNameInput(),
     targets: targetsInput(),
     notes: notesInput(),
@@ -200,7 +202,10 @@ const projectBundle = () =>
     architectures: vine
       .array(architectureBundle())
       .maxLength(TRANSFER_LIMITS.architecturesPerProject),
-    agentConfig: agentConfigBundle().nullable(),
+    /** The `ref` of the agent conventions it follows, among the file's `agentConfigs`. */
+    agentConfigRef: refInput().nullable().optional(),
+    /** Its conventions themselves: only in a file made before projects could share them. */
+    agentConfig: agentConfigBundle().nullable().optional(),
     requirements: vine
       .array(
         vine.object({
@@ -250,8 +255,8 @@ const projectBundle = () =>
   })
 
 /**
- * An export file: projects whole, then the architectures and the agent conventions that come by
- * themselves. It holds no share link, access code, key or token, and no generated file.
+ * An export file: projects whole, then the architectures that come by themselves and the agent
+ * conventions, those the projects follow included, each once. It holds no share link, access code, key or token, and no generated file.
  */
 export const bundleInput = vine.create(
   vine.object({

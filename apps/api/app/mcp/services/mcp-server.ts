@@ -5,6 +5,7 @@ import AgentConfig from '#app/agent-configs/models/agent-config'
 import {
   findOwnedAgentConfig,
   latestGeneration,
+  soleGeneration,
 } from '#app/agent-configs/services/owned-agent-config'
 import Architecture from '#app/architectures/models/architecture'
 import {
@@ -173,12 +174,13 @@ export function buildMcpServer(user: User, options: McpServerOptions): McpServer
     McpTool.ListAgentConventions,
     {
       description:
-        'Lists your agent conventions, in a project or outside any. Read one with get_agent_conventions.',
+        'Lists your agent conventions, each with the projects that follow it (none outside any). Read one with get_agent_conventions.',
       annotations: READ_ONLY,
     },
     async () => {
       const configs = await AgentConfig.query()
         .where('userId', user.id)
+        .preload('projects', (projects) => projects.orderBy('id', 'asc'))
         .orderBy('updatedAt', 'desc')
         .orderBy('id', 'desc')
         .limit(MCP_LIST_MAX)
@@ -186,7 +188,7 @@ export function buildMcpServer(user: User, options: McpServerOptions): McpServer
         configs.map((config) => ({
           id: config.id,
           name: config.name,
-          projectId: config.projectId,
+          projects: config.projects.map((project) => ({ id: project.id, name: project.name })),
         })),
       )
     },
@@ -195,7 +197,7 @@ export function buildMcpServer(user: User, options: McpServerOptions): McpServer
   server.registerTool(
     McpTool.GetAgentConventions,
     {
-      description: `Returns the latest ${AGENTS_FILE} generated from agent conventions, chosen by their id or by their project.`,
+      description: `Returns the latest ${AGENTS_FILE} generated from agent conventions, chosen by their project, or by their id when one project at most follows them.`,
       inputSchema: getAgentConventionsInput,
       annotations: READ_ONLY,
     },
@@ -203,17 +205,23 @@ export function buildMcpServer(user: User, options: McpServerOptions): McpServer
       if ((configId === undefined) === (projectId === undefined)) {
         return failure('Pass either configId or projectId.')
       }
-      let config: AgentConfig | null
-      if (configId !== undefined) {
-        config = await findOwnedAgentConfig(configId, user)
-      } else {
-        const project = await findOwnedProject(projectId as number, user)
+      let id = configId ?? null
+      if (projectId !== undefined) {
+        const project = await findOwnedProject(projectId, user)
         if (!project) return failure('Project not found')
-        config = await AgentConfig.findBy('projectId', project.id)
-        if (config && !assertOwner(config, user)) config = null
+        id = project.agentConfigId
       }
+      const config = id === null ? null : await findOwnedAgentConfig(id, user)
       if (!config) return failure('Agent configuration not found')
-      const generation = await latestGeneration(config)
+      const sole =
+        projectId === undefined
+          ? await soleGeneration(config)
+          : { generation: await latestGeneration(config, projectId) }
+      if ('several' in sole) {
+        const names = sole.several.map((item) => `${item.id} (${item.name})`).join(', ')
+        return failure(`Several projects follow these conventions: pass the projectId of ${names}.`)
+      }
+      const { generation } = sole
       const file = generation?.files.find((item) => item.path === AGENTS_FILE)
       if (!file) return failure('Nothing was generated yet for these conventions.')
       return text(file.content)

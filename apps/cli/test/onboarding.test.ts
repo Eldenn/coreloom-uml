@@ -18,7 +18,11 @@ let env: NodeJS.ProcessEnv
 beforeEach(async () => {
   api = new FixtureApi()
   await api.start()
-  api.current = generation(5, [file('AGENTS.md', 'Be kind.'), file('.githooks/pre-commit', 'true')])
+  api.current = {
+    ...generation(5, [file('AGENTS.md', 'Be kind.'), file('.githooks/pre-commit', 'true')]),
+    agentConfigId: 3,
+    projectId: 7,
+  }
   repo = await tempDir()
   home = await tempDir()
   env = { XDG_CONFIG_HOME: home.path }
@@ -108,12 +112,19 @@ describe('login', () => {
   })
 })
 
+const SHOP = { id: 7, name: 'Shop' }
+const BLOG = { id: 8, name: 'Blog' }
+
 describe('init', () => {
   it('logs in when needed, picks the only conventions and pulls them', async () => {
     const recording = recordingIo({ interactive: true, picks: [api.url], stdin: API_KEY })
     expect(await init({ cwd: repo.path, io: recording.io, env, yes: true })).toBe(ExitCode.Ok)
 
-    expect(await readManifest(repo.path)).toMatchObject({ apiUrl: api.url, configId: 3 })
+    expect(await readManifest(repo.path)).toMatchObject({
+      apiUrl: api.url,
+      configId: 3,
+      projectId: 7,
+    })
     expect(await readFile(join(repo.path, 'AGENTS.md'), 'utf8')).toMatch(/Be kind\./)
     expect(recording.output()).toMatch(/git config core.hooksPath .githooks/)
 
@@ -123,28 +134,36 @@ describe('init', () => {
     expect(again.output()).toMatch(/already set up/)
   })
 
-  it('lets you pick among several, named with their project', async () => {
+  it('lets you pick among several, shared ones once per project, those without one last', async () => {
     api.configs = [
-      { id: 9, name: 'Other', projectId: null },
-      { id: 3, name: 'Shop conventions', projectId: 7 },
+      { id: 9, name: 'Other', projects: [] },
+      { id: 3, name: 'Shop conventions', projects: [SHOP, BLOG] },
     ]
-    const { io, questions } = recordingIo({ interactive: true, picks: ['3'] })
+    const { io, questions } = recordingIo({ interactive: true, picks: ['3/7'] })
     await init({ cwd: repo.path, io, apiUrl: api.url, dryRun: true, ...withKey() })
 
-    expect(questions.at(-1)).toMatch(/\[Other \| Shop conventions\]/)
-    expect(api.requests.some((request) => request.url === '/projects?perPage=100')).toBe(true)
+    expect(questions.at(-1)).toMatch(
+      /\[Shop: Shop conventions \| Blog: Shop conventions \| Other\]/,
+    )
+    expect(api.requests.at(-1)?.url).toBe('/projects/7/agent-config/generations/latest')
     expect(await readManifest(repo.path)).toBeNull()
   })
 
   it('lists the choices instead of asking, without a terminal', async () => {
     api.configs = [
-      { id: 9, name: 'Other', projectId: null },
-      { id: 3, name: 'Shop conventions', projectId: 7 },
+      { id: 9, name: 'Other', projects: [] },
+      { id: 3, name: 'Shop conventions', projects: [SHOP, BLOG] },
     ]
     const { io } = recordingIo()
     await expect(init({ cwd: repo.path, io, apiUrl: api.url, ...withKey() })).rejects.toThrow(
-      /--config <id>[\s\S]*3 {2}Shop conventions \(Shop\)/,
+      /pull --project 7 {2}Shop: Shop conventions[\s\S]*pull --config 9 {2}Other/,
     )
+  })
+
+  it('names the project of conventions listed by an older instance', async () => {
+    api.configs = [{ id: 3, name: 'Shop conventions', projectId: 7 }]
+    await init({ cwd: repo.path, io: recordingIo().io, apiUrl: api.url, yes: true, ...withKey() })
+    expect(await readManifest(repo.path)).toMatchObject({ projectId: 7 })
   })
 
   it('says what to do when the account has no conventions', async () => {

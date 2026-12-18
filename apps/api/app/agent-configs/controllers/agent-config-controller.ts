@@ -22,8 +22,8 @@ import { likePattern } from '#app/shared/database/like-pattern'
 import { paginate } from '#app/shared/pagination/paginate'
 
 /**
- * Agent conventions: owner-scoped configurations, each in one of the owner's projects (at most
- * one per project) or outside any.
+ * Agent conventions: owner-scoped configurations, each followed by any number of the owner's projects
+ * (a project follows at most one) or by none.
  */
 export default class AgentConfigController {
   async index({ request, auth, response }: HttpContext) {
@@ -32,9 +32,10 @@ export default class AgentConfigController {
 
     const query = AgentConfig.query()
       .where('userId', user.id)
+      .preload('projects', (projects) => projects.orderBy('id', 'asc'))
       .orderBy('updatedAt', 'desc')
       .orderBy('id', 'desc')
-    if (projectId) query.where('projectId', projectId)
+    if (projectId) query.whereHas('projects', (projects) => projects.where('id', projectId))
     if (search) query.whereILike('name', likePattern(search))
 
     return response.ok(await paginate(query, { page, perPage }, serializeAgentConfig))
@@ -58,17 +59,12 @@ export default class AgentConfigController {
     return response.ok(await describeAgentConfig(config))
   }
 
-  /**
-   * Omitted fields are left as is. `projectId` moves it (409 when that project already holds a
-   * configuration), null takes it out of its project.
-   */
+  /** Omitted fields are left as is. */
   async update({ params, request, auth, response }: HttpContext) {
     const input = await request.validateUsing(updateAgentConfigInput)
     const result = await updateAgentConfig(params.id, auth.getUserOrFail(), input)
 
-    if ('projectNotFound' in result) return response.notFound(PROJECT_NOT_FOUND)
     if ('notFound' in result) return response.notFound(AGENT_CONFIG_NOT_FOUND)
-    if ('conflict' in result) return response.conflict(PROJECT_HAS_AGENT_CONFIG)
     return response.ok(await describeAgentConfig(result.config))
   }
 

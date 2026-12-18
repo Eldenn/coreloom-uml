@@ -8,7 +8,7 @@ import {
 } from '#app/agent-configs/services/agent-workflows'
 import {
   AGENT_WORKFLOW_SLUG_TAKEN,
-  agentConfigImpact,
+  agentConfigImpacts,
 } from '#app/agent-configs/services/owned-agent-config'
 import {
   AGENT_WORKFLOWS_NOT_FOUND,
@@ -24,8 +24,8 @@ import {
 /** The workflow as the routes answer it, with what regenerating would change. */
 async function described({ config, workflow }: Extract<WorkflowOutcome, { workflow: unknown }>) {
   // Loads the roles and the tools too, which `missing` is read from.
-  const impact = await agentConfigImpact(config)
-  return { workflow: serializeAgentWorkflow(workflow, config), impact }
+  const impacts = await agentConfigImpacts(config)
+  return { workflow: serializeAgentWorkflow(workflow, config), impacts }
 }
 
 /** Workflows of a configuration: drawn by the owner or started from a template. */

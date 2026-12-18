@@ -1,4 +1,4 @@
-import type { FetchLike } from './api.ts'
+import { type FetchLike, type ProjectRef, projectRefs } from './api.ts'
 import { browserLogin } from './browser-login.ts'
 import { CliError, ExitCode } from './errors.ts'
 import type { Io } from './io.ts'
@@ -17,8 +17,7 @@ import { failure, getJson, isSecureUrl, unexpected } from './tools-api.ts'
 /** The most items a list asks for: `PAGINATION_MAX_PER_PAGE` of the API. */
 const PER_PAGE = 100
 
-export type ConfigSummary = { id: number; name: string; projectId: number | null }
-export type ProjectSummary = { id: number; name: string }
+export type ConfigSummary = { id: number; name: string; projects: ProjectRef[] }
 
 export type Connection = { apiUrl: string; apiKey: string; fetch?: FetchLike }
 
@@ -56,18 +55,12 @@ async function listPage(connection: Connection, path: string): Promise<unknown[]
  */
 export async function listConfigs(connection: Connection): Promise<ConfigSummary[]> {
   return (await listPage(connection, '/agent-configs')).flatMap((item) => {
-    const { id, name, projectId } = (item ?? {}) as Record<string, unknown>
-    return typeof id === 'number' && typeof name === 'string'
-      ? [{ id, name, projectId: typeof projectId === 'number' ? projectId : null }]
-      : []
-  })
-}
-
-/** The account's projects (the first 100), to name the project each configuration sits in. */
-export async function listProjects(connection: Connection): Promise<ProjectSummary[]> {
-  return (await listPage(connection, '/projects')).flatMap((item) => {
-    const { id, name } = (item ?? {}) as Record<string, unknown>
-    return typeof id === 'number' && typeof name === 'string' ? [{ id, name }] : []
+    const { id, name, projects, projectId } = (item ?? {}) as Record<string, unknown>
+    if (typeof id !== 'number' || typeof name !== 'string') return []
+    // An older instance sends the id of the only project they could sit in.
+    const only =
+      typeof projectId === 'number' ? [{ id: projectId, name: `project ${projectId}` }] : []
+    return [{ id, name, projects: projects ? projectRefs(projects) : only }]
   })
 }
 

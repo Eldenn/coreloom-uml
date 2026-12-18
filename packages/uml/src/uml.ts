@@ -509,6 +509,7 @@ const c4Schema = z.object({
   layout,
 })
 
+/** Every kind of diagram, by `kind`: the one check of a diagram's shape. */
 const diagramSchema = z.discriminatedUnion('kind', [
   classSchema,
   sequenceSchema,
@@ -596,6 +597,7 @@ export {
   type ClassVisibility,
   type ComponentDiagram,
   type DeploymentDiagram,
+  diagramSchema,
   type ErAttribute,
   type ErCardinality,
   type ErDiagram,

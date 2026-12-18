@@ -86,6 +86,7 @@ async function agentConfigBundle(config: AgentConfig, flags: Flags) {
       .load('skills', (query) => query.orderBy('id', 'asc').preload('skill')),
   )
   return {
+    ref: config.id,
     name: config.name,
     targets: config.targets,
     notes: config.notes,
@@ -107,7 +108,6 @@ async function agentConfigBundle(config: AgentConfig, flags: Flags) {
 
 async function projectBundle(project: Project, flags: Flags): Promise<ProjectBundle> {
   const architectures = await Architecture.query().where('projectId', project.id).orderBy('id')
-  const config = await AgentConfig.query().where('projectId', project.id).first()
   const requirements = flags.records
     ? await Requirement.query().where('projectId', project.id).orderBy('id')
     : []
@@ -121,7 +121,7 @@ async function projectBundle(project: Project, flags: Flags): Promise<ProjectBun
     architectures: await Promise.all(
       architectures.map((architecture) => architectureBundle(architecture, flags.model)),
     ),
-    agentConfig: config ? await agentConfigBundle(config, flags) : null,
+    agentConfigRef: project.agentConfigId,
     requirements: requirements.map(({ id, category, priority, statement, measure }) => ({
       ref: id,
       category,
@@ -156,8 +156,8 @@ async function projectBundle(project: Project, flags: Flags): Promise<ProjectBun
 
 /**
  * The export file of what `selection` names among the caller's work (everything when it names
- * nothing). A project comes whole; an architecture or agent conventions named by id come by
- * themselves unless their project already comes. Requirements, decisions, roles, teams and workflows
+ * nothing). A project comes whole, with the agent conventions it follows; an architecture named by id
+ * comes by itself unless its project already comes. Requirements, decisions, roles, teams and workflows
  * are left out while their flag is off for the caller, as their routes would answer 404.
  *
  * ponytail: a few queries per project and per architecture; batch them if an export gets slow.
@@ -190,14 +190,12 @@ export async function exportBundle(user: User, selection: ExportSelection): Prom
     .orderBy('id')
   const configs = await AgentConfig.query()
     .where('userId', user.id)
-    .if(
-      selection.agentConfigIds,
-      (query) =>
-        query
-          .whereIn('id', selection.agentConfigIds ?? [])
-          .where((own) => own.whereNull('projectId').orWhereNotIn('projectId', exported)),
-      (query) => query.whereNull('projectId'),
-    )
+    .where((query) => {
+      // Those an exported project follows come with it, once whoever shares them.
+      query.whereHas('projects', (followers) => followers.whereIn('id', exported))
+      if (selection.agentConfigIds) query.orWhereIn('id', selection.agentConfigIds)
+      else query.orWhereDoesntHave('projects', () => {})
+    })
     .orderBy('id')
 
   return {

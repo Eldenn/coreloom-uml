@@ -37,12 +37,14 @@ import { agentContextProposals } from '#app/architecture-proposals/services/prop
 import Architecture from '#app/architectures/models/architecture'
 import { agentContextDesign } from '#app/decisions/services/project-design'
 import { agentContextModel } from '#app/model/services/model-context'
-import Project from '#app/projects/models/project'
+import type Project from '#app/projects/models/project'
 import User from '#app/users/models/user'
 
-/** Everything a configuration's files are rendered from. */
-export type AgentConfigInputs = {
-  project: AgentContextProject
+/** Everything a configuration's files are rendered from, for one project. */
+export type AgentConfigInputs = SharedInputs & { project: AgentContextProject }
+
+/** What every project that follows the configuration shares. */
+export type SharedInputs = {
   /** The ready-made rules held, in catalog order. */
   ready: AcceptedRule[]
   /** The owner's own rules, in position order. */
@@ -100,17 +102,23 @@ function packageShape(diagram: PackageDiagram): PackageDiagramShape {
 }
 
 /**
- * What the `Project` section shows: the project's name and description (the configuration's
- * name outside any project), then the architectures it reads from with the kind and title of
+ * What the `Project` section shows for one of the configuration's projects: its name and
+ * description (the configuration's name outside any project), then the architectures it reads from with the kind and title of
  * their diagrams. Of their content, only what a package diagram draws (its elements and the
  * arrows between them), which the dependency rules are rendered from. Then, for a project
  * that records them, its requirements and its accepted decisions (`agentContextDesign`), its
  * architecture model (`agentContextModel`) and whether its agents may propose changes to that
  * model (`agentContextProposals`).
  */
-export async function projectContext(config: AgentConfig): Promise<AgentContextProject> {
-  const project = config.projectId === null ? null : await Project.findOrFail(config.projectId)
-  const architectures = await whereConfigArchitecture(Architecture.query(), config)
+export async function projectContext(
+  config: AgentConfig,
+  project: Project | null,
+): Promise<AgentContextProject> {
+  const architectures = await whereConfigArchitecture(
+    Architecture.query(),
+    config,
+    project ? [project] : [],
+  )
     .orderBy('createdAt', 'asc')
     .orderBy('id', 'asc')
     .preload('diagrams', (query) => query.orderBy('position', 'asc').orderBy('id', 'asc'))
@@ -133,6 +141,11 @@ export async function projectContext(config: AgentConfig): Promise<AgentContextP
   }
 }
 
+/** The context of no project at all, for what is about the shared rules only: no architecture. */
+export function neutralContext(config: AgentConfig): AgentContextProject {
+  return { name: config.name, description: null, architectures: [] }
+}
+
 /**
  * Loads the teams and the head role, once the roles are; none of them while `agent-teams` is off for the owner, whatever
  * is stored.
@@ -149,8 +162,11 @@ async function loadOrganisation(config: AgentConfig) {
   }
 }
 
-/** The configuration's current state, ready to render or to store on a generation. */
-export async function currentInputs(config: AgentConfig): Promise<AgentConfigInputs> {
+/**
+ * The configuration's current state: with a project's context (`projectContext`), ready to render
+ * or to store on a generation.
+ */
+export async function sharedInputs(config: AgentConfig): Promise<SharedInputs> {
   await config.load('readyRules', (query) => query.orderBy('id', 'asc'))
   await config.load('rules', (query) => query.orderBy('position', 'asc').orderBy('id', 'asc'))
   await config.load('roles', (query) => query.orderBy('id', 'asc'))
@@ -163,7 +179,6 @@ export async function currentInputs(config: AgentConfig): Promise<AgentConfigInp
   })
   const workflows = config.workflows.filter((item) => workflowProblems(item).length === 0)
   return {
-    project: await projectContext(config),
     ready: heldReadyRules(config.readyRules),
     rules: config.rules.map(({ section, text }) => ({ section, text })),
     notes: config.notes,
