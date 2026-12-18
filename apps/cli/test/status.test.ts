@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { HASH_MARKERS, wrapManagedBlock } from '@coreloom-uml/catalog'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { ExitCode } from '../src/errors.ts'
+import { writeManifest } from '../src/manifest.ts'
 import { pull } from '../src/pull.ts'
 import { status } from '../src/status.ts'
 import {
@@ -64,6 +65,31 @@ it('reports each file and whether a newer generation exists', async () => {
   expect(output).toMatch(/unchanged\s+\.githooks\/pre-commit/)
   expect(output).toMatch(/unchanged\s+\.github\/workflows\/g\.yml/)
   expect(output).toContain('A newer generation exists (#2')
+})
+
+it('asks by the project of the manifest, and without one says which to pull', async () => {
+  const env = { CORELOOM_UML_API_KEY: API_KEY, XDG_CONFIG_HOME: dir.path }
+  api.current = { ...generation(1, [file('AGENTS.md', 'a')]), agentConfigId: 3, projectId: 7 }
+  await pull({ cwd: dir.path, io: recordingIo().io, env, apiUrl: api.url, config: '3', yes: true })
+  api.sharedBy = [
+    { id: 7, name: 'Shop' },
+    { id: 8, name: 'Blog' },
+  ]
+  const recorder = recordingIo()
+  expect(await status({ cwd: dir.path, io: recorder.io, env, check: true })).toBe(ExitCode.Ok)
+  expect(recorder.output()).toContain('of project 7 (configuration 3)')
+
+  await writeManifest(dir.path, { configId: 3, generationId: 1, revision: 1, files: [] })
+  await expect(
+    status({ cwd: dir.path, io: recorder.io, env, apiUrl: api.url, check: true }),
+  ).rejects.toThrow(/pull --project 7 {2}Shop/)
+
+  // Its project left the conventions, and another follows them alone.
+  api.sharedBy = []
+  api.current = { ...api.current, projectId: 8 }
+  await expect(
+    status({ cwd: dir.path, io: recorder.io, env, apiUrl: api.url, check: true }),
+  ).rejects.toThrow(/pull --project 8 {2}Blog/)
 })
 
 it('works without a key, and without a manifest says to pull first', async () => {

@@ -41,10 +41,11 @@ export type MessageOutput = {
   createdAt: string
 }
 
-/** A stored action plus its position in the message, `impact` and `before` always present. */
-export type ActionOutput = Omit<StoredAction, 'impact' | 'before'> & {
+/** A stored action plus its position in the message, `impact`, `before` and `projects` always present. */
+export type ActionOutput = Omit<StoredAction, 'impact' | 'before' | 'projects'> & {
   impact: NonNullable<StoredAction['impact']> | null
   before: string | null
+  projects: { id: number; name: string }[] | null
   index: number
 }
 

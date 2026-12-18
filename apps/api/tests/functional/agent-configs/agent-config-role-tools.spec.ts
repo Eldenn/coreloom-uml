@@ -163,7 +163,7 @@ test.group('Agent configs - tools of a role', (group) => {
       .headers(json)
       .loginAs(user)
     response.assertStatus(201)
-    const generation = response.body().generation
+    const generation = response.body().generations[0]
     const files = generation.files as { path: string; content: string }[]
     const agent = files.find((file) => file.path === '.claude/agents/implementer.md')
     assert.include(agent?.content, 'mcp__docs__*')

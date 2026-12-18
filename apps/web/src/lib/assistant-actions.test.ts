@@ -84,6 +84,32 @@ describe('actionRows of agent conventions', () => {
     ])
   })
 
+  it('shows the conventions a project leaves for others, or for none', () => {
+    const row = (conventions: string | null, to: string | null) =>
+      actionRows({
+        name: 'set_project_agent_config',
+        input: { projectId: 1, agentConfigId: to === null ? null : 2 },
+        subject: 'Blog',
+        before: JSON.stringify({ conventions, to }),
+      })
+    expect(row('Old', 'Shared')).toEqual([
+      { label: 'project', value: 'Blog' },
+      { label: 'conventions', value: 'Shared', from: 'Old' },
+    ])
+    expect(row(null, 'Shared')[1]).toEqual({ label: 'conventions', value: 'Shared', from: '' })
+    expect(row('Old', null)[1]).toEqual({ label: 'conventions', value: '', from: 'Old' })
+    expect(actionDomain('set_project_agent_config')).toBe('agent-config')
+    // With whom the rules, notes and saved tool values would be shared.
+    expect(
+      actionRows({
+        name: 'set_project_agent_config',
+        input: { projectId: 1, agentConfigId: 2 },
+        subject: 'Blog',
+        before: JSON.stringify({ conventions: null, to: 'Shared', sharedWith: ['Shop', 'Docs'] }),
+      }).at(-1),
+    ).toEqual({ label: 'sharedWith', value: 'Shop, Docs' })
+  })
+
   it('shows the skills a change adds and removes, and a slot emptied whole', () => {
     expect(
       rows('change_skills', { agentConfigId: 1, add: ['tidy-tests'], remove: ['old'] }, 'API'),

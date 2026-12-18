@@ -108,8 +108,8 @@ Requires Node.js 22 or newer.
    compares them, and `doctor` checks the whole setup and says what to fix.
 
 In CI, or to script it, skip `login` and `init`: set `CORELOOM_UML_API_KEY` and run
-`pull --api-url <url> --config <id>` (the id is in the agent conventions page URL,
-`/agent-configs/12`).
+`pull --api-url <url> --project <id>` (the id is in the project page URL, `/projects/7`), or
+`--config <id>` for conventions no project follows (`/agent-configs/12`).
 
 ## Commands
 
@@ -132,9 +132,9 @@ forgets one instance's key (revoke it in the app too if it may have leaked).
 ### `init [--api-url <url>] [--dry-run] [--yes]`
 
 Sets a repository up in one go: logs in first when there is no key for the instance (in a
-terminal), lists the account's agent conventions with their project, and pulls the one you pick
-(the only one, when there is a single one). Without a terminal and with several, it lists their
-ids and stops. A repository that already holds `.coreloom-uml.json` is left alone: run `pull`.
+terminal), lists the account's projects with the agent conventions each follows, then the
+conventions no project follows, and pulls the one you pick (the only one, when there is a single
+one). Without a terminal and with several, it lists the commands to run and stops. A repository that already holds `.coreloom-uml.json` is left alone: run `pull`.
 
 ### `doctor [--api-url <url>]`
 
@@ -145,7 +145,12 @@ and says how to fix each problem. Never writes. Exits with 1 when a check fails 
 
 ### `pull [--api-url <url>] [--config <id> | --project <id>] [--dry-run] [--yes] [--force]`
 
-Fetches the conventions' latest generation and, for each file:
+Fetches the latest generation and, for each file, does what the table says. Several projects can
+share the same conventions, each with files of its own: `--project` names the one this repository
+is, and the next pulls keep asking for that project, even once it follows other conventions. With
+`--config` (or a manifest from an older version) and conventions several projects share, the CLI
+asks which project in a terminal, else lists the commands to run and stops. It never writes the
+files of a project other than the manifest's without asking.
 
 | The file…                                                 | What happens                                                |
 | --------------------------------------------------------- | ----------------------------------------------------------- |
@@ -303,7 +308,7 @@ ability, and code maps must be turned on for your account.
   and the commit. `--repository`, `--branch` and `--commit` set them instead. In a detached
   checkout, the branch comes from `GITHUB_HEAD_REF` or `GITHUB_REF_NAME`. When the working tree
   has uncommitted changes, the CLI warns that the map holds them but names the last commit.
-- `--project` can be left out when `.coreloom-uml.json` names a project (`pull --project`).
+- `--project` can be left out when `.coreloom-uml.json` names a project.
 - `--dry-run` reads the code and prints the map's size, and needs neither a key nor a project.
 - A project keeps its five newest maps.
 
@@ -402,8 +407,8 @@ mounted, the servers that need values do not start.
 | Source   | `--config` or `--project`, then `.coreloom-uml.json`.                        |
 | Project  | `map push`, `check --conformance`: `--project`, then the manifest's project. |
 
-`.coreloom-uml.json` holds the API URL, the conventions' id (or, for a manifest written by an
-older version, the project's), the pulled generation, the hash of
+`.coreloom-uml.json` holds the API URL, the conventions' id and the project's (a manifest written by
+an older version may hold only one), the pulled generation, the hash of
 each block written and the entries merged into each JSON settings file. It holds no secret: commit it so that `status` works for everyone.
 
 ## Exit codes

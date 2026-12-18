@@ -4,13 +4,14 @@ import { SKILL_FOLDERS } from '@coreloom-uml/catalog'
 import {
   describeSource,
   type FetchLike,
-  fetchLatestGeneration,
   type Generation,
+  ProjectRequired,
   type Source,
 } from './api.ts'
 import { lineDiff } from './diff.ts'
 import { CliError, ExitCode } from './errors.ts'
 import type { Io } from './io.ts'
+import { type ApiConnection, latestFor } from './latest.ts'
 import { type Manifest, type ManifestFile, readManifest, writeManifest } from './manifest.ts'
 import {
   ChangeAction,
@@ -33,7 +34,7 @@ export type PullOptions = {
   apiUrl?: string
   /** The configuration's id (in its page URL). */
   config?: string
-  /** The id of the project the configuration sits in, instead of `config`. */
+  /** The id of the project whose files are wanted, instead of `config`. */
   project?: string
   dryRun?: boolean
   yes?: boolean
@@ -50,21 +51,59 @@ export function parseId(raw: string, what: string): number {
   return id
 }
 
-/** `--config`, else `--project`, else what the manifest holds. */
-function resolveSource(options: PullOptions, manifest: Manifest | null): Source {
+/** `--config`, else `--project`; undefined to follow the manifest. */
+function namedSource(options: PullOptions, manifest: Manifest | null): Source | undefined {
   if (options.config && options.project) {
     throw new CliError('Pass --config or --project, not both.')
   }
   if (options.config) return { configId: parseId(options.config, 'configuration') }
   if (options.project) return { projectId: parseId(options.project, 'project') }
-  if (manifest)
-    return 'configId' in manifest
-      ? { configId: manifest.configId }
-      : { projectId: manifest.projectId }
+  if (manifest) return undefined
   throw new CliError(
     'No configuration yet: run "coreloom-uml init" to pick one, or pass --config <id> ' +
       '(the id is in the agent conventions page URL).',
   )
+}
+
+/**
+ * Both ids of what was pulled, as far as the API says: `mcp run` names the conventions, and the
+ * next pull asks by project, which may follow others since the last one.
+ */
+function followedBy(source: Source | null, generation: Generation): Source {
+  const configId =
+    generation.agentConfigId ?? (source && 'configId' in source ? source.configId : null)
+  const projectId = generation.projectId ?? source?.projectId
+  const project = projectId === undefined ? null : { projectId }
+  if (configId !== null) return { configId, ...project }
+  if (project) return project
+  throw new CliError('The API did not say which agent conventions these files belong to.')
+}
+
+/**
+ * The latest generation to write, and what the manifest names from now on: when nothing says which
+ * of the projects that follow the configuration this repository is, a terminal is asked.
+ */
+async function latest(
+  io: Io,
+  named: Source | undefined,
+  manifest: Manifest | null,
+  connection: ApiConnection,
+): Promise<{ followed: Source; generation: Generation }> {
+  const from = async (source: Source | undefined) => {
+    const generation = await latestFor(connection, manifest, source)
+    return { followed: followedBy(source ?? manifest, generation), generation }
+  }
+  try {
+    return await from(named)
+  } catch (error) {
+    if (!(error instanceof ProjectRequired) || !io.interactive) throw error
+    const chosen = await io.select(
+      'Several projects can follow these agent conventions. Which one is this repository?',
+      error.projects.map(({ id, name }) => ({ value: String(id), label: name, hint: `#${id}` })),
+    )
+    if (!chosen) throw error
+    return from({ projectId: Number(chosen) })
+  }
 }
 
 function describe(change: FileChange): string {
@@ -190,20 +229,19 @@ export async function pull(options: PullOptions): Promise<ExitCode> {
   const env = options.env ?? process.env
   const manifest = await readManifest(cwd)
 
-  const source = resolveSource(options, manifest)
+  const named = namedSource(options, manifest)
   const apiUrl = await resolveApiUrl(options.apiUrl, manifest?.apiUrl, env)
   const apiKey = await requireApiKey(env, apiUrl)
 
-  const generation = await fetchLatestGeneration({
+  const { followed, generation } = await latest(io, named, manifest, {
     apiUrl,
     apiKey,
-    source,
     ...(options.fetch ? { fetch: options.fetch } : {}),
   })
   const changes = await planPull(cwd, generation, manifest)
 
   io.log(
-    `Generation #${generation.id} (revision ${generation.revision}) of ${describeSource(source)}:`,
+    `Generation #${generation.id} (revision ${generation.revision}) of ${describeSource(followed)}:`,
   )
   for (const change of changes) io.log(`  ${describe(change)}`)
 
@@ -279,9 +317,7 @@ export async function pull(options: PullOptions): Promise<ExitCode> {
   }
   const next: Manifest = {
     apiUrl,
-    // Pulled by its project, the manifest names the conventions themselves from now on, which
-    // `mcp run` asks for.
-    ...(generation.agentConfigId ? { configId: generation.agentConfigId } : source),
+    ...followed,
     generationId: generation.id,
     revision: generation.revision,
     files,

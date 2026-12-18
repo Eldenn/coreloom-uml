@@ -38,6 +38,7 @@ async function pulledRepository(manifest: Record<string, unknown> = {}) {
     JSON.stringify({
       apiUrl: api.url,
       configId: 3,
+      projectId: 7,
       generationId: 1,
       revision: 1,
       files: [],

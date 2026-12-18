@@ -70,7 +70,6 @@ async function owner() {
   })
   const config = await AgentConfig.create({
     userId: user.id,
-    projectId: null,
     name: 'Storefront',
     targets: ['claude-code'],
     revision: 1,

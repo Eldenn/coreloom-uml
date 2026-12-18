@@ -1,14 +1,13 @@
-// One agent conventions configuration on its own page: rename it, change its project, and the
+// One agent conventions configuration on its own page: rename it, the projects that follow it, and the
 // rules, generations and summary also shown in its project's tab.
 import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
-import { FolderInputIcon, PencilIcon } from 'lucide-react'
+import { PencilIcon } from 'lucide-react'
 import * as React from 'react'
 import { z } from 'zod'
 
-import { MoveAgentConfigDialog, RenameAgentConfigDialog } from '@/agent-configs/agent-config-list'
+import { ConfigProjects, RenameAgentConfigDialog } from '@/agent-configs/agent-config-list'
 import { AgentConfigTab } from '@/agent-configs/agent-config-tab'
 import { AGENT_CONFIG_SECTIONS } from '@/agent-configs/catalog'
-import { ProjectLabel } from '@/architectures/architecture-list'
 import { PageHeader } from '@/components/app-shell'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -16,7 +15,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { type AgentConfig, agentConfigQueryOptions, useAgentConfig } from '@/lib/agent-configs'
 import { agentConfigCrumbs } from '@/lib/crumbs'
 import { useT } from '@/lib/locale'
-import { type Project, projectQueryOptions, useProjects } from '@/lib/projects'
+import { type Project, projectQueryOptions } from '@/lib/projects'
 
 export const Route = createFileRoute('/_authed/agent-configs/$id')({
   params: {
@@ -35,7 +34,7 @@ export const Route = createFileRoute('/_authed/agent-configs/$id')({
     section: z.enum(AGENT_CONFIG_SECTIONS).optional().catch(undefined),
     run: z.coerce.number().int().positive().optional().catch(undefined),
   }),
-  // Its project (if any) and name, for the breadcrumbs; the page shows its own error if it can't load.
+  // Its project (when one alone follows it) and name, for the breadcrumbs; the page shows its own error if it can't load.
   loader: async ({ context: { queryClient }, params: { id } }): Promise<CrumbData | null> => {
     try {
       const { config } = await queryClient.query({
@@ -43,12 +42,12 @@ export const Route = createFileRoute('/_authed/agent-configs/$id')({
         staleTime: 'static',
       })
       const project =
-        config.projectId === null
-          ? null
-          : await queryClient.query({
-              ...projectQueryOptions(config.projectId),
+        config.projects.length === 1
+          ? await queryClient.query({
+              ...projectQueryOptions(config.projects[0].id),
               staleTime: 'static',
             })
+          : null
       return { project, id, name: config.name }
     } catch {
       return null
@@ -96,9 +95,7 @@ function AgentConfigPageView({ config }: { config: AgentConfig }) {
   const router = useRouter()
   const navigate = useNavigate({ from: Route.fullPath })
   const { step, pack, group, generation, workflow, section, run } = Route.useSearch()
-  const projects = useProjects()
   const [renaming, setRenaming] = React.useState(false)
-  const [moving, setMoving] = React.useState(false)
   // The breadcrumbs read the name and the project through the route loader.
   const refreshCrumbs = () => void router.invalidate()
 
@@ -106,9 +103,7 @@ function AgentConfigPageView({ config }: { config: AgentConfig }) {
     <>
       <PageHeader
         title={config.name}
-        description={
-          <ProjectLabel projects={projects.data?.data ?? []} projectId={config.projectId} />
-        }
+        description={<ConfigProjects config={config} />}
         actions={
           <>
             <Button
@@ -118,14 +113,6 @@ function AgentConfigPageView({ config }: { config: AgentConfig }) {
               }}
             >
               <PencilIcon /> {t.agents.rename}
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setMoving(true)
-              }}
-            >
-              <FolderInputIcon /> {t.architectures.move}
             </Button>
           </>
         }
@@ -140,12 +127,6 @@ function AgentConfigPageView({ config }: { config: AgentConfig }) {
         config={config}
         open={renaming}
         onOpenChange={setRenaming}
-        onSaved={refreshCrumbs}
-      />
-      <MoveAgentConfigDialog
-        config={config}
-        open={moving}
-        onOpenChange={setMoving}
         onSaved={refreshCrumbs}
       />
     </>

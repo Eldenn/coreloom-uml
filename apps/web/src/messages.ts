@@ -711,7 +711,7 @@ export const en = {
     new: 'New agent conventions',
     allDescription: 'All your agent conventions, in a project or on their own.',
     allEmptyDescription:
-      'Create some to turn how you work into an AGENTS.md. A project is optional, and holds at most one.',
+      'Create some to turn how you work into an AGENTS.md. Several projects can follow the same ones.',
     emptyTitle: 'No agent conventions yet',
     search: 'Search agent conventions',
     createTitle: 'New agent conventions',
@@ -720,9 +720,45 @@ export const en = {
     rename: 'Rename',
     renameTitle: 'Rename the agent conventions',
     renamed: 'Name saved.',
-    moveDescription:
-      'Move them to another project, or out of their project. A project holds at most one set of agent conventions.',
-    moved: 'Agent conventions moved.',
+    useExisting: 'Use existing conventions',
+    useExistingHint:
+      'Follow the same conventions as another project. Each project still gets its own files, with its own architecture.',
+    createNew: 'Create new ones',
+    conventionsLabel: 'Conventions',
+    conventionsRequired: 'Pick some conventions.',
+    use: 'Use',
+    usedBy: (projects: string) => `used by ${projects}`,
+    sharedWarning: (projects: string) =>
+      `Their rules, notes and saved tool values are shared with ${projects}.`,
+    followed: 'This project now follows them.',
+    sharedWith: (projects: string) => `shared with ${projects}`,
+    changesApplyTo: (count: number) => `Changes here apply to ${count} projects.`,
+    change: 'Change',
+    changeTitle: 'Change the conventions of this project',
+    changeText: (name: string) =>
+      `They replace “${name}” in this project only. Nothing is deleted.`,
+    leave: 'Remove from this project',
+    leaveTitle: (project: string) => `Remove the conventions from “${project}”?`,
+    leaveText:
+      'The conventions are kept, and so are the files already in its repository. Its tools can no longer read the values saved here.',
+    left: 'Conventions removed from the project.',
+    projectsHint: 'Each project gets its own files: the same rules, with its own architecture.',
+    addProject: 'Add a project',
+    addProjectSubmit: 'Add',
+    sharedHint:
+      'The rules, notes and saved tool values are the same for every project that follows them.',
+    projectRequired: 'Pick a project.',
+    projectAdded: 'The project now follows these conventions.',
+    noFreeProject:
+      'Every project already has conventions. To give one these, change them from its page.',
+    neverGeneratedShort: 'No files yet',
+    upToDateShort: 'Up to date',
+    viewLatestOf: (project: string) => `See the latest files of ${project}`,
+    generateFor: (project: string) => `Generate for ${project}`,
+    generateProjects: (count: number) => `Generate for ${count} projects`,
+    projectsWaiting: (count: number, total: number) =>
+      `${count} of ${total} projects need new files`,
+    projectsUpToDate: (count: number) => `The files of the ${count} projects are up to date.`,
     merge: 'Merge',
     mergeTitle: 'Merge agent conventions',
     mergeDescription:
@@ -780,6 +816,7 @@ export const en = {
       'What AGENTS.md says: ready-made rules from the catalog, and the rules you write yourself.',
     add: 'Add',
     sections: {
+      projects: 'Projects',
       skills: 'Skills',
       tests: 'Tests',
       settings: 'Settings',
@@ -875,10 +912,13 @@ export const en = {
     viewLatest: 'See the latest files',
     deleteConfig: 'Delete the conventions',
     deleteTitle: 'Delete the agent conventions?',
-    deleteText:
-      'The rules, notes and every generation go with them. Files already written in a repository stay there.',
+    deleteText: (projects: string[]) =>
+      `The rules, notes and every generation go with them. Files already written in a repository stay there.${
+        projects.length > 0 ? ` Left without conventions: ${projects.join(', ')}.` : ''
+      }`,
     deleted: 'Agent conventions deleted.',
-    generationTitle: (revision: number) => `Files of revision ${revision}`,
+    generationTitle: (revision: number, project?: string) =>
+      project ? `Files of ${project}, revision ${revision}` : `Files of revision ${revision}`,
     generatedAt: 'Generated',
     backToSummary: 'Back to the conventions',
     history: 'Generation',
@@ -2287,7 +2327,7 @@ export const en = {
       'Everything is added as new work: nothing you already have is changed or replaced. Architectures arrive private.',
     projects: 'Projects',
     architectures: 'Architectures outside any project',
-    agentConfigs: 'Agent conventions outside any project',
+    agentConfigs: 'Agent conventions (those of a kept project come with it)',
     all: 'All',
     empty: 'There is nothing to export yet.',
     projectDetail: (architectures: number, records: number, conventions: boolean) =>
@@ -2823,6 +2863,7 @@ export const en = {
       remove_rule: 'Remove a rule',
       set_ready_rule: 'Hold a ready-made rule',
       update_agent_config: 'Change agent conventions',
+      set_project_agent_config: 'Change the conventions of a project',
       remove_ready_rule: 'Stop holding a ready-made rule',
       change_skills: 'Change the skills held',
       merge_agent_configs: 'Merge agent conventions',
@@ -2905,6 +2946,8 @@ export const en = {
       linkedPart: 'Part of a diagram',
       notes: 'Notes',
       project: 'Project',
+      conventions: 'Conventions',
+      sharedWith: 'Rules, notes and saved tool values shared with',
       skillAdded: 'Skill added',
       skillRemoved: 'Skill removed',
       sources: 'Made from',
@@ -2916,6 +2959,10 @@ export const en = {
     actionWholeRepository: 'The whole repository',
     actionDefaultBranch: 'The default branch',
     actionOutsideProject: 'Outside any project',
+    actionNoConventions: 'None',
+    actionProjects: 'Projects changed',
+    actionProjectsLeft: 'Left without conventions',
+    actionProjectCount: (n: number) => (n === 1 ? '1 project' : `${String(n)} projects`),
     actionWholeSlot: 'Every rule of the slot',
     actionAllTasks: 'Every active task',
     actionFollow: { follow: 'Yes', stop: 'No, stop following', unchanged: 'Unchanged' },
@@ -4159,7 +4206,7 @@ export const fr: Messages = {
     new: 'Nouvelles conventions d’agents',
     allDescription: 'Toutes vos conventions d’agents, dans un projet ou à part.',
     allEmptyDescription:
-      'Créez-en pour transformer votre façon de travailler en AGENTS.md. Un projet est facultatif, et n’en contient qu’une.',
+      'Créez-en pour transformer votre façon de travailler en AGENTS.md. Plusieurs projets peuvent suivre les mêmes.',
     emptyTitle: 'Pas encore de conventions d’agents',
     search: 'Rechercher des conventions d’agents',
     createTitle: 'Nouvelles conventions d’agents',
@@ -4168,9 +4215,45 @@ export const fr: Messages = {
     rename: 'Renommer',
     renameTitle: 'Renommer les conventions d’agents',
     renamed: 'Nom enregistré.',
-    moveDescription:
-      'Déplacez-les vers un autre projet, ou sortez-les de leur projet. Un projet contient au plus un jeu de conventions d’agents.',
-    moved: 'Conventions d’agents déplacées.',
+    useExisting: 'Utiliser des conventions existantes',
+    useExistingHint:
+      'Suivez les mêmes conventions qu’un autre projet. Chaque projet garde ses propres fichiers, avec son architecture.',
+    createNew: 'En créer de nouvelles',
+    conventionsLabel: 'Conventions',
+    conventionsRequired: 'Choisissez des conventions.',
+    use: 'Utiliser',
+    usedBy: (projects: string) => `utilisées par ${projects}`,
+    sharedWarning: (projects: string) =>
+      `Leurs règles, leurs notes et les valeurs enregistrées des outils sont partagées avec ${projects}.`,
+    followed: 'Ce projet les suit désormais.',
+    sharedWith: (projects: string) => `partagées avec ${projects}`,
+    changesApplyTo: (count: number) => `Les changements faits ici s’appliquent à ${count} projets.`,
+    change: 'Changer',
+    changeTitle: 'Changer les conventions de ce projet',
+    changeText: (name: string) =>
+      `Elles remplacent « ${name} » dans ce projet seulement. Rien n’est supprimé.`,
+    leave: 'Retirer de ce projet',
+    leaveTitle: (project: string) => `Retirer les conventions de « ${project} » ?`,
+    leaveText:
+      'Les conventions sont conservées, tout comme les fichiers déjà présents dans son dépôt. Ses outils ne peuvent plus lire les valeurs enregistrées ici.',
+    left: 'Conventions retirées du projet.',
+    projectsHint: 'Chaque projet a ses propres fichiers : les mêmes règles, avec son architecture.',
+    addProject: 'Ajouter un projet',
+    addProjectSubmit: 'Ajouter',
+    sharedHint:
+      'Les règles, les notes et les valeurs enregistrées des outils sont les mêmes pour tous les projets qui les suivent.',
+    projectRequired: 'Choisissez un projet.',
+    projectAdded: 'Le projet suit désormais ces conventions.',
+    noFreeProject:
+      'Tous les projets ont déjà des conventions. Pour donner celles-ci à l’un d’eux, changez-les depuis sa page.',
+    neverGeneratedShort: 'Pas encore de fichiers',
+    upToDateShort: 'À jour',
+    viewLatestOf: (project: string) => `Voir les derniers fichiers de ${project}`,
+    generateFor: (project: string) => `Générer pour ${project}`,
+    generateProjects: (count: number) => `Générer pour ${count} projets`,
+    projectsWaiting: (count: number, total: number) =>
+      `${count} ${count === 1 ? 'projet' : 'projets'} sur ${total} à régénérer`,
+    projectsUpToDate: (count: number) => `Les fichiers des ${count} projets sont à jour.`,
     merge: 'Fusionner',
     mergeTitle: 'Fusionner des conventions d’agents',
     mergeDescription:
@@ -4229,6 +4312,7 @@ export const fr: Messages = {
       'Ce que dit AGENTS.md : des règles prêtes à l’emploi du catalogue, et les règles que vous écrivez vous-même.',
     add: 'Ajouter',
     sections: {
+      projects: 'Projets',
       skills: 'Skills',
       tests: 'Tests',
       settings: 'Réglages',
@@ -4329,10 +4413,15 @@ export const fr: Messages = {
     viewLatest: 'Voir les derniers fichiers',
     deleteConfig: 'Supprimer les conventions',
     deleteTitle: 'Supprimer les conventions d’agents ?',
-    deleteText:
-      'Les règles, les notes et toutes les générations disparaissent avec elles. Les fichiers déjà écrits dans un dépôt y restent.',
+    deleteText: (projects: string[]) =>
+      `Les règles, les notes et toutes les générations disparaissent avec elles. Les fichiers déjà écrits dans un dépôt y restent.${
+        projects.length > 0 ? ` Sans conventions ensuite : ${projects.join(', ')}.` : ''
+      }`,
     deleted: 'Conventions d’agents supprimées.',
-    generationTitle: (revision: number) => `Fichiers de la révision ${revision}`,
+    generationTitle: (revision: number, project?: string) =>
+      project
+        ? `Fichiers de ${project}, révision ${revision}`
+        : `Fichiers de la révision ${revision}`,
     generatedAt: 'Générés',
     backToSummary: 'Retour aux conventions',
     history: 'Génération',
@@ -5784,7 +5873,7 @@ export const fr: Messages = {
       'Tout est ajouté comme nouveau travail : rien de ce que vous avez déjà n’est modifié ni remplacé. Les architectures arrivent privées.',
     projects: 'Projets',
     architectures: 'Architectures hors projet',
-    agentConfigs: 'Conventions d’agents hors projet',
+    agentConfigs: 'Conventions d’agents (celles d’un projet gardé viennent avec lui)',
     all: 'Tout',
     empty: 'Il n’y a encore rien à exporter.',
     projectDetail: (architectures: number, records: number, conventions: boolean) =>
@@ -6324,6 +6413,7 @@ export const fr: Messages = {
       remove_rule: 'Retirer une règle',
       set_ready_rule: 'Retenir une règle prête à l’emploi',
       update_agent_config: 'Modifier des conventions d’agents',
+      set_project_agent_config: 'Changer les conventions d’un projet',
       remove_ready_rule: 'Ne plus retenir une règle prête à l’emploi',
       change_skills: 'Modifier les skills installés',
       merge_agent_configs: 'Fusionner des conventions d’agents',
@@ -6406,6 +6496,8 @@ export const fr: Messages = {
       linkedPart: 'Élément d’un diagramme',
       notes: 'Notes',
       project: 'Projet',
+      conventions: 'Conventions',
+      sharedWith: 'Règles, notes et valeurs d’outils partagées avec',
       skillAdded: 'Skill ajouté',
       skillRemoved: 'Skill retiré',
       sources: 'Faites à partir de',
@@ -6417,6 +6509,10 @@ export const fr: Messages = {
     actionWholeRepository: 'Tout le dépôt',
     actionDefaultBranch: 'La branche par défaut',
     actionOutsideProject: 'Hors de tout projet',
+    actionNoConventions: 'Aucune',
+    actionProjects: 'Projets modifiés',
+    actionProjectsLeft: 'Sans conventions ensuite',
+    actionProjectCount: (n: number) => (n <= 1 ? `${String(n)} projet` : `${String(n)} projets`),
     actionWholeSlot: 'Toutes les règles du slot',
     actionAllTasks: 'Toutes les tâches actives',
     actionFollow: { follow: 'Oui', stop: 'Non, ne plus le suivre', unchanged: 'Inchangé' },

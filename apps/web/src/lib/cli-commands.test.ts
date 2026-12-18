@@ -22,6 +22,16 @@ describe('CLI commands', () => {
     expect(withTools).toContain('statusEnv')
   })
 
+  it('names the project whose files are shown, since several may follow the conventions', () => {
+    const commands = agentConfigCommands(API, 12, { tools: false, projectId: 7 })
+    const pulls = commands.filter((c) => c.key === 'pullConfig' || c.key === 'ciPull')
+    expect(pulls).toHaveLength(2)
+    for (const { command } of pulls) {
+      expect(command).toContain('--project 7')
+      expect(command).not.toContain('--config')
+    }
+  })
+
   it('builds the project, skill and connection commands', () => {
     expect(codeMapCommands(API, 7).map((c) => c.command)).toContain(
       `${CLI} check --conformance --api-url ${API} --project 7`,

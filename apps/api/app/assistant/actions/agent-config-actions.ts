@@ -50,10 +50,11 @@ import {
   deleteAgentConfig,
   mergeAgentConfigs,
   mergeSourcesOf,
+  setProjectAgentConfig,
   updateAgentConfig,
 } from '#app/agent-configs/services/agent-config-writes'
 import { suggestConfigRoles } from '#app/agent-configs/services/agent-context'
-import { createGeneration } from '#app/agent-configs/services/agent-generations'
+import { createGenerations } from '#app/agent-configs/services/agent-generations'
 import {
   checkRole,
   createRole,
@@ -78,11 +79,13 @@ import {
 import { heldSkills, replaceAgentSkills } from '#app/agent-configs/services/agent-skills'
 import {
   AGENT_ROLE_SLUG_TAKEN,
+  agentConfigImpacts,
   findOwnedAgentConfig,
-  latestGeneration,
   PROJECT_HAS_AGENT_CONFIG,
   projectHasAgentConfig,
+  toGenerate,
 } from '#app/agent-configs/services/owned-agent-config'
+import { linkedProjects } from '#app/agent-configs/services/project-link'
 import { agentRolesEnabled } from '#app/agent-configs/services/roles-flag'
 import {
   type ActionApplied,
@@ -93,6 +96,7 @@ import {
   NOT_FOUND_SENTENCE,
   readAction,
   TARGET_NOT_FOUND,
+  type WriteActionDefinition,
   writeAction,
 } from '#app/assistant/actions/action'
 import {
@@ -100,7 +104,7 @@ import {
   ActionImpact,
   AssistantTargetKind,
 } from '#app/assistant/constants/assistant'
-import { findOwnedProject, PROJECT_NOT_FOUND } from '#app/projects/services/owned-project'
+import { findOwnedProject } from '#app/projects/services/owned-project'
 import CatalogSkill from '#app/skills/models/catalog-skill'
 import { suggestableSkills } from '#app/skills/services/skills-catalog'
 import { INSTALLABLE_SQL } from '#app/skills/services/skills-query'
@@ -173,6 +177,26 @@ async function configName(agentConfigId: number, user: User) {
   return (await findOwnedAgentConfig(agentConfigId, user))?.name ?? TARGET_NOT_FOUND
 }
 
+/** The projects that follow a configuration, when there are several: what a change reaches. */
+async function sharedBy(agentConfigId: number, user: User) {
+  const config = await findOwnedAgentConfig(agentConfigId, user)
+  const projects = config ? await linkedProjects(config) : []
+  return projects.length > 1 ? projects.map(({ id, name }) => ({ id, name })) : []
+}
+
+/**
+ * A change to one configuration. Shared by several projects, it changes them all: the card names
+ * them, and is stale once another one follows it or one left.
+ */
+function sharedWrite<S extends z.ZodType<{ agentConfigId: number }>>(
+  definition: WriteActionDefinition<S>,
+) {
+  return writeAction({
+    projects: ({ agentConfigId }, user) => sharedBy(agentConfigId, user),
+    ...definition,
+  })
+}
+
 /** A rule route's outcome as an action's: what it changed is the configuration. */
 function applied(outcome: RuleOutcome): ActionApplied {
   if ('notFound' in outcome) return { failure: ActionFailure.NotFound }
@@ -185,26 +209,27 @@ export const AGENT_CONFIG_ACTIONS: readonly AssistantAction[] = [
   readAction({
     name: 'list_agent_configs',
     description:
-      "Lists the owner's agent conventions, newest first: id, name and project id (null outside any project).",
+      "Lists the owner's agent conventions, newest first: id, name and the projects that follow them (none outside any; several may share the same).",
     input: z.object({}),
     kind: AssistantToolKind.Read,
     async read(_input, user) {
       const configs = await AgentConfig.query()
         .where('userId', user.id)
+        .preload('projects', (projects) => projects.orderBy('id', 'asc'))
         .orderBy('updatedAt', 'desc')
         .orderBy('id', 'desc')
         .limit(ASSISTANT_READ_LIST_MAX)
       return configs.map((config) => ({
         id: config.id,
         name: config.name,
-        projectId: config.projectId,
+        projects: config.projects.map(({ id, name }) => ({ id, name })),
       }))
     },
   }),
   readAction({
     name: 'read_agent_config',
     description:
-      "Reads one of the owner's agent conventions: its revision, the coding tools its files are made for (targets), its notes, the skills it holds (installed by the CLI's pull), its own rules (id, section, text), the ready-made rules it holds (slot, rule, text), the sections an own rule may go to, its roles when roles are available, and its generated files' newest generation (revision rendered, date).",
+      "Reads one of the owner's agent conventions: its revision, the coding tools its files are made for (targets), its notes, the skills it holds (installed by the CLI's pull), its own rules (id, section, text), the ready-made rules it holds (slot, rule, text), the sections an own rule may go to, its roles when roles are available, the projects that follow them, and the newest generation of files made for each, or outside any project (revision rendered, date, whether they are out of date).",
     input: z.object(configId),
     kind: AssistantToolKind.Read,
     async read({ agentConfigId }, user) {
@@ -214,12 +239,12 @@ export const AGENT_CONFIG_ACTIONS: readonly AssistantAction[] = [
       const ready = await AgentConfigReadyRule.query()
         .where('agentConfigId', config.id)
         .orderBy('slot', 'asc')
-      const newest = await latestGeneration(config)
+      const impacts = await agentConfigImpacts(config)
       const held = await rolesOf(config)
       return {
         id: config.id,
         name: config.name,
-        projectId: config.projectId,
+        projects: impacts.flatMap(({ project }) => project ?? []),
         revision: config.revision,
         targets: config.targets,
         skills: (await heldSkills(config.id)).held,
@@ -235,10 +260,16 @@ export const AGENT_CONFIG_ACTIONS: readonly AssistantAction[] = [
         // Never a file's content: the owner pulls the files with the CLI.
         generations: {
           kept: await countOf(AgentConfigGeneration.query().where('agentConfigId', config.id)),
-          newest: newest && {
-            revision: newest.revision,
-            createdAt: newest.createdAt.toISO(),
-          },
+          newest: impacts.flatMap(({ project, latestGeneration, impact }) =>
+            latestGeneration
+              ? {
+                  project: project?.name ?? null,
+                  revision: latestGeneration.revision,
+                  createdAt: latestGeneration.createdAt,
+                  stale: impact?.stale ?? false,
+                }
+              : [],
+          ),
         },
         // Last: the longest parts, so a result cut short still carries the roles above.
         notes: config.notes,
@@ -330,17 +361,16 @@ export const AGENT_CONFIG_ACTIONS: readonly AssistantAction[] = [
         }))
     },
   }),
-  writeAction({
+  sharedWrite({
     name: 'update_agent_config',
     description:
-      'Proposes to change agent conventions: their name, their notes (null removes them), the coding tools their files are made for (targets, the whole list), or their project (projectId, null takes them out of any project; a project holds at most one). Fields left out stay as they are.',
+      'Proposes to change agent conventions: their name, their notes (null removes them) or the coding tools their files are made for (targets, the whole list). Fields left out stay as they are. To have a project follow them, use set_project_agent_config.',
     input: z
       .object({
         ...configId,
         name: withoutMarkers(z.string().trim().min(1).max(AGENT_CONFIG_NAME_MAX_LENGTH)).optional(),
         notes: withoutMarkers(z.string().max(AGENT_NOTES_MAX_LENGTH)).nullable().optional(),
         targets: z.array(z.enum(TARGETS)).min(1).max(TARGETS.length).optional(),
-        projectId: idInput().nullable().optional(),
       })
       .refine(({ agentConfigId: _id, ...fields }) => Object.keys(fields).length > 0, {
         message: 'Give at least one field to change',
@@ -350,40 +380,60 @@ export const AGENT_CONFIG_ACTIONS: readonly AssistantAction[] = [
       }),
     kind: AssistantToolKind.Write,
     subject: ({ agentConfigId }, user) => configName(agentConfigId, user),
-    async currentProblem({ agentConfigId, projectId }, user) {
-      if (!projectId) return null
-      if (!(await findOwnedProject(projectId, user))) return PROJECT_NOT_FOUND.error.message
-      if (await projectHasAgentConfig(projectId, agentConfigId))
-        return PROJECT_HAS_AGENT_CONFIG.error.message
-      return null
-    },
-    // What the card shows before → after, and the project they move to: a change since is stale.
-    async before({ agentConfigId, projectId }, user) {
+    // What the card shows before → after: a change since is stale.
+    async before({ agentConfigId }, user) {
       const config = await findOwnedAgentConfig(agentConfigId, user)
       if (!config) return null
-      const projectName = async (id: number | null | undefined) =>
-        id ? ((await findOwnedProject(id, user))?.name ?? null) : null
-      return JSON.stringify({
-        name: config.name,
-        notes: config.notes,
-        targets: config.targets,
-        project: await projectName(config.projectId),
-        ...(projectId !== undefined && { movesTo: await projectName(projectId) }),
-      })
+      const { name, notes, targets } = config
+      return JSON.stringify({ name, notes, targets })
     },
     async apply({ agentConfigId, ...fields }, user, client) {
       const result = await updateAgentConfig(agentConfigId, user, fields, client)
-      if ('notFound' in result || 'projectNotFound' in result)
-        return { failure: ActionFailure.NotFound }
-      if ('conflict' in result)
-        return { failure: ActionFailure.Conflict, message: PROJECT_HAS_AGENT_CONFIG.error.message }
+      if ('notFound' in result) return { failure: ActionFailure.NotFound }
       return { kind: AssistantTargetKind.AgentConfig, id: result.config.id }
+    },
+  }),
+  writeAction({
+    name: 'set_project_agent_config',
+    description:
+      'Proposes that a project follows agent conventions that already exist (agentConfigId, from list_agent_configs), in place of those it follows now, or none any more (null). Several projects can follow the same ones: prefer this to creating a copy when the owner works the same way in both. Nothing is deleted.',
+    input: z.object({ projectId: idInput(), agentConfigId: idInput().nullable() }),
+    kind: AssistantToolKind.Write,
+    async subject({ projectId, agentConfigId }, user) {
+      if (agentConfigId !== null && !(await findOwnedAgentConfig(agentConfigId, user)))
+        return TARGET_NOT_FOUND
+      return (await findOwnedProject(projectId, user))?.name ?? TARGET_NOT_FOUND
+    },
+    async currentProblem({ projectId, agentConfigId }, user) {
+      const project = await findOwnedProject(projectId, user)
+      if (project?.agentConfigId !== agentConfigId) return null
+      return agentConfigId === null
+        ? 'That project follows no agent conventions.'
+        : 'That project already follows these agent conventions.'
+    },
+    async before({ projectId, agentConfigId }, user) {
+      const project = await findOwnedProject(projectId, user)
+      const owned = (id: number | null | undefined) => (id ? findOwnedAgentConfig(id, user) : null)
+      const to = await owned(agentConfigId)
+      return JSON.stringify({
+        conventions: (await owned(project?.agentConfigId))?.name ?? null,
+        // Two conventions may have the same name: a swap since makes the card stale.
+        conventionsId: project?.agentConfigId ?? null,
+        to: to?.name ?? null,
+        // Who the rules, the notes and the saved tool values would be shared with.
+        sharedWith: to ? (await linkedProjects(to)).map(({ name }) => name) : [],
+      })
+    },
+    async apply({ projectId, agentConfigId }, user, client) {
+      const result = await setProjectAgentConfig(projectId, agentConfigId, user, client)
+      if (!('project' in result)) return { failure: ActionFailure.NotFound }
+      return { kind: AssistantTargetKind.Project, id: result.project.id }
     },
   }),
   writeAction({
     name: 'create_agent_config',
     description:
-      "Proposes to create agent conventions with the rules they start with, in one of the owner's projects when projectId is given (a project holds at most one), outside any project otherwise. targets are the coding tools the files are made for: ask the owner when nothing says which. rules are the owner's own rules (a section and a text each); readyRules are ready-made rules of the catalog (slot and rule from find_ready_rules), preferred whenever one says the same thing.",
+      "Proposes to create agent conventions with the rules they start with, followed by one of the owner's projects when projectId is given (a project follows at most one; use set_project_agent_config for conventions that already exist), outside any project otherwise. targets are the coding tools the files are made for: ask the owner when nothing says which. rules are the owner's own rules (a section and a text each); readyRules are ready-made rules of the catalog (slot and rule from find_ready_rules), preferred whenever one says the same thing.",
     input: z.object({
       name: withoutMarkers(z.string().trim().min(1).max(AGENT_CONFIG_NAME_MAX_LENGTH)),
       projectId: idInput().optional(),
@@ -428,7 +478,7 @@ export const AGENT_CONFIG_ACTIONS: readonly AssistantAction[] = [
       return { kind: AssistantTargetKind.AgentConfig, id }
     },
   }),
-  writeAction({
+  sharedWrite({
     name: 'add_rule',
     description:
       "Proposes to add one of the owner's own rules to agent conventions, in one of the sections read_agent_config lists.",
@@ -440,7 +490,7 @@ export const AGENT_CONFIG_ACTIONS: readonly AssistantAction[] = [
       return applied(await addRule(agentConfigId, user, { section, text }, client))
     },
   }),
-  writeAction({
+  sharedWrite({
     name: 'edit_rule',
     description:
       "Proposes to change the text or the section of one of the owner's own rules (ids from read_agent_config).",
@@ -461,7 +511,7 @@ export const AGENT_CONFIG_ACTIONS: readonly AssistantAction[] = [
       return applied(await updateRule(agentConfigId, ruleId, user, { text, section }, client))
     },
   }),
-  writeAction({
+  sharedWrite({
     name: 'remove_rule',
     description: "Proposes to remove one of the owner's own rules (ids from read_agent_config).",
     input: z.object({ ...configId, ruleId: idInput() }),
@@ -474,7 +524,7 @@ export const AGENT_CONFIG_ACTIONS: readonly AssistantAction[] = [
       return { kind: AssistantTargetKind.AgentConfig, id: agentConfigId }
     },
   }),
-  writeAction({
+  sharedWrite({
     name: 'set_ready_rule',
     description:
       'Proposes that agent conventions hold one ready-made rule (slot and rule from find_ready_rules; value only for a rule that takes a text). In a group that holds one rule, it replaces the rule held.',
@@ -509,7 +559,7 @@ export const AGENT_CONFIG_ACTIONS: readonly AssistantAction[] = [
       return { kind: AssistantTargetKind.AgentConfig, id: result.id }
     },
   }),
-  writeAction({
+  sharedWrite({
     name: 'remove_ready_rule',
     description:
       'Proposes that agent conventions stop holding a ready-made rule (slot and rule from read_agent_config), or every rule of a slot when rule is left out.',
@@ -540,7 +590,7 @@ export const AGENT_CONFIG_ACTIONS: readonly AssistantAction[] = [
       return { kind: AssistantTargetKind.AgentConfig, id: result.id }
     },
   }),
-  writeAction({
+  sharedWrite({
     name: 'change_skills',
     description:
       "Proposes to add skills to agent conventions or remove skills from them (slugs from find_skills or read_agent_config). Only a skill find_skills marks holdable can be added; the CLI's pull then installs the skills held into the repository.",
@@ -654,7 +704,7 @@ export const AGENT_CONFIG_ACTIONS: readonly AssistantAction[] = [
       return { failure: ActionFailure.Conflict, message: mergeProblem(result) ?? '' }
     },
   }),
-  writeAction({
+  sharedWrite({
     name: 'add_role_from_preset',
     description:
       'Proposes to add a ready-made role (preset from find_role_presets) to agent conventions: a mission for a coding agent, the folders it works in and its rights.',
@@ -668,7 +718,7 @@ export const AGENT_CONFIG_ACTIONS: readonly AssistantAction[] = [
       return roleApplied(await createRole(agentConfigId, user, { preset }, client))
     },
   }),
-  writeAction({
+  sharedWrite({
     name: 'add_role',
     description:
       'Proposes to add a role written for the owner to agent conventions: a mission for a coding agent, the folders it works in (scope, none for the whole repository) and its rights (every role can read).',
@@ -685,7 +735,7 @@ export const AGENT_CONFIG_ACTIONS: readonly AssistantAction[] = [
       return roleApplied(await createRole(agentConfigId, user, fields, client))
     },
   }),
-  writeAction({
+  sharedWrite({
     name: 'edit_role',
     description:
       'Proposes to change some fields of a role of agent conventions (ids from read_agent_config); the fields left out stay as they are.',
@@ -705,7 +755,7 @@ export const AGENT_CONFIG_ACTIONS: readonly AssistantAction[] = [
       return roleApplied(await updateRole(agentConfigId, roleId, user, fields, client))
     },
   }),
-  writeAction({
+  sharedWrite({
     name: 'remove_role',
     description:
       'Proposes to remove a role from agent conventions (ids from read_agent_config). It cannot be undone: propose it only when the owner clearly asked for it.',
@@ -722,10 +772,10 @@ export const AGENT_CONFIG_ACTIONS: readonly AssistantAction[] = [
       return { kind: AssistantTargetKind.AgentConfig, id: agentConfigId }
     },
   }),
-  writeAction({
+  sharedWrite({
     name: 'generate_files',
     description:
-      'Proposes to render the files of agent conventions from their current state (a new generation); the owner then pulls them into the repository with the CLI.',
+      'Proposes to render the files of agent conventions from their current state, for each project that follows them and whose files are out of date (all of them when none is); the owner then pulls them into the repository with the CLI.',
     input: z.object(configId),
     kind: AssistantToolKind.Write,
     // Only the newest generations are kept: past the limit, the oldest is dropped.
@@ -739,19 +789,31 @@ export const AGENT_CONFIG_ACTIONS: readonly AssistantAction[] = [
     async impact({ agentConfigId }, user) {
       const config = await findOwnedAgentConfig(agentConfigId, user)
       if (!config) return {}
-      const kept = await countOf(AgentConfigGeneration.query().where('agentConfigId', config.id))
-      return { [ActionImpact.DroppedGenerations]: kept - AGENT_GENERATIONS_KEPT + 1 }
+      let dropped = 0
+      for (const { project } of toGenerate(await agentConfigImpacts(config))) {
+        const kept = AgentConfigGeneration.query().where('agentConfigId', config.id)
+        if (project) kept.where('projectId', project.id)
+        else kept.whereNull('projectId')
+        dropped += Math.max(0, (await countOf(kept)) - AGENT_GENERATIONS_KEPT + 1)
+      }
+      return { [ActionImpact.DroppedGenerations]: dropped }
+    },
+    // Of the projects that share them, those it makes files for.
+    async projects({ agentConfigId }, user) {
+      const config = await findOwnedAgentConfig(agentConfigId, user)
+      if (!config || (await sharedBy(agentConfigId, user)).length === 0) return []
+      return toGenerate(await agentConfigImpacts(config)).flatMap(({ project }) => project ?? [])
     },
     async apply({ agentConfigId }, user, client) {
-      const generation = await createGeneration(agentConfigId, user, client)
-      if (!generation) return { failure: ActionFailure.NotFound }
+      const generations = await createGenerations(agentConfigId, user, client)
+      if (!generations) return { failure: ActionFailure.NotFound }
       return { kind: AssistantTargetKind.AgentConfig, id: agentConfigId }
     },
   }),
-  writeAction({
+  sharedWrite({
     name: 'delete_agent_config',
     description:
-      "Proposes to delete one of the owner's agent conventions with all their rules, ready-made rules, roles, skills held and generated files. It cannot be undone: propose it only when the owner clearly asked for this deletion.",
+      "Proposes to delete one of the owner's agent conventions with all their rules, ready-made rules, roles, skills held and generated files; the projects that follow them stay, without any. It cannot be undone: propose it only when the owner clearly asked for this deletion.",
     input: z.object(configId),
     kind: AssistantToolKind.Write,
     destructive: true,
@@ -761,6 +823,7 @@ export const AGENT_CONFIG_ACTIONS: readonly AssistantAction[] = [
       if (!config) return {}
       const held = { agentConfigId: config.id }
       return {
+        [ActionImpact.Projects]: (await linkedProjects(config)).length,
         [ActionImpact.Rules]: (await rulesOf(config)).length,
         [ActionImpact.ReadyRules]: await countOf(AgentConfigReadyRule.query().where(held)),
         [ActionImpact.Roles]: await countOf(AgentConfigRole.query().where(held)),

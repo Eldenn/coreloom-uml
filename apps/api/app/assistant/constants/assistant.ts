@@ -164,7 +164,10 @@ export type ActionFailure = (typeof ActionFailure)[keyof typeof ActionFailure]
 export const ActionImpact = {
   Architectures: 'architectures',
   Diagrams: 'diagrams',
+  /** Only on cards stored while a project's conventions were deleted with it. */
   AgentConfigs: 'agentConfigs',
+  /** The projects that follow agent conventions: they stay, without any. */
+  Projects: 'projects',
   CodeMaps: 'codeMaps',
   CodeReviews: 'codeReviews',
   Rules: 'rules',
@@ -207,6 +210,11 @@ export type StoredAction = {
    * absent before it existed.
    */
   before?: string | null
+  /**
+   * The projects that follow the agent conventions it changes, when there are several; absent
+   * before conventions could be shared.
+   */
+  projects?: { id: number; name: string }[] | null
 }
 
 /** Where a plain message goes instead when the model hands it over (a route tool). */

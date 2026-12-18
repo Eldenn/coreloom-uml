@@ -10,6 +10,7 @@ import AgentConfigToolValue from '#app/agent-configs/models/agent-config-tool-va
 import { agentSecretsProblem } from '#app/agent-configs/services/agent-tool-secrets'
 import { agentToolsEnabled } from '#app/agent-configs/services/tools-flag'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
+import Project from '#app/projects/models/project'
 import User from '#app/users/models/user'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
 
@@ -176,7 +177,7 @@ test.group('Agent configs - tools routes', (group) => {
     const generation = await generate(client, user, configId)
     const headers = await tokenHeaders(user, ['secrets'])
     ;(
-      await launch(client, configId, generation.body().generation.id, 'coreloom-uml', headers)
+      await launch(client, configId, generation.body().generations[0].id, 'coreloom-uml', headers)
     ).assertStatus(404)
   })
 
@@ -207,7 +208,7 @@ test.group('Agent configs - tools routes', (group) => {
       args: [],
       values: [],
     })
-    assert.property(response.body(), 'impact')
+    assert.property(response.body(), 'impacts')
     assert.equal(await revisionOf(configId), before + 1)
   })
 
@@ -421,7 +422,7 @@ test.group('Agent configs - tools in generations and the CLI launch', (group) =>
 
     const response = await generate(client, user, configId)
     response.assertStatus(201)
-    const files = response.body().generation.files as { path: string; content: string }[]
+    const files = response.body().generations[0].files as { path: string; content: string }[]
     const mcp = files.find((file) => file.path === '.mcp.json')
     assert.exists(mcp)
     assert.include(mcp?.content, '"github"')
@@ -429,7 +430,7 @@ test.group('Agent configs - tools in generations and the CLI launch', (group) =>
     assert.exists(files.find((file) => file.path === '.cursor/mcp.json'))
     for (const file of files) assert.notInclude(file.content, SECRET)
 
-    const stored = await AgentConfigGeneration.findOrFail(response.body().generation.id)
+    const stored = await AgentConfigGeneration.findOrFail(response.body().generations[0].id)
     assert.deepEqual(
       stored.inputs.tools?.map((tool) => tool.slug),
       ['github'],
@@ -452,7 +453,7 @@ test.group('Agent configs - tools in generations and the CLI launch', (group) =>
     ;(await generate(client, user, configId)).assertStatus(201)
     const created = await postTool(client, user, configId, GITHUB_TOOL)
     created.assertStatus(201)
-    const impact = created.body().impact
+    const impact = created.body().impacts[0].impact
     assert.isTrue(impact.stale)
     assert.deepInclude(impact.files, { path: '.mcp.json', sections: [], change: 'added' })
   })
@@ -464,7 +465,7 @@ test.group('Agent configs - tools in generations and the CLI launch', (group) =>
     const { user, configId } = await setup(client)
     const toolId = (await postTool(client, user, configId, GITHUB_TOOL)).body().tool.id as number
     ;(await putValue(client, user, configId, toolId, 'GITHUB_TOKEN', SECRET)).assertStatus(200)
-    const generationId = (await generate(client, user, configId)).body().generation.id as number
+    const generationId = (await generate(client, user, configId)).body().generations[0].id as number
 
     const read = await launch(
       client,
@@ -500,7 +501,7 @@ test.group('Agent configs - tools in generations and the CLI launch', (group) =>
   test('lists the required variables without a value', async ({ client, assert }) => {
     const { user, configId } = await setup(client)
     ;(await postTool(client, user, configId, SENTRY_TOOL)).assertStatus(201)
-    const generationId = (await generate(client, user, configId)).body().generation.id as number
+    const generationId = (await generate(client, user, configId)).body().generations[0].id as number
 
     const response = await launch(
       client,
@@ -518,7 +519,7 @@ test.group('Agent configs - tools in generations and the CLI launch', (group) =>
     const { user, configId } = await setup(client)
     ;(await postTool(client, user, configId, BILLING_API)).assertStatus(201)
     const github = await postTool(client, user, configId, GITHUB_TOOL)
-    const generationId = (await generate(client, user, configId)).body().generation.id as number
+    const generationId = (await generate(client, user, configId)).body().generations[0].id as number
     const secrets = await tokenHeaders(user, ['secrets'])
 
     ;(await launch(client, configId, generationId, 'billing', secrets)).assertStatus(404)
@@ -540,10 +541,30 @@ test.group('Agent configs - tools in generations and the CLI launch', (group) =>
     })
   })
 
+  test('starts nothing for a project that left the conventions', async ({ client }) => {
+    const { user, configId } = await setup(client)
+    ;(await postTool(client, user, configId, GITHUB_TOOL)).assertStatus(201)
+    const project = await Project.create({
+      userId: user.id,
+      name: 'Shop',
+      agentConfigId: configId,
+    })
+    const generationId = (await generate(client, user, configId)).body().generations[0].id as number
+    const secrets = await tokenHeaders(user, ['secrets'])
+
+    ;(await launch(client, configId, generationId, 'github', secrets)).assertStatus(200)
+    await project.merge({ agentConfigId: null }).save()
+    const left = await launch(client, configId, generationId, 'github', secrets)
+    left.assertStatus(404)
+    left.assertBodyContains({
+      error: { message: 'This project no longer follows these conventions' },
+    })
+  })
+
   test('refuses plain HTTP from another host', async ({ client }) => {
     const { user, configId } = await setup(client)
     ;(await postTool(client, user, configId, GITHUB_TOOL)).assertStatus(201)
-    const generationId = (await generate(client, user, configId)).body().generation.id as number
+    const generationId = (await generate(client, user, configId)).body().generations[0].id as number
     const secrets = await tokenHeaders(user, ['secrets'])
 
     const plain = await launch(client, configId, generationId, 'github', {

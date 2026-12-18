@@ -6,7 +6,7 @@ import {
   setHead,
   updateTeam,
 } from '#app/agent-configs/services/agent-teams'
-import { agentConfigImpact } from '#app/agent-configs/services/owned-agent-config'
+import { agentConfigImpacts } from '#app/agent-configs/services/owned-agent-config'
 import { AGENT_TEAMS_NOT_FOUND, agentTeamsEnabled } from '#app/agent-configs/services/teams-flag'
 import {
   createAgentTeamInput,
@@ -28,8 +28,8 @@ export default class AgentConfigTeamsController {
     if ('notFound' in result) return response.notFound(result.notFound)
     if ('refused' in result) return response.unprocessableEntity(result.refused)
     // Loads the roles too, which the team's agents are read from.
-    const impact = await agentConfigImpact(result.config)
-    return response.created({ team: serializeAgentTeam(result.team, result.config), impact })
+    const impacts = await agentConfigImpacts(result.config)
+    return response.created({ team: serializeAgentTeam(result.team, result.config), impacts })
   }
 
   /** Omitted fields keep their value; the whole team is checked again. */
@@ -45,8 +45,8 @@ export default class AgentConfigTeamsController {
     )
     if ('notFound' in result) return response.notFound(result.notFound)
     if ('refused' in result) return response.unprocessableEntity(result.refused)
-    const impact = await agentConfigImpact(result.config)
-    return response.ok({ team: serializeAgentTeam(result.team, result.config), impact })
+    const impacts = await agentConfigImpacts(result.config)
+    return response.ok({ team: serializeAgentTeam(result.team, result.config), impacts })
   }
 
   /** Its agents stay in the configuration. */
@@ -68,6 +68,6 @@ export default class AgentConfigTeamsController {
     const result = await setHead(params.id, user, role)
     if ('notFound' in result) return response.notFound(result.notFound)
     if ('refused' in result) return response.unprocessableEntity(result.refused)
-    return response.ok({ head: result.head, impact: await agentConfigImpact(result.config) })
+    return response.ok({ head: result.head, impacts: await agentConfigImpacts(result.config) })
   }
 }

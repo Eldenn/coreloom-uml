@@ -220,7 +220,7 @@ test.group('Skill rule scores (computed affinities)', (group) => {
         .headers(json)
         .loginAs(user)
       response.assertStatus(201)
-      return (response.body().generation.skills.compatible as { id: string }[]).map(
+      return (response.body().generations[0].skills.compatible as { id: string }[]).map(
         (skill) => skill.id,
       )
     }

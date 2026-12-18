@@ -18,7 +18,6 @@ test.group('Agent configs - teams, at once', () => {
     cleanup(() => user.delete())
     const config = await AgentConfig.create({
       userId: user.id,
-      projectId: null,
       name: 'Storefront',
       targets: ['claude-code'],
       revision: 1,

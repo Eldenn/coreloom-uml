@@ -42,14 +42,14 @@ function wasChanged(error: unknown): boolean {
   return body?.error?.code === 'changed'
 }
 
-/** The page of what an accepted action made or changed: the project's Code or Design tab for theirs. */
+/** The page of what an accepted action made or changed: the project's Conventions, Code or Design tab for theirs. */
 function ResultLink({
   result,
   tab,
   input,
 }: {
   result: NonNullable<AssistantAction['result']>
-  tab: 'code' | 'design' | null
+  tab: 'agents' | 'code' | 'design' | null
   input: Record<string, unknown>
 }) {
   const t = useT().assistant.actionOpen
@@ -73,7 +73,7 @@ function ResultLink({
         search={{ tab }}
         className={LINK}
       >
-        {t[tab]}
+        {t[tab === 'agents' ? 'agent-config' : tab]}
       </Link>
     )
   if (result.kind === 'project')
@@ -115,6 +115,7 @@ function useShownValue(action: AssistantAction) {
     scope: t.assistant.actionWholeRepository,
     branch: t.assistant.actionDefaultBranch,
     project: t.assistant.actionOutsideProject,
+    conventions: t.assistant.actionNoConventions,
     readyRule: t.assistant.actionWholeSlot,
     tasks: t.assistant.actionAllTasks,
   }
@@ -143,6 +144,11 @@ function ActionDetails({ action }: { action: AssistantAction }) {
   const t = useT().assistant
   const shown = useShownValue(action)
   const impact = actionImpact(action.impact)
+  // Deleting conventions leaves its projects without any: they are not deleted with it.
+  const left = action.impact?.projects ?? 0
+  const projects =
+    action.projects?.map(({ name }) => name).join(', ') ??
+    (left > 0 ? t.actionProjectCount(left) : null)
   // A new generation drops the oldest ones: nothing is deleted with it.
   const impactLabel = DROPS.has(action.name) ? t.actionDroppedLabel : t.actionImpactLabel
   // The links can be many, and none is cut: the list scrolls.
@@ -173,6 +179,14 @@ function ActionDetails({ action }: { action: AssistantAction }) {
           </dd>
         </React.Fragment>
       ))}
+      {projects !== null && (
+        <>
+          <dt className="text-muted-foreground">
+            {left > 0 ? t.actionProjectsLeft : t.actionProjects}
+          </dt>
+          <dd className="m-0 min-w-0 break-words text-foreground">{projects}</dd>
+        </>
+      )}
       {impact.length > 0 && (
         <>
           <dt className="text-muted-foreground">{impactLabel}</dt>
@@ -326,7 +340,8 @@ function RerunBlock({ action }: { action: AssistantAction }) {
 }
 
 /** The tab of the project an accepted action's link opens, when it is not the first one. */
-function resultTab(name: string): 'code' | 'design' | null {
+function resultTab(name: string): 'agents' | 'code' | 'design' | null {
+  if (name === 'set_project_agent_config') return 'agents'
   const domain = actionDomain(name)
   return domain === 'code' || domain === 'design' ? domain : null
 }

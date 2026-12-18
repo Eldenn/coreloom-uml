@@ -105,6 +105,80 @@ describe('pull', () => {
     expect(await readManifest(dir.path)).not.toHaveProperty('configId')
   })
 
+  describe('of conventions several projects share', () => {
+    const SHARED = [
+      { id: 7, name: 'Shop' },
+      { id: 8, name: 'Blog' },
+    ]
+    const made = (id: number, agentConfigId: number) => ({
+      ...generation(id, [file(AGENTS, `# Conventions ${id}`)]),
+      agentConfigId,
+      projectId: 7,
+    })
+
+    it('writes both ids, then asks by project, so it follows a change of conventions', async () => {
+      api.current = made(1, 3)
+      await run()
+      expect(await readManifest(dir.path)).toMatchObject({ configId: 3, projectId: 7 })
+
+      api.current = made(2, 4)
+      const recorder = recordingIo()
+      expect(await run({ config: undefined }, recorder.io)).toBe(ExitCode.Ok)
+      expect(api.requests.at(-1)?.url).toBe('/projects/7/agent-config/generations/latest')
+      expect(recorder.output()).toContain('of project 7 (configuration 4)')
+      expect(await read(AGENTS)).toContain('# Conventions 2')
+      expect(await readManifest(dir.path)).toMatchObject({ configId: 4, projectId: 7 })
+    })
+
+    it('asks which project a manifest without one is for, in a terminal', async () => {
+      api.current = made(1, 3)
+      await writeManifest(dir.path, { configId: 3, generationId: 0, revision: 0, files: [] })
+      api.sharedBy = SHARED
+      const recorder = recordingIo({ interactive: true, picks: ['7'] })
+
+      expect(await run({ config: undefined }, recorder.io)).toBe(ExitCode.Ok)
+      expect(recorder.questions[0]).toContain('[Shop | Blog]')
+      expect(await readManifest(dir.path)).toMatchObject({ configId: 3, projectId: 7 })
+    })
+
+    // Written before its conventions were shared; its project left them since, and Blog took them.
+    const older = (extra: object = {}) =>
+      writeManifest(dir.path, { configId: 3, generationId: 1, revision: 1, files: [], ...extra })
+
+    it('asks by the project of the generation an older manifest holds, never another', async () => {
+      await older()
+      api.madeFor = { 1: 7 }
+      api.current = made(2, 4)
+      expect(await run({ config: undefined, yes: true })).toBe(ExitCode.Ok)
+      expect(api.requests.at(-1)?.url).toBe('/projects/7/agent-config/generations/latest')
+      expect(await readManifest(dir.path)).toMatchObject({ configId: 4, projectId: 7 })
+    })
+
+    it('never writes the files of another project without asking', async () => {
+      api.current = { ...made(2, 3), projectId: 8 }
+      // The generation is gone; then the project is known, and --config still names the old ones.
+      for (const prepare of [
+        () => older().then(() => run({ config: undefined, yes: true })),
+        () => older({ projectId: 7 }).then(() => run({ yes: true })),
+      ]) {
+        await expect(prepare()).rejects.toThrow(/pull --project 8 {2}Blog/)
+        expect(await exists(AGENTS)).toBe(false)
+      }
+      const recorder = recordingIo({ interactive: true, picks: ['8'] })
+      expect(await run({}, recorder.io)).toBe(ExitCode.Ok)
+      expect(await readManifest(dir.path)).toMatchObject({ projectId: 8 })
+    })
+
+    it('stops with the commands to run when there is nobody to ask, or nothing picked', async () => {
+      api.current = made(1, 3)
+      api.sharedBy = SHARED
+      const commands = /pull --project 7 {2}Shop[\s\S]*pull --project 8 {2}Blog/
+      await expect(run()).rejects.toThrow(commands)
+      await expect(run({}, recordingIo({ interactive: true }).io)).rejects.toThrow(commands)
+      expect(await exists(AGENTS)).toBe(false)
+    })
+  })
+
   it('needs a configuration the first time, and only one way to name it', async () => {
     await expect(run({ config: undefined })).rejects.toThrow(/--config/)
     await expect(run({ project: '7' })).rejects.toThrow(/not both/)

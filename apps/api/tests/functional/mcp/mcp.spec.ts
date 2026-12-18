@@ -1,6 +1,7 @@
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import { test } from '@japa/runner'
 import type { TestContext } from '@japa/runner/core'
+import AgentConfig from '#app/agent-configs/models/agent-config'
 import type { CreatedApiTokenOutput } from '#app/api-tokens/validators/api-tokens-output'
 import Architecture from '#app/architectures/models/architecture'
 import Diagram from '#app/diagrams/models/diagram'
@@ -210,7 +211,7 @@ test.group('MCP server', (group) => {
 
     assert.isTrue(before.isError)
     assert.isUndefined(after.isError)
-    assert.equal(after.content[0].text, generated.body().generation.files[0].content)
+    assert.equal(after.content[0].text, generated.body().generations[0].files[0].content)
   })
 
   test('lists agent conventions and reads ones outside any project by id', async ({
@@ -236,10 +237,49 @@ test.group('MCP server', (group) => {
     const neither = await callTool(client, secret, McpTool.GetAgentConventions, {})
 
     assert.deepEqual(JSON.parse(list.content[0].text), [
-      { id: configId, name: 'Loose conventions', projectId: null },
+      { id: configId, name: 'Loose conventions', projects: [] },
     ])
-    assert.equal(byId.content[0].text, generated.body().generation.files[0].content)
+    assert.equal(byId.content[0].text, generated.body().generations[0].files[0].content)
     assert.isTrue(neither.isError)
+  })
+
+  test('asks for a project when several follow the conventions', async ({ client, assert }) => {
+    const { user, secret, project } = await setup(client)
+    const config = await AgentConfig.create({
+      userId: user.id,
+      name: 'Shared',
+      targets: ['generic'],
+      revision: 1,
+    })
+    await Project.query().where('id', project.id).update({ agentConfigId: config.id })
+    const blog = await Project.create({ userId: user.id, name: 'Blog', agentConfigId: config.id })
+    const generated = await client
+      .post(`/agent-configs/${config.id}/generations`)
+      .headers(json)
+      .loginAs(user)
+    generated.assertStatus(201)
+
+    const list = await callTool(client, secret, McpTool.ListAgentConventions)
+    const byConfig = await callTool(client, secret, McpTool.GetAgentConventions, {
+      configId: config.id,
+    })
+    const byProject = await callTool(client, secret, McpTool.GetAgentConventions, {
+      projectId: blog.id,
+    })
+
+    assert.deepEqual(JSON.parse(list.content[0].text), [
+      {
+        id: config.id,
+        name: 'Shared',
+        projects: [
+          { id: project.id, name: 'Storefront' },
+          { id: blog.id, name: 'Blog' },
+        ],
+      },
+    ])
+    assert.isTrue(byConfig.isError)
+    assert.include(byConfig.content[0].text, `${blog.id} (Blog)`)
+    assert.equal(byProject.content[0].text, generated.body().generations[1].files[0].content)
   })
 
   test('reads what belongs to someone else as not found', async ({ client, assert }) => {

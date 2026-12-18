@@ -33,6 +33,7 @@ export interface ApiDefinition {
       generations: {
         latest: typeof routes['projects.agent_config.generations.latest']
       }
+      update: typeof routes['projects.agent_config.update']
     }
     codeMaps: {
       index: typeof routes['projects.code_maps.index']

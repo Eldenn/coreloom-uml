@@ -35,7 +35,6 @@ export const PROJECT_ACTIONS: readonly AssistantAction[] = [
       const projects = await Project.query()
         .where('userId', user.id)
         .withCount('architectures')
-        .withCount('agentConfig', (query) => query.as('agent_configs_count'))
         .orderBy('updatedAt', 'desc')
         .orderBy('id', 'desc')
         .limit(ASSISTANT_READ_LIST_MAX)
@@ -43,7 +42,7 @@ export const PROJECT_ACTIONS: readonly AssistantAction[] = [
         id: project.id,
         name: project.name,
         architectures: Number(project.$extras.architectures_count),
-        hasAgentConventions: Number(project.$extras.agent_configs_count) > 0,
+        hasAgentConventions: project.agentConfigId !== null,
       }))
     },
   }),
@@ -76,7 +75,7 @@ export const PROJECT_ACTIONS: readonly AssistantAction[] = [
   writeAction({
     name: 'delete_project',
     description:
-      "Proposes to delete one of the owner's projects with everything in it: its architectures and their views, its agent conventions and its code maps. It cannot be undone: propose it only when the owner clearly asked for this deletion.",
+      "Proposes to delete one of the owner's projects with everything in it: its architectures and their views, the files generated for it and its code maps (the agent conventions it follows stay). It cannot be undone: propose it only when the owner clearly asked for this deletion.",
     input: z.object({ projectId: idInput() }),
     kind: AssistantToolKind.Write,
     destructive: true,
@@ -92,7 +91,6 @@ export const PROJECT_ACTIONS: readonly AssistantAction[] = [
       return {
         [ActionImpact.Architectures]: Number(project.$extras.architectures_count),
         [ActionImpact.Diagrams]: Number(diagrams.$extras.total),
-        [ActionImpact.AgentConfigs]: Number(project.$extras.agent_configs_count),
         [ActionImpact.CodeMaps]: Number(project.$extras.code_maps_count),
         [ActionImpact.CodeReviews]: await countOf(
           CodeReview.query().where('projectId', project.id),

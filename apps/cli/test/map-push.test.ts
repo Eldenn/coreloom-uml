@@ -405,7 +405,14 @@ it('takes the project from the manifest, and the label from the options', async 
   await writeGraph('graph.json')
   await writeFile(
     join(dir.path, '.coreloom-uml.json'),
-    JSON.stringify({ apiUrl: api.url, projectId: 7, generationId: 1, revision: 1, files: [] }),
+    JSON.stringify({
+      apiUrl: api.url,
+      configId: 3,
+      projectId: 7,
+      generationId: 1,
+      revision: 1,
+      files: [],
+    }),
   )
 
   await mapPush({

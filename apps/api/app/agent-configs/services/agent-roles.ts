@@ -5,7 +5,7 @@ import { presetRole, ROLE_PRESETS, type Role, roleSchema } from '@coreloom-uml/c
 import { AGENT_ROLES_MAX } from '#app/agent-configs/constants/agent-config'
 import type AgentConfig from '#app/agent-configs/models/agent-config'
 import AgentConfigRole from '#app/agent-configs/models/agent-config-role'
-import { currentInputs, inputsChecks } from '#app/agent-configs/services/agent-context'
+import { inputsChecks, sharedInputs } from '#app/agent-configs/services/agent-context'
 import { toolsOf } from '#app/agent-configs/services/agent-tools'
 import {
   AGENT_CONFIG_NOT_FOUND,
@@ -131,7 +131,7 @@ export function createRole(
       if ('preset' in from) {
         const preset = findPreset(from.preset)
         if (!preset) return { refused: unknownPreset(from.preset) }
-        candidate = presetRole(preset, inputsChecks(await currentInputs(config)))
+        candidate = presetRole(preset, inputsChecks(await sharedInputs(config)))
       } else {
         candidate = roleFromFields(from)
       }

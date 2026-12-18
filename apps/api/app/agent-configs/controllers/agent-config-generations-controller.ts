@@ -1,22 +1,22 @@
 import type { HttpContext } from '@adonisjs/core/http'
-import AgentConfig from '#app/agent-configs/models/agent-config'
 import AgentConfigGeneration from '#app/agent-configs/models/agent-config-generation'
 import {
   serializeAgentGeneration,
   serializeAgentGenerationSummary,
 } from '#app/agent-configs/serializers/agent-config-serializer'
-import { createGeneration } from '#app/agent-configs/services/agent-generations'
+import { createGenerations } from '#app/agent-configs/services/agent-generations'
 import { heldSkillFiles } from '#app/agent-configs/services/agent-skills'
 import {
   AGENT_CONFIG_NOT_FOUND,
   AGENT_GENERATION_NOT_FOUND,
   findOwnedAgentConfig,
   latestGeneration,
+  projectRequired,
+  soleGeneration,
 } from '#app/agent-configs/services/owned-agent-config'
 import { listAgentGenerationsInput } from '#app/agent-configs/validators/agent-configs-input'
 import type { AgentGenerationSkillFilesOutput } from '#app/agent-configs/validators/agent-configs-output'
 import { findOwnedProject, PROJECT_NOT_FOUND } from '#app/projects/services/owned-project'
-import { assertOwner } from '#app/shared/authorization/assert-owner'
 import { paginate } from '#app/shared/pagination/paginate'
 
 /**
@@ -25,16 +25,17 @@ import { paginate } from '#app/shared/pagination/paginate'
  */
 export default class AgentConfigGenerationsController {
   /**
-   * Renders synchronously, with the skills that fit the rules held; only the newest AGENT_GENERATIONS_KEPT
-   * generations are kept.
+   * Renders synchronously, for each project whose files are stale or were never made (all of them
+   * when none is), with the skills that fit the rules held; only the newest
+   * AGENT_GENERATIONS_KEPT generations of each project are kept.
    */
   async store({ params, auth, response }: HttpContext) {
     const user = auth.getUserOrFail()
 
-    const generation = await createGeneration(params.id, user)
-    if (!generation) return response.notFound(AGENT_CONFIG_NOT_FOUND)
+    const generations = await createGenerations(params.id, user)
+    if (!generations) return response.notFound(AGENT_CONFIG_NOT_FOUND)
 
-    return response.created({ generation: serializeAgentGeneration(generation) })
+    return response.created({ generations: generations.map(serializeAgentGeneration) })
   }
 
   /** Newest first, without the files' content. */
@@ -43,37 +44,41 @@ export default class AgentConfigGenerationsController {
     const config = await findOwnedAgentConfig(params.id, user)
     if (!config) return response.notFound(AGENT_CONFIG_NOT_FOUND)
 
-    const { page, perPage } = await request.validateUsing(listAgentGenerationsInput)
+    const { page, perPage, projectId } = await request.validateUsing(listAgentGenerationsInput)
     const query = AgentConfigGeneration.query()
       .where('agentConfigId', config.id)
       .orderBy('id', 'desc')
+    if (projectId) query.where('projectId', projectId)
 
     return response.ok(await paginate(query, { page, perPage }, serializeAgentGenerationSummary))
   }
 
+  /** Its one project's, or the one made outside any; 409 when several projects follow it. */
   async latest({ params, auth, response }: HttpContext) {
     const user = auth.getUserOrFail()
     const config = await findOwnedAgentConfig(params.id, user)
     if (!config) return response.notFound(AGENT_CONFIG_NOT_FOUND)
 
-    const generation = await latestGeneration(config)
-    if (!generation) return response.notFound(AGENT_GENERATION_NOT_FOUND)
+    const sole = await soleGeneration(config)
+    if ('several' in sole) return response.conflict(projectRequired(sole.several))
+    if (!sole.generation) return response.notFound(AGENT_GENERATION_NOT_FOUND)
 
-    return response.ok({ generation: serializeAgentGeneration(generation) })
+    return response.ok({ generation: serializeAgentGeneration(sole.generation) })
   }
 
   /**
-   * `GET /projects/:id/agent-config/generations/latest`: the latest generation of the project's
-   * configuration, which CLIs that address a configuration by its project still pull.
+   * `GET /projects/:id/agent-config/generations/latest`: the latest generation made for the project,
+   * of the configuration it follows now.
    */
   async latestOfProject({ params, auth, response }: HttpContext) {
     const user = auth.getUserOrFail()
     const project = await findOwnedProject(params.id, user)
     if (!project) return response.notFound(PROJECT_NOT_FOUND)
-    const config = await AgentConfig.findBy('projectId', project.id)
-    if (!config || !assertOwner(config, user)) return response.notFound(AGENT_CONFIG_NOT_FOUND)
+    const config =
+      project.agentConfigId && (await findOwnedAgentConfig(project.agentConfigId, user))
+    if (!config) return response.notFound(AGENT_CONFIG_NOT_FOUND)
 
-    const generation = await latestGeneration(config)
+    const generation = await latestGeneration(config, project.id)
     if (!generation) return response.notFound(AGENT_GENERATION_NOT_FOUND)
 
     return response.ok({ generation: serializeAgentGeneration(generation) })

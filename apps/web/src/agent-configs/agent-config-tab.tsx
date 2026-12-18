@@ -44,11 +44,14 @@ function LoadFailed({ onRetry }: { onRetry: () => void }) {
 
 export function AgentConfigTab({
   configId,
+  projectId,
   view,
   onViewChange,
   onDeleted,
 }: {
   configId: number
+  /** On a project's page: whose files the state and the main action are about. */
+  projectId?: number
   view: AgentConfigView
   onViewChange: (view: AgentConfigView) => void
   onDeleted: () => void
@@ -108,7 +111,8 @@ export function AgentConfigTab({
     <AgentConfigSummary
       configId={configId}
       config={config.data.config}
-      impact={config.data.impact}
+      impacts={config.data.impacts}
+      projectId={projectId}
       packs={packs.data}
       section={view.section}
       onSectionChange={(section) => {

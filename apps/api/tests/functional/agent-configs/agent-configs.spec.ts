@@ -14,6 +14,7 @@ import AgentConfigGeneration from '#app/agent-configs/models/agent-config-genera
 import AgentConfigReadyRule from '#app/agent-configs/models/agent-config-ready-rule'
 import AgentConfigRule from '#app/agent-configs/models/agent-config-rule'
 import type { CreatedApiTokenOutput } from '#app/api-tokens/validators/api-tokens-output'
+import Project from '#app/projects/models/project'
 import User from '#app/users/models/user'
 import { withEmptySkillsCatalog } from '#tests/helpers/skills'
 
@@ -108,7 +109,7 @@ async function generate(client: Client, user: User, configId: number) {
     .headers(json)
     .loginAs(user)
   response.assertStatus(201)
-  return response.body().generation as {
+  return response.body().generations[0] as {
     id: number
     revision: number
     catalogVersion: string
@@ -218,14 +219,13 @@ test.group('Agent configs - configuration', (group) => {
 
     const created = await createConfig(client, user, project.id, { notes: 'Ship on Fridays.' })
     assert.containsSubset(created.config, {
-      projectId: project.id,
+      projects: [{ id: project.id, name: 'Storefront' }],
       name: 'Storefront conventions',
       targets: ['claude-code', 'cursor'],
       notes: 'Ship on Fridays.',
       revision: 1,
       readyRules: [],
       rules: [],
-      latestGeneration: null,
     })
     for (const gone of ['questionnaires', 'answers', 'outdatedQuestionnaires']) {
       assert.notProperty(created.config, gone)
@@ -234,7 +234,7 @@ test.group('Agent configs - configuration', (group) => {
     assert.deepEqual(created.config.ruleSections, ruleSections(RULE_PACKS))
     assert.includeMembers(created.config.ruleSections, ['React', 'Database', 'Git', 'Agent loop'])
     assert.notInclude(created.config.ruleSections, 'Project notes')
-    assert.isNull(created.impact)
+    assert.isNull(created.impacts[0].impact)
     const config = created.config as { id: number }
 
     const updated = await client
@@ -284,7 +284,7 @@ test.group('Agent configs - configuration', (group) => {
     ;(await post({ name: `<!-- ${MARKER_PREFIX}end -->` })).assertStatus(422)
     ;(await post({ notes: `<!-- ${MARKER_PREFIX}end -->` })).assertStatus(422)
 
-    assert.isNull(await AgentConfig.findBy('projectId', project.id))
+    assert.lengthOf(await AgentConfig.query().where('userId', user.id), 0)
   })
 
   test('creates a configuration outside any project, from the architectures outside any project', async ({
@@ -297,7 +297,7 @@ test.group('Agent configs - configuration', (group) => {
     await createArchitecture(client, user, { title: 'Shop catalog', projectId: project.id })
 
     const created = await createConfig(client, user, null, { name: 'Side tools' })
-    assert.containsSubset(created.config, { projectId: null, name: 'Side tools' })
+    assert.containsSubset(created.config, { projects: [], name: 'Side tools' })
     assert.deepEqual(
       created.config.diagrams.map((diagram: { architecture: string }) => diagram.architecture),
       [],
@@ -343,31 +343,10 @@ test.group('Agent configs - configuration', (group) => {
     )
   })
 
-  test('moves a configuration into a project and out of it, one per project', async ({
-    client,
-    assert,
-  }) => {
+  test('refuses a second configuration in a project', async ({ client, assert }) => {
     const user = await makeUser()
     const project = await createProject(client, user)
-    const other = await createProject(client, user, { name: 'Other' })
-    const stranger = await createProject(client, await makeUser(), { name: 'Theirs' })
     const taken = (await createConfig(client, user, project.id)).config
-    const { config } = await createConfig(client, user, null)
-    const patch = (body: Record<string, unknown>) =>
-      client.patch(`/agent-configs/${config.id}`).headers(json).loginAs(user).json(body)
-
-    const conflict = await patch({ projectId: project.id })
-    conflict.assertStatus(409)
-    ;(await patch({ projectId: stranger.id })).assertStatus(404)
-
-    const moved = await patch({ projectId: other.id })
-    moved.assertStatus(200)
-    assert.equal(moved.body().config.projectId, other.id)
-    assert.equal(moved.body().config.revision, 1)
-
-    const out = await patch({ projectId: null })
-    out.assertStatus(200)
-    assert.isNull(out.body().config.projectId)
 
     const second = await client
       .post('/agent-configs')
@@ -375,7 +354,7 @@ test.group('Agent configs - configuration', (group) => {
       .loginAs(user)
       .json({ name: 'Again', projectId: project.id, targets: ['codex'] })
     second.assertStatus(409)
-    assert.equal((await AgentConfig.findOrFail(taken.id)).projectId, project.id)
+    assert.equal((await Project.findOrFail(project.id)).agentConfigId, taken.id)
   })
 
   test('deletes the configuration with its ready-made rules, rules and generations', async ({
@@ -404,7 +383,7 @@ test.group('Agent configs - configuration', (group) => {
     assert.lengthOf(await AgentConfigGeneration.query().where('agentConfigId', config.id), 0)
   })
 
-  test('counts the configuration on the project and goes with it', async ({ client, assert }) => {
+  test('counts the configuration on the project and outlives it', async ({ client, assert }) => {
     const user = await makeUser()
     const project = await createProject(client, user)
     const bare = await createProject(client, user, { name: 'Bare' })
@@ -425,7 +404,7 @@ test.group('Agent configs - configuration', (group) => {
 
     const deleted = await client.delete(`/projects/${project.id}`).headers(json).loginAs(user)
     deleted.assertStatus(204)
-    assert.isNull(await AgentConfig.find(config.id))
+    assert.isNotNull(await AgentConfig.find(config.id))
   })
 
   test('hides another account configuration behind a 404', async ({ client }) => {
@@ -478,7 +457,7 @@ test.group('Agent configs - ready-made rules', (group) => {
     first.assertStatus(200)
     assert.deepEqual(held(first.body()), [{ slot: 'typescript.any', rule: 'agree', value: null }])
     assert.equal(first.body().config.revision, 2)
-    assert.isNull(first.body().impact)
+    assert.isNull(first.body().impacts[0].impact)
 
     const second = await put([{ rule: 'disagree' }])
     second.assertStatus(200)
@@ -805,8 +784,8 @@ test.group('Agent configs - generations', (group) => {
     assert.notProperty(list.body().data[0], 'files')
 
     const detail = await client.get(`/agent-configs/${config.id}`).headers(json).loginAs(user)
-    assert.equal(detail.body().config.latestGeneration.id, again.id)
-    assert.deepEqual(detail.body().impact, { stale: false, changedSlots: [], files: [] })
+    assert.equal(detail.body().impacts[0].latestGeneration.id, again.id)
+    assert.deepEqual(detail.body().impacts[0].impact, { stale: false, changedSlots: [], files: [] })
   })
 
   test('suggests the catalog skills that fit the rules held, and keeps them per generation', async ({
@@ -970,7 +949,7 @@ test.group('Agent configs - generations', (group) => {
       { rule: 'conventional' },
     ])
     accepted.assertStatus(200)
-    assert.deepEqual(accepted.body().impact, {
+    assert.deepEqual(accepted.body().impacts[0].impact, {
       stale: true,
       changedSlots: ['git.commit-messages'],
       files: [
@@ -1004,7 +983,7 @@ test.group('Agent configs - generations', (group) => {
       .json({ section: 'TypeScript', text: 'Never use any, not even in tests.', source: 'llm' })
     rule.assertStatus(201)
     assert.equal(rule.body().rule.source, 'llm')
-    assert.containsSubset(rule.body().impact, {
+    assert.containsSubset(rule.body().impacts[0].impact, {
       stale: true,
       files: [{ path: 'AGENTS.md', sections: ['TypeScript'], change: 'modified' }],
     })
@@ -1038,11 +1017,11 @@ test.group('Agent configs - generations', (group) => {
 
     const detail = await client.get(`/agent-configs/${config.id}`).headers(json).loginAs(user)
     detail.assertStatus(200)
-    assert.deepEqual(detail.body().impact, { stale: false, changedSlots: [], files: [] })
+    assert.deepEqual(detail.body().impacts[0].impact, { stale: false, changedSlots: [], files: [] })
 
     const accepted = await putReady(client, user, config.id, 'typescript.any', [{ rule: 'agree' }])
     accepted.assertStatus(200)
-    assert.deepEqual(accepted.body().impact, {
+    assert.deepEqual(accepted.body().impacts[0].impact, {
       stale: true,
       changedSlots: ['typescript.any'],
       files: [{ path: 'AGENTS.md', sections: ['TypeScript'], change: 'modified' }],
@@ -1067,7 +1046,7 @@ test.group('Agent configs - generations', (group) => {
       { rule: 'disagree' },
     ])
     changed.assertStatus(200)
-    assert.deepEqual(changed.body().impact, {
+    assert.deepEqual(changed.body().impacts[0].impact, {
       stale: true,
       changedSlots: ['typescript.any'],
       files: [{ path: 'AGENTS.md', sections: ['TypeScript'], change: 'modified' }],
@@ -1079,7 +1058,7 @@ test.group('Agent configs - generations', (group) => {
       .loginAs(user)
       .json({ targets: ['cursor', 'gemini-cli'] })
     retargeted.assertStatus(200)
-    assert.deepEqual(retargeted.body().impact.files, [
+    assert.deepEqual(retargeted.body().impacts[0].impact.files, [
       { path: 'AGENTS.md', sections: ['TypeScript'], change: 'modified' },
       { path: 'GEMINI.md', sections: [], change: 'added' },
       { path: '.gemini/settings.json', sections: [], change: 'added' },
@@ -1105,7 +1084,7 @@ test.group('Agent configs - generations', (group) => {
     renamed.assertStatus(200)
 
     const detail = await client.get(`/agent-configs/${config.id}`).headers(json).loginAs(user)
-    assert.deepEqual(detail.body().impact, {
+    assert.deepEqual(detail.body().impacts[0].impact, {
       stale: true,
       changedSlots: [],
       files: [{ path: 'AGENTS.md', sections: ['Project'], change: 'modified' }],
@@ -1124,6 +1103,7 @@ test.group('Agent configs - generations', (group) => {
     await AgentConfigGeneration.createMany(
       Array.from({ length: AGENT_GENERATIONS_KEPT - 1 }, () => ({
         agentConfigId: config.id,
+        projectId: project.id,
         revision: template.revision,
         catalogVersion: template.catalogVersion,
         inputs: template.inputs,

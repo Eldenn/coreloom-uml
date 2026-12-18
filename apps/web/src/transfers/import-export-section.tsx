@@ -16,6 +16,7 @@ import {
   type Bundle,
   BUNDLE_KINDS,
   type BundleKind,
+  followedConfigs,
   pickAll,
   pickBundle,
   type Picked,
@@ -135,6 +136,9 @@ function Picker({
   const t = useT()
   const none = BUNDLE_KINDS.every((kind) => !picked[kind].some(Boolean))
   const everything = BUNDLE_KINDS.every((kind) => picked[kind].every(Boolean))
+  // The conventions a kept project follows come with it.
+  const followed = followedConfigs(bundle, picked)
+  const comes = (kind: BundleKind, at: number) => kind === 'agentConfigs' && followed[at]
   const toggle = (kind: BundleKind, index: number, checked: boolean) =>
     onPick({ ...picked, [kind]: picked[kind].map((item, at) => (at === index ? checked : item)) })
 
@@ -146,7 +150,7 @@ function Picker({
       detail: t.transfers.projectDetail(
         project.architectures.length,
         project.requirements.length + project.decisions.length,
-        project.agentConfig !== null,
+        (project.agentConfigRef ?? project.agentConfig ?? null) !== null,
       ),
     })),
     architectures: bundle.architectures.map((architecture, at) => ({
@@ -185,7 +189,8 @@ function Picker({
           {rows[kind].map((row) => (
             <label key={row.at} className="flex w-fit items-center gap-2 text-sm text-foreground">
               <Checkbox
-                checked={picked[kind][row.at]}
+                checked={comes(kind, row.at) || picked[kind][row.at]}
+                disabled={comes(kind, row.at)}
                 onCheckedChange={(checked) => toggle(kind, row.at, checked === true)}
               />
               <span>{row.name}</span>

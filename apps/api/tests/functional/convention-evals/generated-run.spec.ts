@@ -11,6 +11,7 @@ import { MockLanguageModelV4 } from '@coreloom-uml/llm/testing'
 import { test } from '@japa/runner'
 import AgentConfig from '#app/agent-configs/models/agent-config'
 import AgentConfigRule from '#app/agent-configs/models/agent-config-rule'
+import Architecture from '#app/architectures/models/architecture'
 import { EvalFailureReason, EvalRunStatus } from '#app/convention-evals/constants/convention-evals'
 import { EVAL_SANDBOX_PATHS } from '#app/convention-evals/constants/eval-sandbox'
 import ConventionEvalRun from '#app/convention-evals/models/convention-eval-run'
@@ -23,6 +24,7 @@ import {
   ruleTextOf,
 } from '#app/jobs/run-convention-eval_job'
 import LanguageModels from '#app/llm/services/language-models'
+import Project from '#app/projects/models/project'
 import {
   CANARY,
   makeConfig,
@@ -212,6 +214,37 @@ test.group('Convention tests - the assistant tasks', (group) => {
         archives.filter((names) => names.includes('AGENTS.md')),
         1,
       )
+    } finally {
+      sandboxes.restore()
+    }
+  })
+
+  test('tests the shared rules alone, without the architecture of any project', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = captureSandboxes().install()
+    try {
+      const user = await makeUser()
+      await turnOn(user)
+      const configId = await makeConfig(client, user, 'none')
+      const project = await Project.create({
+        userId: user.id,
+        name: 'Shop',
+        agentConfigId: configId,
+      })
+      await Architecture.createMany([
+        { userId: user.id, projectId: project.id, title: 'Linked checkout' },
+        { userId: user.id, projectId: null, title: 'Loose billing' },
+      ])
+      await ownTask(configId)
+      useModel(runModel().model)
+      const { sent } = await start(user, configId)
+      await runJob(sent[0] as RunConventionEvalJobData)
+
+      assert.isTrue(sandboxes.holds('# AGENTS.md') || sandboxes.holds('AGENTS.md'))
+      assert.isFalse(sandboxes.holds('Linked checkout'))
+      assert.isFalse(sandboxes.holds('Loose billing'))
     } finally {
       sandboxes.restore()
     }
