@@ -4,7 +4,8 @@
 // tolerantly, with problems by line. Class, state, sequence and ER lines are close to Mermaid's,
 // so they're turned into Mermaid lines (same line numbers) and read by the Mermaid parsers.
 // `toPlantUml` writes any diagram back, positions people dragged in a `' coreloom-layout` comment
-// line. No PlantUML dependency, nothing rendered as HTML.
+// line. Texts are written with PlantUML's preprocessor syntax escaped and read back as they were
+// (`uml-plantuml-escape.ts`). No PlantUML dependency, nothing rendered as HTML.
 import type { C4Level, UmlParseResult, UmlProblem } from './uml.ts'
 import { parseC4Diagram } from './uml-mermaid-c4.ts'
 import { parseClassDiagram } from './uml-mermaid-class.ts'
@@ -13,6 +14,7 @@ import { parseSequenceDiagram } from './uml-mermaid-sequence.ts'
 import { parseStateDiagram } from './uml-mermaid-state.ts'
 import { ACTIVITY_LINE, parsePlantActivity } from './uml-plantuml-activity.ts'
 import { parsePlantDeployment, parsePlantUseCase } from './uml-plantuml-elements.ts'
+import { unescapeDiagram } from './uml-plantuml-escape.ts'
 import { parsePlantComponent, parsePlantPackage } from './uml-plantuml-structure.ts'
 import { toPlantUml } from './uml-plantuml-write.ts'
 import {
@@ -383,7 +385,9 @@ function parsePlantUml(input: string): UmlParseResult {
       problems: [first ? problem(first, 'header') : { line: 0, severity: 'error', code: 'header' }],
     }
   }
-  return withLayoutLine(readKind(kind, lines), input)
+  const result = readKind(kind, lines)
+  const read = result.diagram ? { ...result, diagram: unescapeDiagram(result.diagram) } : result
+  return withLayoutLine(read, input)
 }
 
 /** True when the text looks like PlantUML rather than Mermaid: `@startuml`, after any `'` comments. */
