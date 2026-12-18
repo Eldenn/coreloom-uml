@@ -27,8 +27,11 @@ export type SourceRead = {
   credential: string | undefined
 }
 
-/** The file's text, null for a file the sandbox does not give, 'gone' when it stops answering. */
-export type SourceAnswer = string | null | 'gone'
+/**
+ * The file's text, null for a file the sandbox does not give, 'gone' when it stops answering,
+ * 'timeout' when the read outlives its timeout (what `run` answers then: exit code 124).
+ */
+export type SourceAnswer = string | null | 'gone' | 'timeout'
 
 export class FakeSourceSandboxes extends RepositorySandbox {
   /** The environment of every fetch of a commit. */
@@ -91,6 +94,7 @@ export class FakeSourceSandboxes extends RepositorySandbox {
           credential,
         })
         if (answer === 'gone') return { exitCode: REPOSITORY_SANDBOX.goneExitCode, output: '' }
+        if (answer === 'timeout') return { exitCode: 124, output: '' }
         return answer === null ? { exitCode: 1, output: '' } : { exitCode: 0, output: answer }
       },
       readFile: async () => null,

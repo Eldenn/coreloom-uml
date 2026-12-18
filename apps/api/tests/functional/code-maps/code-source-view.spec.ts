@@ -751,5 +751,10 @@ test.group('Code maps - the code panel', (group) => {
     ;(await view(client, user, codeMap.id)).assertStatus(200)
     const read = github.sandboxes.runs.find((run) => run.command === READ_FILE)
     assert.equal(read?.timeoutMs, CODE_SOURCE_VIEW_LIMITS.readTimeoutMs)
+    // A read that outlives it is unreadable, not a file without text.
+    github.answer = () => 'timeout'
+    const late = await view(client, user, codeMap.id)
+    late.assertStatus(200)
+    assert.include(late.body(), { text: null, absence: 'unreadable' })
   })
 })
