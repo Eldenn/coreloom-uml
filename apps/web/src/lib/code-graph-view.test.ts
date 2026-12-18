@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  CODE_SOURCE_RANGE_MAX,
   CODE_TEXT_BATCH,
   type CodeGraphLevel,
   type CodeGraphOverview,
@@ -8,9 +9,11 @@ import {
   type CodeGraphText,
   type CodeGraphTexts,
   drawnCodeGraph,
+  firstWindow,
   githubFileUrl,
   KEPT_POSITIONS_MAX,
   mergePositions,
+  nextWindow,
   readPositions,
   stepTree,
   textBatches,
@@ -189,7 +192,36 @@ describe('githubFileUrl', () => {
   })
 })
 
+describe('code windows', () => {
+  it('starts around the node’s line, else at the file’s first lines', () => {
+    expect(firstWindow({ path: 'a.ts', line: 48 })).toEqual({ from: 38, to: 237 })
+    expect(firstWindow({ path: 'a.ts', line: 3 })).toEqual({ from: 1, to: 200 })
+    expect(firstWindow({ path: 'a.ts' })).toEqual({ from: 1, to: CODE_SOURCE_RANGE_MAX })
+  })
+
+  it('reads the lines just before or after, never those already shown', () => {
+    const shown = { from: 38, to: 237 }
+    expect(nextWindow(shown, 200, 1000, 'after')).toEqual({ from: 238, to: 437 })
+    // Near the top: what is left above, not a full window that would read lines again.
+    expect(nextWindow(shown, 200, 1000, 'before')).toEqual({ from: 1, to: 37 })
+    expect(nextWindow({ from: 1, to: 200 }, 200, 1000, 'before')).toBeNull()
+  })
+
+  it('asks for the size that was asked for, even after a short answer, within the file', () => {
+    // The answer held 3 lines of a 60-line file: the next range is not 3 lines long.
+    expect(nextWindow({ from: 2, to: 4 }, 200, 60, 'after')).toEqual({ from: 5, to: 60 })
+    expect(nextWindow({ from: 2, to: 60 }, 200, 60, 'after')).toBeNull()
+  })
+})
+
 describe('positions', () => {
+  it('keeps a `__proto__` key as a key, never as the prototype', () => {
+    const read = readPositions('{"__proto__":{"x":1,"y":2},"constructor":{"x":3,"y":4}}')
+    expect(Object.getPrototypeOf(read)).toBeNull()
+    expect(Object.keys(read)).toEqual(['__proto__', 'constructor'])
+    expect(({} as { polluted?: unknown }).polluted).toBeUndefined()
+  })
+
   it('reads only points, and drops what does not parse', () => {
     expect(readPositions('{"a":{"x":1,"y":2},"b":{"x":"1"},"c":null}')).toEqual({
       a: { x: 1, y: 2 },

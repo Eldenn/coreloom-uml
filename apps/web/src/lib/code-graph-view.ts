@@ -230,6 +230,55 @@ export function pathLine(path: string, line?: number): string {
   return line ? `${path}:${line}` : path
 }
 
+/** A file of the map, and the line a node starts at in it. */
+export interface CodeTarget {
+  path: string
+  line?: number
+}
+
+/** A range of lines, 1-based and inclusive. */
+export interface LineWindow {
+  from: number
+  to: number
+}
+
+/** Lines of one range at most (`CODE_SOURCE_VIEW_LIMITS.lines` of the API): keep in step. */
+export const CODE_SOURCE_RANGE_MAX = 500
+
+/** Lines read around a node's line: a few before it, the rest after. */
+export const LINES_BEFORE = 10
+export const LINES_AROUND = 200
+
+/**
+ * The first range read for a target: around its line, else the file's first lines. Always a
+ * range, never the whole file: what the panel draws stays within `CODE_SOURCE_RANGE_MAX` lines,
+ * whatever the file's size.
+ */
+export function firstWindow(target: CodeTarget): LineWindow {
+  if (!target.line) return { from: 1, to: CODE_SOURCE_RANGE_MAX }
+  const from = Math.max(1, target.line - LINES_BEFORE)
+  return { from, to: from + LINES_AROUND - 1 }
+}
+
+/**
+ * The range just before or after the lines `shown`, of the size that was asked for (`size`: the
+ * answer may hold fewer lines), never overlapping them: each read is a sandbox and a unit of the
+ * owner's hourly quota. Null when there are no such lines.
+ */
+export function nextWindow(
+  shown: LineWindow,
+  size: number,
+  lineCount: number,
+  direction: 'before' | 'after',
+): LineWindow | null {
+  if (direction === 'before') {
+    if (shown.from <= 1) return null
+    return { from: Math.max(1, shown.from - size), to: shown.from - 1 }
+  }
+  if (shown.to >= lineCount) return null
+  return { from: shown.to + 1, to: Math.min(lineCount, shown.to + size) }
+}
+
 /** Positions kept per project, by code key; at most this many (the newest kept). */
 export const KEPT_POSITIONS_MAX = 5000
 
@@ -243,7 +292,8 @@ export function readPositions(raw: string | null): Record<string, { x: number; y
   try {
     const value: unknown = JSON.parse(raw)
     if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
-    const out: Record<string, { x: number; y: number }> = {}
+    // No prototype: a key such as `__proto__` or `constructor` is only a key.
+    const out = Object.create(null) as Record<string, { x: number; y: number }>
     for (const [key, point] of Object.entries(value as Record<string, unknown>)) {
       if (!point || typeof point !== 'object') continue
       const { x, y } = point as { x?: unknown; y?: unknown }

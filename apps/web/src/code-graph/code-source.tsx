@@ -16,15 +16,14 @@ import { Button } from '@/components/ui/button'
 import { CodeViewer } from '@/components/ui/code-viewer'
 import { useHighlightedLines } from '@/components/ui/highlighted-code-viewer'
 import { Spinner } from '@/components/ui/spinner'
+import { codeSourceFailure, useCodeSource } from '@/lib/code-graph'
 import {
-  codeSourceFailure,
   type CodeTarget,
   firstWindow,
   type LineWindow,
   nextWindow,
-  useCodeSource,
-} from '@/lib/code-graph'
-import { pathLine } from '@/lib/code-graph-view'
+  pathLine,
+} from '@/lib/code-graph-view'
 import type { CodeToken } from '@/lib/code-highlight'
 import { canHighlight, countHidden, visiblePieces } from '@/lib/code-text'
 import { useLocale, useT } from '@/lib/locale'
@@ -107,6 +106,7 @@ function SourceBody({
     <div className="flex min-w-0 flex-col gap-2">
       <WindowNav
         shown={{ from: answer.from, to: answer.to }}
+        size={range.to - range.from + 1}
         lineCount={answer.lineCount}
         onRangeChange={onRangeChange}
       />
@@ -124,18 +124,21 @@ function SourceBody({
 /** "Lines 12–211 of 640", and the lines before and after, each read when asked for. */
 function WindowNav({
   shown,
+  size,
   lineCount,
   onRangeChange,
 }: {
   shown: LineWindow
+  /** Lines asked for at a time: the next range asks for as many. */
+  size: number
   lineCount: number
   onRangeChange: (range: LineWindow) => void
 }) {
   const t = useT().codeGraph.code
   const { locale } = useLocale()
   const number = (n: number) => new Intl.NumberFormat(locale).format(n)
-  const before = nextWindow(shown, lineCount, 'before')
-  const after = nextWindow(shown, lineCount, 'after')
+  const before = nextWindow(shown, size, lineCount, 'before')
+  const after = nextWindow(shown, size, lineCount, 'after')
   return (
     <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted-foreground">
       <span className="mr-auto">
