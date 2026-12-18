@@ -1877,7 +1877,20 @@ export const en = {
       title: 'Code',
       hint: 'Pick a file above to read its code at the map’s commit. It is read on demand and never kept.',
       reading: 'Reading the file at the map’s commit… This takes a few seconds.',
-      failed: 'The code could not be read.',
+      failures: {
+        busy: 'Another file of yours is being read: one at a time. Try again once it is shown.',
+        'rate-limited': 'You have read many files in a short time. Wait a minute, then try again.',
+        other: 'The code could not be read.',
+      },
+      retry: 'Try again',
+      lines: (from: string, to: string, count: string) => `Lines ${from}–${to} of ${count}`,
+      linesBefore: 'Earlier lines',
+      linesAfter: 'Later lines',
+      hiddenChars: (n: number) =>
+        n === 1
+          ? 'This code holds 1 invisible or direction-changing character, shown as ⟨U+…⟩ where it stands: it can make code read differently from what runs.'
+          : `This code holds ${String(n)} invisible or direction-changing characters, shown as ⟨U+…⟩ where they stand: they can make code read differently from what runs.`,
+      plain: 'Shown without colours: this file is long or has very long lines.',
       reasons: {
         no_repository: 'The map names no GitHub repository to read the code from.',
         no_commit: 'The map holds no commit to read the code at.',
@@ -1886,7 +1899,6 @@ export const en = {
           'This file has no text to show: binary, empty, or not in the repository at the map’s commit.',
         too_large: 'This file is too large to show.',
         out_of_range: 'These lines are past the end of the file at the map’s commit.',
-        unavailable: 'The code cannot be shown yet.',
       },
     },
   },
@@ -5510,7 +5522,21 @@ export const fr: Messages = {
       title: 'Code',
       hint: 'Choisissez un fichier ci-dessus pour lire son code au commit de la carte. Il est lu à la demande et jamais conservé.',
       reading: 'Lecture du fichier au commit de la carte… Cela prend quelques secondes.',
-      failed: 'Le code n’a pas pu être lu.',
+      failures: {
+        busy: 'Un autre de vos fichiers est en cours de lecture : un à la fois. Réessayez une fois qu’il est affiché.',
+        'rate-limited':
+          'Vous avez lu beaucoup de fichiers en peu de temps. Attendez une minute, puis réessayez.',
+        other: 'Le code n’a pas pu être lu.',
+      },
+      retry: 'Réessayer',
+      lines: (from, to, count) => `Lignes ${from} à ${to} sur ${count}`,
+      linesBefore: 'Lignes précédentes',
+      linesAfter: 'Lignes suivantes',
+      hiddenChars: (n) =>
+        n === 1
+          ? 'Ce code contient 1 caractère invisible ou qui change le sens d’écriture, affiché ⟨U+…⟩ à sa place : il peut faire lire le code autrement qu’il ne s’exécute.'
+          : `Ce code contient ${frNumber(n)} caractères invisibles ou qui changent le sens d’écriture, affichés ⟨U+…⟩ à leur place : ils peuvent faire lire le code autrement qu’il ne s’exécute.`,
+      plain: 'Affiché sans couleurs : ce fichier est long ou a des lignes très longues.',
       reasons: {
         no_repository: 'La carte ne nomme aucun dépôt GitHub où lire le code.',
         no_commit: 'La carte ne contient aucun commit où lire le code.',
@@ -5519,7 +5545,6 @@ export const fr: Messages = {
           'Ce fichier n’a pas de texte à afficher : binaire, vide, ou absent du dépôt au commit de la carte.',
         too_large: 'Ce fichier est trop volumineux pour être affiché.',
         out_of_range: 'Ces lignes sont après la fin du fichier au commit de la carte.',
-        unavailable: 'Le code ne peut pas encore être affiché.',
       },
     },
   },

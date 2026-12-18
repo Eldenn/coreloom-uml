@@ -4,7 +4,7 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as React from 'react'
 
-import { client } from '@/lib/client'
+import { client, TuyauError } from '@/lib/client'
 import {
   type CodeGraphLevel,
   type CodeGraphTexts,
@@ -138,28 +138,31 @@ export function useUpdateCodeGraphText(mapId: number) {
   })
 }
 
-/**
- * Why a file has no text in the code panel's answer: `SourceViewAbsence` of the API
- * (`apps/api/app/code-maps/services/code-source-view.ts` on feat/code-tab-api).
- */
-export type CodeSourceAbsence =
-  'no_repository' | 'no_commit' | 'unreadable' | 'not_text' | 'too_large' | 'out_of_range'
+/** A range of lines read, 1-based and inclusive. */
+export interface LineWindow {
+  from: number
+  to: number
+}
 
 /**
- * `GET /code-maps/:id/source`, as `CodeSourceViewOutput` of feat/code-tab-api answers it: the
- * file's text (whole, or the lines asked for, `from`–`to` inclusive), or why it has none.
+ * The code panel's request header (`CODE_PANEL_CLIENT_HEADER` in
+ * `apps/api/app/code-maps/constants/code-map.ts`): without it the route answers 404, and a page of
+ * another site cannot send it without a CORS preflight. Keep both values in step with the API's.
  */
-export type CodeSourceAnswer = { codeMapId: number; path: string; commitSha: string | null } & (
-  | { text: string; from: number; to: number; lineCount: number; absence: null }
-  | { text: null; absence: CodeSourceAbsence }
-)
+export const CODE_PANEL_CLIENT_HEADER = { name: 'X-Coreloom-Client', value: 'web' } as const
 
-/** Lines of one range at most (`CODE_SOURCE_VIEW_LIMITS.lines` of the API). */
+/** Lines of one range at most (`CODE_SOURCE_VIEW_LIMITS.lines` of the API): keep in step. */
 export const CODE_SOURCE_RANGE_MAX = 500
 
-/** Lines read around a line: a few before it, the rest after, well within one range. */
+/**
+ * How long one read may take: the API gives its sandbox `CODE_SOURCE_VIEW_LIMITS.sandboxTimeoutMs`
+ * (60 s), then answers `unreadable`; a little more here so that answer arrives.
+ */
+const SOURCE_READ_TIMEOUT_MS = 75_000
+
+/** Lines read around a line: a few before it, the rest after. */
 const LINES_BEFORE = 10
-const LINES_SHOWN = 200
+const LINES_AROUND = 200
 
 /** A file of the map, and the line a node starts at in it. */
 export interface CodeTarget {
@@ -167,55 +170,75 @@ export interface CodeTarget {
   line?: number
 }
 
-/** The range read for a target: around its line, else the whole file. */
-export function sourceRequest(target: CodeTarget) {
-  if (!target.line) return { path: target.path, from: null, to: null }
+/**
+ * The first range read for a target: around its line, else the file's first lines. Always a
+ * range, never the whole file: what the panel draws stays within `CODE_SOURCE_RANGE_MAX` lines,
+ * whatever the file's size.
+ */
+export function firstWindow(target: CodeTarget): LineWindow {
+  if (!target.line) return { from: 1, to: CODE_SOURCE_RANGE_MAX }
   const from = Math.max(1, target.line - LINES_BEFORE)
-  return { path: target.path, from, to: from + Math.min(LINES_SHOWN, CODE_SOURCE_RANGE_MAX) - 1 }
+  return { from, to: from + LINES_AROUND - 1 }
+}
+
+/** The range before or after `shown`, of the same size, within the file's `lineCount` lines. */
+export function nextWindow(
+  shown: LineWindow,
+  lineCount: number,
+  direction: 'before' | 'after',
+): LineWindow | null {
+  const size = shown.to - shown.from + 1
+  if (direction === 'before') {
+    if (shown.from <= 1) return null
+    const from = Math.max(1, shown.from - size)
+    return { from, to: from + size - 1 }
+  }
+  if (shown.to >= lineCount) return null
+  return { from: shown.to + 1, to: Math.min(lineCount, shown.to + size) }
 }
 
 /**
- * `GET /code-maps/:id/source?path=&from=&to=`: the owner's session only, answered with
- * `Cache-Control: no-store`. Null: this build cannot read it yet.
- *
- * TODO(#223, merge of feat/code-tab-api): the route (`code_maps.source.show`) is not in this
- * branch's Tuyau registry yet. At the merge, replace the body with
- *   `client.api.codeMaps.source.show({ params: { id: mapId }, query: { path, ...(from === null
- *   ? {} : { from, to }) } })`,
- * derive `CodeSourceAnswer` from it and drop the null (and `code.reasons.unavailable` in
- * messages.ts). Until then no code is read and the panel says so.
+ * `GET /code-maps/:id/source?path=&from=&to=`: the owner's session only, with the panel's header,
+ * answered with `Cache-Control: no-store`. Never retried by the HTTP client either (`retry: 0`:
+ * Ky would otherwise retry a GET answered 429): a new read is the owner's choice.
  */
-function readCodeSource(
-  _mapId: number,
-  _path: string,
-  _from: number | null,
-  _to: number | null,
-): Promise<CodeSourceAnswer | null> {
-  return Promise.resolve(null)
+export function readCodeSource(mapId: number, path: string, range: LineWindow) {
+  return client.api.codeMaps.source.show({
+    params: { id: mapId },
+    query: { path, from: range.from, to: range.to },
+    headers: { [CODE_PANEL_CLIENT_HEADER.name]: CODE_PANEL_CLIENT_HEADER.value },
+    retry: 0,
+    timeout: SOURCE_READ_TIMEOUT_MS,
+  })
+}
+
+export type CodeSourceAnswer = Awaited<ReturnType<typeof readCodeSource>>
+export type CodeSourceAbsence = NonNullable<CodeSourceAnswer['absence']>
+
+/** Why a read failed, as the panel says it: busy and too many are answered 429 by the API. */
+export type CodeSourceFailure = 'busy' | 'rate-limited' | 'other'
+
+export function codeSourceFailure(error: unknown): CodeSourceFailure {
+  if (!(error instanceof TuyauError) || error.status !== 429) return 'other'
+  const body = error.response as { error?: { reason?: string } } | undefined
+  return body?.error?.reason === 'busy' ? 'busy' : 'rate-limited'
 }
 
 /**
- * The code of a file of the map, read on demand in a sandbox at the map's commit. Never kept: the
- * query is dropped as soon as nothing shows it (`gcTime: 0`), never retried and never persisted.
+ * Lines of a file of the map, read on demand in a sandbox at the map's commit. Never kept: the
+ * query is dropped as soon as nothing shows it (`gcTime: 0`, so closing the panel drops it), never
+ * retried, never refetched by itself, and the app has no query persister.
  */
-export function useCodeSource(
-  mapId: number,
-  request: { path: string; from: number | null; to: number | null } | null,
-) {
+export function useCodeSource(mapId: number, path: string, range: LineWindow) {
   return useQuery({
-    queryKey: codeGraphKeys.source(
-      mapId,
-      request?.path ?? '',
-      request?.from ?? null,
-      request?.to ?? null,
-    ),
-    queryFn: () =>
-      readCodeSource(mapId, request?.path ?? '', request?.from ?? null, request?.to ?? null),
-    enabled: request !== null,
+    queryKey: codeGraphKeys.source(mapId, path, range.from, range.to),
+    queryFn: () => readCodeSource(mapId, path, range),
     gcTime: 0,
     staleTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchOnMount: false,
   })
 }
 

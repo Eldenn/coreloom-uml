@@ -1,12 +1,33 @@
-// The code of a node, read on demand at the map's commit and shown in coreloom-ui's
-// HighlightedCodeViewer. Nothing of it is kept: the query is dropped as soon as the panel stops
-// showing it (`useCodeSource`, `gcTime: 0`).
+// The code of a node, read on demand at the map's commit and shown as text in coreloom-ui's
+// CodeViewer, coloured with HighlightedCodeViewer's own tokens. Three things hold here, whatever
+// the file holds:
+// - Text only: every line and token reaches the DOM as a React text node (escaped); nothing is
+//   parsed as HTML, Markdown or SVG, and no link is made from it.
+// - What the browser would act on without showing it (bidirectional controls, zero-width and other
+//   invisible characters: Trojan Source) is replaced by a visible mark naming its code point, and
+//   a notice says how many there are.
+// - A large answer stays usable: at most `CODE_SOURCE_RANGE_MAX` lines a read, earlier and later
+//   lines on demand, and no colouring past `HIGHLIGHT_LIMITS` (one long minified line included).
+// Nothing of it is kept (`useCodeSource`): closing the panel drops it.
+import * as React from 'react'
+
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { HighlightedCodeViewer } from '@/components/ui/highlighted-code-viewer'
+import { Button } from '@/components/ui/button'
+import { CodeViewer } from '@/components/ui/code-viewer'
+import { useHighlightedLines } from '@/components/ui/highlighted-code-viewer'
 import { Spinner } from '@/components/ui/spinner'
-import { type CodeTarget, sourceRequest, useCodeSource } from '@/lib/code-graph'
+import {
+  codeSourceFailure,
+  type CodeTarget,
+  firstWindow,
+  type LineWindow,
+  nextWindow,
+  useCodeSource,
+} from '@/lib/code-graph'
 import { pathLine } from '@/lib/code-graph-view'
-import { useT } from '@/lib/locale'
+import type { CodeToken } from '@/lib/code-highlight'
+import { canHighlight, countHidden, visiblePieces } from '@/lib/code-text'
+import { useLocale, useT } from '@/lib/locale'
 
 function extensionOf(path: string): string | undefined {
   const name = path.split('/').at(-1) ?? ''
@@ -22,7 +43,7 @@ export function CodeSource({ mapId, target }: { mapId: number; target: CodeTarge
         {t.title}
       </h3>
       {target ? (
-        <SourceBody mapId={mapId} target={target} />
+        <SourceWindow key={pathLine(target.path, target.line)} mapId={mapId} target={target} />
       ) : (
         <p className="m-0 text-[13px] text-muted-foreground">{t.hint}</p>
       )}
@@ -30,9 +51,25 @@ export function CodeSource({ mapId, target }: { mapId: number; target: CodeTarge
   )
 }
 
-function SourceBody({ mapId, target }: { mapId: number; target: CodeTarget }) {
+/** One range of the file at a time; the lines before and after are read when asked for. */
+function SourceWindow({ mapId, target }: { mapId: number; target: CodeTarget }) {
+  const [range, setRange] = React.useState<LineWindow>(() => firstWindow(target))
+  return <SourceBody mapId={mapId} target={target} range={range} onRangeChange={setRange} />
+}
+
+function SourceBody({
+  mapId,
+  target,
+  range,
+  onRangeChange,
+}: {
+  mapId: number
+  target: CodeTarget
+  range: LineWindow
+  onRangeChange: (range: LineWindow) => void
+}) {
   const t = useT().codeGraph.code
-  const source = useCodeSource(mapId, sourceRequest(target))
+  const source = useCodeSource(mapId, target.path, range)
   if (source.isPending)
     return (
       <p role="status" className="m-0 flex items-center gap-2 text-[13px] text-muted-foreground">
@@ -40,32 +77,168 @@ function SourceBody({ mapId, target }: { mapId: number; target: CodeTarget }) {
         {t.reading}
       </p>
     )
-  if (source.isError)
+  if (source.isError) {
+    const failure = codeSourceFailure(source.error)
     return (
-      <Alert variant="destructive">
-        <AlertDescription>{t.failed}</AlertDescription>
+      <Alert variant={failure === 'other' ? 'destructive' : 'warning'}>
+        <AlertDescription className="flex flex-col items-start gap-2">
+          <span>{t.failures[failure]}</span>
+          {/* A new read only when the owner asks for it: never in a loop. */}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={source.isFetching}
+            onClick={() => void source.refetch()}
+          >
+            {t.retry}
+          </Button>
+        </AlertDescription>
       </Alert>
     )
-  if (source.data === null)
+  }
+  const answer = source.data
+  if (answer.text === null)
     return (
       <p role="status" className="m-0 text-[13px] text-muted-foreground">
-        {t.reasons.unavailable}
-      </p>
-    )
-  if (source.data.text === null)
-    return (
-      <p role="status" className="m-0 text-[13px] text-muted-foreground">
-        {t.reasons[source.data.absence]}
+        {t.reasons[answer.absence]}
       </p>
     )
   return (
-    <HighlightedCodeViewer
-      code={source.data.text}
-      language={extensionOf(target.path)}
-      title={pathLine(target.path, target.line)}
-      startLine={source.data.from}
-      {...(target.line ? { highlight: [target.line] } : {})}
-      maxHeight="28rem"
-    />
+    <div className="flex min-w-0 flex-col gap-2">
+      <WindowNav
+        shown={{ from: answer.from, to: answer.to }}
+        lineCount={answer.lineCount}
+        onRangeChange={onRangeChange}
+      />
+      <SafeCode
+        text={answer.text}
+        path={target.path}
+        title={pathLine(target.path, target.line)}
+        startLine={answer.from}
+        line={target.line}
+      />
+    </div>
+  )
+}
+
+/** "Lines 12–211 of 640", and the lines before and after, each read when asked for. */
+function WindowNav({
+  shown,
+  lineCount,
+  onRangeChange,
+}: {
+  shown: LineWindow
+  lineCount: number
+  onRangeChange: (range: LineWindow) => void
+}) {
+  const t = useT().codeGraph.code
+  const { locale } = useLocale()
+  const number = (n: number) => new Intl.NumberFormat(locale).format(n)
+  const before = nextWindow(shown, lineCount, 'before')
+  const after = nextWindow(shown, lineCount, 'after')
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted-foreground">
+      <span className="mr-auto">
+        {t.lines(number(shown.from), number(shown.to), number(lineCount))}
+      </span>
+      {before && (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            onRangeChange(before)
+          }}
+        >
+          {t.linesBefore}
+        </Button>
+      )}
+      {after && (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            onRangeChange(after)
+          }}
+        >
+          {t.linesAfter}
+        </Button>
+      )}
+    </div>
+  )
+}
+
+/** A hidden character, drawn as its code point instead of being acted on. */
+function HiddenMark({ codePoint }: { codePoint: string }) {
+  return (
+    <span
+      data-hidden-char={codePoint}
+      className="mx-px rounded-sm bg-warning-subtle px-0.5 text-[11px] text-warning"
+    >
+      {`⟨${codePoint}⟩`}
+    </span>
+  )
+}
+
+/** A piece of text with each hidden character replaced by its mark; React escapes the rest. */
+function SafeText({ text, style }: { text: string; style?: React.CSSProperties }) {
+  const content = visiblePieces(text).map((piece) =>
+    'hidden' in piece ? (
+      <HiddenMark key={piece.at} codePoint={piece.codePoint} />
+    ) : (
+      <React.Fragment key={piece.at}>{piece.text}</React.Fragment>
+    ),
+  )
+  return style ? <span style={style}>{content}</span> : <>{content}</>
+}
+
+function renderTokens(tokens: readonly CodeToken[] | undefined, line: string): React.ReactNode {
+  if (!tokens) return line ? <SafeText text={line} /> : ' '
+  if (!tokens.length) return ' '
+  // Keyed by where each token starts on the line: stable, and unique within it.
+  let at = 0
+  return tokens.map((token) => {
+    const start = at
+    at += token.text.length
+    return (
+      <SafeText key={start} text={token.text} {...(token.style ? { style: token.style } : {})} />
+    )
+  })
+}
+
+function SafeCode({
+  text,
+  path,
+  title,
+  startLine,
+  line,
+}: {
+  text: string
+  path: string
+  title: string
+  startLine: number
+  line: number | undefined
+}) {
+  const t = useT().codeGraph.code
+  const colour = React.useMemo(() => canHighlight(text), [text])
+  // No language: no grammar is loaded and no token made, so a long or huge answer stays plain.
+  const tokens = useHighlightedLines(text, colour ? extensionOf(path) : undefined)
+  const hidden = React.useMemo(() => countHidden(text), [text])
+  return (
+    <>
+      {hidden > 0 && (
+        <Alert variant="warning">
+          <AlertDescription>{t.hiddenChars(hidden)}</AlertDescription>
+        </Alert>
+      )}
+      {!colour && <p className="m-0 text-[12.5px] text-muted-foreground">{t.plain}</p>}
+      <CodeViewer
+        code={text}
+        title={title}
+        startLine={startLine}
+        {...(line ? { highlight: [line] } : {})}
+        renderLine={(content, number) => renderTokens(tokens?.[number - startLine], content)}
+        maxHeight="28rem"
+      />
+    </>
   )
 }
