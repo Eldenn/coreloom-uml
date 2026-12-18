@@ -8,6 +8,7 @@ import { client, TuyauError } from '@/lib/client'
 import {
   type CodeGraphLevel,
   type CodeGraphTexts,
+  type LineWindow,
   type TextBatch,
   textBatches,
 } from '@/lib/code-graph-view'
@@ -42,6 +43,8 @@ function levelQuery(mapId: number, key: string) {
     queryKey: codeGraphKeys.level(mapId, key),
     queryFn: () => client.api.codeMaps.graph.node({ params: { id: mapId }, query: { key } }),
     ...READ_ONCE,
+    // One more try, then the owner is told and may retry: a level not opened is soon noticed.
+    retry: 1,
   }
 }
 
@@ -52,17 +55,24 @@ export function useCodeGraphNode(mapId: number, key: string | null) {
 
 /**
  * The levels opened so far, one request per node opened, each read once. A level that failed is
- * left out (the node stays closed) and said in `failed`.
+ * left out (the node stays closed), said in `failed`, and read again by `retry` when the owner
+ * asks.
  */
 export function useCodeGraphLevels(mapId: number, keys: readonly string[]) {
+  const queryClient = useQueryClient()
   const { levels, statuses } = useQueries({
     queries: keys.map((key) => levelQuery(mapId, key)),
     combine: combineLevels,
   })
+  const failed = keys.filter((_, index) => statuses[index] === 'error')
   return {
     levels,
     loading: keys.filter((_, index) => statuses[index] === 'pending'),
-    failed: keys.filter((_, index) => statuses[index] === 'error'),
+    failed,
+    retry: () => {
+      for (const key of failed)
+        void queryClient.refetchQueries({ queryKey: codeGraphKeys.level(mapId, key), exact: true })
+    },
   }
 }
 
@@ -138,11 +148,7 @@ export function useUpdateCodeGraphText(mapId: number) {
   })
 }
 
-/** A range of lines read, 1-based and inclusive. */
-export interface LineWindow {
-  from: number
-  to: number
-}
+export type { CodeTarget, LineWindow } from '@/lib/code-graph-view'
 
 /**
  * The code panel's request header (`CODE_PANEL_CLIENT_HEADER` in
@@ -151,51 +157,11 @@ export interface LineWindow {
  */
 export const CODE_PANEL_CLIENT_HEADER = { name: 'X-Coreloom-Client', value: 'web' } as const
 
-/** Lines of one range at most (`CODE_SOURCE_VIEW_LIMITS.lines` of the API): keep in step. */
-export const CODE_SOURCE_RANGE_MAX = 500
-
 /**
  * How long one read may take: the API gives its sandbox `CODE_SOURCE_VIEW_LIMITS.sandboxTimeoutMs`
  * (60 s), then answers `unreadable`; a little more here so that answer arrives.
  */
 const SOURCE_READ_TIMEOUT_MS = 75_000
-
-/** Lines read around a line: a few before it, the rest after. */
-const LINES_BEFORE = 10
-const LINES_AROUND = 200
-
-/** A file of the map, and the line a node starts at in it. */
-export interface CodeTarget {
-  path: string
-  line?: number
-}
-
-/**
- * The first range read for a target: around its line, else the file's first lines. Always a
- * range, never the whole file: what the panel draws stays within `CODE_SOURCE_RANGE_MAX` lines,
- * whatever the file's size.
- */
-export function firstWindow(target: CodeTarget): LineWindow {
-  if (!target.line) return { from: 1, to: CODE_SOURCE_RANGE_MAX }
-  const from = Math.max(1, target.line - LINES_BEFORE)
-  return { from, to: from + LINES_AROUND - 1 }
-}
-
-/** The range before or after `shown`, of the same size, within the file's `lineCount` lines. */
-export function nextWindow(
-  shown: LineWindow,
-  lineCount: number,
-  direction: 'before' | 'after',
-): LineWindow | null {
-  const size = shown.to - shown.from + 1
-  if (direction === 'before') {
-    if (shown.from <= 1) return null
-    const from = Math.max(1, shown.from - size)
-    return { from, to: from + size - 1 }
-  }
-  if (shown.to >= lineCount) return null
-  return { from: shown.to + 1, to: Math.min(lineCount, shown.to + size) }
-}
 
 /**
  * `GET /code-maps/:id/source?path=&from=&to=`: the owner's session only, with the panel's header,

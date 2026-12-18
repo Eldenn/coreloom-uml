@@ -87,7 +87,14 @@ export function CodeGraphTab({ projectId }: { projectId: number }) {
         </div>
       </div>
       {newest !== shown && <NewestState map={newest} hasShown={shown !== undefined} />}
-      {shown && <ShownGraph projectId={projectId} map={shown} />}
+      {/* Keyed by the map: a newer map (or another project) starts afresh, panel and levels. */}
+      {shown && (
+        <ShownGraph
+          key={`${String(projectId)}:${String(shown.id)}`}
+          projectId={projectId}
+          map={shown}
+        />
+      )}
       <Dialog open={adding} onOpenChange={setAdding}>
         <DialogContent className="sm:max-w-4xl">
           <DialogHeader>
@@ -242,13 +249,21 @@ function GraphCanvas({
     [overview, levels.levels, byKey],
   )
 
-  /** Reads the level of the nodes that hold one (applications, modules), once each. */
+  /**
+   * Reads the level of the nodes that hold one (applications, modules), once each. A functional
+   * update: a search pick opens the groups around a node and selects it in one handler, and
+   * neither call may overwrite the other.
+   */
   const open = (keys: readonly string[]) => {
-    const fresh = keys.filter((key) => {
+    const levelled = keys.filter((key) => {
       const node = drawn.entries.get(key)?.node
-      return node !== undefined && opensALevel(node.kind) && !opened.includes(key)
+      return node !== undefined && opensALevel(node.kind)
     })
-    if (fresh.length) setOpened([...opened, ...fresh])
+    if (levelled.length === 0) return
+    setOpened((prev) => {
+      const fresh = levelled.filter((key) => !prev.includes(key))
+      return fresh.length ? [...prev, ...fresh] : prev
+    })
   }
   const kindLabelOf = (kind: string) =>
     kinds[kind]?.label ?? (coreloomKinds as Partial<Record<string, string>>)[kind] ?? kind
@@ -257,11 +272,20 @@ function GraphCanvas({
 
   return (
     <div ref={box} className="flex min-w-0 flex-col gap-2">
-      <p role="status" className="m-0 min-h-5 text-[13px] text-muted-foreground">
-        {levels.loading.length > 0 && t.levelLoading}
-        {levels.failed.length > 0 && t.levelFailed}
-        {drawn.truncated && t.truncated}
-      </p>
+      <div className="flex min-h-5 flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
+        <p role="status" className="m-0">
+          {levels.loading.length > 0 ? t.levelLoading : ''}
+        </p>
+        {levels.failed.length > 0 && (
+          <p role="alert" className="m-0 flex items-center gap-2 text-destructive">
+            {t.levelFailed}
+            <Button variant="outline" size="sm" onClick={levels.retry}>
+              {t.retry}
+            </Button>
+          </p>
+        )}
+        {drawn.truncated && <p className="m-0">{t.truncated}</p>}
+      </div>
       <CodeGraph
         nodes={drawn.nodes}
         edges={drawn.edges}
@@ -270,7 +294,8 @@ function GraphCanvas({
         height={height}
         previousPositions={previousPositions}
         onLayout={keep}
-        // TODO(coreloom-ui): React Flow draws each node with an inline `pointer-events: none`
+        // TODO(coreloom-ui#115, https://github.com/Eldenn/coreloom-ui/issues/115): React Flow
+        // draws each node with an inline `pointer-events: none`
         // (CodeGraph's nodes are neither selectable nor draggable and it passes no node handler),
         // so a pointer could not reach a node's buttons. Until CodeGraph sets
         // `style.pointerEvents: 'all'` on its nodes, this public `className` lets its buttons take
