@@ -253,6 +253,19 @@ export {
   takesBaseUrl,
 } from './provider.ts'
 export {
+  cleanRequirementProposals,
+  type ExtractionDrops,
+  extractRequirements,
+  type ProposedRequirement,
+  REQUIREMENT_EXTRACTION_INSTRUCTIONS,
+  REQUIREMENT_EXTRACTION_LIMITS,
+  REQUIREMENT_EXTRACTION_TIMEOUT_MS,
+  type RequirementExtractionResult,
+  type RequirementExtractionSource,
+  requirementExtractionPrompt,
+  withoutInvisibleCharacters,
+} from './requirement-extraction.ts'
+export {
   RESEARCH_FINDINGS_MAX_LENGTH,
   RESEARCH_INSTRUCTIONS,
   RESEARCH_MAX_OUTPUT_TOKENS,

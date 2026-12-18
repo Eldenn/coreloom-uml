@@ -25,6 +25,7 @@ import {
 import type { AssistantPage, PointedPart, sentContext } from '@/lib/assistant-subject'
 import { apiBaseUrl, client, TuyauError } from '@/lib/client'
 import { codeReviewKeys } from '@/lib/code-reviews'
+import { type DocumentProblem, readDocumentText } from '@/lib/document-text'
 import { useFeature } from '@/lib/feature-flags'
 import { githubKeys } from '@/lib/github'
 import { MODEL_CALL, type StoredProvider } from '@/lib/llm-provider'
@@ -76,28 +77,7 @@ export interface AssistantFile {
 
 /** The longest file a conversation takes (the API's `FILE_DIGEST_MAX_LENGTH`). */
 export const FILE_DIGEST_MAX_LENGTH = 600_000
-/** A PDF holds far more bytes than text: past this it is not even opened. */
-const PDF_MAX_BYTES = 50_000_000
-
-export type FileProblem = 'several' | 'tooLong' | 'notText' | 'pdfUnreadable'
-
-const isPdf = (file: File) =>
-  file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
-
-/**
- * The text of a PDF, read here in the browser (the API only ever gets text); `null` when it
- * cannot be opened. The reader is loaded only when a PDF is attached.
- */
-async function pdfText(file: File): Promise<string | null> {
-  try {
-    const { extractText, getDocumentProxy } = await import('unpdf')
-    const pdf = await getDocumentProxy(new Uint8Array(await file.arrayBuffer()))
-    const { text } = await extractText(pdf, { mergePages: true })
-    return text
-  } catch {
-    return null
-  }
-}
+export type FileProblem = 'several' | DocumentProblem
 
 /**
  * Reads the files attached to a message into the one file the assistant takes: none, the text of
@@ -109,21 +89,9 @@ export async function readAttachment(
   if (files.length === 0) return { file: null }
   const [first] = files
   if (files.length > 1) return { problem: 'several' }
-  let content: string
-  if (isPdf(first)) {
-    if (first.size > PDF_MAX_BYTES) return { problem: 'tooLong' }
-    const text = await pdfText(first)
-    // A scanned PDF opens but holds pictures of pages, no text.
-    if (text === null || text.trim() === '') return { problem: 'pdfUnreadable' }
-    content = text
-  } else {
-    // Read only when it can fit: a character is at least one byte.
-    if (first.size > FILE_DIGEST_MAX_LENGTH * 4) return { problem: 'tooLong' }
-    content = await first.text()
-    if (content.includes('\u0000') || content.trim() === '') return { problem: 'notText' }
-  }
-  if (content.length > FILE_DIGEST_MAX_LENGTH) return { problem: 'tooLong' }
-  return { file: { name: first.name, content } }
+  const read = await readDocumentText(first, FILE_DIGEST_MAX_LENGTH)
+  if ('problem' in read) return read
+  return { file: { name: first.name, content: read.text } }
 }
 
 /** The last file attached, so a message sent again with it does not attach it again. */

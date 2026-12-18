@@ -279,7 +279,7 @@ export const en = {
     deleteItem: (name: string) => `Delete “${name}”`,
     requirements: 'Requirements',
     requirementsDescription:
-      'One sentence each, that someone can check: a quality to reach or a constraint to keep.',
+      'One sentence each, that someone can check: a behaviour the product must have, a quality to reach or a constraint to keep.',
     addRequirement: 'Add a requirement',
     noRequirement: 'No requirement yet',
     newRequirement: 'New requirement',
@@ -287,8 +287,9 @@ export const en = {
     requirementSaved: 'Requirement saved.',
     requirementDeleted: 'Requirement deleted.',
     deleteRequirementText: 'The decisions that name it stay, without the link.',
-    category: 'Quality',
+    category: 'Category',
     categories: {
+      functional: 'Functional',
       performance: 'Performance',
       availability: 'Availability',
       security: 'Security',
@@ -296,6 +297,67 @@ export const en = {
       evolvability: 'Evolvability',
       constraint: 'Constraint',
     },
+    extractAction: 'Extract from a document',
+    extractTitle: 'Extract requirements from a document',
+    extractDescription:
+      'Your model reads a specification part by part and proposes the requirements it states, each with the passage it comes from. Nothing is saved until you accept a proposal, and nothing of the document is kept: closing this window forgets the proposals left.',
+    extractFile: 'Document',
+    extractFileHint: (max: string) =>
+      `Markdown, plain text or PDF, up to ${max} characters of text. A PDF is read in this browser.`,
+    extractNoProvider:
+      'Set your LLM provider in Settings first: the extraction calls your own model, with your key.',
+    extractReading: 'Reading the document…',
+    extractProblems: {
+      tooLong: (max: string, parts: number) =>
+        `This document is too long: up to ${max} characters of text, sent in at most ${parts} parts. Nothing was sent.`,
+      notText:
+        'This file holds no text: pick a Markdown, plain text or PDF file. Nothing was sent.',
+      pdfUnreadable:
+        'No text could be read from this PDF: it may be scanned pages, or protected. Nothing was sent.',
+    },
+    extractReady: (characters: string, parts: number) =>
+      parts === 1
+        ? `${characters} characters, sent in 1 part: one call of your model.`
+        : `${characters} characters, sent in ${parts} parts, one after the other: one call of your model each.`,
+    extractStart: 'Extract',
+    extractStop: 'Stop',
+    extractProgress: 'Extraction progress',
+    extractPart: (part: number, count: number) => `Part ${part} of ${count}…`,
+    extractWaiting: (part: number, seconds: number) =>
+      `Too many model calls this minute: part ${part} is sent again in ${seconds} s.`,
+    extractFinished: (read: number, count: number) =>
+      read === count
+        ? `Document read: ${count === 1 ? '1 part' : `${count} parts`}.`
+        : `${read} of ${count} parts read.`,
+    extractStopped: 'Stopped. The proposals already received stay below.',
+    extractFailed: 'The extraction stopped. The proposals already received stay below.',
+    extractLeftOut: (count: number) =>
+      count === 1
+        ? '1 proposal left out: not quoted from the document, already listed or already a requirement, or invalid.'
+        : `${count} proposals left out: not quoted from the document, already listed or already a requirement, or invalid.`,
+    extractRemaining: (count: number) =>
+      count === 1
+        ? 'This project has room for 1 more requirement.'
+        : `This project has room for ${count} more requirements.`,
+    extractFull: (limit: number) =>
+      `This project holds ${limit} requirements, its limit: delete one to accept a proposal.`,
+    extractProposals: 'Proposals',
+    extractNoProposal: 'No proposal in what was read.',
+    extractPassage: 'From the document',
+    proposalRisks: {
+      link: 'Contains a link: check it before accepting.',
+      email: 'Contains an email address: check it before accepting.',
+      command: 'Contains a shell command: check it before accepting.',
+      path: 'Contains a file path: check it before accepting.',
+    },
+    proposalRiskNote:
+      'Coding agents read your requirements: accept only what you would ask of them yourself.',
+    accept: 'Accept',
+    acceptItem: (name: string) => `Accept “${name}”`,
+    dismissAll: 'Dismiss all',
+    proposalAccepted: 'Requirement added.',
+    proposalFull: 'The project is full: the requirement was not added.',
+    proposalAcceptFailed: 'The requirement could not be added.',
     priority: 'Priority',
     priorities: { must: 'Must', should: 'Should' },
     statement: 'Requirement',
@@ -3036,7 +3098,7 @@ export const en = {
       resolution: 'Status',
       codeReview: 'Review',
       requirement: 'Requirement',
-      category: 'Quality',
+      category: 'Category',
       priority: 'Priority',
       measure: 'Measure',
       question: 'Question',
@@ -3871,7 +3933,7 @@ export const fr: Messages = {
     deleteItem: (name: string) => `Supprimer « ${name} »`,
     requirements: 'Exigences',
     requirementsDescription:
-      'Une phrase chacune, que quelqu’un peut vérifier : une qualité à atteindre ou une contrainte à respecter.',
+      'Une phrase chacune, que quelqu’un peut vérifier : un comportement que le produit doit avoir, une qualité à atteindre ou une contrainte à respecter.',
     addRequirement: 'Ajouter une exigence',
     noRequirement: 'Aucune exigence',
     newRequirement: 'Nouvelle exigence',
@@ -3879,8 +3941,9 @@ export const fr: Messages = {
     requirementSaved: 'Exigence enregistrée.',
     requirementDeleted: 'Exigence supprimée.',
     deleteRequirementText: 'Les décisions qui la citent restent, sans le lien.',
-    category: 'Qualité',
+    category: 'Catégorie',
     categories: {
+      functional: 'Fonctionnelle',
       performance: 'Performance',
       availability: 'Disponibilité',
       security: 'Sécurité',
@@ -3888,6 +3951,67 @@ export const fr: Messages = {
       evolvability: 'Évolutivité',
       constraint: 'Contrainte',
     },
+    extractAction: 'Extraire d’un document',
+    extractTitle: 'Extraire des exigences d’un document',
+    extractDescription:
+      'Votre modèle lit un cahier des charges partie par partie et propose les exigences qu’il énonce, chacune avec le passage d’où elle vient. Rien n’est enregistré tant que vous n’acceptez pas une proposition, et rien du document n’est conservé : fermer cette fenêtre oublie les propositions restantes.',
+    extractFile: 'Document',
+    extractFileHint: (max: string) =>
+      `Markdown, texte brut ou PDF, jusqu’à ${max} caractères de texte. Un PDF est lu dans ce navigateur.`,
+    extractNoProvider:
+      'Renseignez d’abord votre fournisseur de LLM dans les réglages : l’extraction appelle votre propre modèle, avec votre clé.',
+    extractReading: 'Lecture du document…',
+    extractProblems: {
+      tooLong: (max: string, parts: number) =>
+        `Ce document est trop long : jusqu’à ${max} caractères de texte, envoyés en ${parts} parties au plus. Rien n’a été envoyé.`,
+      notText:
+        'Ce fichier ne contient pas de texte : choisissez un fichier Markdown, texte brut ou PDF. Rien n’a été envoyé.',
+      pdfUnreadable:
+        'Aucun texte n’a pu être lu dans ce PDF : il contient peut-être des pages scannées, ou il est protégé. Rien n’a été envoyé.',
+    },
+    extractReady: (characters: string, parts: number) =>
+      parts === 1
+        ? `${characters} caractères, envoyés en 1 partie : un appel de votre modèle.`
+        : `${characters} caractères, envoyés en ${parts} parties, l’une après l’autre : un appel de votre modèle chacune.`,
+    extractStart: 'Extraire',
+    extractStop: 'Arrêter',
+    extractProgress: 'Avancement de l’extraction',
+    extractPart: (part: number, count: number) => `Partie ${part} sur ${count}…`,
+    extractWaiting: (part: number, seconds: number) =>
+      `Trop d’appels au modèle cette minute : la partie ${part} est renvoyée dans ${seconds} s.`,
+    extractFinished: (read: number, count: number) =>
+      read === count
+        ? `Document lu : ${count === 1 ? '1 partie' : `${count} parties`}.`
+        : `${read} parties lues sur ${count}.`,
+    extractStopped: 'Arrêté. Les propositions déjà reçues restent ci-dessous.',
+    extractFailed: 'L’extraction s’est arrêtée. Les propositions déjà reçues restent ci-dessous.',
+    extractLeftOut: (count: number) =>
+      count === 1
+        ? '1 proposition écartée : non citée du document, déjà listée ou déjà une exigence, ou invalide.'
+        : `${count} propositions écartées : non citées du document, déjà listées ou déjà des exigences, ou invalides.`,
+    extractRemaining: (count: number) =>
+      count === 1
+        ? 'Ce projet peut encore recevoir 1 exigence.'
+        : `Ce projet peut encore recevoir ${count} exigences.`,
+    extractFull: (limit: number) =>
+      `Ce projet contient ${limit} exigences, sa limite : supprimez-en une pour accepter une proposition.`,
+    extractProposals: 'Propositions',
+    extractNoProposal: 'Aucune proposition dans ce qui a été lu.',
+    extractPassage: 'Extrait du document',
+    proposalRisks: {
+      link: 'Contient un lien : vérifiez-le avant d’accepter.',
+      email: 'Contient une adresse e-mail : vérifiez-la avant d’accepter.',
+      command: 'Contient une commande shell : vérifiez-la avant d’accepter.',
+      path: 'Contient un chemin de fichier : vérifiez-le avant d’accepter.',
+    },
+    proposalRiskNote:
+      'Les agents de code lisent vos exigences : n’acceptez que ce que vous leur demanderiez vous-même.',
+    accept: 'Accepter',
+    acceptItem: (name: string) => `Accepter « ${name} »`,
+    dismissAll: 'Tout écarter',
+    proposalAccepted: 'Exigence ajoutée.',
+    proposalFull: 'Le projet est plein : l’exigence n’a pas été ajoutée.',
+    proposalAcceptFailed: 'L’exigence n’a pas pu être ajoutée.',
     priority: 'Priorité',
     priorities: { must: 'Indispensable', should: 'Souhaitable' },
     statement: 'Exigence',
@@ -6697,7 +6821,7 @@ export const fr: Messages = {
       resolution: 'État',
       codeReview: 'Revue',
       requirement: 'Exigence',
-      category: 'Qualité',
+      category: 'Catégorie',
       priority: 'Priorité',
       measure: 'Mesure',
       question: 'Question',
