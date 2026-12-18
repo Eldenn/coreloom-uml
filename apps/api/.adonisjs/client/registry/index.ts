@@ -528,6 +528,12 @@ const routes = {
     tokens: [{"old":"/code-graph-texts/:id","type":0,"val":"code-graph-texts","end":""},{"old":"/code-graph-texts/:id","type":1,"val":"id","end":""}],
     types: placeholder as Registry['code_graph_texts.update']['types'],
   },
+  'code_maps.source.show': {
+    methods: ["GET","HEAD"],
+    pattern: '/code-maps/:id/source',
+    tokens: [{"old":"/code-maps/:id/source","type":0,"val":"code-maps","end":""},{"old":"/code-maps/:id/source","type":1,"val":"id","end":""},{"old":"/code-maps/:id/source","type":0,"val":"source","end":""}],
+    types: placeholder as Registry['code_maps.source.show']['types'],
+  },
   'code_maps.processes.propose': {
     methods: ["POST"],
     pattern: '/code-maps/:id/processes/propose',

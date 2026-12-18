@@ -27,14 +27,17 @@ export type SourceRead = {
   credential: string | undefined
 }
 
-/** The file's text, null for a file the sandbox does not give, 'gone' when it stops answering. */
-export type SourceAnswer = string | null | 'gone'
+/**
+ * The file's text, null for a file the sandbox does not give, 'gone' when it stops answering,
+ * 'timeout' when the read outlives its timeout (what `run` answers then: exit code 124).
+ */
+export type SourceAnswer = string | null | 'gone' | 'timeout'
 
 export class FakeSourceSandboxes extends RepositorySandbox {
   /** The environment of every fetch of a commit. */
   fetches: Record<string, string>[] = []
   /** Every command line run, with its environment. */
-  runs: { command: string; envs: Record<string, string> }[] = []
+  runs: { command: string; envs: Record<string, string>; timeoutMs?: number }[] = []
   /** Every secret written to a sandbox (`writeSecret`), in order. */
   writes: { path: string; content: string }[] = []
   killed = 0
@@ -64,8 +67,8 @@ export class FakeSourceSandboxes extends RepositorySandbox {
     let credential: string | undefined
     return {
       sandboxId: 'sbx-source',
-      run: async (command, envs) => {
-        this.runs.push({ command, envs })
+      run: async (command, envs, timeoutMs) => {
+        this.runs.push({ command, envs, timeoutMs })
         if (command === CLONE_AT) {
           fetched = envs
           // The line reads the file and removes it.
@@ -91,6 +94,7 @@ export class FakeSourceSandboxes extends RepositorySandbox {
           credential,
         })
         if (answer === 'gone') return { exitCode: REPOSITORY_SANDBOX.goneExitCode, output: '' }
+        if (answer === 'timeout') return { exitCode: 124, output: '' }
         return answer === null ? { exitCode: 1, output: '' } : { exitCode: 0, output: answer }
       },
       readFile: async () => null,

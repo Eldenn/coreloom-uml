@@ -1051,6 +1051,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/code-graphs/controllers/code-graph-texts-controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'code_maps.source.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/code-maps/:id/source'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQueryForGet<InferInput<(typeof import('#app/code-maps/validators/code-map-source-input').codeSourceViewInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/code-maps/controllers/code-map-source-controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/code-maps/controllers/code-map-source-controller').default['show']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'code_maps.processes.propose': {
     methods: ["POST"]
     pattern: '/code-maps/:id/processes/propose'
