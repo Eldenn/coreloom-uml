@@ -201,9 +201,10 @@ type Unreadable = typeof SourceAbsence.Unreadable
 
 /**
  * Runs `use` in a `RepositorySandbox` of its own holding the commit of `target` (`CLONE_AT`).
- * A private repository is fetched with an installation token (`repositoryToken`) made only once
- * GitHub said the user still reads it (`stillGranted`), handed to that one fetch
- * (`writeCloneCredential`) and revoked as soon as the fetch answered, and again in a `finally`
+ * A private repository's installation token is made first (`repositoryToken`), then GitHub is
+ * asked whether the user still reads the repository (`stillGranted`, `GithubApi.canRead`)
+ * before any sandbox exists; only then is the token handed to that one fetch
+ * (`writeCloneCredential`), revoked as soon as the fetch answered, and again in a `finally`
  * whatever happens. The sandbox is killed in a `finally`. Answers what `use` answers, or
  * `unreadable` when anything before it failed or anything threw; never throws, never logs.
  */
