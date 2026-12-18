@@ -17,6 +17,9 @@ import tseslint from 'typescript-eslint'
 export default defineConfig(
   globalIgnores([
     'dist/',
+    'dist-e2e/',
+    'test-results/',
+    'playwright-report/',
     'public/',
     'docker/',
     'src/routeTree.gen.ts',
