@@ -59,6 +59,17 @@ export interface ApiDefinition {
     designReview: {
       show: typeof routes['projects.design_review.show']
     }
+    requirementCodeLinks: {
+      index: typeof routes['projects.requirement_code_links.index']
+    }
+    requirementReviews: {
+      estimate: typeof routes['projects.requirement_reviews.estimate']
+      store: typeof routes['projects.requirement_reviews.store']
+      sandbox: typeof routes['projects.requirement_reviews.sandbox']
+    }
+    requirementVerdicts: {
+      index: typeof routes['projects.requirement_verdicts.index']
+    }
     webhooks: {
       index: typeof routes['projects.webhooks.index']
       store: typeof routes['projects.webhooks.store']
@@ -195,6 +206,12 @@ export interface ApiDefinition {
   requirements: {
     update: typeof routes['requirements.update']
     destroy: typeof routes['requirements.destroy']
+    codeLinks: {
+      proposals: {
+        store: typeof routes['requirements.code_links.proposals.store']
+      }
+      store: typeof routes['requirements.code_links.store']
+    }
   }
   decisions: {
     update: typeof routes['decisions.update']
@@ -248,6 +265,20 @@ export interface ApiDefinition {
   }
   designFindings: {
     update: typeof routes['design_findings.update']
+  }
+  requirementCodeLinks: {
+    update: typeof routes['requirement_code_links.update']
+    destroy: typeof routes['requirement_code_links.destroy']
+  }
+  requirementReviews: {
+    show: typeof routes['requirement_reviews.show']
+    destroy: typeof routes['requirement_reviews.destroy']
+    verdicts: {
+      store: typeof routes['requirement_reviews.verdicts.store']
+    }
+  }
+  requirementVerdicts: {
+    update: typeof routes['requirement_verdicts.update']
   }
   proposals: {
     show: typeof routes['proposals.show']

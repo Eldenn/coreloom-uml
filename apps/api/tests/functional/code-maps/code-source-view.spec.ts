@@ -108,7 +108,7 @@ class OrderedSandboxes extends FakeSourceSandboxes {
 
   override async kill() {
     this.events.push('kill')
-    await super.kill()
+    return super.kill()
   }
 }
 

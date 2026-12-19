@@ -8,6 +8,8 @@ import {
   codeSourceViewHourlyThrottle,
   codeSourceViewThrottle,
   llmThrottle,
+  requirementReviewOpenHourlyThrottle,
+  requirementReviewOpenThrottle,
   terminalThrottle,
   webhookTestsThrottle,
   webhookWritesThrottle,
@@ -362,6 +364,91 @@ router
   })
   .where('id', router.matchers.number())
   .use(middleware.auth())
+
+/*
+|--------------------------------------------------------------------------
+| Requirement links to the code (behind `requirement-verdicts`, `design-records` and `code-maps`)
+|--------------------------------------------------------------------------
+|
+| Where a requirement lives in the code: nodes of the code graph by code key, proposed by the
+| user's own model from the graph's structure (provider in the body, its key the account's, never
+| sent, stored or logged; throttled with the other model calls) and confirmed or dismissed by the
+| owner. The list reads with the session or an API token with `read`; every write is session only.
+*/
+const requirementCodeLinksController = () =>
+  import('#app/requirement-verdicts/controllers/requirement-code-links-controller')
+router
+  .get('/projects/:id/requirement-code-links', [requirementCodeLinksController, 'index'])
+  .as('projects.requirement_code_links.index')
+  .where('id', router.matchers.number())
+  .use([middleware.auth({ guards: ['web', 'api'] }), middleware.tokenAbility(), apiTokenThrottle])
+router
+  .post('/requirements/:id/code-links/proposals', [requirementCodeLinksController, 'propose'])
+  .as('requirements.code_links.proposals.store')
+  .where('id', router.matchers.number())
+  .use([middleware.auth(), llmThrottle])
+router
+  .group(() => {
+    router
+      .post('/requirements/:id/code-links', [requirementCodeLinksController, 'store'])
+      .as('requirements.code_links.store')
+    router
+      .patch('/requirement-code-links/:id', [requirementCodeLinksController, 'update'])
+      .as('requirement_code_links.update')
+    router
+      .delete('/requirement-code-links/:id', [requirementCodeLinksController, 'destroy'])
+      .as('requirement_code_links.destroy')
+  })
+  .where('id', router.matchers.number())
+  .use(middleware.auth())
+
+/*
+| Requirement verdicts (same flags): a review session holds one sandbox with the map's commit,
+| cloned once by the request that opens (or reopens) it and cut off every network; each verdict
+| is one call of the user's own model (provider kept in the session, its key the account's) on
+| the source of one requirement's confirmed nodes, within the session's cap. The source is never
+| stored, logged, traced or answered: a verdict keeps evidence as paths and lines. Session only;
+| a verdict is throttled with the other model calls.
+*/
+const requirementReviewsController = () =>
+  import('#app/requirement-verdicts/controllers/requirement-reviews-controller')
+router
+  .group(() => {
+    router
+      .get('/projects/:id/requirement-reviews/estimate', [requirementReviewsController, 'estimate'])
+      .as('projects.requirement_reviews.estimate')
+    router
+      .post('/projects/:id/requirement-reviews', [requirementReviewsController, 'store'])
+      .as('projects.requirement_reviews.store')
+      .use([requirementReviewOpenThrottle, requirementReviewOpenHourlyThrottle])
+    router
+      .post('/projects/:id/requirement-reviews/:reviewId/sandbox', [
+        requirementReviewsController,
+        'reopen',
+      ])
+      .as('projects.requirement_reviews.sandbox')
+      .where('reviewId', router.matchers.number())
+      .use([requirementReviewOpenThrottle, requirementReviewOpenHourlyThrottle])
+    router
+      .get('/requirement-reviews/:id', [requirementReviewsController, 'show'])
+      .as('requirement_reviews.show')
+    router
+      .delete('/requirement-reviews/:id', [requirementReviewsController, 'destroy'])
+      .as('requirement_reviews.destroy')
+    router
+      .get('/projects/:id/requirement-verdicts', [requirementReviewsController, 'verdicts'])
+      .as('projects.requirement_verdicts.index')
+    router
+      .patch('/requirement-verdicts/:id', [requirementReviewsController, 'resolve'])
+      .as('requirement_verdicts.update')
+  })
+  .where('id', router.matchers.number())
+  .use(middleware.auth())
+router
+  .post('/requirement-reviews/:id/verdicts', [requirementReviewsController, 'judge'])
+  .as('requirement_reviews.verdicts.store')
+  .where('id', router.matchers.number())
+  .use([middleware.auth(), llmThrottle])
 
 /*
 |--------------------------------------------------------------------------
