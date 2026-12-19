@@ -1,3 +1,17 @@
+export {
+  type ArchitectureDriftInput,
+  computeArchitectureDrift,
+  DRIFT_MODEL_RULES,
+  DRIFT_RELATION_LABEL,
+  type DriftElement,
+  type DriftEvidence,
+  type DriftLink,
+  type DriftModel,
+  type DriftOperation,
+  type DriftRelation,
+  driftLabel,
+  driftModelKey,
+} from './architecture-drift.ts'
 export { normalizeModule } from './code-graph.ts'
 export {
   ARCHITECTURE_GRAPH_LIMITS,
@@ -6,8 +20,11 @@ export {
   appRole,
   architectureGraphSchema,
   buildArchitectureGraph,
+  type DependencyEnd,
   type DomainDependency,
+  type DomainDependencyEvidence,
   domainDependencies,
+  domainDependencyEvidence,
   GRAPH_EDGE_KINDS,
   GRAPH_LEVELS,
   GRAPH_NODE_KINDS,
