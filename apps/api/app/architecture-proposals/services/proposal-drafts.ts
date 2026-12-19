@@ -3,14 +3,49 @@ import type {
   DraftModule,
   DraftOperation,
   DraftTextField,
+  ProposalDraft,
   ProposalDraftsSource,
 } from '@coreloom-uml/llm'
 import { ProposalItemStatus } from '#app/architecture-proposals/constants/proposal'
 import type ArchitectureProposalItem from '#app/architecture-proposals/models/architecture-proposal-item'
 import {
   editableFields,
+  editItem,
   isUneditedText,
 } from '#app/architecture-proposals/services/proposal-reviews'
+import type Project from '#app/projects/models/project'
+
+/**
+ * Writes cleaned drafts through `editItem`, the path of `PATCH /proposal-items/:id`, each with
+ * `onlyUnedited`: checked again under the item's lock, a text the owner wrote meanwhile is kept.
+ * `drafted`: operations written; `kept`: texts left as the owner wrote them; `dropped`: drafts the
+ * edit path refused (`invalid`, `nothing_to_edit`). An operation settled meanwhile counts in none.
+ */
+export async function writeDrafts(
+  project: Project,
+  drafts: readonly ProposalDraft[],
+): Promise<{ drafted: number; kept: number; dropped: number }> {
+  let drafted = 0
+  let kept = 0
+  let dropped = 0
+  for (const { id, ...texts } of drafts) {
+    const edited = await editItem(project, id, texts, { onlyUnedited: true })
+    switch (edited.outcome) {
+      case 'edited':
+        drafted += 1
+        kept += edited.kept.length
+        break
+      case 'kept':
+        kept += edited.kept.length
+        break
+      case 'invalid':
+      case 'nothing_to_edit':
+        dropped += 1
+        break
+    }
+  }
+  return { drafted, kept, dropped }
+}
 
 /*
  * What "Draft the texts" sends the owner's model about a code proposal: its pending operations

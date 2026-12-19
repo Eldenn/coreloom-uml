@@ -19,8 +19,12 @@ import {
   proposalsEnabled,
   proposalsQuery,
 } from '#app/architecture-proposals/services/owned-proposal'
-import { draftableItems, draftSource } from '#app/architecture-proposals/services/proposal-drafts'
-import { editItem, rejectRest } from '#app/architecture-proposals/services/proposal-reviews'
+import {
+  draftableItems,
+  draftSource,
+  writeDrafts,
+} from '#app/architecture-proposals/services/proposal-drafts'
+import { rejectRest } from '#app/architecture-proposals/services/proposal-reviews'
 import {
   draftProposalTextsInput,
   listProposalsInput,
@@ -180,14 +184,10 @@ export default class ArchitectureProposalsController {
       logger.warn({ ...log, durationMs, reason: error.reason }, 'proposal drafts failed')
       return response.badGateway(llmFailure(error.reason))
     }
-    let drafted = 0
-    let kept = keptBefore
-    for (const { id, ...texts } of result.drafts) {
-      // Checked again under the item's lock: a text the owner edits meanwhile is kept too.
-      const edited = await editItem(project, id, texts, { onlyUnedited: true })
-      if (edited.outcome === 'edited') drafted += 1
-      if (edited.outcome === 'edited' || edited.outcome === 'kept') kept += edited.kept.length
-    }
+    const written = await writeDrafts(project, result.drafts)
+    const drafted = written.drafted
+    const kept = keptBefore + written.kept
+    const dropped = result.dropped + written.dropped
     logger.info(
       {
         ...log,
@@ -197,7 +197,7 @@ export default class ArchitectureProposalsController {
         answered: result.drafts.length,
         drafted,
         kept,
-        dropped: result.dropped,
+        dropped,
         omitted: result.omitted,
       },
       'proposal drafts',
@@ -206,7 +206,7 @@ export default class ArchitectureProposalsController {
       proposal: serializeProposal(await loadProposal(proposal.id)),
       drafted,
       kept,
-      dropped: result.dropped,
+      dropped,
       omitted: result.omitted,
     }
     return response.ok(answer)

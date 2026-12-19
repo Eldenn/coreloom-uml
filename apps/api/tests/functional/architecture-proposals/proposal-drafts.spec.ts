@@ -6,6 +6,7 @@ import type { LanguageModel } from '@coreloom-uml/llm'
 import { failingModel, MockLanguageModelV4 } from '@coreloom-uml/llm/testing'
 import { test } from '@japa/runner'
 import ArchitectureProposalItem from '#app/architecture-proposals/models/architecture-proposal-item'
+import { writeDrafts } from '#app/architecture-proposals/services/proposal-drafts'
 import type { ProposalDraftsOutput } from '#app/architecture-proposals/validators/architecture-proposals-output'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
 import LanguageModels from '#app/llm/services/language-models'
@@ -215,6 +216,11 @@ test.group('Architecture proposals: Draft the texts', (group) => {
         .loginAs(user)
         .json({ label: 'Customer accounts' })
     ).assertStatus(200)
+    // The owner's label: the drift's is no longer kept.
+    assert.notProperty(
+      (await ArchitectureProposalItem.findOrFail(created.id)).sentTexts ?? {},
+      'label',
+    )
     const first = draftingModel()
     useModel(first.model)
 
@@ -241,6 +247,20 @@ test.group('Architecture proposals: Draft the texts', (group) => {
     again.assertStatus(409)
     assert.equal(again.body().error.code, 'nothing_to_draft')
     assert.lengthOf(prompts, 0)
+  })
+
+  test('a draft the edit path refuses counts as dropped', async ({ client, assert }) => {
+    const { project } = await setup(client, 'drafts-dropped@example.com')
+    const created = await changeOf(project, 'create_element')
+
+    // `link_code` has no free text: `nothing_to_edit`, as a cleaned answer may still meet.
+    const link = await changeOf(project, 'link_code')
+    const written = await writeDrafts(project, [
+      { id: created.id, description: 'Holds the accounts.' },
+      { id: link.id, label: 'Not a link text' },
+    ])
+
+    assert.deepEqual(written, { drafted: 1, kept: 0, dropped: 1 })
   })
 
   test('the prompt holds names, paths and kinds of the map only, never a file content', async ({
