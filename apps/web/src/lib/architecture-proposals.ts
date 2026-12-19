@@ -655,7 +655,10 @@ export const PROPOSAL_PROBLEM_CODES = [
   'model_full',
   'view_not_linked',
   'view_unreadable',
-  'link_code_unavailable',
+  'code_pattern_held',
+  'code_links_full',
+  'code_pattern_invalid',
+  'code_match_unsupported',
   'invalid_input',
 ] as const
 export type ProposalProblemCode = (typeof PROPOSAL_PROBLEM_CODES)[number]
@@ -713,7 +716,6 @@ function operationReason(item: ItemRead, context: OperationContext): string | un
           )
           .join(', '),
       )
-    if (item.op === 'link_code') return t.linkCodeUnavailable
   }
   if (item.status === 'rejected' && !item.blocksResend) return t.notBlocking
   return undefined
