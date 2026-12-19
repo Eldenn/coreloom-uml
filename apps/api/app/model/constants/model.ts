@@ -44,6 +44,12 @@ export const MODEL_CODE_LINK_LIMITS = {
 } as const
 
 /**
+ * What the process keeps of the code maps whose entities the graph badge reads (`edgeSliceOf` in
+ * `element-code-links.ts`): the edge slices of at most `maps` maps and `edges` edges in all.
+ */
+export const EDGE_SLICE_CACHE_LIMITS = { maps: 8, edges: 200_000 } as const
+
+/**
  * The `code` of a pattern refused by `PUT …/code-links` (422), for the web to say in the owner's
  * language: `invalid_pattern` (not `app:<folder>`, `domain:<folder>` or a file's path; `..`, an
  * absolute path, a backslash, a control character or too long), `pattern_held` (another element

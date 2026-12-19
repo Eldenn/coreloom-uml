@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-query'
 
 import { client } from '@/lib/client'
+import { invalidateGraphNodes } from '@/lib/code-graph-keys'
 import { modelKeys } from '@/lib/model-keys'
 
 export type ArchitectureSummary = Awaited<
@@ -141,14 +142,18 @@ interface DiagramPatch {
 
 /**
  * After a write of a view of a linked architecture: what its project's model shows changed too
- * (an element drawn there is in the model now, a box renamed renames it).
+ * (an element drawn there is in the model now, a box renamed renames it), and so may the badge of
+ * an opened code graph node (the element's label, or the element gone).
  */
 export function invalidateLinkedModel(queryClient: QueryClient, architectureId: number) {
   const architecture = queryClient.getQueryData<ArchitectureDetail>(
     architectureKeys.detail(architectureId),
   )
   if (!architecture?.modelLinked || architecture.projectId === null) return Promise.resolve()
-  return queryClient.invalidateQueries({ queryKey: modelKeys.project(architecture.projectId) })
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: modelKeys.project(architecture.projectId) }),
+    invalidateGraphNodes(queryClient),
+  ])
 }
 
 /** Saves a diagram; the cached architecture takes the saved diagram (and its new version). */
