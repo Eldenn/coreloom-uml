@@ -205,6 +205,7 @@ class FakeSandboxes extends RepositorySandbox {
     const folder = this.folders.get(sandboxId)
     this.folders.delete(sandboxId)
     if (folder) await rm(folder, { recursive: true, force: true })
+    return true
   }
 
   #open(id: string): OpenRepositorySandbox {

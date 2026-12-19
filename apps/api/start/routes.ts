@@ -8,6 +8,8 @@ import {
   codeSourceViewHourlyThrottle,
   codeSourceViewThrottle,
   llmThrottle,
+  requirementReviewOpenHourlyThrottle,
+  requirementReviewOpenThrottle,
   terminalThrottle,
   webhookTestsThrottle,
   webhookWritesThrottle,
@@ -418,6 +420,7 @@ router
     router
       .post('/projects/:id/requirement-reviews', [requirementReviewsController, 'store'])
       .as('projects.requirement_reviews.store')
+      .use([requirementReviewOpenThrottle, requirementReviewOpenHourlyThrottle])
     router
       .post('/projects/:id/requirement-reviews/:reviewId/sandbox', [
         requirementReviewsController,
@@ -425,6 +428,7 @@ router
       ])
       .as('projects.requirement_reviews.sandbox')
       .where('reviewId', router.matchers.number())
+      .use([requirementReviewOpenThrottle, requirementReviewOpenHourlyThrottle])
     router
       .get('/requirement-reviews/:id', [requirementReviewsController, 'show'])
       .as('requirement_reviews.show')

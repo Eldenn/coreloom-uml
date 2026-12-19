@@ -1,22 +1,32 @@
 import type { RequirementVerdictValue } from '@coreloom-uml/llm'
 import type { RequirementVerdictResolution } from '#app/requirement-verdicts/constants/requirement-reviews'
 
-/** `GET /projects/:id/requirement-reviews/estimate` */
+/** `GET /projects/:id/requirement-reviews/estimate?kind=&model=&capUsd=` */
 export type RequirementReviewEstimateOutput = {
   /** The newest ready map a session would read, or null when the project has none. */
   codeMapId: number | null
-  /** The requirements a session can judge: those with a confirmed, non-orphaned link. */
+  /**
+   * The requirements a session can judge: a confirmed link to a node of the newest map that
+   * names a file (folders, a domain or a module, are not read). Only these are counted.
+   */
   requirementIds: number[]
+  /** Requirements with confirmed links that name no file a verdict can read: not counted. */
+  unreadableRequirementIds: number[]
   /** Whether the provider has a price table: if not, the cap is in tokens. */
   priced: boolean
-  /** The most one verdict may use. */
-  perRequirement: { inputTokens: number; outputTokens: number; usd: number | null }
-  /** The most judging every requirement may use. */
+  /** The bound of one verdict call: the most it may use (not an estimate). */
+  perCall: { inputTokens: number; outputTokens: number; usd: number | null }
+  /** The most judging every counted requirement may use. */
   totalTokens: number
   totalUsd: number | null
+  /** The cap this estimate is computed for (the one asked, else the default); null if unpriced. */
+  capUsd: number | null
+  /** How many requirements that cap (or the token cap) allows at worst. */
+  requirementsAllowed: number
   /** The cap a session takes unless the owner picks another (US dollars), or its token cap. */
   defaultCapUsd: number | null
   capTokens: number | null
+  /** The lowest cap accepted: the configured minimum, or one call's bound when higher. */
   minCapUsd: number
   maxCapUsd: number
   /** The date the price table was checked. */
@@ -31,12 +41,15 @@ export type RequirementReviewOutput = {
   provider: { kind: string; model: string }
   capUsd: number | null
   capTokens: number | null
+  /** What the session counted: settled calls, plus the bound of a call under way. */
   spentUsd: number
   tokens: { input: number; cachedInput: number; cacheWrite: number; output: number }
   calls: number
   /** Whether the session holds a sandbox (it may still have ended on E2B's side). */
   sandboxHeld: boolean
   ended: boolean
+  /** Older than its maximum age: no verdict any more, open a new session. */
+  expired: boolean
   createdAt: string
 }
 

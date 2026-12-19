@@ -119,6 +119,7 @@ export class FakeMapSandboxes extends RepositorySandbox {
 
   async kill(sandboxId: string) {
     this.killed.push(sandboxId)
+    return true
   }
 }
 

@@ -16,8 +16,9 @@ import RepositorySandbox, {
  * answers each file through `read`. A sandbox it created can be resumed (`resume`), as a
  * requirement review session does, until it is killed or expired (`expire`); a resumed one
  * refuses any secret, as the real handle of `resume` does (`fresh: false`), and so does a fresh
- * one once a command other than the clone ran in it. The command lines themselves run for real
- * in `tests/unit/assistant/repository-commands.spec.ts`. E2B is never reached.
+ * one once a command other than the clone ran in it. `listed` stands for what E2B lists. The
+ * command lines themselves run for real in `tests/unit/assistant/repository-commands.spec.ts`.
+ * E2B is never reached.
  */
 
 /**
@@ -47,7 +48,7 @@ export class FakeSourceSandboxes extends RepositorySandbox {
   /** Every secret a sandbox refused: a resumed one, or one a command other than the clone ran in. */
   refusedWrites: { path: string; content: string }[] = []
   killed = 0
-  /** The ids killed, in order. */
+  /** The ids killed, in order (asked, answered or not). */
   killedIds: string[] = []
   /** False: E2B starts no sandbox. */
   available = true
@@ -55,11 +56,13 @@ export class FakeSourceSandboxes extends RepositorySandbox {
   writeFails = false
   /** True: E2B does not confirm a sandbox cut off (`isolate` answers false). */
   isolateFails = false
+  /** True: E2B does not answer a kill (`kill` answers false; the sandbox lives on). */
+  killFails = false
   /** What fetching the commit exits with. */
   fetchExitCode = 0
   /**
    * What happened in the sandboxes, in order: 'fetch', 'read' (once), 'isolate', 'resume',
-   * `rest <ms>`, then each command of the model.
+   * `rest <ms> <fallback>`, then each command of the model.
    */
   events: string[] = []
   /** What a command of the model prints. */
@@ -67,7 +70,9 @@ export class FakeSourceSandboxes extends RepositorySandbox {
   /** How `create` was asked to end each sandbox, and what it lists it by. */
   created: { timeoutMs?: number; onTimeout?: string; metadata?: Record<string, string> }[] = []
   /** Every `resume`, answered or not. */
-  resumed: { sandboxId: string; timeoutMs?: number }[] = []
+  resumed: { sandboxId: string; timeoutMs?: number; requestTimeoutMs?: number }[] = []
+  /** What E2B lists (`listStartedBefore`): ids beside the ones alive, as a test plants them. */
+  listed: string[] = []
   /** The sandboxes still alive (created, neither killed nor expired), with what they fetched. */
   private alive = new Map<string, { fetched: Record<string, string>; credential?: string }>()
   private count = 0
@@ -85,6 +90,11 @@ export class FakeSourceSandboxes extends RepositorySandbox {
     this.alive.delete(sandboxId)
   }
 
+  /** Whether a sandbox is still alive. */
+  isAlive(sandboxId: string) {
+    return this.alive.has(sandboxId)
+  }
+
   async create(
     timeoutMs?: number,
     onTimeout?: 'kill' | 'pause',
@@ -99,11 +109,19 @@ export class FakeSourceSandboxes extends RepositorySandbox {
     return this.handle(sandboxId, true)
   }
 
-  async resume(sandboxId: string, timeoutMs?: number): Promise<OpenRepositorySandbox | null> {
-    this.resumed.push({ sandboxId, timeoutMs })
+  async resume(
+    sandboxId: string,
+    timeoutMs?: number,
+    requestTimeoutMs?: number,
+  ): Promise<OpenRepositorySandbox | null> {
+    this.resumed.push({ sandboxId, timeoutMs, requestTimeoutMs })
     if (!this.alive.has(sandboxId)) return null
     this.events.push('resume')
     return this.handle(sandboxId, false)
+  }
+
+  async listStartedBefore(): Promise<string[] | null> {
+    return [...new Set([...this.alive.keys(), ...this.listed])]
   }
 
   private handle(sandboxId: string, fresh: boolean): OpenRepositorySandbox {
@@ -162,18 +180,23 @@ export class FakeSourceSandboxes extends RepositorySandbox {
         this.events.push('isolate')
         return !this.isolateFails
       },
-      rest: async (idleMs) => {
-        this.events.push(`rest ${String(idleMs ?? REPOSITORY_SANDBOX.idleMs)}`)
+      rest: async (idleMs, fallback) => {
+        this.events.push(
+          `rest ${String(idleMs ?? REPOSITORY_SANDBOX.idleMs)}${fallback ? ` ${fallback}` : ''}`,
+        )
       },
     }
   }
 
   async kill(sandboxId?: string) {
     this.killed += 1
+    if (sandboxId) this.killedIds.push(sandboxId)
+    if (this.killFails) return false
     if (sandboxId) {
-      this.killedIds.push(sandboxId)
       this.alive.delete(sandboxId)
+      this.listed = this.listed.filter((id) => id !== sandboxId)
     }
+    return true
   }
 }
 

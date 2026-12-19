@@ -281,6 +281,7 @@ export {
   rankLinkCandidates,
 } from './requirement-links.ts'
 export {
+  actionableText,
   breakSourceTags,
   cleanRequirementVerdict,
   judgeRequirement,
@@ -298,6 +299,7 @@ export {
   type VerdictExcerpt,
   type VerdictFile,
   type VerdictNode,
+  type VerdictPromptBounds,
   type VerdictSource,
   verdictCallBound,
   verdictExcerpts,

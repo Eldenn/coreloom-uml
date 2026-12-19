@@ -1,12 +1,18 @@
-import { gzipSync } from 'node:zlib'
+import { readFileSync } from 'node:fs'
+import { gunzipSync, gzipSync } from 'node:zlib'
 import app from '@adonisjs/core/services/app'
 import drive from '@adonisjs/drive/services/main'
 import db from '@adonisjs/lucid/services/db'
-import type { CodeMap as CodeMapValue } from '@coreloom-uml/codemap'
+import {
+  buildArchitectureGraph,
+  type CodeMap as CodeMapValue,
+  parseCodeMap,
+} from '@coreloom-uml/codemap'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import { failingModel, MockLanguageModelV4 } from '@coreloom-uml/llm/testing'
 import { test } from '@japa/runner'
 import type { TestContext } from '@japa/runner/core'
+import { DateTime } from 'luxon'
 import RepositorySandbox from '#app/assistant/services/repository-sandbox'
 import type { CodeMapOutput } from '#app/code-maps/validators/code-maps-output'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
@@ -20,9 +26,13 @@ import {
 } from '#app/requirement-verdicts/constants/requirement-reviews'
 import RequirementReview from '#app/requirement-verdicts/models/requirement-review'
 import {
+  acquireOpening,
   acquireReview,
+  releaseOpening,
   releaseReview,
 } from '#app/requirement-verdicts/services/requirement-review-lock'
+import { callBoundUsd } from '#app/requirement-verdicts/services/review-cost'
+import { reserveCall } from '#app/requirement-verdicts/services/review-spend'
 import type {
   RequirementReviewEstimateOutput,
   RequirementReviewOutput,
@@ -40,84 +50,79 @@ type Client = TestContext['client']
 const json = { accept: 'application/json' }
 const ON = { enabled: true, rollout: 100, rules: [] }
 const OFF = { enabled: false, rollout: 100, rules: [] }
+const PASSWORD = 'a-very-strong-passphrase'
 const PROVIDER = { kind: 'mistral', model: 'mistral-small-latest' } as const
 const REPOSITORY = 'https://github.com/acme/shop'
 const COMMIT = 'a'.repeat(40)
+const OTHER_COMMIT = 'b'.repeat(40)
 /** Planted in the source read, echoed by the model: it must reach no row and no log. */
 const SENTINEL = 'Quorvexa-sentinel-0123456789-abcdefghij-XYZ'
-const GUARD_FILE = 'apps/api/app/projects/owner-guard.ts'
-const CHECK_FILE = 'apps/api/app/billing/check-quota.ts'
-const GUARD = `${GUARD_FILE}#ownerGuard`
-const CHECK = `${CHECK_FILE}#checkQuota`
-const HASH = (n: number) => n.toString(16).padStart(64, '0')
 
-const SOURCES: Record<string, string> = {
-  [GUARD_FILE]: [
-    "import { assertOwner } from '#app/shared/authorization/assert-owner'",
-    '',
-    'export function ownerGuard(project, user) {',
-    `  // ${SENTINEL}`,
-    '  return assertOwner(project, user)',
-    '}',
-    '',
-  ].join('\n'),
-  [CHECK_FILE]: [
-    'export function checkQuota(account) {',
-    '  return account.projects < 10',
-    '}',
-    '',
-  ].join('\n'),
+const COMMITTED_MAP = readFileSync(
+  app.makePath('../../packages/codemap/fixtures/coreloom-uml-map.json.gz'),
+)
+
+/** The repository's own map (real extractor output), labelled with our repository and commit. */
+function committedMap(commit = COMMIT): CodeMapValue {
+  const parsed = parseCodeMap(JSON.parse(gunzipSync(COMMITTED_MAP).toString('utf8')))
+  if (!parsed.ok) throw new Error('the committed map no longer reads')
+  parsed.map.header = { ...parsed.map.header, repository: REPOSITORY, commit }
+  return parsed.map
 }
 
-/** A small version 2 map of the repository, with content hashes (`checkHash` for `checkQuota`). */
-function mapBytes(checkHash = HASH(2)): Buffer {
-  const map: CodeMapValue = {
-    header: {
-      version: 2,
-      extractor: { name: 'test', version: '1' },
-      repository: REPOSITORY,
-      commit: COMMIT,
-      nodeCount: 4,
-      edgeCount: 2,
-    },
-    nodes: [
-      {
-        key: GUARD_FILE,
-        name: 'owner-guard.ts',
-        path: GUARD_FILE,
-        kind: 'file',
-        contentHash: HASH(10),
-      },
-      {
-        key: GUARD,
-        name: 'ownerGuard',
-        path: GUARD_FILE,
-        line: 3,
-        kind: 'guard',
-        contentHash: HASH(1),
-      },
-      {
-        key: CHECK_FILE,
-        name: 'check-quota.ts',
-        path: CHECK_FILE,
-        kind: 'file',
-        contentHash: HASH(11),
-      },
-      {
-        key: CHECK,
-        name: 'checkQuota',
-        path: CHECK_FILE,
-        line: 1,
-        kind: 'function',
-        contentHash: checkHash,
-      },
-    ],
-    edges: [
-      { from: GUARD_FILE, to: GUARD, kind: 'contains', confidence: 'extracted' },
-      { from: CHECK_FILE, to: CHECK, kind: 'contains', confidence: 'extracted' },
-    ],
+/** What the tests link: a process (read at its handler), an entity (at its model), a folder. */
+const TARGETS = (() => {
+  const map = committedMap()
+  const graph = buildArchitectureGraph(map)
+  const byKey = new Map(map.nodes.map((node) => [node.key, node]))
+  const entity = graph.nodes.find(
+    (node) =>
+      node.kind === 'entity' &&
+      node.path !== undefined &&
+      node.codeKeys?.some((key) => key !== node.key && byKey.get(key)?.path === node.path),
+  )
+  const process = graph.processes.find(
+    (candidate) =>
+      candidate.route !== undefined &&
+      candidate.steps[0] !== undefined &&
+      candidate.steps[0].key !== candidate.key &&
+      candidate.steps[0].path !== undefined &&
+      byKey.get(candidate.steps[0].key)?.contentHash !== undefined,
+  )
+  const folder = graph.nodes.find((node) => node.kind === 'domain' || node.kind === 'module')
+  if (!entity?.path || !process?.steps[0]?.path || !folder) {
+    throw new Error('the committed map holds no entity, process or folder to link')
+  }
+  const model = entity.codeKeys?.find(
+    (key) => key !== entity.key && byKey.get(key)?.path === entity.path,
+  ) as string
+  return {
+    process: { key: process.key, entry: process.steps[0].key, path: process.steps[0].path },
+    entity: { key: entity.key, model, path: entity.path },
+    folder: folder.key,
+  }
+})()
+
+/** A map of `commit` with these nodes' content hashes changed (or all removed). */
+function changedMap(
+  commit: string,
+  change: { rehash?: string[]; noHashes?: boolean } = {},
+): Buffer {
+  const map = committedMap(commit)
+  for (const node of map.nodes) {
+    if (change.noHashes) delete node.contentHash
+    else if (change.rehash?.includes(node.key)) node.contentHash = 'f'.repeat(64)
   }
   return gzipSync(JSON.stringify(map))
+}
+
+/** Any file the tests read: numbered lines, the sentinel on a few of them. */
+function sourceOf(path: string): string {
+  return Array.from({ length: 400 }, (_, i) =>
+    i % 40 === 5
+      ? `  // ${SENTINEL}`
+      : `  const value${String(i)} = compute${String(i)}(input) // ${path.length}`,
+  ).join('\n')
 }
 
 const USAGE = {
@@ -131,13 +136,14 @@ function echoingModel() {
   const model = new MockLanguageModelV4({
     doGenerate: async (options) => {
       calls.push(JSON.stringify(options.prompt))
+      const path = TARGETS.process.path
       const answer = {
         verdict: 'partial',
-        comment: `The guard ownerGuard checks ownership with assertOwner. It says ${SENTINEL} in a comment.`,
+        comment: `The handler checks the account first. It says ${SENTINEL} in a comment.`,
         missing: [`Nothing logs ${SENTINEL}.`, 'No audit trail of deletions.'],
         evidence: [
-          { path: GUARD_FILE, fromLine: 3, toLine: 5 },
-          { path: GUARD_FILE, fromLine: 900, toLine: 901 },
+          { path, fromLine: 6, toLine: 8 },
+          { path, fromLine: 900, toLine: 901 },
           { path: `${SENTINEL}.ts`, fromLine: 1, toLine: 2 },
         ],
       }
@@ -152,37 +158,53 @@ function echoingModel() {
   return { model, calls }
 }
 
-function useModel(model: MockLanguageModelV4) {
+/** A model that answers something that is not the object asked for, billed all the same. */
+function invalidModel() {
+  return new MockLanguageModelV4({
+    doGenerate: async () => ({
+      content: [{ type: 'text', text: 'not json' }],
+      finishReason: { unified: 'stop', raw: 'stop' },
+      usage: USAGE,
+      warnings: [],
+    }),
+  })
+}
+
+function useModel(model: MockLanguageModelV4 | ReturnType<typeof failingModel>) {
   app.container.swap(LanguageModels, () => {
     const fake = new LanguageModels()
-    fake.create = () => model
+    fake.create = () => model as never
     return fake
   })
 }
 
 function useSandboxes(): FakeSourceSandboxes {
-  return useFakeSourceSandbox((read) => SOURCES[read.path] ?? null)
+  return useFakeSourceSandbox((read) => sourceOf(read.path))
 }
 
-async function owner(client: Client) {
-  const user = await User.create({
-    email: `requirement-verdicts-${Math.random().toString(36).slice(2)}@example.com`,
-    password: 'a-very-strong-passphrase',
-  })
+const FLAGS = [
+  FeatureFlagKey.CodeMaps,
+  FeatureFlagKey.DesignRecords,
+  FeatureFlagKey.RequirementVerdicts,
+] as const
+
+async function account(email: string) {
+  const user = await User.create({ email, password: PASSWORD })
   await saveTestLlmKey(user)
-  for (const flag of [
-    FeatureFlagKey.CodeMaps,
-    FeatureFlagKey.DesignRecords,
-    FeatureFlagKey.RequirementVerdicts,
-  ]) {
-    await updateFlag(flag, ON, user)
-  }
+  for (const flag of FLAGS) await updateFlag(flag, ON, user)
+  return user
+}
+
+const unique = () => Math.random().toString(36).slice(2)
+
+async function owner(client: Client, map = changedMap(COMMIT)) {
+  const user = await account(`requirement-verdicts-${unique()}@example.com`)
   const project = await Project.create({ userId: user.id, name: 'Shop', description: null })
-  await upload(client, user, project.id)
+  await upload(client, user, project.id, map)
   return { user, project }
 }
 
-async function upload(client: Client, user: User, projectId: number, bytes = mapBytes()) {
+async function upload(client: Client, user: User, projectId: number, bytes: Buffer) {
   const response = await client
     .post(`/projects/${projectId}/code-maps`)
     .headers(json)
@@ -198,7 +220,7 @@ async function linkedRequirement(client: Client, user: User, projectId: number, 
     .post(`/projects/${projectId}/requirements`)
     .headers(json)
     .loginAs(user)
-    .json({ category: 'functional', priority: 'must', statement: `It holds for ${codeKey}.` })
+    .json({ category: 'functional', priority: 'must', statement: `It holds for ${unique()}.` })
   created.assertStatus(201)
   const id = (created.body() as { requirement: { id: number } }).requirement.id
   const linked = await client
@@ -210,22 +232,32 @@ async function linkedRequirement(client: Client, user: User, projectId: number, 
   return id
 }
 
-async function openReview(client: Client, user: User, projectId: number, capUsd?: number) {
-  const response = await client
+function open(client: Client, user: User, projectId: number, body: object = {}) {
+  return client
     .post(`/projects/${projectId}/requirement-reviews`)
     .headers(json)
     .loginAs(user)
-    .json({ provider: PROVIDER, ...(capUsd !== undefined ? { capUsd } : {}) })
+    .json({ provider: PROVIDER, ...body })
+}
+
+async function openReview(client: Client, user: User, projectId: number, capUsd?: number) {
+  const response = await open(client, user, projectId, capUsd !== undefined ? { capUsd } : {})
   response.assertStatus(201)
   return (response.body() as { review: RequirementReviewOutput }).review
 }
 
-function judge(client: Client, user: User, reviewId: number, requirementId: number) {
+function judge(
+  client: Client,
+  user: User,
+  reviewId: number,
+  requirementId: number,
+  provider: { kind: string; model: string } = PROVIDER,
+) {
   return client
     .post(`/requirement-reviews/${reviewId}/verdicts`)
     .headers(json)
     .loginAs(user)
-    .json({ requirementId, locale: 'en' })
+    .json({ requirementId, provider, locale: 'en' })
 }
 
 async function verdicts(client: Client, user: User, projectId: number) {
@@ -236,6 +268,9 @@ async function verdicts(client: Client, user: User, projectId: number) {
   response.assertStatus(200)
   return (response.body() as RequirementVerdictsOutput).verdicts
 }
+
+const codeOf = (response: { body(): unknown }) =>
+  (response.body() as { error: { code: string } }).error.code
 
 test.group('Requirement verdicts', (group) => {
   group.each.setup(() => withDefaultFlags())
@@ -256,7 +291,7 @@ test.group('Requirement verdicts', (group) => {
     const { model, calls } = echoingModel()
     useModel(model)
     const { user, project } = await owner(client)
-    const requirementId = await linkedRequirement(client, user, project.id, GUARD)
+    const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
 
     const logs = captureLogs()
     let response: Awaited<ReturnType<typeof judge>>
@@ -276,7 +311,9 @@ test.group('Requirement verdicts', (group) => {
     ])
     assert.equal(review.capUsd, REQUIREMENT_REVIEW_CAP.defaultUsd)
     assert.isTrue(review.sandboxHeld)
-    // One clone; cut off right after it, and again on resume before any read.
+    assert.isFalse(review.expired)
+    // One clone; cut off right after it, and again on resume before any read; killed, not
+    // paused, should E2B refuse the next delay.
     assert.lengthOf(sandboxes.fetches, 1)
     assert.equal(sandboxes.fetches[0]?.REPO_COMMIT, COMMIT)
     assert.deepEqual(sandboxes.events, [
@@ -285,8 +322,13 @@ test.group('Requirement verdicts', (group) => {
       'resume',
       'isolate',
       'read',
-      `rest ${String(REQUIREMENT_REVIEW_LIMITS.idleMs)}`,
+      `rest ${String(REQUIREMENT_REVIEW_LIMITS.idleMs)} kill`,
     ])
+    assert.deepEqual(sandboxes.resumed[0], {
+      sandboxId: 'sbx-source',
+      timeoutMs: REQUIREMENT_REVIEW_LIMITS.idleMs,
+      requestTimeoutMs: REQUIREMENT_REVIEW_LIMITS.resumeTimeoutMs,
+    })
     assert.deepEqual(sandboxes.refusedWrites, [])
 
     response.assertStatus(200)
@@ -296,67 +338,131 @@ test.group('Requirement verdicts', (group) => {
     assert.equal(body.verdict.verdict, 'partial')
     assert.deepEqual(body.verdict.evidence, [
       {
-        path: GUARD_FILE,
-        fromLine: 3,
-        toLine: 5,
-        url: `${REPOSITORY}/blob/${COMMIT}/${GUARD_FILE}#L3-L5`,
+        path: TARGETS.process.path,
+        fromLine: 6,
+        toLine: 8,
+        url: `${REPOSITORY}/blob/${COMMIT}/${TARGETS.process.path}#L6-L8`,
       },
     ])
     assert.equal(body.dropped.evidence, 2)
-    assert.equal(body.verdict.comment, 'The guard ownerGuard checks ownership with assertOwner.')
+    assert.equal(body.verdict.comment, 'The handler checks the account first.')
     assert.deepEqual(body.verdict.missing, ['No audit trail of deletions.'])
     assert.isFalse(body.verdict.stale)
     assert.equal(body.review.calls, 1)
-    assert.isAbove(body.review.spentUsd, 0)
+    // The reservation was settled: what was measured, priced.
     assert.deepEqual(body.review.tokens, {
       input: 1000,
       cachedInput: 0,
       cacheWrite: 0,
       output: 100,
     })
+    assert.isAbove(body.review.spentUsd, 0)
+    assert.isBelow(body.review.spentUsd, callBoundUsd(PROVIDER.kind, PROVIDER.model) ?? 0)
 
     for (const table of ['requirement_code_links', 'requirement_reviews', 'requirement_verdicts']) {
       const rows = await db.from(table).select('*')
       assert.isAbove(rows.length, 0, table)
       assert.notInclude(JSON.stringify(rows), SENTINEL, table)
-      assert.notInclude(JSON.stringify(rows), 'assertOwner(project, user)', table)
+      assert.notInclude(JSON.stringify(rows), 'compute7(input)', table)
     }
     const logged = logs.lines.join('\n')
     assert.include(logged, 'requirement verdict')
     assert.notInclude(logged, SENTINEL)
-    assert.notInclude(logged, GUARD_FILE)
-    assert.notInclude(logged, 'ownerGuard')
+    assert.notInclude(logged, TARGETS.process.path)
+    assert.notInclude(logged, TARGETS.process.key)
   })
 
-  test('a second map with one linked file changed marks only that requirement stale', async ({
+  test('staleness: a changed model or a changed neighbour makes the verdict stale', async ({
     client,
     assert,
   }) => {
     useSandboxes()
     useModel(echoingModel().model)
     const { user, project } = await owner(client)
-    const guarded = await linkedRequirement(client, user, project.id, GUARD)
-    const quota = await linkedRequirement(client, user, project.id, CHECK)
+    const processed = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    const entity = await linkedRequirement(client, user, project.id, TARGETS.entity.key)
     const review = await openReview(client, user, project.id)
-    ;(await judge(client, user, review.id, guarded)).assertStatus(200)
-    ;(await judge(client, user, review.id, quota)).assertStatus(200)
-    assert.deepEqual(
-      (await verdicts(client, user, project.id)).map((v) => v.stale),
-      [false, false],
+    ;(await judge(client, user, review.id, processed)).assertStatus(200)
+    ;(await judge(client, user, review.id, entity)).assertStatus(200)
+    const stored = await db.from('requirement_verdicts').select('requirement_id', 'read_nodes')
+    const readOf = new Map(
+      stored.map((row) => [
+        row.requirement_id as number,
+        (row.read_nodes as { codeKey: string }[]).map((node) => node.codeKey),
+      ]),
     )
+    // The file, and the node read in it: the handler, the model.
+    assert.sameMembers(readOf.get(processed) ?? [], [TARGETS.process.path, TARGETS.process.entry])
+    assert.sameMembers(readOf.get(entity) ?? [], [TARGETS.entity.path, TARGETS.entity.model])
 
-    await upload(client, user, project.id, mapBytes(HASH(99)))
-    const after = await verdicts(client, user, project.id)
-    const staleOf = Object.fromEntries(after.map((v) => [v.requirementId, v.stale]))
-    assert.deepEqual(staleOf, { [guarded]: false, [quota]: true })
+    // Only the entity's model changed: its verdict goes stale, the process's stays.
+    await upload(
+      client,
+      user,
+      project.id,
+      changedMap(OTHER_COMMIT, { rehash: [TARGETS.entity.model] }),
+    )
+    let staleOf = Object.fromEntries(
+      (await verdicts(client, user, project.id)).map((v) => [v.requirementId, v.stale]),
+    )
+    assert.deepEqual(staleOf, { [processed]: false, [entity]: true })
 
-    // The session's map is no longer the newest: a new verdict there is stored already stale.
-    const again = await judge(client, user, review.id, guarded)
-    again.assertStatus(200)
-    assert.isTrue((again.body() as RequirementVerdictJudgedOutput).verdict.stale)
+    // Only the handler's file changed (a neighbouring method): the process's verdict goes stale.
+    await upload(
+      client,
+      user,
+      project.id,
+      changedMap('c'.repeat(40), { rehash: [TARGETS.entity.model, TARGETS.process.path] }),
+    )
+    staleOf = Object.fromEntries(
+      (await verdicts(client, user, project.id)).map((v) => [v.requirementId, v.stale]),
+    )
+    assert.deepEqual(staleOf, { [processed]: true, [entity]: true })
   })
 
-  test('past the cap the next verdict answers 409 cap_reached, calls no model and reads nothing', async ({
+  test('staleness: a map of the same commit without hashes leaves the verdict current', async ({
+    client,
+    assert,
+  }) => {
+    useSandboxes()
+    useModel(echoingModel().model)
+    const { user, project } = await owner(client)
+    const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    const review = await openReview(client, user, project.id)
+    ;(await judge(client, user, review.id, requirementId)).assertStatus(200)
+    await upload(client, user, project.id, changedMap(COMMIT, { noHashes: true }))
+    assert.isFalse((await verdicts(client, user, project.id))[0]?.stale)
+    // Another commit without hashes cannot tell the code unchanged.
+    await upload(client, user, project.id, changedMap(OTHER_COMMIT, { noHashes: true }))
+    assert.isTrue((await verdicts(client, user, project.id))[0]?.stale)
+  })
+
+  test('a verdict on a map no longer the newest is judged against the newest one', async ({
+    client,
+    assert,
+  }) => {
+    useSandboxes()
+    useModel(echoingModel().model)
+    const { user, project } = await owner(client)
+    const processed = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    const entity = await linkedRequirement(client, user, project.id, TARGETS.entity.key)
+    const review = await openReview(client, user, project.id)
+    // A newer map, of another commit, where only the entity's model changed.
+    await upload(
+      client,
+      user,
+      project.id,
+      changedMap(OTHER_COMMIT, { rehash: [TARGETS.entity.model] }),
+    )
+    const same = await judge(client, user, review.id, processed)
+    same.assertStatus(200)
+    assert.isFalse((same.body() as RequirementVerdictJudgedOutput).verdict.stale)
+    const changed = await judge(client, user, review.id, entity)
+    changed.assertStatus(200)
+    assert.isTrue((changed.body() as RequirementVerdictJudgedOutput).verdict.stale)
+  })
+
+  test('the cap: a call that still fits passes, the next one is refused before any read or call', async ({
     client,
     assert,
   }) => {
@@ -364,34 +470,132 @@ test.group('Requirement verdicts', (group) => {
     const { model, calls } = echoingModel()
     useModel(model)
     const { user, project } = await owner(client)
-    const requirementId = await linkedRequirement(client, user, project.id, GUARD)
+    const first = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    const second = await linkedRequirement(client, user, project.id, TARGETS.entity.key)
     const review = await openReview(client, user, project.id, 1)
-    await RequirementReview.query().where('id', review.id).update({ spentUsd: 0.99 })
+    ;(await judge(client, user, review.id, first)).assertStatus(200)
+    // What was spent so far leaves exactly one call's bound under the cap.
+    const bound = callBoundUsd(PROVIDER.kind, PROVIDER.model) ?? 0
+    await RequirementReview.query()
+      .where('id', review.id)
+      .update({ spentUsd: Math.round((1 - bound) * 1e6) / 1e6 })
+    ;(await judge(client, user, review.id, second)).assertStatus(200)
+    assert.equal(calls.length, 2)
 
-    const response = await judge(client, user, review.id, requirementId)
-    response.assertStatus(409)
-    assert.equal((response.body() as { error: { code: string } }).error.code, 'cap_reached')
-    assert.equal(calls.length, 0)
-    assert.notInclude(sandboxes.events, 'resume')
-    assert.notInclude(sandboxes.events, 'read')
+    const reads = sandboxes.runs.length
+    const refused = await judge(client, user, review.id, first)
+    refused.assertStatus(409)
+    assert.equal(codeOf(refused), 'cap_reached')
+    assert.equal(calls.length, 2, 'no model call')
+    assert.equal(sandboxes.runs.length, reads, 'nothing read')
+    const row = await RequirementReview.findOrFail(review.id)
+    assert.equal(row.calls, 2)
+    assert.isAtMost(row.spentUsd, 1)
   })
 
-  test('a provider failure answers 502 with a reason and still counts the prompt', async ({
+  test('the cap is reserved in the database: two calls at once cannot both pass it', async ({
     client,
     assert,
   }) => {
     useSandboxes()
-    useModel(failingModel(new Error('provider down')))
     const { user, project } = await owner(client)
-    const requirementId = await linkedRequirement(client, user, project.id, GUARD)
+    const review = await openReview(client, user, project.id, 1)
+    const bound = callBoundUsd(PROVIDER.kind, PROVIDER.model) ?? 0
+    await RequirementReview.query()
+      .where('id', review.id)
+      .update({ spentUsd: Math.round((1 - bound * 1.5) * 1e6) / 1e6 })
+    const answers = await Promise.all([reserveCall(review.id), reserveCall(review.id)])
+    assert.sameMembers(
+      answers.map((answer) => ('refused' in answer ? answer.refused : 'reserved')),
+      ['reserved', 'cap_reached'],
+    )
+  })
+
+  test('failures count: a provider error, a timeout and an answer that is not the object', async ({
+    client,
+    assert,
+  }) => {
+    useSandboxes()
+    const { user, project } = await owner(client)
+    const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
     const review = await openReview(client, user, project.id)
-    const response = await judge(client, user, review.id, requirementId)
-    response.assertStatus(502)
-    assert.properties(response.body() as object, ['reason'])
-    const row = await RequirementReview.findOrFail(review.id)
+
+    useModel(failingModel(new Error('provider down')))
+    const down = await judge(client, user, review.id, requirementId)
+    down.assertStatus(502)
+    assert.properties(down.body() as object, ['reason'])
+    let row = await RequirementReview.findOrFail(review.id)
     assert.equal(row.calls, 1)
     assert.isAbove(row.inputTokens, 0)
+    assert.equal(row.outputTokens, REQUIREMENT_REVIEW_LIMITS.outputTokens)
+
+    useModel(failingModel(Object.assign(new Error('slow'), { name: 'TimeoutError' })))
+    const slow = await judge(client, user, review.id, requirementId)
+    slow.assertStatus(502)
+    assert.equal((slow.body() as { reason: string }).reason, 'timeout')
+    row = await RequirementReview.findOrFail(review.id)
+    assert.equal(row.calls, 2)
+
+    useModel(invalidModel())
+    const invalid = await judge(client, user, review.id, requirementId)
+    invalid.assertStatus(502)
+    row = await RequirementReview.findOrFail(review.id)
+    assert.equal(row.calls, 3)
+    assert.equal(row.outputTokens, 2 * REQUIREMENT_REVIEW_LIMITS.outputTokens + 100)
     assert.deepEqual(await verdicts(client, user, project.id), [])
+  })
+
+  test('a refusal before the call gives the reservation back', async ({ client, assert }) => {
+    useSandboxes()
+    const { user, project } = await owner(client)
+    const linked = await linkedRequirement(client, user, project.id, TARGETS.folder)
+    const review = await openReview(client, user, project.id)
+    const response = await judge(client, user, review.id, linked)
+    response.assertStatus(422)
+    assert.equal(codeOf(response), 'nothing_read')
+    const row = await RequirementReview.findOrFail(review.id)
+    assert.equal(row.calls, 0)
+    assert.equal(row.inputTokens, 0)
+    assert.equal(row.spentUsd, 0)
+  })
+
+  test('the provider sent must be the session’s, and an old session is refused', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    useModel(echoingModel().model)
+    const { user, project } = await owner(client)
+    const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    const review = await openReview(client, user, project.id)
+    const other = await judge(client, user, review.id, requirementId, {
+      kind: 'mistral',
+      model: 'mistral-large-latest',
+    })
+    other.assertStatus(409)
+    assert.equal(codeOf(other), 'provider_changed')
+
+    await RequirementReview.query()
+      .where('id', review.id)
+      .update({
+        createdAt: DateTime.now()
+          .minus({ milliseconds: REQUIREMENT_REVIEW_LIMITS.maxAgeMs + 1000 })
+          .toJSDate(),
+      })
+    const old = await judge(client, user, review.id, requirementId)
+    old.assertStatus(409)
+    assert.equal(codeOf(old), 'expired')
+    const reopened = await client
+      .post(`/projects/${project.id}/requirement-reviews/${review.id}/sandbox`)
+      .headers(json)
+      .loginAs(user)
+    reopened.assertStatus(409)
+    assert.equal(codeOf(reopened), 'expired')
+    // The sweep kills an expired session's sandbox.
+    const job = new PruneRequirementReviewSandboxesJob()
+    ;(job as unknown as { logger: { info: () => void } }).logger = { info: () => {} }
+    await job.process()
+    assert.include(sandboxes.killedIds, 'sbx-source')
   })
 
   test('a gone sandbox answers 409 sandbox_gone; reopening clones again and the verdict runs', async ({
@@ -401,14 +605,15 @@ test.group('Requirement verdicts', (group) => {
     const sandboxes = useSandboxes()
     useModel(echoingModel().model)
     const { user, project } = await owner(client)
-    const requirementId = await linkedRequirement(client, user, project.id, GUARD)
+    const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
     const review = await openReview(client, user, project.id)
     sandboxes.expire('sbx-source')
 
     const gone = await judge(client, user, review.id, requirementId)
     gone.assertStatus(409)
-    assert.equal((gone.body() as { error: { code: string } }).error.code, 'sandbox_gone')
+    assert.equal(codeOf(gone), 'sandbox_gone')
     assert.isNull((await RequirementReview.findOrFail(review.id)).sandboxId)
+    assert.equal((await RequirementReview.findOrFail(review.id)).calls, 0)
 
     const reopened = await client
       .post(`/projects/${project.id}/requirement-reviews/${review.id}/sandbox`)
@@ -419,50 +624,122 @@ test.group('Requirement verdicts', (group) => {
     ;(await judge(client, user, review.id, requirementId)).assertStatus(200)
   })
 
-  test('one verdict at a time per session (409 busy), and an ended session judges nothing', async ({
+  test('one at a time: a verdict or reopening per session, an opening per account', async ({
+    client,
+    assert,
+  }) => {
+    useSandboxes()
+    useModel(echoingModel().model)
+    const { user, project } = await owner(client)
+    const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    const review = await openReview(client, user, project.id)
+    const slot = await acquireReview(review.id)
+    try {
+      const busy = await judge(client, user, review.id, requirementId)
+      busy.assertStatus(409)
+      assert.equal(codeOf(busy), 'busy')
+      const reopen = await client
+        .post(`/projects/${project.id}/requirement-reviews/${review.id}/sandbox`)
+        .headers(json)
+        .loginAs(user)
+      reopen.assertStatus(409)
+      assert.equal(codeOf(reopen), 'busy')
+    } finally {
+      if (slot) await releaseReview(review.id, slot)
+    }
+    const opening = await acquireOpening(user.id)
+    try {
+      const busy = await open(client, user, project.id)
+      busy.assertStatus(409)
+      assert.equal(codeOf(busy), 'busy')
+    } finally {
+      if (opening) await releaseOpening(user.id, opening)
+    }
+  })
+
+  test('one open session per project: a new one ends the last, and the database holds it', async ({
     client,
     assert,
   }) => {
     const sandboxes = useSandboxes()
-    useModel(echoingModel().model)
     const { user, project } = await owner(client)
-    const requirementId = await linkedRequirement(client, user, project.id, GUARD)
-    const review = await openReview(client, user, project.id)
-    const holder = await acquireReview(review.id)
-    try {
-      const busy = await judge(client, user, review.id, requirementId)
-      busy.assertStatus(409)
-      assert.equal((busy.body() as { error: { code: string } }).error.code, 'busy')
-    } finally {
-      if (holder) await releaseReview(review.id, holder)
-    }
-
-    const ended = await client.delete(`/requirement-reviews/${review.id}`).loginAs(user)
-    ended.assertStatus(204)
+    const first = await openReview(client, user, project.id)
+    const second = await openReview(client, user, project.id)
+    const firstRow = await RequirementReview.findOrFail(first.id)
+    assert.isNotNull(firstRow.endedAt)
+    assert.isNull(firstRow.sandboxId)
     assert.include(sandboxes.killedIds, 'sbx-source')
-    const after = await judge(client, user, review.id, requirementId)
-    after.assertStatus(409)
-    assert.equal((after.body() as { error: { code: string } }).error.code, 'ended')
+    assert.isNull((await RequirementReview.findOrFail(second.id)).endedAt)
+    // Anything that would still get through is refused by the partial unique index.
+    await assert.rejects(() =>
+      RequirementReview.create({
+        projectId: project.id,
+        userId: user.id,
+        codeMapId: firstRow.codeMapId,
+        repositoryUrl: REPOSITORY,
+        commit: COMMIT,
+        providerKind: PROVIDER.kind,
+        providerModel: PROVIDER.model,
+        capUsd: 1,
+        capTokens: null,
+        spentUsd: 0,
+        inputTokens: 0,
+        cachedInputTokens: 0,
+        cacheWriteTokens: 0,
+        outputTokens: 0,
+        calls: 0,
+        sandboxId: null,
+        sandboxUsedAt: null,
+        endedAt: null,
+      }),
+    )
   })
 
-  test('the estimate names the requirements to judge and the most they may cost', async ({
+  test('a cap below one call is refused, and the estimate says so', async ({ client, assert }) => {
+    useSandboxes()
+    const { user, project } = await owner(client)
+    const expensive = { kind: 'anthropic', model: 'an-unlisted-model' }
+    const bound = callBoundUsd(expensive.kind, expensive.model) ?? 0
+    assert.isAbove(bound, REQUIREMENT_REVIEW_CAP.minUsd)
+    const refused = await open(client, user, project.id, {
+      provider: expensive,
+      capUsd: REQUIREMENT_REVIEW_CAP.minUsd,
+    })
+    refused.assertStatus(422)
+    assert.equal(codeOf(refused), 'cap_below_call')
+    const estimate = await client
+      .get(`/projects/${project.id}/requirement-reviews/estimate`)
+      .qs(expensive)
+      .headers(json)
+      .loginAs(user)
+    estimate.assertStatus(200)
+    assert.equal((estimate.body() as RequirementReviewEstimateOutput).minCapUsd, bound)
+  })
+
+  test('the estimate counts the requirements a verdict can read, and what a cap allows', async ({
     client,
     assert,
   }) => {
     useSandboxes()
     const { user, project } = await owner(client)
-    const requirementId = await linkedRequirement(client, user, project.id, GUARD)
+    const readable = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    const folder = await linkedRequirement(client, user, project.id, TARGETS.folder)
     const priced = await client
       .get(`/projects/${project.id}/requirement-reviews/estimate`)
-      .qs({ kind: 'mistral', model: 'mistral-small-latest' })
+      .qs({ ...PROVIDER, capUsd: 1 })
       .headers(json)
       .loginAs(user)
     priced.assertStatus(200)
     const body = priced.body() as RequirementReviewEstimateOutput
-    assert.deepEqual(body.requirementIds, [requirementId])
+    const bound = callBoundUsd(PROVIDER.kind, PROVIDER.model) ?? 0
+    assert.deepEqual(body.requirementIds, [readable])
+    assert.deepEqual(body.unreadableRequirementIds, [folder])
     assert.isTrue(body.priced)
-    assert.isAbove(body.totalUsd ?? 0, 0)
+    assert.equal(body.perCall.usd, bound)
+    assert.equal(body.capUsd, 1)
+    assert.equal(body.requirementsAllowed, Math.floor(1 / bound))
     assert.equal(body.defaultCapUsd, REQUIREMENT_REVIEW_CAP.defaultUsd)
+    assert.equal(body.minCapUsd, REQUIREMENT_REVIEW_CAP.minUsd)
     const unpriced = await client
       .get(`/projects/${project.id}/requirement-reviews/estimate`)
       .qs({ kind: 'ollama', model: 'llama3' })
@@ -475,37 +752,61 @@ test.group('Requirement verdicts', (group) => {
     assert.equal(tokens.capTokens, REQUIREMENT_REVIEW_CAP.unpricedTokens)
   })
 
-  test('the sweep kills the sandbox of an idle session and forgets it', async ({
+  test('the sweep: idle sessions, kills E2B did not answer, and sandboxes no row records', async ({
     client,
     assert,
   }) => {
     const sandboxes = useSandboxes()
     const { user, project } = await owner(client)
     const review = await openReview(client, user, project.id)
-    await RequirementReview.query()
-      .where('id', review.id)
-      .update({ sandboxUsedAt: new Date(Date.now() - REQUIREMENT_REVIEW_LIMITS.idleMs - 1000) })
+    // A kill E2B does not answer: the row keeps the sandbox for the sweep.
+    sandboxes.killFails = true
+    ;(await client.delete(`/requirement-reviews/${review.id}`).loginAs(user)).assertStatus(204)
+    let row = await RequirementReview.findOrFail(review.id)
+    assert.isNotNull(row.endedAt)
+    assert.equal(row.sandboxId, 'sbx-source')
+
+    sandboxes.killFails = false
+    sandboxes.listed = ['sbx-orphan']
     const job = new PruneRequirementReviewSandboxesJob()
     ;(job as unknown as { logger: { info: () => void } }).logger = { info: () => {} }
     await job.process()
-    assert.include(sandboxes.killedIds, 'sbx-source')
-    assert.isNull((await RequirementReview.findOrFail(review.id)).sandboxId)
+    row = await RequirementReview.findOrFail(review.id)
+    assert.isNull(row.sandboxId)
+    assert.includeMembers(sandboxes.killedIds, ['sbx-source', 'sbx-orphan'])
   })
 
-  test('with requirement-verdicts off every route answers 404; another account reads 404', async ({
+  test('deleting the project or the account kills the sessions’ sandboxes', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    const { user, project } = await owner(client)
+    await openReview(client, user, project.id)
+    ;(await client.delete(`/projects/${project.id}`).headers(json).loginAs(user)).assertStatus(204)
+    assert.include(sandboxes.killedIds, 'sbx-source')
+
+    const other = await owner(client)
+    await openReview(client, other.user, other.project.id)
+    const held = (await RequirementReview.query().where('userId', other.user.id).firstOrFail())
+      .sandboxId as string
+    ;(
+      await client.delete('/account').headers(json).loginAs(other.user).json({ password: PASSWORD })
+    ).assertStatus(204)
+    assert.include(sandboxes.killedIds, held)
+  })
+
+  test('each flag off answers 404 on every route; another account, flags on, reads 404', async ({
     client,
   }) => {
     useSandboxes()
     useModel(echoingModel().model)
     const { user, project } = await owner(client)
-    const requirementId = await linkedRequirement(client, user, project.id, GUARD)
+    const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
     const review = await openReview(client, user, project.id)
     ;(await judge(client, user, review.id, requirementId)).assertStatus(200)
     const [verdict] = await verdicts(client, user, project.id)
-    const stranger = await User.create({
-      email: `stranger-${Math.random().toString(36).slice(2)}@example.com`,
-      password: 'a-very-strong-passphrase',
-    })
+    const stranger = await account(`stranger-${unique()}@example.com`)
     const routes = (who: User) => [
       client
         .get(`/projects/${project.id}/requirement-reviews/estimate`)
@@ -531,17 +832,34 @@ test.group('Requirement verdicts', (group) => {
         .json({ resolution: 'done' }),
       client.delete(`/requirement-reviews/${review.id}`).headers(json).loginAs(who),
     ]
-    for (const response of await Promise.all(routes(stranger))) response.assertStatus(404)
+    for (const request of routes(stranger)) (await request).assertStatus(404)
 
-    await updateFlag(FeatureFlagKey.RequirementVerdicts, OFF, user)
-    for (const request of routes(user)) (await request).assertStatus(404)
+    for (const flag of FLAGS) {
+      await updateFlag(flag, OFF, user)
+      for (const request of routes(user)) (await request).assertStatus(404)
+      await updateFlag(flag, ON, user)
+    }
+  })
+
+  test('an account opens at most so many sessions a minute', async ({ client, assert }) => {
+    useSandboxes()
+    const { user, project } = await owner(client)
+    for (let i = 0; i < REQUIREMENT_REVIEW_LIMITS.opensPerMinute; i += 1) {
+      ;(await open(client, user, project.id)).assertStatus(201)
+    }
+    const throttled = await open(client, user, project.id)
+    throttled.assertStatus(429)
+    assert.equal(
+      (await RequirementReview.query().where('projectId', project.id).whereNull('endedAt')).length,
+      1,
+    )
   })
 
   test('the owner resolves a verdict', async ({ client, assert }) => {
     useSandboxes()
     useModel(echoingModel().model)
     const { user, project } = await owner(client)
-    const requirementId = await linkedRequirement(client, user, project.id, GUARD)
+    const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
     const review = await openReview(client, user, project.id)
     ;(await judge(client, user, review.id, requirementId)).assertStatus(200)
     const [verdict] = await verdicts(client, user, project.id)
