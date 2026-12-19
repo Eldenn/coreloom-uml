@@ -50,11 +50,13 @@ export type StopReason =
   | 'sandbox_gone'
   | 'busy'
   | 'out_of_time'
+  | 'too_many_reviews'
   | 'provider'
   | 'failed'
 
 /** Why a session could not be opened. */
-export type OpenStop = 'cap_below_call' | 'opening_busy' | 'rate_limited' | 'not_opened'
+export type OpenStop =
+  'cap_below_call' | 'opening_busy' | 'rate_limited' | 'too_many_reviews' | 'not_opened'
 
 /** Why a requirement was passed over, the loop going on with the next one. */
 export type SkipReason = 'no_links' | 'nothing_read'
@@ -123,10 +125,13 @@ export function nextStep(answer: VerdictAnswer, attempt: Attempt, renewed: boole
 
 /**
  * What the loop does after asking a new sandbox: the requirement again once it answered, a new
- * session when this one is too old, a wait when another reopening runs; else the sandbox is lost.
+ * session when this one is too old, a wait when another reopening runs, a stop when the account
+ * holds too many live sessions elsewhere (never retried); else the sandbox is lost.
  */
 export function reopenStep(answer: VerdictAnswer, attempt: Attempt, renewed: boolean): LoopStep {
   if (answer.kind === 'judged') return { action: 'again' }
+  if (answer.kind === 'refused' && answer.code === 'too_many_reviews')
+    return { action: 'stop', why: 'too_many_reviews' }
   if (answer.kind === 'refused' && answer.code === 'expired') return expiredStep(renewed)
   if (answer.kind === 'refused' && (answer.code === 'busy' || answer.status === 429))
     return busyStep(attempt)
@@ -145,14 +150,26 @@ export function retriedAttempt(attempt: Attempt, step: LoopStep): Attempt {
 
 /**
  * Why a session could not be opened: a cap below one call, another opening of the account under
- * way, too many openings (none is tried again: the owner starts again), or anything else.
+ * way, too many openings, too many live sessions in other projects (none is tried again: the
+ * owner starts again), or anything else.
  */
 export function openStop(answer: VerdictAnswer): OpenStop {
   if (answer.kind !== 'refused') return 'not_opened'
   if (answer.code === 'cap_below_call') return 'cap_below_call'
+  if (answer.code === 'too_many_reviews') return 'too_many_reviews'
   if (answer.code === 'busy') return 'opening_busy'
   if (answer.status === 429) return 'rate_limited'
   return 'not_opened'
+}
+
+/**
+ * Why the loop stops when the session replacing an expired one could not be opened: the cap has
+ * too little left, the account holds too many live sessions, or the expiry itself.
+ */
+export function renewalStop(stop: OpenStop): StopReason {
+  if (stop === 'cap_below_call') return 'cap_reached'
+  if (stop === 'too_many_reviews') return 'too_many_reviews'
+  return 'expired'
 }
 
 /**

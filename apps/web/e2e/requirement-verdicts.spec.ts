@@ -301,6 +301,30 @@ test('a session too old is replaced once, with what the cap has left, and the re
   expect(api.unhandled).toEqual([])
 })
 
+test('an opening refused for too many live reviews says why and is not retried', async ({
+  page,
+}) => {
+  const state: State = { links: [link(1, 11, ownerCheck, 'confirmed')], verdicts: [] }
+  const api = await openDesign(page, ['requirement-verdicts'], state)
+  let openings = 0
+  api.on('POST', REVIEWS, () => {
+    openings += 1
+    return {
+      status: 409,
+      body: { error: { message: 'Too many reviews', code: 'too_many_reviews' } },
+    }
+  })
+  await page.goto(DESIGN_TAB)
+  const panel = page.getByRole('region', { name: 'Requirements in the code' })
+  await panel.getByRole('button', { name: 'Start review' }).click()
+  await expect(
+    panel.getByText(/Other reviews of your account are still running in other projects\./),
+  ).toBeVisible()
+  expect(openings).toBe(1)
+  expect(api.calls.filter((call) => call.includes('/verdicts'))).toEqual([])
+  expect(api.unhandled).toEqual([])
+})
+
 test('requirements with nothing to read are said not to be judged, and why', async ({ page }) => {
   const state: State = {
     links: [

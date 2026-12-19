@@ -326,6 +326,8 @@ export const en = {
       opening_busy: 'Another review of your account is opening: wait for it, then start again.',
       rate_limited:
         'Too many reviews were started in a short time: wait a few minutes, then start again.',
+      too_many_reviews:
+        'Other reviews of your account are still running in other projects. They end by themselves within ten minutes of their last use, or you can stop them from their project; then start again.',
     },
     capBelowCallMin: (min: string) => `Raise the cap to at least ${min}.`,
     unreadableTitle: 'Not judged',
@@ -4120,6 +4122,8 @@ export const fr: Messages = {
         'Une autre revue de votre compte est en cours d’ouverture : attendez-la, puis relancez.',
       rate_limited:
         'Trop de revues ont été lancées en peu de temps : attendez quelques minutes, puis relancez.',
+      too_many_reviews:
+        'D’autres revues de votre compte tournent encore dans d’autres projets. Elles s’arrêtent d’elles-mêmes dans les dix minutes qui suivent leur dernière utilisation, ou vous pouvez les arrêter depuis leur projet ; relancez ensuite.',
     },
     capBelowCallMin: (min: string) => `Relevez le plafond à au moins ${min}.`,
     unreadableTitle: 'Non jugées',

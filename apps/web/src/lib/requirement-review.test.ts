@@ -12,6 +12,7 @@ import {
   nextStep,
   openStop,
   refusedAnswer,
+  renewalStop,
   renewedCap,
   reopenStep,
   retriedAttempt,
@@ -115,6 +116,13 @@ describe('reopenStep', () => {
     ).toEqual({ action: 'stop', why: 'busy' })
   })
 
+  it('stops, never retried, when the account holds too many live sessions', () => {
+    expect(reopenStep(refused(409, 'too_many_reviews'), reopened, false)).toEqual({
+      action: 'stop',
+      why: 'too_many_reviews',
+    })
+  })
+
   it('stops when the sandbox cannot be reopened', () => {
     expect(reopenStep(refused(503, 'sandbox_unavailable'), reopened, false)).toEqual({
       action: 'stop',
@@ -132,8 +140,18 @@ describe('openStop', () => {
     expect(openStop(refused(422, 'cap_below_call'))).toBe('cap_below_call')
     expect(openStop(refused(409, 'busy'))).toBe('opening_busy')
     expect(openStop(refused(429))).toBe('rate_limited')
+    expect(openStop(refused(409, 'too_many_reviews'))).toBe('too_many_reviews')
     expect(openStop(refused(409, 'no_map'))).toBe('not_opened')
     expect(openStop({ kind: 'lost' })).toBe('not_opened')
+  })
+})
+
+describe('renewalStop', () => {
+  it('says why the session replacing an expired one could not be opened', () => {
+    expect(renewalStop('cap_below_call')).toBe('cap_reached')
+    expect(renewalStop('too_many_reviews')).toBe('too_many_reviews')
+    expect(renewalStop('opening_busy')).toBe('expired')
+    expect(renewalStop('not_opened')).toBe('expired')
   })
 })
 

@@ -24,6 +24,7 @@ import {
   type OpenStop,
   openStop,
   refusedAnswer,
+  renewalStop,
   renewedCap,
   reopenStep,
   retriedAttempt,
@@ -346,11 +347,7 @@ async function renewReview(loop: Loop): Promise<LoopStep | null> {
   const capUsd = renewedCap(loop.run.capUsd, loop.spentBeforeUsd + old.spentUsd)
   void endReview(old.id)
   const opened = await openReview(loop.projectId, loop.run.provider, capUsd, loop.signal)
-  if ('error' in opened)
-    return {
-      action: 'stop',
-      why: openStop(opened.answer) === 'cap_below_call' ? 'cap_reached' : 'expired',
-    }
+  if ('error' in opened) return { action: 'stop', why: renewalStop(openStop(opened.answer)) }
   loop.renewed = true
   loop.spentBeforeUsd += old.spentUsd
   loop.review = opened.review
