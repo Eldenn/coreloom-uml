@@ -9,7 +9,7 @@ import type { CodeMapStatus } from '@/lib/code-maps'
 interface DraftCounts {
   /** Operations whose texts were written. */
   drafted: number
-  /** Texts already written (by the owner or an earlier draft), left as they are. */
+  /** Texts the owner wrote, left as they are (a drafted text is the source's: drafted again). */
   kept: number
   /** Texts of the model set aside. */
   dropped: number
@@ -2297,8 +2297,8 @@ export const en = {
             ? [
                 enPlural(
                   kept,
-                  '1 text already written, by you or an earlier draft, was left as it is.',
-                  `${enNumber(kept)} texts already written, by you or an earlier draft, were left as they are.`,
+                  '1 text you wrote was left as it is.',
+                  `${enNumber(kept)} texts you wrote were left as they are.`,
                 ),
               ]
             : []),
@@ -2325,7 +2325,7 @@ export const en = {
         not_code: 'Only a proposal computed from a code map can have its texts drafted.',
         not_pending: 'Nothing of this proposal waits any more: there is no text to draft.',
         nothing_to_draft:
-          'Every text of this proposal’s pending operations is already written, by you or an earlier draft: nothing is left to draft. Each one can still be edited on its operation.',
+          'You wrote every text of this proposal’s pending operations yourself: nothing is left to draft. Each one can still be edited on its operation.',
         code_map_gone:
           'The code map of this proposal was deleted: its texts can no longer be drafted. Edit them by hand.',
         unavailable:
@@ -6138,8 +6138,8 @@ export const fr: Messages = {
             ? [
                 frPlural(
                   kept,
-                  `${frNumber(kept)} texte déjà écrit, par vous ou une rédaction précédente, a été laissé tel quel.`,
-                  `${frNumber(kept)} textes déjà écrits, par vous ou une rédaction précédente, ont été laissés tels quels.`,
+                  `${frNumber(kept)} texte que vous avez écrit a été laissé tel quel.`,
+                  `${frNumber(kept)} textes que vous avez écrits ont été laissés tels quels.`,
                 ),
               ]
             : []),
@@ -6167,7 +6167,7 @@ export const fr: Messages = {
           'Seule une proposition calculée à partir d’une carte du code peut faire rédiger ses textes.',
         not_pending: 'Plus rien de cette proposition n’est en attente : aucun texte à rédiger.',
         nothing_to_draft:
-          'Tous les textes des opérations en attente de cette proposition sont déjà écrits, par vous ou une rédaction précédente : il ne reste rien à rédiger. Chacun reste modifiable sur son opération.',
+          'Vous avez écrit vous-même tous les textes des opérations en attente de cette proposition : il ne reste rien à rédiger. Chacun reste modifiable sur son opération.',
         code_map_gone:
           'La carte du code de cette proposition a été supprimée : ses textes ne peuvent plus être rédigés. Modifiez-les à la main.',
         unavailable:

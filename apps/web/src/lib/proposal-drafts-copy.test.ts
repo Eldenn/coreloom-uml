@@ -29,28 +29,31 @@ describe('the drafts’ result line', () => {
     )
   })
 
-  it('says the texts already written that were left as they are', () => {
+  it('says the owner’s own texts were left as they are, and only those', () => {
     expect(t.result(counts(2, 1, 0, 0))).toBe(
-      'Texts drafted for 2 operations. 1 text already written, by you or an earlier draft, was left as it is.',
+      'Texts drafted for 2 operations. 1 text you wrote was left as it is.',
     )
     expect(t.result(counts(0, 4, 0, 0))).toBe(
-      'No text was drafted. 4 texts already written, by you or an earlier draft, were left as they are.',
+      'No text was drafted. 4 texts you wrote were left as they are.',
     )
     expect(t.result(counts(1, 1234, 0, 0))).toBe(
-      'Texts drafted for 1 operation. 1,234 texts already written, by you or an earlier draft, were left as they are.',
+      'Texts drafted for 1 operation. 1,234 texts you wrote were left as they are.',
     )
     expect(tf.result(counts(1, 1, 0, 0))).toBe(
-      'Textes rédigés pour 1 opération. 1 texte déjà écrit, par vous ou une rédaction précédente, a été laissé tel quel.',
+      'Textes rédigés pour 1 opération. 1 texte que vous avez écrit a été laissé tel quel.',
     )
     expect(tf.result(counts(0, 3, 0, 0))).toBe(
-      'Aucun texte n’a été rédigé. 3 textes déjà écrits, par vous ou une rédaction précédente, ont été laissés tels quels.',
+      'Aucun texte n’a été rédigé. 3 textes que vous avez écrits ont été laissés tels quels.',
     )
+    // An earlier draft is the source's text, drafted again: never named as kept.
+    expect(t.result(counts(2, 1, 0, 0))).not.toMatch(/earlier draft/)
+    expect(tf.result(counts(1, 1, 0, 0))).not.toMatch(/rédaction précédente/)
   })
 })
 
-describe('a second click with nothing left', () => {
-  it('says every text is already written, not that the proposal has none', () => {
-    expect(t.errors.nothing_to_draft).toMatch(/already written/)
-    expect(tf.errors.nothing_to_draft).toMatch(/déjà écrits/)
+describe('a click with nothing left', () => {
+  it('says the owner wrote every text, not that the proposal has none', () => {
+    expect(t.errors.nothing_to_draft).toMatch(/^You wrote every text/)
+    expect(tf.errors.nothing_to_draft).toMatch(/^Vous avez écrit vous-même tous les textes/)
   })
 })
