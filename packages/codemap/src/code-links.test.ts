@@ -350,6 +350,24 @@ describe('suggestCodeLinks', () => {
     })
   })
 
+  it('stays linear when nothing matches: 5,000 domains, 5,000 elements of other names', () => {
+    const map = sampleMap()
+    const size = 5000
+    const strangers: SuggestableElement<number>[] = []
+    for (let i = 0; i < size; i += 1) {
+      const folder = `apps/api/app/d${i}`
+      map.nodes.push({ key: domainKey(folder), name: `d${i}`, kind: 'domain', path: folder })
+      strangers.push({ owner: i, key: `Element_${i}`, label: `Element ${i}`, kind: 'component' })
+    }
+    map.header.nodeCount = map.nodes.length
+    const started = performance.now()
+    const result = suggestCodeLinks(map, strangers, [], 100)
+    const elapsed = performance.now() - started
+    // No early stop can help: every domain is walked against every element by a quadratic loop.
+    expect(result).toEqual({ suggestions: [], truncated: false })
+    expect(elapsed).toBeLessThan(1000)
+  })
+
   it('stays linear on a hostile input: 5,000 domains, 5,000 elements, all of one name', () => {
     const map = sampleMap()
     const size = 5000
