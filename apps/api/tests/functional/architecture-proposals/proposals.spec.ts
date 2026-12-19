@@ -171,28 +171,89 @@ test.group('Architecture proposals - creation', (group) => {
     assert.equal(result.problems[0].index, 0)
   })
 
-  test('a link_code of the drift is stored but its accept fails with why', async ({
+  test('accepting a link_code of the drift writes the link; again, it changes nothing', async ({
     client,
     assert,
   }) => {
     const { user, project } = await proposalSetup(client, 'proposals-link-code-drift@example.com')
-    const { proposal } = await propose(
-      project,
-      [{ op: 'link_code', key: 'api', codeKeyPattern: 'app:apps/api', match: 'exact' }],
-      await codeSource(project),
-    )
+    const link = { op: 'link_code', key: 'api', codeKeyPattern: 'app:apps/api', match: 'exact' }
+    const { proposal } = await propose(project, [link], await codeSource(project))
     const [item] = await itemsOf(proposal)
 
-    const failed = await client
+    const accepted = await client
       .post(`/proposal-items/${item.id}/accept`)
       .headers(json)
       .loginAs(user)
-    failed.assertStatus(422)
-    assert.equal(failed.body().error.problems[0].code, 'link_code_unavailable')
-    assert.equal(failed.body().item.status, 'failed')
-    assert.equal(failed.body().item.failure, 'invalid')
+    accepted.assertStatus(200)
+    assert.equal(accepted.body().item.status, 'accepted')
+    const api = (await elementsOf(project.id)).find((element) => element.key === 'api')
+    const links = await db.from('model_element_code_links').where('model_element_id', api?.id ?? 0)
+    assert.deepEqual(
+      links.map((row) => [row.code_key_pattern, row.match]),
+      [['app:apps/api', 'exact']],
+    )
+
+    // The same link sent by a newer map: already true, accepted, nothing written twice.
+    const again = await propose(project, [link], await codeSource(project, 'feature'))
+    const [second] = await itemsOf(again.proposal)
+    const noOp = await client
+      .post(`/proposal-items/${second.id}/accept`)
+      .headers(json)
+      .loginAs(user)
+    noOp.assertStatus(200)
     assert.lengthOf(
-      await db.from('model_element_code_links').where('model_element_id', item.elementId ?? 0),
+      await db.from('model_element_code_links').where('model_element_id', api?.id ?? 0),
+      1,
+    )
+  })
+
+  test('a link_code fails with why: a pattern another element holds, a prefix, a bad pattern', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await proposalSetup(client, 'proposals-link-code-held@example.com')
+    const orders = (await elementsOf(project.id)).find((element) => element.key === 'orders')
+    await db.table('model_element_code_links').insert({
+      model_element_id: orders?.id,
+      project_id: project.id,
+      user_id: user.id,
+      code_key_pattern: 'app:apps/api',
+      match: 'exact',
+      created_at: new Date(),
+      updated_at: new Date(),
+    })
+    const { proposal } = await propose(
+      project,
+      [
+        { op: 'link_code', key: 'api', codeKeyPattern: 'app:apps/api', match: 'exact' },
+        { op: 'link_code', key: 'api', codeKeyPattern: 'apps/api/', match: 'prefix' },
+        { op: 'link_code', key: 'api', codeKeyPattern: 'route:apps/api GET /x', match: 'exact' },
+      ],
+      await codeSource(project),
+    )
+    const [held, prefix, bad] = await itemsOf(proposal)
+    const accept = (id: number) =>
+      client.post(`/proposal-items/${id}/accept`).headers(json).loginAs(user)
+
+    const conflict = await accept(held.id)
+    conflict.assertStatus(409)
+    assert.equal(conflict.body().item.status, 'failed')
+    assert.equal(conflict.body().item.failure, 'conflict')
+    assert.equal(conflict.body().error.problems[0].code, 'code_pattern_held')
+    assert.include(conflict.body().error.problems[0].message, 'orders')
+
+    for (const [item, code] of [
+      [prefix, 'code_match_unsupported'],
+      [bad, 'code_pattern_invalid'],
+    ] as const) {
+      const refused = await accept(item.id)
+      refused.assertStatus(422)
+      assert.equal(refused.body().item.failure, 'invalid')
+      assert.equal(refused.body().error.problems[0].code, code)
+    }
+    const api = (await elementsOf(project.id)).find((element) => element.key === 'api')
+    assert.lengthOf(
+      await db.from('model_element_code_links').where('model_element_id', api?.id ?? 0),
       0,
     )
   })

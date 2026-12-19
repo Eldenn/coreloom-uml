@@ -16,7 +16,7 @@ import {
 } from '@coreloom-uml/uml'
 import { DateTime } from 'luxon'
 import {
-  LINK_CODE_UNAVAILABLE,
+  LinkCodeProblemCode,
   ProposalItemFailure,
   ProposalItemStatus,
   ProposalStatus,
@@ -48,6 +48,7 @@ import Architecture from '#app/architectures/models/architecture'
 import Diagram from '#app/diagrams/models/diagram'
 import { checkDiagramValue } from '#app/diagrams/services/diagram-content'
 import { touchArchitecture } from '#app/diagrams/services/owned-diagram'
+import { addElementCodeLink, type CodeLinkAddResult } from '#app/model/services/element-code-links'
 import { syncView } from '#app/model/services/linked-views'
 import {
   createElement,
@@ -70,7 +71,8 @@ import { emitWebhookEvent } from '#app/webhooks/services/webhook-events'
  * the project row, then the item and its proposal, then, for a view operation, its architecture
  * and its view. An accepted operation writes the model only through `model-writes.ts` (a
  * relation's removal through `deleteRelationEverywhere`, which takes it out of the linked views
- * that draw it) and a view only with `syncView` and `indexViews` in the same transaction. An
+ * that draw it) and a view only with `syncView` and `indexViews` in the same transaction; a code
+ * link only through `element-code-links.ts`. An
  * operation whose target changed since the sending turns `stale` and writes nothing; one that can
  * no longer apply turns `failed`. When the last pending operation of a proposal is decided, the
  * proposal settles and the project's webhooks are told, once the transaction has committed.
@@ -119,10 +121,29 @@ const failed = (failure: ProposalItemFailure, problems: ProposalItemProblem[] = 
 const NOT_FOUND = failed(ProposalItemFailure.NotFound, [
   { code: 'target_missing', message: 'What this operation changes is no longer in the project.' },
 ])
-/** Code links have no service yet (#244): a `link_code` can only fail, and none is sent today. */
-const LINK_CODE_FAILED = failed(ProposalItemFailure.Invalid, [
-  { code: 'link_code_unavailable', message: LINK_CODE_UNAVAILABLE },
-])
+/** A code link refused (`addElementCodeLink`): why, as an operation's failure. */
+function linkCodeFailure(result: Exclude<CodeLinkAddResult, { ok: true }>): Applied {
+  switch (result.reason) {
+    case 'not_found':
+      return NOT_FOUND
+    case 'held':
+      return failed(ProposalItemFailure.Conflict, [
+        { code: LinkCodeProblemCode.PatternHeld, message: result.message },
+      ])
+    case 'full':
+      return failed(ProposalItemFailure.Conflict, [
+        { code: LinkCodeProblemCode.LinksFull, message: result.message },
+      ])
+    case 'prefix':
+      return failed(ProposalItemFailure.Invalid, [
+        { code: LinkCodeProblemCode.UnsupportedMatch, message: result.message },
+      ])
+    case 'invalid':
+      return failed(ProposalItemFailure.Invalid, [
+        { code: LinkCodeProblemCode.InvalidPattern, message: result.message },
+      ])
+  }
+}
 
 /** A model write refused: why, as an operation's failure. */
 function writeFailure(result: Exclude<ModelWriteResult<unknown>, { ok: true }>): Applied {
@@ -422,8 +443,22 @@ async function write(
         ])
       }
     }
-    case 'link_code':
-      return LINK_CODE_FAILED
+    case 'link_code': {
+      // Through the one writer of code links, in this transaction, under the project's lock: a
+      // pattern the element holds already is accepted with nothing written.
+      const element = rowOf(state, change.key)
+      if (!element) return NOT_FOUND
+      const result = await addElementCodeLink(
+        project,
+        element.id,
+        change.codeKeyPattern,
+        change.match,
+        trx,
+      )
+      if (!result.ok) return linkCodeFailure(result)
+      item.elementId = element.id
+      return ACCEPTED
+    }
   }
 }
 
@@ -440,7 +475,6 @@ async function applyItem(
   siblings: readonly ArchitectureProposalItem[],
   trx: TransactionClientContract,
 ): Promise<Applied> {
-  if (item.change.op === 'link_code') return LINK_CODE_FAILED
   const isView = item.change.op === 'add_to_view' || item.change.op === 'remove_from_view'
   const locked = isView ? await lockView(project, item, siblings, trx) : null
   if (locked && 'status' in locked) return locked

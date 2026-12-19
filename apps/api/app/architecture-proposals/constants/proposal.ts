@@ -48,9 +48,12 @@ export const PROPOSAL_ITEM_STATUSES = Object.values(ProposalItemStatus)
 export const ProposalItemFailure = {
   /** Its target (an element, a relation, a view) is gone. */
   NotFound: 'not_found',
-  /** It would break the model or the view, or cannot be applied at all (`link_code` for now). */
+  /** It would break the model or the view, or cannot be applied at all (a bad code pattern). */
   Invalid: 'invalid',
-  /** The architecture is no longer linked, or a step of a sequence names the participant. */
+  /**
+   * The architecture is no longer linked, a step of a sequence names the participant, or another
+   * element holds the code pattern.
+   */
   Conflict: 'conflict',
 } as const
 export type ProposalItemFailure = (typeof ProposalItemFailure)[keyof typeof ProposalItemFailure]
@@ -106,9 +109,18 @@ export const PROPOSAL_COLUMN_LENGTHS = {
   fingerprintHash: 64,
 } as const
 
-/** What `link_code` answers until code links have their service (#244). */
-export const LINK_CODE_UNAVAILABLE =
-  'Links between the model and the code are not available yet: this operation cannot be applied. Refuse it, or leave it pending.'
+/**
+ * The codes of the problems an accepted `link_code` fails with (`addElementCodeLink`): another
+ * element holds the pattern or the element holds as many as it may (`conflict`), the pattern is
+ * not one, or its match is `prefix`, which this version does not write (`invalid`).
+ */
+export const LinkCodeProblemCode = {
+  PatternHeld: 'code_pattern_held',
+  LinksFull: 'code_links_full',
+  InvalidPattern: 'code_pattern_invalid',
+  UnsupportedMatch: 'code_match_unsupported',
+} as const
+export type LinkCodeProblemCode = (typeof LinkCodeProblemCode)[keyof typeof LinkCodeProblemCode]
 
 export const PROPOSAL_NOT_FOUND = { error: { message: 'Proposal not found' } } as const
 export const PROPOSAL_ITEM_NOT_FOUND = {
