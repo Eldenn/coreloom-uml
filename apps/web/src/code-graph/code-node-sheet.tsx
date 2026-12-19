@@ -111,13 +111,15 @@ function NodePanel({
 }) {
   const t = useT().codeGraph.panel
   const [target, setTarget] = React.useState<CodeTarget | null>(null)
+  // The same query as the details below: read once, shared.
+  const element = useCodeGraphNode(mapId, nodeKey).data?.element
 
   return (
     <>
       <SheetHeader className="pr-12">
         <div className="flex flex-wrap items-center gap-2">
           <SheetTitle className="break-words">{name}</SheetTitle>
-          <ModelElementBadge element={undefined} />
+          <ModelElementBadge element={element} />
         </div>
         <SheetDescription className="flex flex-wrap items-center gap-x-2">
           <span>{kindLabel}</span>
