@@ -6,6 +6,8 @@ import {
   type CodeNodeKind,
   codeOwners,
   codePatternProblem,
+  compare,
+  edgeCoverageSlice,
   type GraphNode,
   pathOwner,
   suggestCodeLinks,
@@ -15,7 +17,11 @@ import type CodeMap from '#app/code-maps/models/code-map'
 import { latestReadyCodeMap } from '#app/code-maps/services/code-conformance'
 import { readCodeMapFile } from '#app/code-maps/services/code-map-storage'
 import { isFeatureEnabled } from '#app/feature-flags/services/feature-flags'
-import { MODEL_CODE_LINK_LIMITS, ModelCodeLinkMatch } from '#app/model/constants/model'
+import {
+  MODEL_CODE_LINK_LIMITS,
+  ModelCodeLinkErrorCode,
+  ModelCodeLinkMatch,
+} from '#app/model/constants/model'
 import ModelElement from '#app/model/models/model-element'
 import ModelElementCodeLink from '#app/model/models/model-element-code-link'
 import { modelEnabled } from '#app/model/services/model-flag'
@@ -53,7 +59,7 @@ export async function codeLinksEnabled(user: User): Promise<boolean> {
 }
 
 /** Why a set of patterns was refused: an English sentence and the pattern (`patterns.<index>`). */
-export type CodeLinkRefusal = { message: string; field: string }
+export type CodeLinkRefusal = { message: string; field: string; code: ModelCodeLinkErrorCode }
 
 export type CodeLinksWriteResult =
   | { ok: true }
@@ -117,7 +123,15 @@ export async function setElementCodeLinks(
     const pattern = sent ?? ''
     const problem = codePatternProblem(pattern)
     if (problem)
-      return { ok: false, reason: 'invalid', refusal: { message: problem, field: field(index) } }
+      return {
+        ok: false,
+        reason: 'invalid',
+        refusal: {
+          message: problem,
+          field: field(index),
+          code: ModelCodeLinkErrorCode.InvalidPattern,
+        },
+      }
     if (!firstIndex.has(pattern)) firstIndex.set(pattern, index)
   }
   const wanted = [...firstIndex.keys()]
@@ -133,6 +147,7 @@ export async function setElementCodeLinks(
           throw new RefusedCodeLinks({
             message: heldMessage(holder),
             field: field(firstIndex.get(pattern) ?? 0),
+            code: ModelCodeLinkErrorCode.PatternHeld,
           })
         }
       }
@@ -257,8 +272,6 @@ const SYMBOL_KINDS: ReadonlySet<CodeNodeKind> = new Set([
   'guard',
 ])
 
-const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
-
 /** What the element's patterns cover in `map`, the project's other links deciding the rest. */
 function coverage(
   codeMapId: number,
@@ -287,8 +300,8 @@ function coverage(
   }
   return {
     codeMapId,
-    files: files.sort(byText).slice(0, MODEL_CODE_LINK_LIMITS.listed),
-    routes: routes.sort((a, b) => byText(a.key, b.key)).slice(0, MODEL_CODE_LINK_LIMITS.listed),
+    files: files.sort(compare).slice(0, MODEL_CODE_LINK_LIMITS.listed),
+    routes: routes.sort((a, b) => compare(a.key, b.key)).slice(0, MODEL_CODE_LINK_LIMITS.listed),
     counts,
     missing: patterns.filter((pattern) => !keys.has(pattern)),
   }
@@ -308,7 +321,7 @@ export async function elementCodeLinks(
   const patterns = links
     .filter((link) => link.owner === element.id)
     .map((link) => link.pattern)
-    .sort(byText)
+    .sort(compare)
   const codeMap = await latestReadyCodeMap(project.id)
   if (!codeMap?.storageKey) return { elementId: element.id, patterns, coverage: null }
   if (patterns.length === 0) {
@@ -347,7 +360,7 @@ export async function codeCandidates(
         (node.kind === 'app' || node.kind === 'domain') &&
         (node.key.toLowerCase().includes(needle) || node.name.toLowerCase().includes(needle)),
     )
-    .sort((a, b) => byText(a.key, b.key))
+    .sort((a, b) => compare(a.key, b.key))
   return {
     codeMapId: newest.id,
     candidates: found.slice(0, MODEL_CODE_LINK_LIMITS.candidates).map((node) => ({
@@ -369,23 +382,22 @@ export async function codeLinkSuggestions(
   const elements = await ModelElement.query()
     .where('projectId', project.id)
     .select('id', 'key', 'label', 'kind')
-  const suggested = suggestCodeLinks(
+  const { suggestions, truncated } = suggestCodeLinks(
     newest.map,
     elements.map(({ id, key, label, kind }) => ({ owner: id, key, label, kind })),
     await projectCodeLinks(project.id),
+    MODEL_CODE_LINK_LIMITS.suggestions,
   )
   return {
     codeMapId: newest.id,
-    suggestions: suggested
-      .slice(0, MODEL_CODE_LINK_LIMITS.suggestions)
-      .map(({ owner, elementKey, codeKey, kind, reason }) => ({
-        elementId: owner,
-        elementKey,
-        codeKey,
-        kind,
-        reason,
-      })),
-    truncated: suggested.length > MODEL_CODE_LINK_LIMITS.suggestions,
+    suggestions: suggestions.map(({ owner, elementKey, codeKey, kind, reason }) => ({
+      elementId: owner,
+      elementKey,
+      codeKey,
+      kind,
+      reason,
+    })),
+    truncated,
   }
 }
 
@@ -397,12 +409,41 @@ const FOLDER_GRAPH_KINDS: ReadonlySet<GraphNode['kind']> = new Set([
   'module',
 ])
 
+/** How many maps' edge slices (`edgeCoverageSlice`) this process keeps for the badge. */
+const SLICES_KEPT = 8
+
 /**
- * The model element linked to an opened node of a map's code graph, for its badge: null while
- * `architecture-model` is off for `owner` (the map's owner), when the project has no link, or
- * when no link covers the node. An application, a library, a domain or a folder module is covered
- * by its folder (`pathOwner`, as `codeOwners` covers the map's node of that folder); an entity
- * (a table) through the edges from covered code, read from the map (`codeOwners`); the others
+ * The edge slices of the maps whose entities were opened last, by storage key (a stored map file
+ * never changes: a new extraction is a new key), oldest first. The promise is kept so concurrent
+ * opens of one map read its file once; a failed read is not kept.
+ */
+const slices = new Map<string, Promise<CodeMapValue>>()
+
+/** The part of a stored map `codeOwners` needs for an entity, read and cut once per map. */
+function edgeSliceOf(storageKey: string): Promise<CodeMapValue> {
+  const kept = slices.get(storageKey)
+  if (kept) {
+    slices.delete(storageKey)
+    slices.set(storageKey, kept)
+    return kept
+  }
+  const read = readCodeMapFile(storageKey).then(edgeCoverageSlice)
+  read.catch(() => slices.delete(storageKey))
+  slices.set(storageKey, read)
+  if (slices.size > SLICES_KEPT) {
+    const oldest = slices.keys().next().value
+    if (oldest !== undefined) slices.delete(oldest)
+  }
+  return read
+}
+
+/**
+ * The model element linked to an opened node of a map's code graph, for its badge: null unless
+ * `architecture-agents`, `architecture-model` and `code-maps` are on for `owner` (the map's
+ * owner), when the project has no link, or when no link covers the node. An application, a
+ * library, a domain or a folder module is covered by its folder (`pathOwner`, as `codeOwners`
+ * covers the map's node of that folder); an entity (a table) through the edges from covered code
+ * (`codeOwners` of the map's edge slice, kept for the last `SLICES_KEPT` maps); the others
  * (workers, stores, services) never are.
  */
 export async function graphNodeElement(
@@ -410,14 +451,14 @@ export async function graphNodeElement(
   owner: User,
   node: GraphNode | null,
 ): Promise<{ id: number; key: string; label: string } | null> {
-  if (!node || !(await modelEnabled(owner))) return null
+  if (!node || !(await codeLinksEnabled(owner))) return null
   const isFolder = FOLDER_GRAPH_KINDS.has(node.kind)
   if (!isFolder && node.kind !== 'entity') return null
   const links = await projectCodeLinks(codeMap.projectId)
   if (links.length === 0) return null
   const covered = isFolder
     ? pathOwner(links, node.path ?? '')
-    : codeOwners(await readCodeMapFile(codeMap.storageKey), links).get(node.key)
+    : codeOwners(await edgeSliceOf(codeMap.storageKey), links).get(node.key)
   if (!covered) return null
   const element = await projectElement(codeMap.projectId, covered.owner)
   return element && { id: element.id, key: element.key, label: element.label }

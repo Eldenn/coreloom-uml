@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs'
+import { gunzipSync, gzipSync } from 'node:zlib'
 import app from '@adonisjs/core/services/app'
 import drive from '@adonisjs/drive/services/main'
+import type { CodeMap as CodeMapValue } from '@coreloom-uml/codemap'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import { test } from '@japa/runner'
 import type { CodeGraphNodeAnswerOutput } from '#app/code-graphs/validators/code-graphs-output'
@@ -30,6 +32,7 @@ const COMMITTED_MAP = readFileSync(
 const PROJECTS_DOMAIN = 'domain:apps/api/app/projects'
 const PROJECTS_CONTROLLER = 'apps/api/app/projects/controllers/projects-controller.ts'
 const PROJECT_ROUTE = 'route:apps/api GET /projects/:id'
+const PROJECTS_TABLE = 'table:apps/api projects'
 
 /** An owner with the three flags of the code links on, a project, and two elements. */
 async function setup(client: Client, email: string) {
@@ -67,15 +70,36 @@ function putLinks(
 }
 
 /** The repository's map uploaded to the project through the route (`code-graph` on too). */
-async function uploaded(client: Client, user: User, projectId: number) {
+async function uploaded(
+  client: Client,
+  user: User,
+  projectId: number,
+  file: Buffer = COMMITTED_MAP,
+) {
   await updateFlag(FeatureFlagKey.CodeGraph, ON, user)
   const response = await client
     .post(`/projects/${projectId}/code-maps`)
     .headers(json)
     .loginAs(user)
-    .file('file', COMMITTED_MAP, { filename: 'map.json.gz' })
+    .file('file', file, { filename: 'map.json.gz' })
   response.assertStatus(201)
   return (response.body() as { codeMap: CodeMapOutput }).codeMap
+}
+
+/**
+ * The repository's map with the reads of the `projects` table it was extracted before (the
+ * fixture holds no `reads`): `findOwnedProject` reads it, so the projects domain covers it.
+ */
+function withProjectsReads(): Buffer {
+  const map = JSON.parse(gunzipSync(COMMITTED_MAP).toString('utf8')) as CodeMapValue
+  map.edges.push({
+    from: 'apps/api/app/projects/services/owned-project.ts#findOwnedProject',
+    to: PROJECTS_TABLE,
+    kind: 'reads',
+    confidence: 'extracted',
+  })
+  map.header.edgeCount = map.edges.length
+  return gzipSync(JSON.stringify(map))
 }
 
 const storedPatterns = async (elementId: number) =>
@@ -138,6 +162,7 @@ test.group('Model code links - writes', (group) => {
       const refused = await putLinks(client, user, project.id, projects, [...patterns])
       refused.assertStatus(422)
       assert.equal(refused.body().error.field, field, JSON.stringify(patterns))
+      assert.equal(refused.body().error.code, 'invalid_pattern', JSON.stringify(patterns))
       assert.isString(refused.body().error.message)
     }
     assert.deepEqual(await storedPatterns(projects), [[PROJECTS_DOMAIN, 'exact']])
@@ -160,6 +185,7 @@ test.group('Model code links - writes', (group) => {
     const refused = await putLinks(client, user, project.id, api, ['app:apps/api', PROJECTS_DOMAIN])
     refused.assertStatus(422)
     assert.equal(refused.body().error.field, 'patterns.1')
+    assert.equal(refused.body().error.code, 'pattern_held')
     assert.include(refused.body().error.message, 'projects')
     assert.deepEqual(await storedPatterns(api), [])
 
@@ -402,36 +428,75 @@ test.group('Model code links - against a stored map', (group) => {
     )
   })
 
-  test('the opened node of the code graph names its linked element, null with the flag off', async ({
+  test('the opened node of the code graph names its linked element, null with a flag off', async ({
     client,
     assert,
   }) => {
-    const { user, project, api, projects } = await setup(client, 'code-links-badge@example.com')
-    const codeMap = await uploaded(client, user, project.id)
+    const { user, project, api, projects, secret } = await setup(
+      client,
+      'code-links-badge@example.com',
+    )
+    const codeMap = await uploaded(client, user, project.id, withProjectsReads())
     ;(await putLinks(client, user, project.id, api, ['app:apps/api'])).assertStatus(200)
     ;(await putLinks(client, user, project.id, projects, [PROJECTS_DOMAIN])).assertStatus(200)
     const open = (key: string) =>
       client.get(`/code-maps/${codeMap.id}/graph/nodes`).qs({ key }).headers(json).loginAs(user)
+    const element = async (key: string) => {
+      const response = await open(key)
+      response.assertStatus(200)
+      return (response.body() as CodeGraphNodeAnswerOutput).element
+    }
+    const projectsElement = { id: projects, key: 'projects', label: 'Projects' }
 
-    const domain = await open(PROJECTS_DOMAIN)
-    domain.assertStatus(200)
-    assert.deepEqual((domain.body() as CodeGraphNodeAnswerOutput).element, {
-      id: projects,
-      key: 'projects',
-      label: 'Projects',
-    })
-    const other = await open('domain:apps/api/app/code-maps')
-    assert.deepEqual((other.body() as CodeGraphNodeAnswerOutput).element, {
+    assert.deepEqual(await element(PROJECTS_DOMAIN), projectsElement)
+    assert.deepEqual(await element('domain:apps/api/app/code-maps'), {
       id: api,
       key: 'api',
       label: 'API',
     })
-    const web = await open('app:apps/web')
-    assert.isNull((web.body() as CodeGraphNodeAnswerOutput).element)
+    assert.isNull(await element('app:apps/web'))
+    // An entity: its table is read and written by the projects domain's code. Twice, the second
+    // from the slice kept for the map.
+    assert.deepEqual(await element(PROJECTS_TABLE), projectsElement)
+    assert.deepEqual(await element(PROJECTS_TABLE), projectsElement)
 
-    await updateFlag(FeatureFlagKey.ArchitectureModel, OFF, user)
-    const off = await open(PROJECTS_DOMAIN)
-    off.assertStatus(200)
-    assert.isNull((off.body() as CodeGraphNodeAnswerOutput).element)
+    // A bearer token holding `read` reads the graph, and the badge with it.
+    const byToken = await client
+      .get(`/code-maps/${codeMap.id}/graph/nodes`)
+      .qs({ key: PROJECTS_DOMAIN })
+      .headers(json)
+      .header('authorization', `Bearer ${secret}`)
+    byToken.assertStatus(200)
+    assert.deepEqual((byToken.body() as CodeGraphNodeAnswerOutput).element, projectsElement)
+
+    // `code-maps` off closes the route itself; either of the two others only hides the badge.
+    for (const flag of [FeatureFlagKey.ArchitectureModel, FeatureFlagKey.ArchitectureAgents]) {
+      await updateFlag(flag, OFF, user)
+      assert.isNull(await element(PROJECTS_DOMAIN), flag)
+      assert.isNull(await element(PROJECTS_TABLE), flag)
+      await updateFlag(flag, ON, user)
+    }
+    assert.deepEqual(await element(PROJECTS_DOMAIN), projectsElement)
+  })
+
+  test('a file pattern naming a folder never takes its badge from the app pattern', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project, api, projects } = await setup(client, 'code-links-typo@example.com')
+    const codeMap = await uploaded(client, user, project.id)
+    ;(await putLinks(client, user, project.id, api, ['app:apps/api'])).assertStatus(200)
+    // The `app:` prefix forgotten: accepted as a file pattern, but it covers no folder.
+    ;(await putLinks(client, user, project.id, projects, ['apps/api'])).assertStatus(200)
+
+    const response = await client
+      .get(`/code-maps/${codeMap.id}/graph/nodes`)
+      .qs({ key: 'app:apps/api' })
+      .headers(json)
+      .loginAs(user)
+    response.assertStatus(200)
+    assert.equal((response.body() as CodeGraphNodeAnswerOutput).element?.id, api)
+    const links = await client.get(linksUrl(project.id, projects)).headers(json).loginAs(user)
+    assert.deepEqual((links.body() as ModelCodeLinksOutput).coverage?.missing, ['apps/api'])
   })
 })

@@ -3,9 +3,11 @@ import {
   type CodeLink,
   codeOwners,
   codePatternProblem,
+  edgeCoverageSlice,
   matchCodePattern,
   parseCodePattern,
   pathOwner,
+  type SuggestableElement,
   suggestCodeLinks,
 } from './code-links.ts'
 import {
@@ -269,6 +271,44 @@ describe('codeOwners', () => {
     expect(pathOwner([{ owner: 'root', pattern: 'app:.' }], '')?.owner).toBe('root')
   })
 
+  it('never lets a file pattern naming a folder take that folder from its app or domain pattern', () => {
+    const links: CodeLink<string>[] = [
+      { owner: 'api', pattern: appKey(API) },
+      // The `app:` prefix forgotten: a file pattern whose path is the application's folder.
+      { owner: 'typo', pattern: API },
+      { owner: 'projects', pattern: domainKey(PROJECTS) },
+      { owner: 'typo-domain', pattern: PROJECTS },
+    ]
+    const owners = codeOwners(sampleMap(), links)
+    expect(ownerOf(owners, appKey(API))).toBe('api')
+    expect(ownerOf(owners, domainKey(PROJECTS))).toBe('projects')
+    expect(ownerOf(owners, INVOICES)).toBe('api')
+    expect([...owners.values()].some((o) => o.owner.startsWith('typo'))).toBe(false)
+    expect(pathOwner(links, API)?.owner).toBe('api')
+    expect(pathOwner(links, PROJECTS)?.owner).toBe('projects')
+
+    const typo = parseCodePattern(API)
+    if (!typo) throw new Error('expected a pattern')
+    expect(matchCodePattern(typo, { kind: 'app', path: API })).toBe(false)
+    expect(matchCodePattern(typo, { kind: 'file', path: API })).toBe(true)
+  })
+
+  it('gives routes, tables, columns and outside services the same owners from its edge slice', () => {
+    const links: CodeLink<string>[] = [
+      { owner: 'zprojects', pattern: domainKey(PROJECTS) },
+      { owner: 'billing', pattern: domainKey(BILLING) },
+      { owner: 'show', pattern: CONTROLLER },
+    ]
+    const map = sampleMap()
+    const slice = edgeCoverageSlice(map)
+    expect(slice.nodes.length).toBeLessThan(map.nodes.length)
+    const full = codeOwners(map, links)
+    const sliced = codeOwners(slice, links)
+    for (const key of [ROUTE, BILLING_ROUTE, PROJECTS_TABLE, NAME_COLUMN, SHARED_TABLE, STRIPE]) {
+      expect(sliced.get(key), key).toEqual(full.get(key))
+    }
+  })
+
   it('reads numeric owners and is deterministic whatever the order of links, nodes and edges', () => {
     const links: CodeLink<number>[] = [
       { owner: 3, pattern: appKey(API) },
@@ -291,6 +331,49 @@ describe('codeOwners', () => {
 })
 
 describe('suggestCodeLinks', () => {
+  const suggested = <Owner extends string | number>(
+    map: CodeMap,
+    elements: readonly SuggestableElement<Owner>[],
+    links: readonly CodeLink<Owner>[],
+  ) => suggestCodeLinks(map, elements, links, 100).suggestions
+
+  it('stops at the limit, says it did, and keeps the order of an unbounded walk', () => {
+    const all = suggestCodeLinks(sampleMap(), elements, [], 100)
+    expect(all.truncated).toBe(false)
+    expect(all.suggestions).toHaveLength(3)
+    const two = suggestCodeLinks(sampleMap(), elements, [], 2)
+    expect(two).toEqual({ suggestions: all.suggestions.slice(0, 2), truncated: true })
+    expect(suggestCodeLinks(sampleMap(), elements, [], 3).truncated).toBe(false)
+    expect(suggestCodeLinks(sampleMap(), elements, [], 0)).toEqual({
+      suggestions: [],
+      truncated: true,
+    })
+  })
+
+  it('stays linear on a hostile input: 5,000 domains, 5,000 elements, all of one name', () => {
+    const map = sampleMap()
+    const size = 5000
+    const elementsOfOneName: SuggestableElement<number>[] = []
+    const links: CodeLink<number>[] = []
+    for (let i = 0; i < size; i += 1) {
+      const folder = `apps/api/app/x${i}/shared`
+      map.nodes.push({ key: domainKey(folder), name: 'shared', kind: 'domain', path: folder })
+      // Every element is named after every domain, by key and by label, and half of them already
+      // hold a domain of that name, which a quadratic walk would test again for each domain.
+      elementsOfOneName.push({ owner: i, key: `Shared-${i}`, label: 'Shared', kind: 'component' })
+      if (i % 2 === 0) links.push({ owner: i, pattern: domainKey(`apps/web/src/y${i}/shared`) })
+    }
+    map.header.nodeCount = map.nodes.length
+    const started = performance.now()
+    const result = suggestCodeLinks(map, elementsOfOneName, links, 100)
+    const elapsed = performance.now() - started
+    expect(result.suggestions).toHaveLength(100)
+    expect(result.truncated).toBe(true)
+    expect(result.suggestions.every((s) => s.owner % 2 === 1 && s.reason === 'label')).toBe(true)
+    // The quadratic version took seconds on this input; a linear one takes milliseconds.
+    expect(elapsed).toBeLessThan(1000)
+  })
+
   const elements = [
     { owner: 1, key: 'api', label: 'API', kind: 'container' },
     { owner: 2, key: 'projects', label: 'Projects', kind: 'component' },
@@ -299,7 +382,7 @@ describe('suggestCodeLinks', () => {
   ]
 
   it('suggests a domain by key or label, an app by a container key, in a stable order', () => {
-    expect(suggestCodeLinks(sampleMap(), elements, [])).toEqual([
+    expect(suggested(sampleMap(), elements, [])).toEqual([
       { owner: 1, elementKey: 'api', codeKey: appKey(API), kind: 'app', reason: 'key' },
       {
         owner: 3,
@@ -324,12 +407,12 @@ describe('suggestCodeLinks', () => {
     map.nodes.push({ key: domainKey(folder), name: 'user-accounts', kind: 'domain', path: folder })
     map.header.nodeCount += 1
     const accounts = [{ owner: 9, key: 'user_accounts', label: 'Accounts', kind: 'component' }]
-    expect(suggestCodeLinks(map, accounts, []).map((s) => s.codeKey)).toEqual([domainKey(folder)])
+    expect(suggested(map, accounts, []).map((s) => s.codeKey)).toEqual([domainKey(folder)])
   })
 
   it('never suggests a pattern already held, nor a second one of its name to the same element', () => {
     const held: CodeLink<number>[] = [{ owner: 3, pattern: domainKey(PROJECTS) }]
-    const keys = suggestCodeLinks(sampleMap(), elements, held).map((s) => s.codeKey)
+    const keys = suggested(sampleMap(), elements, held).map((s) => s.codeKey)
     expect(keys).not.toContain(domainKey(PROJECTS))
 
     const map = sampleMap()
@@ -337,12 +420,12 @@ describe('suggestCodeLinks', () => {
     map.nodes.push({ key: domainKey(web), name: 'projects', kind: 'domain', path: web })
     map.header.nodeCount += 1
     const own: CodeLink<number>[] = [{ owner: 2, pattern: domainKey(PROJECTS) }]
-    const again = suggestCodeLinks(map, elements, own).filter((s) => s.owner === 2)
+    const again = suggested(map, elements, own).filter((s) => s.owner === 2)
     expect(again).toEqual([])
   })
 
   it('suggests apps/api for a container api and the projects domain on the repository map', () => {
-    const suggestions = suggestCodeLinks(
+    const suggestions = suggested(
       coreloomMap(),
       [
         { owner: 1, key: 'api', label: 'API', kind: 'container' },

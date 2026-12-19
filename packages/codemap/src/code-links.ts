@@ -107,11 +107,15 @@ function nodePath(node: Pick<CodeNode, 'kind' | 'path'>): string | undefined {
   return node.path ?? (node.kind === 'app' ? '' : undefined)
 }
 
+/** The kinds that are folders: a file pattern never covers them, even one naming their folder. */
+const FOLDER_KINDS: ReadonlySet<CodeNodeKind> = new Set(['app', 'domain'])
+
 /**
  * Whether the pattern covers the node by its path: a node inside the folder of an `app:` or
  * `domain:` pattern (the domain or application itself included), or a file pattern's file and its
- * symbols. A route, a table, a column, an outside service and a package never are (`codeOwners`
- * covers the first four through edges).
+ * symbols, never an application or a domain (a file pattern naming a folder, `apps/api` for
+ * `app:apps/api`, covers no folder). A route, a table, a column, an outside service and a package
+ * never are (`codeOwners` covers the first four through edges).
  */
 export function matchCodePattern(
   pattern: CodePattern,
@@ -119,7 +123,8 @@ export function matchCodePattern(
 ): boolean {
   const path = nodePath(node)
   if (path === undefined) return false
-  return pattern.kind === 'file' ? path === pattern.path : within(path, pattern.folder)
+  if (pattern.kind === 'file') return !FOLDER_KINDS.has(node.kind) && path === pattern.path
+  return within(path, pattern.folder)
 }
 
 /** The owner of a pattern, indexed so that a path finds its deepest pattern in O(depth). */
@@ -155,12 +160,16 @@ function indexPatterns<Owner extends string | number>(
   return { files, folders }
 }
 
-/** The deepest pattern covering `path`: its file pattern first, then the nearest folder up. */
+/**
+ * The deepest pattern covering `path`: its file pattern first (only for a file or a symbol:
+ * `isFolder` false), then the nearest folder up.
+ */
 function deepestLink<Owner extends string | number>(
   index: PatternIndex<Owner>,
   path: string,
+  isFolder: boolean,
 ): CodeLink<Owner> | undefined {
-  const file = index.files.get(path)
+  const file = isFolder ? undefined : index.files.get(path)
   if (file) return file
   let folder = path
   for (;;) {
@@ -172,23 +181,24 @@ function deepestLink<Owner extends string | number>(
 }
 
 /**
- * The owner of a folder or a file of the repository by its path alone (`''` for the root): the
- * deepest pattern covering it, as `codeOwners` gives a node with that path. For what is not a node
- * of the map (a folder module of the code graph) or to answer one node without reading the map.
+ * The owner of a folder of the repository by its path alone (`''` for the root): the deepest
+ * `app:` or `domain:` pattern holding it, as `codeOwners` gives the map's application or domain of
+ * that folder; a file pattern never covers a folder. For the folder nodes of the code graph (an
+ * application, a domain, a folder module), answered without reading the map.
  */
 export function pathOwner<Owner extends string | number>(
   links: readonly CodeLink<Owner>[],
   path: string,
 ): CodeOwnership<Owner> | undefined {
-  const link = deepestLink(indexPatterns(links), path)
+  const link = deepestLink(indexPatterns(links), path, true)
   return link && { owner: link.owner, pattern: link.pattern, through: 'path' }
 }
 
 /**
  * The owner of every node of the map the links cover, at most one each:
  * - a node with a path (code, a domain, an application) belongs to the deepest pattern covering
- *   it (`matchCodePattern`): a file pattern before any folder, then the longest folder; for one
- *   folder held as both `app:` and `domain:`, the domain;
+ *   it (`matchCodePattern`): for a file or a symbol, its file pattern before any folder; then the
+ *   longest folder; for one folder held as both `app:` and `domain:`, the domain;
  * - a route (`serves`), a table (`reads`, `writes`) and an outside service (`calls`) belong to the
  *   owner of the covered code those edges come from; when several owners reach one, the owner with
  *   the most such edges wins, then the smallest owner (`<` on the owners), and its pattern is the
@@ -209,7 +219,7 @@ export function codeOwners<Owner extends string | number>(
     kindOf.set(node.key, node.kind)
     const path = nodePath(node)
     if (path === undefined) continue
-    const link = deepestLink(index, path)
+    const link = deepestLink(index, path, FOLDER_KINDS.has(node.kind))
     if (link) owners.set(node.key, { owner: link.owner, pattern: link.pattern, through: 'path' })
   }
 
@@ -250,6 +260,38 @@ export function codeOwners<Owner extends string | number>(
   return owners
 }
 
+/**
+ * The part of a map that `codeOwners` reads to cover routes, tables, columns and outside services:
+ * the covering edges (`serves` to a route, `reads`/`writes` to a table, `calls` to an outside
+ * service, `contains` from a table to a column) and the nodes at their ends. `codeOwners` of the
+ * slice gives those nodes the owners it gives them on the whole map (a vote depends only on the
+ * covered code's own path), so a caller may keep the slice of a large map instead of the map.
+ */
+export function edgeCoverageSlice(map: CodeMap): CodeMap {
+  const byKey = new Map(map.nodes.map((node) => [node.key, node]))
+  const keys = new Set<string>()
+  const edges = map.edges.filter((edge) => {
+    const to = byKey.get(edge.to)?.kind
+    const from = byKey.get(edge.from)?.kind
+    if (to === undefined || from === undefined) return false
+    const kept =
+      COVERING_EDGES[to]?.includes(edge.kind) === true ||
+      (edge.kind === 'contains' && to === 'column' && from === 'table')
+    if (kept) {
+      keys.add(edge.from)
+      keys.add(edge.to)
+    }
+    return kept
+  })
+  const nodes = map.nodes.filter((node) => keys.has(node.key))
+  return {
+    ...map,
+    header: { ...map.header, nodeCount: nodes.length, edgeCount: edges.length },
+    nodes,
+    edges,
+  }
+}
+
 /** An element of the model, as suggestions read it. */
 export type SuggestableElement<Owner extends string | number> = {
   owner: Owner
@@ -283,6 +325,27 @@ function normalizedName(value: string): string {
 
 const lastSegment = (folder: string) => folder.slice(folder.lastIndexOf('/') + 1)
 
+/** What a walk of `suggestCodeLinks` found: at most `limit`, and whether it stopped early. */
+export type CodeLinkSuggestions<Owner extends string | number> = {
+  suggestions: CodeLinkSuggestion<Owner>[]
+  truncated: boolean
+}
+
+const byOwner = <Owner extends string | number>(a: Owner, b: Owner) => (a < b ? -1 : a > b ? 1 : 0)
+
+/** Groups items by a name, each name computed once; empty names are left out. */
+function groupBy<T>(items: readonly T[], name: (item: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>()
+  for (const item of items) {
+    const key = name(item)
+    if (key === '') continue
+    const group = groups.get(key)
+    if (group) group.push(item)
+    else groups.set(key, [item])
+  }
+  return groups
+}
+
 /**
  * Links proposed by name, without a model: a `domain` whose folder's last segment, normalized
  * (`normalizedName`), equals the normalized key or label of a container or a component
@@ -290,13 +353,18 @@ const lastSegment = (folder: string) => folder.slice(folder.lastIndexOf('/') + 1
  * segment equals a container's normalized key (`apps/api` ↔ `api`; never the root application).
  * Never a pattern some link already holds, and never to an element that already holds a pattern of
  * that kind (`app:` or `domain:`) whose folder has the same normalized name. Sorted by code key,
- * then element key, then owner.
+ * then element key, then owner; at most `limit`, `truncated` when there were more.
+ *
+ * Linear in the nodes, elements and links (plus sorting): each name is normalized once, the
+ * elements are grouped by normalized key and label, the matches of one name are listed once, and
+ * the walk of the nodes (by key) stops at the first suggestion past `limit`.
  */
 export function suggestCodeLinks<Owner extends string | number>(
   map: CodeMap,
   elements: readonly SuggestableElement<Owner>[],
   links: readonly CodeLink<Owner>[],
-): CodeLinkSuggestion<Owner>[] {
+  limit: number,
+): CodeLinkSuggestions<Owner> {
   const held = new Set(links.map((link) => link.pattern))
   const namesHeld = new Set<string>()
   for (const link of links) {
@@ -306,23 +374,55 @@ export function suggestCodeLinks<Owner extends string | number>(
       JSON.stringify([link.owner, pattern.kind, normalizedName(lastSegment(pattern.folder))]),
     )
   }
+  const sorted = [...elements].sort((a, b) => compare(a.key, b.key) || byOwner(a.owner, b.owner))
+  const byKey = groupBy(sorted, (element) => normalizedName(element.key))
+  const byLabel = groupBy(sorted, (element) => normalizedName(element.label))
+
+  /** The suggestions of one name for one kind of node, sorted, computed once per name. */
+  const matches = new Map<
+    string,
+    { element: SuggestableElement<Owner>; reason: 'key' | 'label' }[]
+  >()
+  const matchesOf = (kind: 'app' | 'domain', name: string) => {
+    const id = `${kind}\u0000${name}`
+    const found = matches.get(id)
+    if (found) return found
+    const kinds = kind === 'app' ? APP_ELEMENT_KINDS : DOMAIN_ELEMENT_KINDS
+    const byElement = new Map<SuggestableElement<Owner>, 'key' | 'label'>()
+    for (const element of byKey.get(name) ?? []) byElement.set(element, 'key')
+    if (kind === 'domain') {
+      for (const element of byLabel.get(name) ?? []) {
+        if (!byElement.has(element)) byElement.set(element, 'label')
+      }
+    }
+    const listed = [...byElement]
+      .filter(
+        ([element]) =>
+          kinds.has(element.kind) && !namesHeld.has(JSON.stringify([element.owner, kind, name])),
+      )
+      .map(([element, reason]) => ({ element, reason }))
+      .sort(
+        (a, b) =>
+          compare(a.element.key, b.element.key) || byOwner(a.element.owner, b.element.owner),
+      )
+    matches.set(id, listed)
+    return listed
+  }
+
+  const nodes = map.nodes
+    .filter(
+      (node): node is typeof node & { kind: 'app' | 'domain'; path: string } =>
+        (node.kind === 'app' || node.kind === 'domain') &&
+        node.path !== undefined &&
+        !held.has(node.key),
+    )
+    .sort((a, b) => compare(a.key, b.key))
   const suggestions: CodeLinkSuggestion<Owner>[] = []
-  for (const node of map.nodes) {
-    if ((node.kind !== 'app' && node.kind !== 'domain') || node.path === undefined) continue
-    if (held.has(node.key)) continue
+  for (const node of nodes) {
     const name = normalizedName(lastSegment(node.path))
     if (name === '') continue
-    const kinds = node.kind === 'app' ? APP_ELEMENT_KINDS : DOMAIN_ELEMENT_KINDS
-    for (const element of elements) {
-      if (!kinds.has(element.kind)) continue
-      if (namesHeld.has(JSON.stringify([element.owner, node.kind, name]))) continue
-      const reason =
-        normalizedName(element.key) === name
-          ? 'key'
-          : node.kind === 'domain' && normalizedName(element.label) === name
-            ? 'label'
-            : null
-      if (reason === null) continue
+    for (const { element, reason } of matchesOf(node.kind, name)) {
+      if (suggestions.length === limit) return { suggestions, truncated: true }
       suggestions.push({
         owner: element.owner,
         elementKey: element.key,
@@ -332,10 +432,5 @@ export function suggestCodeLinks<Owner extends string | number>(
       })
     }
   }
-  return suggestions.sort(
-    (a, b) =>
-      compare(a.codeKey, b.codeKey) ||
-      compare(a.elementKey, b.elementKey) ||
-      (a.owner < b.owner ? -1 : a.owner > b.owner ? 1 : 0),
-  )
+  return { suggestions, truncated: false }
 }

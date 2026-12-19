@@ -1,7 +1,8 @@
 // An element's sheet: what it is (its key, kind and status), its attributes to edit, its relations
 // in and out, its parent and children, and the views that draw it; with the operations that
 // rewrite views (a key change, a deletion), each behind a dialog that says what it rewrites first,
-// and the proposed changes about it that wait for the owner (behind `architecture-agents`).
+// the proposed changes about it that wait for the owner (behind `architecture-agents`), and the
+// code that realizes it (with `architecture-model` and `code-maps` too).
 // Shown beside the Model tab's tree, and over the architecture editor.
 import { Link } from '@tanstack/react-router'
 import { ArrowRightIcon, KeyRoundIcon, PlusIcon, Trash2Icon } from 'lucide-react'
@@ -14,6 +15,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { TuyauError } from '@/lib/client'
 import { useT } from '@/lib/locale'
 import { type ElementSheet as Sheet, type ModelElement, useElementSheet } from '@/lib/model'
+import { useCodeLinksEnabled } from '@/lib/model-code-links'
+import { ElementCodeLinks } from '@/model/element-code-links'
 import {
   ChangeKeyDialog,
   DeleteElementDialog,
@@ -155,32 +158,9 @@ function SheetBody({
 
       <Relations projectId={projectId} sheet={sheet} onSelect={onSelect} />
 
-      <SheetSection title={t.hierarchy}>
-        <dl className="m-0 grid gap-2 text-[14px] sm:grid-cols-[8rem_1fr]">
-          <dt className="text-muted-foreground">{t.parent}</dt>
-          <dd className="m-0">
-            {sheet.parent ? (
-              <ElementButton element={sheet.parent} onSelect={onSelect} />
-            ) : (
-              <span className="text-muted-foreground">{t.noParent}</span>
-            )}
-          </dd>
-          <dt className="text-muted-foreground">{t.children}</dt>
-          <dd className="m-0">
-            {sheet.children.length === 0 ? (
-              <span className="text-muted-foreground">{t.noChild}</span>
-            ) : (
-              <ul className="m-0 flex list-none flex-wrap gap-x-3 gap-y-1 p-0">
-                {sheet.children.map((child) => (
-                  <li key={child.id}>
-                    <ElementButton element={child} onSelect={onSelect} />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </dd>
-        </dl>
-      </SheetSection>
+      <SheetCode projectId={projectId} element={element} elements={elements} />
+
+      <Hierarchy sheet={sheet} onSelect={onSelect} />
 
       <SheetSection title={t.appearances} description={t.appearancesHint}>
         {sheet.appearances.length === 0 ? (
@@ -291,6 +271,68 @@ function SheetProposals({
         </SheetSection>
       )}
     />
+  )
+}
+
+/** Its parent and its children, each opening its sheet. */
+function Hierarchy({ sheet, onSelect }: { sheet: Sheet; onSelect: (elementId: number) => void }) {
+  const t = useT().model
+  return (
+    <SheetSection title={t.hierarchy}>
+      <dl className="m-0 grid gap-2 text-[14px] sm:grid-cols-[8rem_1fr]">
+        <dt className="text-muted-foreground">{t.parent}</dt>
+        <dd className="m-0">
+          {sheet.parent ? (
+            <ElementButton element={sheet.parent} onSelect={onSelect} />
+          ) : (
+            <span className="text-muted-foreground">{t.noParent}</span>
+          )}
+        </dd>
+        <dt className="text-muted-foreground">{t.children}</dt>
+        <dd className="m-0">
+          {sheet.children.length === 0 ? (
+            <span className="text-muted-foreground">{t.noChild}</span>
+          ) : (
+            <ul className="m-0 flex list-none flex-wrap gap-x-3 gap-y-1 p-0">
+              {sheet.children.map((child) => (
+                <li key={child.id}>
+                  <ElementButton element={child} onSelect={onSelect} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </dd>
+      </dl>
+    </SheetSection>
+  )
+}
+
+/**
+ * The code that realizes the element (behind `architecture-agents`, `architecture-model` and
+ * `code-maps`); nothing while one is off.
+ */
+function SheetCode({
+  projectId,
+  element,
+  elements,
+}: {
+  projectId: number
+  element: ModelElement
+  elements: readonly ModelElement[]
+}) {
+  const t = useT().model.codeLinks
+  const enabled = useCodeLinksEnabled()
+  const heading = React.useRef<HTMLHeadingElement>(null)
+  if (!enabled) return null
+  return (
+    <SheetSection title={t.title} description={t.hint} headingRef={heading}>
+      <ElementCodeLinks
+        projectId={projectId}
+        element={element}
+        elements={elements}
+        focusSection={() => heading.current?.focus()}
+      />
+    </SheetSection>
   )
 }
 

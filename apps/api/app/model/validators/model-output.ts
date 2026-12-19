@@ -9,7 +9,11 @@ import type {
 } from '@coreloom-uml/uml'
 import type { DecisionStatus } from '#app/decisions/constants/decision'
 import type { DiagramKind } from '#app/diagrams/constants/diagram'
-import type { ModelCodeLinkMatch, ModelKeyChangeErrorCode } from '#app/model/constants/model'
+import type {
+  ModelCodeLinkErrorCode,
+  ModelCodeLinkMatch,
+  ModelKeyChangeErrorCode,
+} from '#app/model/constants/model'
 import type { RequirementPriority } from '#app/requirements/constants/requirement'
 
 /** JSON shape of an element of the model: its database `id` and its `key` both. */
@@ -220,8 +224,10 @@ export type ModelCodeLinksOutput = {
   coverage: ModelCodeCoverageOutput | null
 }
 
-/** The 422 of a pattern refused: why, and which one (`patterns.<index>`). */
-export type ModelCodeLinkRefusalOutput = { error: { message: string; field: string } }
+/** The 422 of a pattern refused: why, which one (`patterns.<index>`) and a stable `code`. */
+export type ModelCodeLinkRefusalOutput = {
+  error: { message: string; field: string; code: ModelCodeLinkErrorCode }
+}
 
 /** An application or a domain of the newest ready map, offered to link. */
 export type ModelCodeCandidateOutput = {
