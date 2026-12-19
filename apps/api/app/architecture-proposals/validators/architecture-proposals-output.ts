@@ -66,9 +66,13 @@ export type ProposalOutput = {
   tokenActive: boolean
   codeMapId: number | null
   /**
-   * For `origin: code`, the repository of the proposal's map, when it is a
-   * `https://github.com/<owner>/<name>` address: the web builds an evidence's link from it and the
-   * proposal's `commitSha`. Null for `origin: agent` (an agent's token says nothing of its
+   * For `origin: code`, the repository of the proposal's map, only when it is a canonical
+   * `https://github.com/<owner>/<name>` address (`parseGithubRepository`): the web builds an
+   * evidence's link from it, at the proposal's `commitSha`. It is what the map's source declared:
+   * the address the owner gave for a GitHub import, or what a `map push` or an upload said of
+   * itself (`repositoryUrl`, or the map's header), not checked against GitHub. So it can name any
+   * public github.com repository, never another host, an address with credentials, or a path
+   * beyond the repository. Null for `origin: agent` (an agent's token says nothing of its
    * repository: the web keeps the project's followed one), once the map is deleted, or when the
    * map holds no GitHub repository.
    */

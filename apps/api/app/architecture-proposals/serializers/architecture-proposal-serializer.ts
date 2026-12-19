@@ -11,7 +11,8 @@ import { parseGithubRepository } from '#app/code-maps/services/github-repository
 /**
  * The repository of a code proposal's map (preloaded by `proposalsQuery`), only as the canonical
  * `https://github.com/<owner>/<name>` address; null for an agent's proposal, a deleted map, or a
- * map of another host or with no repository.
+ * map of another host or with no repository. It is what the map's source declared (a CLI or an
+ * upload names its own repository), so it is limited to that form, never trusted further.
  */
 function codeMapRepositoryUrl(proposal: ArchitectureProposal): string | null {
   if (proposal.origin !== ProposalOrigin.Code) return null
