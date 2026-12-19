@@ -34,6 +34,11 @@ export type Declaration = {
 export type FileSymbols = {
   /** Local name → where it is imported from (runtime imports only, never `import type`). */
   imports: Map<string, ImportBinding>
+  /**
+   * Local name → where a type-only import takes it from (`import type`, `import { type A }`):
+   * what a parameter's annotation may name (`project: Project`), never a value.
+   */
+  typeImports: Map<string, ImportBinding>
   /** `export { A } from './a'`, `export { A as B } from './a'`: exported name → its source. */
   reexports: Map<string, ImportBinding>
   /** `export * from './a'`: the specifiers whose exports the file passes on, in order. */
@@ -65,21 +70,25 @@ export function lazyImportSpecifier(node: SyntaxNode | undefined): string | unde
   return stringValue(child(call, 'source'))
 }
 
-function readImport(statement: SyntaxNode, imports: Map<string, ImportBinding>) {
-  if (statement.importKind === 'type') return
+function readImport(
+  statement: SyntaxNode,
+  imports: Map<string, ImportBinding>,
+  typeImports: Map<string, ImportBinding>,
+) {
   const specifier = stringValue(child(statement, 'source'))
   if (specifier === undefined) return
   for (const specifierNode of children(statement, 'specifiers')) {
-    if (specifierNode.importKind === 'type') continue
+    const target =
+      statement.importKind === 'type' || specifierNode.importKind === 'type' ? typeImports : imports
     const local = identifierName(child(specifierNode, 'local'))
     if (local === undefined) continue
     if (is(specifierNode, 'ImportDefaultSpecifier')) {
-      imports.set(local, { specifier, imported: 'default' })
+      target.set(local, { specifier, imported: 'default' })
     } else if (is(specifierNode, 'ImportNamespaceSpecifier')) {
-      imports.set(local, { specifier, imported: '*' })
+      target.set(local, { specifier, imported: '*' })
     } else {
       const imported = propertyName(child(specifierNode, 'imported')) ?? local
-      imports.set(local, { specifier, imported })
+      target.set(local, { specifier, imported })
     }
   }
 }
@@ -196,6 +205,7 @@ function addDeclaration(node: SyntaxNode, declarations: Declaration[]): string[]
 
 export function readSymbols(program: SyntaxNode): FileSymbols {
   const imports = new Map<string, ImportBinding>()
+  const typeImports = new Map<string, ImportBinding>()
   const reexports = new Map<string, ImportBinding>()
   const starExports: string[] = []
   const lazyImports = new Map<string, string>()
@@ -204,7 +214,7 @@ export function readSymbols(program: SyntaxNode): FileSymbols {
   let defaultName: string | undefined
   for (const statement of children(program, 'body')) {
     if (is(statement, 'ImportDeclaration')) {
-      readImport(statement, imports)
+      readImport(statement, imports, typeImports)
       continue
     }
     if (is(statement, 'ExportAllDeclaration')) {
@@ -251,6 +261,7 @@ export function readSymbols(program: SyntaxNode): FileSymbols {
   }
   return {
     imports,
+    typeImports,
     reexports,
     starExports,
     lazyImports,

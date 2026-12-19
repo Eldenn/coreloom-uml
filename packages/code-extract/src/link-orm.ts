@@ -98,6 +98,7 @@ export function linkEntities(context: Context, file: ReadFile) {
     if (name === undefined || !isSqlName(name)) continue
     const key = addTable(context, name, scope, { path: file.path, span: entity })
     context.builder.edge(entityKey, key, 'references', 'extracted')
+    context.tables.typeorm.set(`${file.path}\u0000${entity.className}`, key)
     for (const column of entity.columns) {
       const type = entityColumnType(context, file.path, column)
       addColumn(
@@ -152,6 +153,8 @@ export function linkPrisma(context: Context, files: readonly ReadFile[]) {
   let step = 0
   for (const [scope, { models, enums }] of byScope) {
     const keys = new Map<string, string>()
+    const accessors = new Map<string, string>()
+    context.tables.prisma.set(scope, accessors)
     // Per model, the models its list fields without a key point at: an implicit many-to-many is
     // a list on each side, found in constant time instead of a scan of the other model's fields.
     const backLists = new Map<string, Set<string>>()
@@ -159,7 +162,14 @@ export function linkPrisma(context: Context, files: readonly ReadFile[]) {
       step += 1
       if (late(context, step)) return
       if (!isSqlName(model.table)) continue
-      keys.set(model.name, addTable(context, model.table, scope, { path: model.path, span: model }))
+      const key = addTable(context, model.table, scope, { path: model.path, span: model })
+      keys.set(model.name, key)
+      // The client's accessor: the model's name, its first letter in lower case (`prisma.user`).
+      const accessor = `${model.name.charAt(0).toLowerCase()}${model.name.slice(1)}`
+      accessors.set(accessor, key)
+      const anywhere = context.tables.prismaAnywhere.get(accessor) ?? new Set()
+      anywhere.add(key)
+      context.tables.prismaAnywhere.set(accessor, anywhere)
       const lists = new Set<string>()
       for (const field of model.fields) if (field.list && !field.holdsKey) lists.add(field.type)
       backLists.set(model.name, lists)

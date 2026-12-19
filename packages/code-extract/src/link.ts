@@ -16,6 +16,7 @@ import {
   type Context,
   codeKey,
   declarationOf,
+  emptyOrmTables,
   isRoutePath,
   isSqlName,
   isValidator,
@@ -26,6 +27,7 @@ import {
   spanHash,
   withHash,
 } from './link-context.ts'
+import { linkDataAccess } from './link-data.ts'
 import { linkEntities, linkPrisma } from './link-orm.ts'
 import type { MapBuilder } from './merge.ts'
 import {
@@ -45,8 +47,9 @@ export type { LinkCounts, ReadFile } from './link-context.ts'
  * Links what the readers found file by file into the map: an import specifier becomes the file
  * it names (`ProjectLayout.resolve`), a class name the node of that class, and each fact the
  * nodes and edges of format version 2 (`route` + `serves`, `table`/`column`, `references` from a
- * model, `validator` + `validates`, `guard` + `guards`, `dispatches`, `external` + `calls`), then
- * the applications and domains that hold the files, then every content hash.
+ * model, `validator` + `validates`, `guard` + `guards`, `dispatches`, `external` + `calls`,
+ * `reads` / `writes` to a table), then the applications and domains that hold the files, then
+ * every content hash.
  */
 
 function linkRoutes(
@@ -198,6 +201,7 @@ function linkModels(context: Context, file: ReadFile) {
       const key = tableKey(table, scope)
       if (!context.builder.get(key)) context.builder.add({ key, name: table, kind: 'table' })
       context.builder.edge(modelKey, key, 'references', 'extracted')
+      context.tables.lucid.set(`${file.path}\u0000${model.className}`, key)
     }
     for (const relation of model.relations) {
       const target = resolveRef(context, file.path, relation.target)
@@ -391,6 +395,8 @@ export function emptyLinkCounts(): LinkCounts {
     validates: 0,
     guards: 0,
     dispatches: 0,
+    reads: 0,
+    writes: 0,
     externals: 0,
     apps: 0,
     domains: 0,
@@ -415,6 +421,7 @@ export function linkFacts(
     hashMinBytes: options.hashMinBytes,
     counts: emptyLinkCounts(),
     deadline,
+    tables: emptyOrmTables(),
   }
   // Each application's named middleware (its `start/kernel.ts`), by name.
   const middleware = new Map<string, Map<string, SymbolRef & { from: string }>>()
@@ -431,16 +438,29 @@ export function linkFacts(
   linkTables(context, sorted)
   linkPrisma(context, sorted)
   let unlinked = 0
+  const linked = new Set<string>()
   for (const file of sorted) {
     if (Date.now() > deadline) {
       if (file.facts) unlinked += 1
       continue
     }
+    linked.add(file.path)
     linkRoutes(context, file, middleware, nest)
     linkModels(context, file)
     linkEntities(context, file)
     linkCode(context, file)
     linkNestCode(context, nest, file)
+  }
+  // Once every model, entity and schema has its table: what the code reads and writes. A file
+  // linked above that the clock stops here is counted as unlinked, never twice.
+  const accesses = new Set<string>()
+  for (const file of sorted) {
+    if (!linked.has(file.path) || !file.facts?.dataAccess.length) continue
+    if (Date.now() > deadline) {
+      unlinked += 1
+      continue
+    }
+    linkDataAccess(context, file, accesses)
   }
   linkContainers(context, nestDomains(layout, sorted))
   hashCode(context)

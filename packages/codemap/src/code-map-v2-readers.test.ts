@@ -1,6 +1,6 @@
 import type { UmlSpec } from '@coreloom-uml/uml'
 import { describe, expect, it } from 'vitest'
-
+import { buildArchitectureGraph } from './code-graph-levels.ts'
 import {
   appKey,
   type CodeEdge,
@@ -13,6 +13,7 @@ import {
   routeKey,
   tableKey,
 } from './code-map.ts'
+import { describeMatchFinding, diagramElementNames, MATCH_FINDING_LEVELS } from './conformance.ts'
 import { detectEntryPoints } from './entry-points.ts'
 import { findUncoveredFlows, flowSlice, processSlice } from './flows.ts'
 import { matchDiagram } from './match.ts'
@@ -53,6 +54,8 @@ function withFrameworkFacts(map: CodeMap): CodeMap {
   const edges: CodeEdge[] = [
     { from: SHOW, to: route, kind: 'serves', confidence: 'extracted' },
     { from: SHOW, to: table, kind: 'reads', confidence: 'inferred' },
+    { from: CONTROLLER, to: table, kind: 'writes', confidence: 'extracted' },
+    { from: SHOW, to: column, kind: 'reads', confidence: 'extracted' },
     { from: table, to: column, kind: 'contains', confidence: 'extracted' },
     { from: domainKey(PROJECTS), to: CONTROLLER, kind: 'contains', confidence: 'extracted' },
     {
@@ -168,5 +171,44 @@ describe('the readers of a map', () => {
     const packageMatch = matchDiagram(packages, plain)
     expect(matchDiagram(packages, enriched)).toEqual(packageMatch)
     expect(codeSlice(enriched, packageMatch)).toEqual(guarded(codeSlice(plain, packageMatch)))
+  })
+
+  it('leave the code graph and the conformance findings as they are without reads and writes', () => {
+    // `buildArchitectureGraph` does not read `reads` / `writes` yet (a process touching a table
+    // is a follow-up): the same map with and without them gives the same graph, byte for byte.
+    const edges = enriched.edges.filter((edge) => edge.kind !== 'reads' && edge.kind !== 'writes')
+    expect(edges.length).toBe(enriched.edges.length - 3)
+    const without: CodeMap = {
+      ...enriched,
+      header: { ...enriched.header, edgeCount: edges.length },
+      edges,
+    }
+    expect(JSON.stringify(buildArchitectureGraph(enriched))).toBe(
+      JSON.stringify(buildArchitectureGraph(without)),
+    )
+    for (const diagram of [
+      {
+        kind: 'class',
+        classes: [{ id: 'ProjectsController' }, { id: 'Project' }],
+        relations: [{ from: 'ProjectsController', to: 'Project', kind: 'association' }],
+      },
+      {
+        kind: 'package',
+        elements: [
+          { id: 'projects', kind: 'package', label: 'projects' },
+          { id: 'architectures', kind: 'package', label: 'architectures' },
+        ],
+        relations: [{ from: 'projects', to: 'architectures' }],
+      },
+    ] satisfies UmlSpec[]) {
+      const names = diagramElementNames(diagram)
+      const sentences = (map: CodeMap) =>
+        matchDiagram(diagram, map).findings.map((finding) => [
+          MATCH_FINDING_LEVELS[finding.kind],
+          describeMatchFinding(finding, (id) => names.get(id) ?? id),
+        ])
+      expect(sentences(enriched)).toEqual(sentences(without))
+    }
+    expect(findUncoveredFlows(enriched, [])).toEqual(findUncoveredFlows(without, []))
   })
 })

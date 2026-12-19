@@ -29,7 +29,7 @@ describe('extractCodeMap on a copy of apps/api', () => {
     const { map, added, stats } = await fixtureMap()
     expect(parseCodeMap(map).ok).toBe(true)
     expect(added).toBe(true)
-    expect(map.header.extractor).toEqual({ name: 'graphify+code-extract', version: '0.9.108+2' })
+    expect(map.header.extractor).toEqual({ name: 'graphify+code-extract', version: '0.9.108+3' })
     expect(stats.unparsed).toEqual({ syntax: 0, depth: 0 })
     expect(stats.droppedEdges).toBe(0)
     // graphify's own nodes keep their keys.
