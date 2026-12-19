@@ -349,6 +349,31 @@ describe('itemFields', () => {
   it('changes no field for a view operation', () => {
     expect(itemFields({ change: addToView, before: null }, byKey, tm, t)).toEqual([])
   })
+
+  it('shows the pattern a link_code writes and how it matches', () => {
+    const change: ModelChange = {
+      op: 'link_code',
+      key: 'payments',
+      codeKeyPattern: 'domain:apps/api/app/payments',
+      match: 'exact',
+    }
+    expect(itemFields({ change, before: null }, byKey, tm, t)).toEqual([
+      { name: t.codeKeyPattern, before: null, after: 'domain:apps/api/app/payments' },
+      { name: t.match, before: null, after: t.matches.exact },
+    ])
+  })
+})
+
+describe('a pending link_code', () => {
+  it('waits for a decision like any other operation, with no sentence of its own', () => {
+    const link = item(1, {
+      op: 'link_code',
+      key: 'payments',
+      codeKeyPattern: 'app:apps/api',
+      match: 'exact',
+    })
+    expect(cardOperation(link, context([link])).reason).toBeUndefined()
+  })
 })
 
 describe('modelBefore', () => {

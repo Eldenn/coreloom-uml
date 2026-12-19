@@ -37,6 +37,7 @@ const overview: CodeGraphOverview = {
 }
 
 const level: CodeGraphLevel = {
+  element: null,
   codeMapId: 1,
   node: {
     key: 'domain:apps/api/app/projects',
@@ -85,7 +86,6 @@ function text(over: Partial<CodeGraphText>): CodeGraphText {
     stale: false,
     provider: null,
     updatedAt: '2026-12-18T00:00:00.000Z',
-    element: null,
     ...over,
   }
 }

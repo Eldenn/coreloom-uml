@@ -7,6 +7,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/r
 
 import { architectureKeys } from '@/lib/architectures'
 import { client } from '@/lib/client'
+import { invalidateGraphNodes } from '@/lib/code-graph-keys'
 import { modelKeys } from '@/lib/model-keys'
 import { projectKeys } from '@/lib/projects'
 
@@ -76,8 +77,12 @@ export function useRelationImpact(projectId: number, relationId: number, enabled
   })
 }
 
-/** After any write: the model, every sheet, the architectures (hydrated) and the projects' counts. */
-function useInvalidateModel(projectId: number) {
+/**
+ * After any write: the model, every sheet, the architectures (hydrated) and the projects' counts;
+ * with `graphNodes`, the opened code graph nodes too, whose badge says an element's label and key
+ * (a rename, a key change, a deletion).
+ */
+function useInvalidateModel(projectId: number, { graphNodes = false } = {}) {
   const queryClient = useQueryClient()
   return () =>
     Promise.all([
@@ -85,6 +90,7 @@ function useInvalidateModel(projectId: number) {
       queryClient.invalidateQueries({ queryKey: architectureKeys.all }),
       // Projects show how many elements their model holds.
       queryClient.invalidateQueries({ queryKey: projectKeys.all }),
+      ...(graphNodes ? [invalidateGraphNodes(queryClient)] : []),
     ])
 }
 
@@ -98,7 +104,7 @@ export function useCreateElement(projectId: number) {
 }
 
 export function useUpdateElement(projectId: number) {
-  const invalidate = useInvalidateModel(projectId)
+  const invalidate = useInvalidateModel(projectId, { graphNodes: true })
   return useMutation({
     mutationFn: ({ elementId, body }: { elementId: number; body: UpdateElementBody }) =>
       client.api.model.elements.update({ params: { id: projectId, elementId }, body }),
@@ -108,7 +114,7 @@ export function useUpdateElement(projectId: number) {
 
 /** Writes the new key into every linked view that names the element (`version + 1`). */
 export function useChangeElementKey(projectId: number) {
-  const invalidate = useInvalidateModel(projectId)
+  const invalidate = useInvalidateModel(projectId, { graphNodes: true })
   return useMutation({
     mutationFn: ({ elementId, key }: { elementId: number; key: string }) =>
       client.api.model.elements.keyUpdate({ params: { id: projectId, elementId }, body: { key } }),
@@ -119,7 +125,7 @@ export function useChangeElementKey(projectId: number) {
 /** Removes the element from the model and from every linked view that draws it. */
 export function useDeleteElement(projectId: number) {
   const queryClient = useQueryClient()
-  const invalidate = useInvalidateModel(projectId)
+  const invalidate = useInvalidateModel(projectId, { graphNodes: true })
   return useMutation({
     mutationFn: (elementId: number) =>
       client.api.model.elements.destroy({ params: { id: projectId, elementId } }),

@@ -2,7 +2,8 @@
 // model as a tree, searched and filtered in the browser, and the sheet of the one picked, beside
 // the tree on a wide screen and in a side sheet on a phone. New elements are created here without
 // drawing them; the sheet adds their relations. With `architecture-agents` too, the changes coding
-// agents and the code maps propose wait above the tree ("To review"), and the ended ones below.
+// agents and the code maps propose wait above the tree ("To review"), and the ended ones below;
+// with `code-maps` too, the links to code suggested by name follow them.
 import {
   MODEL_ELEMENT_KIND_LIST,
   MODEL_ELEMENT_STATUSES,
@@ -47,6 +48,7 @@ import { useIsMobile } from '@/hooks/use-mobile'
 import { useT } from '@/lib/locale'
 import { type ModelElement, useProjectModel } from '@/lib/model'
 import { AdoptionPanel } from '@/model/adoption-panel'
+import { CodeLinkSuggestions } from '@/model/code-link-suggestions'
 import { ElementForm } from '@/model/element-form'
 import { ElementSheet } from '@/model/element-sheet'
 import {
@@ -120,6 +122,12 @@ export function ModelTab({ projectId }: ModelTabProps) {
           </Button>
         </div>
         <ProposalsToReview projectId={projectId} />
+        <CodeLinkSuggestions
+          projectId={projectId}
+          elements={elements}
+          // The part went with its last suggestion: "New element" stays.
+          focusAfterLast={() => newButton.current?.focus()}
+        />
         <AdoptionPanel projectId={projectId} modelKeys={elements.map((element) => element.key)} />
         {elements.length === 0 ? (
           <Empty className="border py-10">

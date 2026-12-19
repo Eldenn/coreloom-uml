@@ -30,4 +30,11 @@ export type CodeGraphNodeOutput = {
 
 export type CodeGraphAnswerOutput = { codeMapId: number } & CodeGraphOverviewOutput
 
-export type CodeGraphNodeAnswerOutput = { codeMapId: number } & CodeGraphNodeOutput
+/**
+ * `GET /code-maps/:id/graph/nodes?key=`: the opened node, with `element`: the architecture model
+ * element whose code links cover it (`graphNodeElement` of `app/model/`, its badge), null when
+ * none does, for a process, or while `architecture-model` is off for the map's owner.
+ */
+export type CodeGraphNodeAnswerOutput = { codeMapId: number } & CodeGraphNodeOutput & {
+    element: { id: number; key: string; label: string } | null
+  }

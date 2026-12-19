@@ -1450,6 +1450,38 @@ router
 
 /*
 |--------------------------------------------------------------------------
+| Architecture model: links from elements to code (behind `architecture-agents`,
+| `architecture-model` and `code-maps`)
+|--------------------------------------------------------------------------
+|
+| An element's code patterns (`app:<folder>`, `domain:<folder>` or a file), the whole set written
+| at once by `app/model/services/element-code-links.ts`, and what they cover in the project's
+| newest ready code map (`codeOwners` of `packages/codemap`). The search and the suggestions read
+| that map too. No model is called. Session only.
+*/
+const modelCodeLinksController = () => import('#app/model/controllers/model-code-links-controller')
+router
+  .group(() => {
+    router
+      .get('/elements/:elementId/code-links', [modelCodeLinksController, 'show'])
+      .as('model.code_links.show')
+    router
+      .put('/elements/:elementId/code-links', [modelCodeLinksController, 'update'])
+      .as('model.code_links.update')
+    router
+      .get('/code-candidates', [modelCodeLinksController, 'candidates'])
+      .as('model.code_candidates')
+    router
+      .get('/code-link-suggestions', [modelCodeLinksController, 'suggestions'])
+      .as('model.code_link_suggestions')
+  })
+  .prefix('/projects/:id/model')
+  .where('id', router.matchers.number())
+  .where('elementId', router.matchers.number())
+  .use(middleware.auth())
+
+/*
+|--------------------------------------------------------------------------
 | Architecture model: adoption of the existing views (behind `architecture-model`)
 |--------------------------------------------------------------------------
 |

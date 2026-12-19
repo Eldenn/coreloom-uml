@@ -12,4 +12,15 @@ export const modelKeys = {
     ['model', projectId, 'relation-impact', relationId] as const,
   /** Under the project's key: every write of the model reads the analysis again too. */
   adoption: (projectId: number) => ['model', projectId, 'adoption'] as const,
+  /**
+   * Under the project's key too: accepting a proposal's `link_code` reads the model again, and so
+   * the element's code links, the suggestions and the candidates.
+   */
+  codeLinks: (projectId: number, elementId: number) =>
+    ['model', projectId, 'code-links', elementId] as const,
+  codeCandidates: (projectId: number, query: string) =>
+    ['model', projectId, 'code-candidates', query] as const,
+  codeCandidatesAll: (projectId: number) => ['model', projectId, 'code-candidates'] as const,
+  codeLinkSuggestions: (projectId: number) =>
+    ['model', projectId, 'code-link-suggestions'] as const,
 }
