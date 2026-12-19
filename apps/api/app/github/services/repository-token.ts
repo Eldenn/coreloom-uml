@@ -33,6 +33,8 @@ export const TokenFlow = {
   SourceView: 'source_view',
   /** A GitHub code map import (`ImportGithubCodeMapJob`). */
   Import: 'import',
+  /** The clone of a requirement review session (`openReviewSandbox`). */
+  RequirementReview: 'requirement_review',
 } as const
 export type TokenFlow = (typeof TokenFlow)[keyof typeof TokenFlow]
 

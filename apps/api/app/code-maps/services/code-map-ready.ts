@@ -8,7 +8,9 @@ import User from '#app/users/models/user'
 
 /**
  * The one moment a map becomes ready, whichever way it came (an upload or `map push`, a GitHub
- * import): called once its row is committed as ready, with the map just stored. What derives from
+ * import): called once its row is committed as ready, with the map as received (its content
+ * hashes not keyed yet: a reader that compares them with stored maps keys them first,
+ * `keyContentHashes`). What derives from
  * a ready map hangs here, so that both ways stay alike: its code graph, while `code-graph` is on
  * for the map's owner, then the project's requirement links (orphaned or back), while
  * `requirement-verdicts` is. Nothing here fails the map: a graph that cannot be computed is logged
