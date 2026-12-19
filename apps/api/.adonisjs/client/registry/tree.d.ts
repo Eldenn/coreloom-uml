@@ -454,6 +454,12 @@ export interface ApiDefinition {
       update: typeof routes['model.relations.update']
       destroy: typeof routes['model.relations.destroy']
     }
+    codeLinks: {
+      show: typeof routes['model.code_links.show']
+      update: typeof routes['model.code_links.update']
+    }
+    codeCandidates: typeof routes['model.code_candidates']
+    codeLinkSuggestions: typeof routes['model.code_link_suggestions']
     adoption: {
       show: typeof routes['model.adoption.show']
       items: {

@@ -202,6 +202,7 @@ export const overview: CodeGraphOverview = {
 export const STORE_ROUTE = 'route:apps/api POST /projects'
 
 export const projectsLevel: CodeGraphLevel = {
+  element: null,
   codeMapId: MAP_ID,
   node: {
     key: PROJECTS_MODULE,
@@ -287,6 +288,7 @@ export const projectsLevel: CodeGraphLevel = {
 }
 
 export const entityLevel: CodeGraphLevel = {
+  element: null,
   codeMapId: MAP_ID,
   node: {
     key: 'table:apps/api projects',
@@ -329,7 +331,6 @@ export const texts: CodeGraphTexts = {
       stale: false,
       provider: { kind: 'anthropic', model: 'claude-sonnet-4-5' },
       updatedAt: '2026-12-15T10:00:00.000Z',
-      element: null,
     },
     {
       id: 302,
@@ -341,7 +342,6 @@ export const texts: CodeGraphTexts = {
       stale: true,
       provider: { kind: 'anthropic', model: 'claude-sonnet-4-5' },
       updatedAt: '2026-12-15T10:00:00.000Z',
-      element: null,
     },
   ],
   missing: {

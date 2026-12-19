@@ -31,6 +31,7 @@ import type { ChangeEvidence, ChangeOperation } from '@/components/ui/change-pro
 import type { FieldChange } from '@/components/ui/field-diff'
 import { architectureKeys } from '@/lib/architectures'
 import { client } from '@/lib/client'
+import { invalidateGraphNodes } from '@/lib/code-graph-keys'
 import { useFeature } from '@/lib/feature-flags'
 import { modelKeys } from '@/lib/model-keys'
 import { projectKeys } from '@/lib/projects'
@@ -170,6 +171,8 @@ function useRefresh(projectId: number, { model }: { model: boolean }) {
             queryClient.invalidateQueries({ queryKey: modelKeys.project(projectId) }),
             queryClient.invalidateQueries({ queryKey: architectureKeys.all }),
             queryClient.invalidateQueries({ queryKey: projectKeys.all }),
+            // An accepted `link_code` links code: the opened nodes name the element (their badge).
+            invalidateGraphNodes(queryClient),
           ]
         : []),
     ])
@@ -655,7 +658,10 @@ export const PROPOSAL_PROBLEM_CODES = [
   'model_full',
   'view_not_linked',
   'view_unreadable',
-  'link_code_unavailable',
+  'code_pattern_held',
+  'code_links_full',
+  'code_pattern_invalid',
+  'code_match_unsupported',
   'invalid_input',
 ] as const
 export type ProposalProblemCode = (typeof PROPOSAL_PROBLEM_CODES)[number]
@@ -713,7 +719,6 @@ function operationReason(item: ItemRead, context: OperationContext): string | un
           )
           .join(', '),
       )
-    if (item.op === 'link_code') return t.linkCodeUnavailable
   }
   if (item.status === 'rejected' && !item.blocksResend) return t.notBlocking
   return undefined

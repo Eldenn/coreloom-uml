@@ -15,6 +15,7 @@ import type {
 } from '#app/code-graphs/validators/code-graphs-output'
 import { CODE_MAPS_NOT_FOUND } from '#app/code-maps/services/code-maps-flag'
 import { CODE_MAP_NOT_FOUND } from '#app/code-maps/services/owned-code-map'
+import { graphNodeElement } from '#app/model/services/element-code-links'
 
 const NODE_NOT_FOUND = {
   error: { message: 'No node or process of the graph has this key' },
@@ -54,7 +55,9 @@ export default class CodeGraphsController {
     const graph: ArchitectureGraph = result.graph
     const view = graphNode(graph, key, depth ?? CODE_GRAPH_LIMITS.processDepth)
     if (!view) return response.notFound(NODE_NOT_FOUND)
-    const answer: CodeGraphNodeAnswerOutput = { codeMapId: found.id, ...view }
+    // The caller owns the map: the flag of the model is read for the map's owner.
+    const element = await graphNodeElement(found, auth.getUserOrFail(), view.node)
+    const answer: CodeGraphNodeAnswerOutput = { codeMapId: found.id, ...view, element }
     return response.ok(answer)
   }
 }

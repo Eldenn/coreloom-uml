@@ -3,8 +3,8 @@ import { MODEL_COLUMN_LENGTHS } from '#app/model/constants/model'
 
 /**
  * The code an element of the model stands for, as patterns over the code keys of a code map
- * (`match`: one of `MODEL_CODE_LINK_MATCHES`). Created empty: nothing writes it yet (see
- * `ModelElementCodeLink`).
+ * (`match`: one of `MODEL_CODE_LINK_MATCHES`, only `exact` written). Created empty; written by
+ * `app/model/services/element-code-links.ts` only (see `ModelElementCodeLink`).
  */
 export default class extends BaseSchema {
   protected tableName = 'model_element_code_links'
