@@ -2,7 +2,11 @@
 // first beside the node's name. The element comes with the opened node
 // (`GET /code-maps/:id/graph/nodes`, its `element`), not with the texts; this renders nothing until
 // the sheet hands it over.
-export type LinkedModelElement = { id: number; key: string; label: string }
+export interface LinkedModelElement {
+  id: number
+  key: string
+  label: string
+}
 
 export function ModelElementBadge(_props: { element: LinkedModelElement | null | undefined }) {
   return null

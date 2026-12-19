@@ -1452,6 +1452,30 @@ const routes = {
     tokens: [{"old":"/projects/:id/model/relations/:relationId","type":0,"val":"projects","end":""},{"old":"/projects/:id/model/relations/:relationId","type":1,"val":"id","end":""},{"old":"/projects/:id/model/relations/:relationId","type":0,"val":"model","end":""},{"old":"/projects/:id/model/relations/:relationId","type":0,"val":"relations","end":""},{"old":"/projects/:id/model/relations/:relationId","type":1,"val":"relationId","end":""}],
     types: placeholder as Registry['model.relations.destroy']['types'],
   },
+  'model.code_links.show': {
+    methods: ["GET","HEAD"],
+    pattern: '/projects/:id/model/elements/:elementId/code-links',
+    tokens: [{"old":"/projects/:id/model/elements/:elementId/code-links","type":0,"val":"projects","end":""},{"old":"/projects/:id/model/elements/:elementId/code-links","type":1,"val":"id","end":""},{"old":"/projects/:id/model/elements/:elementId/code-links","type":0,"val":"model","end":""},{"old":"/projects/:id/model/elements/:elementId/code-links","type":0,"val":"elements","end":""},{"old":"/projects/:id/model/elements/:elementId/code-links","type":1,"val":"elementId","end":""},{"old":"/projects/:id/model/elements/:elementId/code-links","type":0,"val":"code-links","end":""}],
+    types: placeholder as Registry['model.code_links.show']['types'],
+  },
+  'model.code_links.update': {
+    methods: ["PUT"],
+    pattern: '/projects/:id/model/elements/:elementId/code-links',
+    tokens: [{"old":"/projects/:id/model/elements/:elementId/code-links","type":0,"val":"projects","end":""},{"old":"/projects/:id/model/elements/:elementId/code-links","type":1,"val":"id","end":""},{"old":"/projects/:id/model/elements/:elementId/code-links","type":0,"val":"model","end":""},{"old":"/projects/:id/model/elements/:elementId/code-links","type":0,"val":"elements","end":""},{"old":"/projects/:id/model/elements/:elementId/code-links","type":1,"val":"elementId","end":""},{"old":"/projects/:id/model/elements/:elementId/code-links","type":0,"val":"code-links","end":""}],
+    types: placeholder as Registry['model.code_links.update']['types'],
+  },
+  'model.code_candidates': {
+    methods: ["GET","HEAD"],
+    pattern: '/projects/:id/model/code-candidates',
+    tokens: [{"old":"/projects/:id/model/code-candidates","type":0,"val":"projects","end":""},{"old":"/projects/:id/model/code-candidates","type":1,"val":"id","end":""},{"old":"/projects/:id/model/code-candidates","type":0,"val":"model","end":""},{"old":"/projects/:id/model/code-candidates","type":0,"val":"code-candidates","end":""}],
+    types: placeholder as Registry['model.code_candidates']['types'],
+  },
+  'model.code_link_suggestions': {
+    methods: ["GET","HEAD"],
+    pattern: '/projects/:id/model/code-link-suggestions',
+    tokens: [{"old":"/projects/:id/model/code-link-suggestions","type":0,"val":"projects","end":""},{"old":"/projects/:id/model/code-link-suggestions","type":1,"val":"id","end":""},{"old":"/projects/:id/model/code-link-suggestions","type":0,"val":"model","end":""},{"old":"/projects/:id/model/code-link-suggestions","type":0,"val":"code-link-suggestions","end":""}],
+    types: placeholder as Registry['model.code_link_suggestions']['types'],
+  },
   'model.adoption.show': {
     methods: ["GET","HEAD"],
     pattern: '/projects/:id/model/adoption',

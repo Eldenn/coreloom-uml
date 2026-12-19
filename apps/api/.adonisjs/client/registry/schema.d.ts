@@ -2899,6 +2899,54 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/model/controllers/model-relations-controller').default['destroy']>>>
     }
   }
+  'model.code_links.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/projects/:id/model/elements/:elementId/code-links'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; elementId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/model/controllers/model-code-links-controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/model/controllers/model-code-links-controller').default['show']>>>
+    }
+  }
+  'model.code_links.update': {
+    methods: ["PUT"]
+    pattern: '/projects/:id/model/elements/:elementId/code-links'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/model/validators/model-input').putCodeLinksInput)>>
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; elementId: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/model/validators/model-input').putCodeLinksInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/model/controllers/model-code-links-controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/model/controllers/model-code-links-controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'model.code_candidates': {
+    methods: ["GET","HEAD"]
+    pattern: '/projects/:id/model/code-candidates'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQueryForGet<InferInput<(typeof import('#app/model/validators/model-input').codeCandidatesInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/model/controllers/model-code-links-controller').default['candidates']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/model/controllers/model-code-links-controller').default['candidates']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'model.code_link_suggestions': {
+    methods: ["GET","HEAD"]
+    pattern: '/projects/:id/model/code-link-suggestions'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/model/controllers/model-code-links-controller').default['suggestions']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/model/controllers/model-code-links-controller').default['suggestions']>>>
+    }
+  }
   'model.adoption.show': {
     methods: ["GET","HEAD"]
     pattern: '/projects/:id/model/adoption'
