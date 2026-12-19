@@ -21,8 +21,8 @@ export function fingerprintsOf(subjects: TextSubjects): Fingerprints {
 /**
  * The one way a text leaves the API. `fingerprint` is the graph's current one for its key: a text
  * the model wrote is stale when it differs; one the owner wrote never is (no pass replaces it),
- * nor one whose key the graph does not hold. Links from architecture model elements to code
- * (#244) fill `element` here.
+ * nor one whose key the graph does not hold. The model element linked to a node's code is not a
+ * text's: it comes with the opened node (`GET /code-maps/:id/graph/nodes`, `graphNodeElement`).
  */
 export function serializeCodeGraphText(
   text: CodeGraphText,
@@ -44,7 +44,6 @@ export function serializeCodeGraphText(
         ? { kind: text.providerKind, model: text.providerModel }
         : null,
     updatedAt: text.updatedAt.toISO() ?? '',
-    element: null,
   }
 }
 

@@ -710,6 +710,66 @@ export const en = {
       viewFallback: 'Previous view',
       backTo: (title: string) => `Back to ${title}`,
     },
+    codeLinks: {
+      title: 'Code',
+      hint: 'The code that realizes this element: applications, domains or files of the code maps, read in the newest map.',
+      loadFailed: 'The links to code could not be loaded.',
+      noPattern: 'No code is linked to this element yet.',
+      missing: 'Matches nothing in the newest map',
+      remove: (pattern: string) => `Remove the link to ${pattern}`,
+      add: 'Link code',
+      full: (max: number) => `An element holds at most ${enNumber(max)} links to code.`,
+      noMap: 'No code map yet: what the links cover shows once the project has a ready map.',
+      covers: 'Covered in the newest map',
+      counts: {
+        files: (count: number) => (count === 1 ? '1 file' : `${enNumber(count)} files`),
+        symbols: (count: number) => (count === 1 ? '1 symbol' : `${enNumber(count)} symbols`),
+        routes: (count: number) => (count === 1 ? '1 route' : `${enNumber(count)} routes`),
+        tables: (count: number) => (count === 1 ? '1 table' : `${enNumber(count)} tables`),
+        externals: (count: number) =>
+          count === 1 ? '1 outside service' : `${enNumber(count)} outside services`,
+      },
+      files: 'Files',
+      routes: 'Routes',
+      notListed: (count: number) =>
+        count === 1 ? 'and 1 more, not listed' : `and ${enNumber(count)} more, not listed`,
+      showAll: (count: number) => `Show all ${enNumber(count)}`,
+      showFewer: 'Show fewer',
+      pickerTitle: 'Link code to this element',
+      pickerDescription: 'Applications and domains of the newest code map.',
+      pickerSearch: 'Search applications and domains…',
+      pickerLoading: 'Searching…',
+      pickerFailed: 'The search failed.',
+      pickerEmpty: 'Nothing in the newest map matches.',
+      pickerTruncated: 'More match: narrow the search.',
+      kinds: { app: 'Application', domain: 'Domain' },
+      heldBy: (label: string) => `Linked to ${label}`,
+      heldHere: 'Linked to this element',
+      heldElsewhere: 'Linked to another element',
+      refused: (pattern: string, reason: string) => `${pattern} could not be linked. ${reason}`,
+      refusals: {
+        invalid_pattern:
+          'It is not an application, a domain or a file key of the code map, or it holds “..”.',
+        pattern_held: 'Another element holds it already: remove it there first.',
+      },
+      failed: 'The links to code could not be saved.',
+      suggestions: 'Suggested by name',
+      suggestionsHint:
+        'Folders of the newest map named like this element. A dismissed one is not offered again for that map.',
+      reasons: { key: 'Named like its key', label: 'Named like its label' },
+      accept: 'Link',
+      acceptCode: (code: string) => `Link ${code}`,
+      dismiss: 'Dismiss',
+      dismissCode: (code: string) => `Dismiss ${code}`,
+      panel: {
+        title: 'Suggested links to code',
+        hint: 'Applications and domains of the newest code map whose folder is named like an element. Link or dismiss each one; a dismissed one is not offered again for that map.',
+        pair: (element: string, code: string) => `${element} ↔ ${code}`,
+        accept: (element: string, code: string) => `Link ${element} to ${code}`,
+        dismiss: (element: string, code: string) => `Dismiss the link of ${element} to ${code}`,
+        truncated: 'Only the first suggestions are listed.',
+      },
+    },
   },
   architectures: {
     title: 'Architectures',
@@ -1908,6 +1968,7 @@ export const en = {
     panel: {
       kind: 'Kind',
       key: 'Code key',
+      modelElement: 'Architecture model element:',
       sentence: 'What it does',
       noSentence: 'No sentence yet: write the names and sentences with your model.',
       byModel: (model: string) => `Written by ${model}.`,
@@ -2163,7 +2224,11 @@ export const en = {
       model_full: 'The model holds as many elements or relations as it may.',
       view_not_linked: 'The view’s architecture is no longer linked to the model.',
       view_unreadable: 'The view no longer reads: save it again first.',
-      link_code_unavailable: 'Links between the model and the code are not available yet.',
+      code_pattern_held: 'Another element holds this code already: remove it there first.',
+      code_links_full: 'The element holds as many links to code as it may.',
+      code_pattern_invalid:
+        'This is not code that can be linked: an application, a domain or a file of the code map.',
+      code_match_unsupported: 'Linking everything under a key is not supported yet.',
       invalid_input: 'A text is not one the operation can take (too long, or not allowed).',
     } satisfies Record<ProposalProblemCode, string>,
     codeKeyPattern: 'Code',
@@ -2171,8 +2236,6 @@ export const en = {
     matches: { exact: 'Exactly', prefix: 'Everything under it' },
     yes: 'Yes',
     no: 'No',
-    linkCodeUnavailable:
-      'Links between the model and the code are not available yet: refuse it, or leave it pending.',
     superseded: 'Replaced by a newer proposal of the same branch.',
     notBlocking: 'Not kept out of new proposals: a source may send it again.',
     failures: {
@@ -4373,6 +4436,73 @@ export const fr: Messages = {
       viewFallback: 'Vue précédente',
       backTo: (title) => `Revenir à ${title}`,
     },
+    codeLinks: {
+      title: 'Code',
+      hint: 'Le code qui réalise cet élément : applications, domaines ou fichiers des cartes du code, lus dans la carte la plus récente.',
+      loadFailed: 'Les liens vers le code n’ont pas pu être chargés.',
+      noPattern: 'Aucun code n’est encore lié à cet élément.',
+      missing: 'Ne correspond à rien dans la carte la plus récente',
+      remove: (pattern) => `Retirer le lien vers ${pattern}`,
+      add: 'Lier du code',
+      full: (max) => `Un élément a au plus ${frNumber(max)} liens vers le code.`,
+      noMap:
+        'Pas encore de carte du code : ce que couvrent les liens s’affiche dès que le projet a une carte prête.',
+      covers: 'Couvert dans la carte la plus récente',
+      counts: {
+        files: (count) =>
+          count <= 1 ? `${frNumber(count)} fichier` : `${frNumber(count)} fichiers`,
+        symbols: (count) =>
+          count <= 1 ? `${frNumber(count)} symbole` : `${frNumber(count)} symboles`,
+        routes: (count) => (count <= 1 ? `${frNumber(count)} route` : `${frNumber(count)} routes`),
+        tables: (count) => (count <= 1 ? `${frNumber(count)} table` : `${frNumber(count)} tables`),
+        externals: (count) =>
+          count <= 1
+            ? `${frNumber(count)} service extérieur`
+            : `${frNumber(count)} services extérieurs`,
+      },
+      files: 'Fichiers',
+      routes: 'Routes',
+      notListed: (count) =>
+        count <= 1
+          ? `et ${frNumber(count)} autre, non listé`
+          : `et ${frNumber(count)} autres, non listés`,
+      showAll: (count) => `Tout afficher (${frNumber(count)})`,
+      showFewer: 'Afficher moins',
+      pickerTitle: 'Lier du code à cet élément',
+      pickerDescription: 'Applications et domaines de la carte du code la plus récente.',
+      pickerSearch: 'Chercher des applications et des domaines…',
+      pickerLoading: 'Recherche…',
+      pickerFailed: 'La recherche a échoué.',
+      pickerEmpty: 'Rien ne correspond dans la carte la plus récente.',
+      pickerTruncated: 'D’autres correspondent : précisez la recherche.',
+      kinds: { app: 'Application', domain: 'Domaine' },
+      heldBy: (label) => `Lié à ${label}`,
+      heldHere: 'Lié à cet élément',
+      heldElsewhere: 'Lié à un autre élément',
+      refused: (pattern, reason) => `${pattern} n’a pas pu être lié. ${reason}`,
+      refusals: {
+        invalid_pattern:
+          'Ce n’est pas une clé d’application, de domaine ou de fichier de la carte du code, ou elle contient « .. ».',
+        pattern_held: 'Un autre élément le détient déjà : retirez-le d’abord de celui-ci.',
+      },
+      failed: 'Les liens vers le code n’ont pas pu être enregistrés.',
+      suggestions: 'Suggérés par le nom',
+      suggestionsHint:
+        'Dossiers de la carte la plus récente nommés comme cet élément. Une suggestion écartée n’est plus proposée pour cette carte.',
+      reasons: { key: 'Nommé comme sa clé', label: 'Nommé comme son libellé' },
+      accept: 'Lier',
+      acceptCode: (code) => `Lier ${code}`,
+      dismiss: 'Écarter',
+      dismissCode: (code) => `Écarter ${code}`,
+      panel: {
+        title: 'Liens vers le code suggérés',
+        hint: 'Applications et domaines de la carte du code la plus récente dont le dossier est nommé comme un élément. Liez ou écartez chacun ; une suggestion écartée n’est plus proposée pour cette carte.',
+        pair: (element, code) => `${element} ↔ ${code}`,
+        accept: (element, code) => `Lier ${element} à ${code}`,
+        dismiss: (element, code) => `Écarter le lien de ${element} vers ${code}`,
+        truncated: 'Seules les premières suggestions sont listées.',
+      },
+    },
   },
   architectures: {
     title: 'Architectures',
@@ -5619,6 +5749,7 @@ export const fr: Messages = {
     panel: {
       kind: 'Type',
       key: 'Clé dans le code',
+      modelElement: 'Élément du modèle d’architecture :',
       sentence: 'Ce qu’il fait',
       noSentence: 'Pas encore de phrase : écrivez les noms et les phrases avec votre modèle.',
       byModel: (model) => `Écrit par ${model}.`,
@@ -5876,7 +6007,11 @@ export const fr: Messages = {
       model_full: 'Le modèle contient autant d’éléments ou de relations qu’il le peut.',
       view_not_linked: 'L’architecture de la vue n’est plus liée au modèle.',
       view_unreadable: 'La vue ne se lit plus : enregistrez-la d’abord à nouveau.',
-      link_code_unavailable: 'Les liens entre le modèle et le code ne sont pas encore disponibles.',
+      code_pattern_held: 'Un autre élément détient déjà ce code : retirez-le d’abord de celui-ci.',
+      code_links_full: 'L’élément a déjà autant de liens vers le code qu’il peut en avoir.',
+      code_pattern_invalid:
+        'Ce n’est pas du code qui peut être lié : une application, un domaine ou un fichier de la carte du code.',
+      code_match_unsupported: 'Lier tout ce qui est sous une clé n’est pas encore possible.',
       invalid_input: 'Un texte ne convient pas à l’opération (trop long, ou non autorisé).',
     },
     codeKeyPattern: 'Code',
@@ -5884,8 +6019,6 @@ export const fr: Messages = {
     matches: { exact: 'Exacte', prefix: 'Tout ce qui est dessous' },
     yes: 'Oui',
     no: 'Non',
-    linkCodeUnavailable:
-      'Les liens entre le modèle et le code ne sont pas encore disponibles : refusez-la, ou laissez-la en attente.',
     superseded: 'Remplacée par une proposition plus récente de la même branche.',
     notBlocking:
       'Pas tenue à l’écart des nouvelles propositions : une source peut l’envoyer à nouveau.',

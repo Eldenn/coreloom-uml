@@ -5,6 +5,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 import * as React from 'react'
 
 import { client, TuyauError } from '@/lib/client'
+import { codeGraphKeys, invalidateGraphNodes, isGraphNodeKey } from '@/lib/code-graph-keys'
 import {
   type CodeGraphLevel,
   type CodeGraphTexts,
@@ -12,19 +13,10 @@ import {
   type TextBatch,
   textBatches,
 } from '@/lib/code-graph-view'
-import { codeMapKeys } from '@/lib/code-maps'
 import { MODEL_CALL, type StoredProvider } from '@/lib/llm-provider'
 import { callBody } from '@/lib/llm-provider-body'
 
-export const codeGraphKeys = {
-  graph: (mapId: number) => [...codeMapKeys.detail(mapId), 'graph'] as const,
-  level: (mapId: number, key: string) =>
-    [...codeMapKeys.detail(mapId), 'graph', 'node', key] as const,
-  texts: (mapId: number) => [...codeMapKeys.detail(mapId), 'graph', 'texts'] as const,
-  /** Outside `code-maps`: the code is never kept, so nothing invalidates or refetches it. */
-  source: (mapId: number, path: string, from: number | null, to: number | null) =>
-    ['code-source', mapId, path, from, to] as const,
-}
+export { codeGraphKeys, invalidateGraphNodes, isGraphNodeKey }
 
 /** A map never changes once ready: its graph and levels are read once. */
 const READ_ONCE = { staleTime: Infinity } as const

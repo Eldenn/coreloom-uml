@@ -6,6 +6,7 @@ import {
   MODEL_RELATION_INTERACTIONS,
 } from '@coreloom-uml/uml'
 import vine from '@vinejs/vine'
+import { MODEL_CODE_LINK_LIMITS } from '#app/model/constants/model'
 
 /*
  * The bounds come from `MODEL_LIMITS` (`@coreloom-uml/uml`), never a second copy. A key is only
@@ -126,5 +127,26 @@ export const updateRelationInput = vine.create(
     label: relationLabel().optional(),
     technology: relationFields.technology(),
     interaction: relationFields.interaction(),
+  }),
+)
+
+/**
+ * `PUT /projects/:id/model/elements/:elementId/code-links`: the element's whole set of patterns,
+ * at most `MODEL_CODE_LINK_LIMITS.perElement`. Each pattern's shape and length is checked by the
+ * service (`codePatternProblem` of `packages/codemap`), which answers which one it refused; an
+ * empty one arrives `null` (the body parser's `convertEmptyStringsToNull`) and is refused there too.
+ */
+export const putCodeLinksInput = vine.create(
+  vine.object({
+    patterns: vine
+      .array(vine.string().trim().nullable())
+      .maxLength(MODEL_CODE_LINK_LIMITS.perElement),
+  }),
+)
+
+/** `GET /projects/:id/model/code-candidates?q=`: a part of a key or a name, any case. */
+export const codeCandidatesInput = vine.create(
+  vine.object({
+    q: vine.string().trim().maxLength(MODEL_CODE_LINK_LIMITS.queryLength).optional(),
   }),
 )

@@ -4,22 +4,19 @@ import type { ModelCodeLinkMatch } from '#app/model/constants/model'
 
 /**
  * The code an element of the model stands for: a pattern over the code keys of the project's code
- * maps (`packages/codemap`, version 2), matched whole (`exact`) or as a start (`prefix`). The keys
- * it is meant to hold:
- * - an application `app:apps/api` (`app:.` at the repository root) or a business domain
- *   `domain:apps/api/app/projects`, matched `exact`, for a container or a component;
- * - a folder `apps/api/app/projects/`, matched `prefix`, for every file and symbol under it
- *   (`path`, `path#Name`, `path#Class.method`);
- * - a file `path` or a symbol `path#Name`, matched `exact`;
- * - the routes or tables of an application (`route:apps/api `, `table:apps/api `, with the space
- *   that ends their scope), matched `prefix`, or one of them (`route:apps/api GET /projects/:id`,
- *   `table:apps/api projects`), matched `exact`;
- * - an outside service `external:redis` or package `module:zod`, matched `exact`, for an external
- *   system.
- * No glob syntax: code keys may hold spaces, `#`, `:` and `/`.
+ * maps (`packages/codemap`, version 2), never tied to one map. A pattern is one of:
+ * - an application `app:apps/api` (`app:.` at the repository root), for a container;
+ * - a business domain `domain:apps/api/app/projects`, for a component;
+ * - a file `apps/api/app/projects/services/owned-project.ts`, for finer grain.
+ * It covers what lies inside its folder or is its file (symbols included), and a route, a table
+ * or an outside service through the edges from covered code; the deepest pattern wins
+ * (`codeOwners` of `packages/codemap`).
  *
- * The table is created empty: no route and no service writes it yet. The code-understanding
- * redesign fills it; it goes with its element.
+ * Stored with `match = 'exact'` only: `prefix` stays among the column's values for a later
+ * version, and is refused in this one (by the route, and by an accepted `link_code`). Written
+ * only by `app/model/services/element-code-links.ts`, which keeps two elements of a project from
+ * holding the same pattern (under the project's row lock: no unique index spans elements). It
+ * goes with its element; a key change leaves it, since it holds the element's id.
  */
 export default class ModelElementCodeLink extends BaseModel {
   @column({ isPrimary: true })

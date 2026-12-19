@@ -14,12 +14,6 @@ export type CodeGraphTextOutput = {
   /** The provider kind and model that wrote it; null for a text the owner wrote. */
   provider: { kind: string; model: string } | null
   updatedAt: string
-  /**
-   * The architecture model element linked to this code, whose name the screen shows first. Always
-   * null until links from model elements to code exist (#244): they fill it here, in
-   * `serializeCodeGraphText`, and nowhere else. There is no third text.
-   */
-  element: null
 }
 
 /**

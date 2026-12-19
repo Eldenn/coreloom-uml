@@ -76,6 +76,7 @@ export const largeOverview: CodeGraphOverview = {
 const ENTITIES = 300
 
 export const bigModuleLevel: CodeGraphLevel = {
+  element: null,
   codeMapId: MAP_ID,
   node: {
     key: BIG_MODULE,
