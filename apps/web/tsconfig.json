@@ -6,7 +6,7 @@
   // `@coreloom-uml/api/registry`. It references the API's `#app/*` source through
   // `typeof import(...)`, so type-checking `apps/web` pulls the API's `app/` into the program:
   // hence the decorator options (Lucid models) and TS-extension imports below.
-  "include": ["src", "*.config.ts", "../api/.adonisjs/client/**/*"],
+  "include": ["src", "e2e", "*.config.ts", "../api/.adonisjs/client/**/*"],
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["ES2023", "DOM", "DOM.Iterable"],

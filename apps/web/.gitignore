@@ -1,2 +1,6 @@
 dist/
 .tsbuild/
+# Screen tests (Playwright): their own build, results and report.
+dist-e2e/
+test-results/
+playwright-report/

@@ -1,5 +1,6 @@
 // One project: its architectures as cards, its agent conventions in a second tab, its code (maps
-// of the repository, matched against the diagrams) in a third when `code-maps` is on, its
+// of the repository, matched against the diagrams; the graph of the newest map instead when
+// `code-graph` is on too) in a third when `code-maps` is on, its
 // requirements and decisions in another when `design-records` is on, its architecture model in
 // another when `architecture-model` is on (with the count of proposed changes waiting for review
 // when `architecture-agents` is on too), its settings (webhooks) when `architecture-agents` is
@@ -13,6 +14,7 @@ import { type AgentConfigView } from '@/agent-configs/agent-config-tab'
 import { AGENT_CONFIG_SECTIONS } from '@/agent-configs/catalog'
 import { ProjectAgentConfig } from '@/agent-configs/project-agent-config'
 import { ArchitectureList, CreateArchitectureDialog } from '@/architectures/architecture-list'
+import { CodeGraphTab } from '@/code-graph/code-graph-tab'
 import { CodeTab } from '@/code-maps/code-tab'
 import { ConformanceBadge } from '@/code-maps/conformance-badge'
 import { PageHeader } from '@/components/app-shell'
@@ -130,11 +132,7 @@ function ProjectView({ project }: { project: Project }) {
   const [editing, setEditing] = React.useState(false)
   const [deleting, setDeleting] = React.useState(false)
   // The same read as the Code tab's badge: one request for both.
-  const conformance = useCodeConformance(
-    project.id,
-    undefined,
-    codeMaps && project.codeMapCount > 0,
-  )
+  const conformance = useProjectConformance(project, codeMaps)
   const setCreating = (open: boolean) =>
     void navigate({ search: open ? { new: true } : {}, replace: true })
   const setTab = (next: string) =>
@@ -196,7 +194,7 @@ function ProjectView({ project }: { project: Project }) {
             search={architectureSearch.search}
             onSearchChange={architectureSearch.setSearch}
             query={architectureSearch.query}
-            conformance={conformance.data}
+            conformance={conformance}
             onCreate={() => {
               setCreating(true)
             }}
@@ -211,7 +209,7 @@ function ProjectView({ project }: { project: Project }) {
         </TabsContent>
         {codeMaps && (
           <TabsContent value="code">
-            <CodeTab
+            <ProjectCode
               projectId={project.id}
               state={{ view, map, diagram, review }}
               onStateChange={setCodeState}
@@ -337,11 +335,41 @@ function ProjectActions({
   )
 }
 
+/**
+ * What the newest ready map finds against the diagrams, for the architectures' cards; nothing
+ * while the project has no map, and nothing while `code-graph` is on, which takes the matching of
+ * diagrams with the code out of the interface (its code stays until the API's removal).
+ */
+function useProjectConformance(project: Project, codeMaps: boolean): CodeConformance | undefined {
+  const codeGraph = useFeature('code-graph')
+  const conformance = useCodeConformance(
+    project.id,
+    undefined,
+    codeMaps && !codeGraph && project.codeMapCount > 0,
+  )
+  return codeGraph ? undefined : conformance.data
+}
+
+/** The Code tab: the graph of the newest map with `code-graph`, the maps and their views without. */
+function ProjectCode({
+  projectId,
+  state,
+  onStateChange,
+}: {
+  projectId: number
+  state: CodeTabState
+  onStateChange: (state: CodeTabState) => void
+}) {
+  const codeGraph = useFeature('code-graph')
+  if (codeGraph) return <CodeGraphTab projectId={projectId} />
+  return <CodeTab projectId={projectId} state={state} onStateChange={onStateChange} />
+}
+
 /** "Needs regenerating" next to the tab's name, in words, when the latest files are stale. */
 /** What the newest ready map finds against the diagrams; nothing while the project has no map. */
 function CodeBadge({ project }: { project: Project }) {
-  const conformance = useCodeConformance(project.id, undefined, project.codeMapCount > 0)
-  return <ConformanceBadge counts={conformance.data?.counts} />
+  const conformance = useProjectConformance(project, true)
+  return <ConformanceBadge counts={conformance?.counts} />
 }
 
 function AgentConfigBadge({ project }: { project: Project }) {

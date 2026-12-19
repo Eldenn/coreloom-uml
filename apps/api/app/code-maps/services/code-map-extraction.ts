@@ -189,7 +189,10 @@ async function extractMap(
     GITHUB_IMPORT_LIMITS.extractTimeoutMs,
   )
   if (extracted.exitCode === REPOSITORY_SANDBOX.goneExitCode) return { gone: true }
-  if (extracted.exitCode === MAP_EXIT.extractTimeout || extracted.exitCode === 124) {
+  if (
+    extracted.exitCode === MAP_EXIT.extractTimeout ||
+    extracted.exitCode === REPOSITORY_SANDBOX.timedOutExitCode
+  ) {
     return { note: GITHUB_IMPORT_FAILURES.extractTimeout }
   }
   const failed = { note: GITHUB_IMPORT_FAILURES.extractFailed }
@@ -204,7 +207,7 @@ async function extractMap(
 /** What an exit code says whichever command line answered it; null for the others. */
 function failure(exitCode: number): ExtractionResult | null {
   if (exitCode === REPOSITORY_SANDBOX.goneExitCode) return again('the sandbox stopped answering')
-  if (exitCode === 124) return refused(ExtractionError.Timeout)
+  if (exitCode === REPOSITORY_SANDBOX.timedOutExitCode) return refused(ExtractionError.Timeout)
   // `CLONE` past `cloneMaxBytes`, `MAP` past `graphBytes`.
   if (exitCode === MAP_EXIT.tooLarge) return refused(ExtractionError.TooLarge)
   return null

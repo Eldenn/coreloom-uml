@@ -17,6 +17,9 @@ import tseslint from 'typescript-eslint'
 export default defineConfig(
   globalIgnores([
     'dist/',
+    'dist-e2e/',
+    'test-results/',
+    'playwright-report/',
     'public/',
     'docker/',
     'src/routeTree.gen.ts',
@@ -28,6 +31,8 @@ export default defineConfig(
     'src/styles/coreloom/',
     'src/lib/uml*.ts',
     'src/lib/ai.ts',
+    'src/lib/code-highlight.ts',
+    'src/lib/code-token-styles.ts',
     'src/lib/i18n.tsx',
     'src/lib/icon.tsx',
     'src/lib/initials.ts',

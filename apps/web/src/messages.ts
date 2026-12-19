@@ -1859,6 +1859,113 @@ export const en = {
       unknown: 'Uncertain',
     },
   },
+  codeGraph: {
+    introTitle: 'See how the code is organised',
+    intro:
+      'A code map is the structure of a repository: its applications, their modules, routes, jobs and tables, read without running the code. The map holds names, paths and links, never your code. Add one to explore it here as a graph.',
+    loadFailed: 'The code graph could not be loaded.',
+    retry: 'Retry',
+    graphRefused: 'This map has no graph: it could not be built from the map.',
+    reading: 'The map is being read. The graph appears once it is ready.',
+    failed: (reason: string | null) =>
+      reason ? `The newest map could not be read: ${reason}` : 'The newest map could not be read.',
+    newerReading: 'A newer map is being read: this graph is from the one before.',
+    mapLine: (date: string, commit: string | null) =>
+      commit ? `Map of ${date}, commit ${commit}` : `Map of ${date}`,
+    addMap: 'Add a map',
+    addTitle: 'Add a code map',
+    addDescription: 'A new map replaces this graph once it is read.',
+    graphLabel: 'Code graph of the project',
+    truncated: 'Part of the graph was left out to keep each answer within its limits.',
+    levelLoading: 'Opening…',
+    levelFailed: 'A level of the graph could not be opened.',
+    kinds: {
+      library: 'Library',
+      worker: 'Worker',
+      command: 'Command',
+      handler: 'Handler',
+    },
+    texts: {
+      title: 'Names and sentences',
+      upToDate: 'Every module and process has its name and sentence.',
+      toWrite: (n: number) =>
+        n === 1
+          ? '1 module or process has no name and sentence, or the code changed since.'
+          : `${String(n)} modules and processes have no name and sentence, or the code changed since.`,
+      noProvider:
+        'Names and sentences are written by your own model, from the structure of the code only, never the code itself. Choose a provider in Settings to write them.',
+      openSettings: 'Open Settings',
+      write: 'Write them',
+      writeWith: (model: string) => `With ${model}, from the structure only.`,
+      progress: (done: number, total: number) =>
+        `Writing: batch ${String(done + 1)} of ${String(total)}`,
+      failed: 'The names and sentences could not be written.',
+      done: 'Names and sentences written.',
+      loadFailed: 'The names and sentences could not be loaded.',
+    },
+    panel: {
+      kind: 'Kind',
+      key: 'Code key',
+      sentence: 'What it does',
+      noSentence: 'No sentence yet: write the names and sentences with your model.',
+      byModel: (model: string) => `Written by ${model}.`,
+      byOwner: 'Written by you.',
+      stale: 'Written for an earlier version of this code.',
+      edit: 'Edit',
+      name: 'Name',
+      nameRequired: 'Give it a name.',
+      sentenceRequired: 'Write a sentence.',
+      nameTooLong: (max: number) => `At most ${String(max)} characters.`,
+      sentenceTooLong: (max: number) => `At most ${String(max)} characters.`,
+      save: 'Save',
+      cancel: 'Cancel',
+      saved: 'Saved. A later pass of the model will not replace it.',
+      saveFailed: 'The text could not be saved.',
+      route: 'Route',
+      routes: 'Routes',
+      noRoutes: 'No route.',
+      fields: 'Fields',
+      nullable: 'nullable',
+      steps: 'Calls',
+      stepsOrder:
+        'Below the entry, each step lists what it calls, sorted by name: the map does not hold the order of the calls.',
+      stepsCut: 'Deeper or further calls were left out.',
+      links: 'In the code',
+      noLinks: 'No file of the code is linked to it.',
+      showCode: (where: string) => `Show the code of ${where}`,
+      onGithub: (where: string) => `${where} on GitHub, at the map's commit`,
+      loading: 'Loading…',
+      loadFailed: 'This node could not be loaded.',
+    },
+    code: {
+      title: 'Code',
+      hint: 'Pick a file above to read its code at the map’s commit. It is read on demand and never kept.',
+      reading: 'Reading the file at the map’s commit… This takes a few seconds.',
+      failures: {
+        busy: 'Another file of yours is being read: one at a time. Try again once it is shown.',
+        'rate-limited': 'You have read many files in a short time. Wait a minute, then try again.',
+        other: 'The code could not be read.',
+      },
+      retry: 'Try again',
+      lines: (from: string, to: string, count: string) => `Lines ${from}–${to} of ${count}`,
+      linesBefore: 'Earlier lines',
+      linesAfter: 'Later lines',
+      hiddenChars: (n: number) =>
+        n === 1
+          ? 'This code holds 1 invisible or direction-changing character, shown as ⟨U+…⟩ where it stands: it can make code read differently from what runs.'
+          : `This code holds ${String(n)} invisible or direction-changing characters, shown as ⟨U+…⟩ where they stand: they can make code read differently from what runs.`,
+      plain: 'Shown without colours: this file is long or has very long lines.',
+      reasons: {
+        no_repository: 'The map names no GitHub repository to read the code from.',
+        no_commit: 'The map holds no commit to read the code at.',
+        unreadable: 'The repository could not be read at the map’s commit.',
+        not_text:
+          'This file has no text to show: binary, empty, or not in the repository at the map’s commit.',
+        too_large: 'This file is too large to show.',
+        out_of_range: 'These lines are past the end of the file at the map’s commit.',
+      },
+    },
+  },
   github: {
     callbackTitle: 'GitHub',
     connecting: 'Connecting GitHub…',
@@ -5456,6 +5563,117 @@ export const fr: Messages = {
       warning: 'Écart avec le code',
       error: 'Absent du code',
       unknown: 'Incertain',
+    },
+  },
+  codeGraph: {
+    introTitle: 'Voir comment le code est organisé',
+    intro:
+      'Une carte du code est la structure d’un dépôt : ses applications, leurs modules, routes, tâches et tables, lus sans exécuter le code. La carte ne contient que des noms, des chemins et des liens, jamais votre code. Ajoutez-en une pour l’explorer ici sous forme de graphe.',
+    loadFailed: 'Le graphe du code n’a pas pu être chargé.',
+    retry: 'Réessayer',
+    graphRefused:
+      'Cette carte n’a pas de graphe : il n’a pas pu être construit à partir de la carte.',
+    reading: 'La carte est en cours de lecture. Le graphe apparaît dès qu’elle est prête.',
+    failed: (reason) =>
+      reason
+        ? `La carte la plus récente n’a pas pu être lue : ${reason}`
+        : 'La carte la plus récente n’a pas pu être lue.',
+    newerReading:
+      'Une carte plus récente est en cours de lecture : ce graphe vient de la précédente.',
+    mapLine: (date, commit) => (commit ? `Carte du ${date}, commit ${commit}` : `Carte du ${date}`),
+    addMap: 'Ajouter une carte',
+    addTitle: 'Ajouter une carte du code',
+    addDescription: 'Une nouvelle carte remplace ce graphe dès qu’elle est lue.',
+    graphLabel: 'Graphe du code du projet',
+    truncated:
+      'Une partie du graphe a été laissée de côté pour que chaque réponse reste dans ses limites.',
+    levelLoading: 'Ouverture…',
+    levelFailed: 'Un niveau du graphe n’a pas pu être ouvert.',
+    kinds: {
+      library: 'Bibliothèque',
+      worker: 'Worker',
+      command: 'Commande',
+      handler: 'Gestionnaire',
+    },
+    texts: {
+      title: 'Noms et phrases',
+      upToDate: 'Chaque module et chaque processus a son nom et sa phrase.',
+      toWrite: (n) =>
+        n === 1
+          ? '1 module ou processus n’a pas de nom ni de phrase, ou le code a changé depuis.'
+          : `${frNumber(n)} modules et processus n’ont pas de nom ni de phrase, ou le code a changé depuis.`,
+      noProvider:
+        'Les noms et les phrases sont écrits par votre propre modèle, à partir de la structure du code seulement, jamais du code lui-même. Choisissez un fournisseur dans les réglages pour les écrire.',
+      openSettings: 'Ouvrir les réglages',
+      write: 'Les écrire',
+      writeWith: (model) => `Avec ${model}, à partir de la structure seulement.`,
+      progress: (done, total) => `Écriture : lot ${frNumber(done + 1)} sur ${frNumber(total)}`,
+      failed: 'Les noms et les phrases n’ont pas pu être écrits.',
+      done: 'Noms et phrases écrits.',
+      loadFailed: 'Les noms et les phrases n’ont pas pu être chargés.',
+    },
+    panel: {
+      kind: 'Type',
+      key: 'Clé dans le code',
+      sentence: 'Ce qu’il fait',
+      noSentence: 'Pas encore de phrase : écrivez les noms et les phrases avec votre modèle.',
+      byModel: (model) => `Écrit par ${model}.`,
+      byOwner: 'Écrit par vous.',
+      stale: 'Écrit pour une version antérieure de ce code.',
+      edit: 'Modifier',
+      name: 'Nom',
+      nameRequired: 'Donnez-lui un nom.',
+      sentenceRequired: 'Écrivez une phrase.',
+      nameTooLong: (max) => `${frNumber(max)} caractères au plus.`,
+      sentenceTooLong: (max) => `${frNumber(max)} caractères au plus.`,
+      save: 'Enregistrer',
+      cancel: 'Annuler',
+      saved: 'Enregistré. Un prochain passage du modèle ne le remplacera pas.',
+      saveFailed: 'Le texte n’a pas pu être enregistré.',
+      route: 'Route',
+      routes: 'Routes',
+      noRoutes: 'Aucune route.',
+      fields: 'Champs',
+      nullable: 'peut être vide',
+      steps: 'Appels',
+      stepsOrder:
+        'Sous le point d’entrée, chaque étape liste ce qu’elle appelle, trié par nom : la carte ne contient pas l’ordre des appels.',
+      stepsCut: 'Des appels plus profonds ou plus nombreux ont été laissés de côté.',
+      links: 'Dans le code',
+      noLinks: 'Aucun fichier du code n’y est lié.',
+      showCode: (where) => `Afficher le code de ${where}`,
+      onGithub: (where) => `${where} sur GitHub, au commit de la carte`,
+      loading: 'Chargement…',
+      loadFailed: 'Ce nœud n’a pas pu être chargé.',
+    },
+    code: {
+      title: 'Code',
+      hint: 'Choisissez un fichier ci-dessus pour lire son code au commit de la carte. Il est lu à la demande et jamais conservé.',
+      reading: 'Lecture du fichier au commit de la carte… Cela prend quelques secondes.',
+      failures: {
+        busy: 'Un autre de vos fichiers est en cours de lecture : un à la fois. Réessayez une fois qu’il est affiché.',
+        'rate-limited':
+          'Vous avez lu beaucoup de fichiers en peu de temps. Attendez une minute, puis réessayez.',
+        other: 'Le code n’a pas pu être lu.',
+      },
+      retry: 'Réessayer',
+      lines: (from, to, count) => `Lignes ${from} à ${to} sur ${count}`,
+      linesBefore: 'Lignes précédentes',
+      linesAfter: 'Lignes suivantes',
+      hiddenChars: (n) =>
+        n === 1
+          ? 'Ce code contient 1 caractère invisible ou qui change le sens d’écriture, affiché ⟨U+…⟩ à sa place : il peut faire lire le code autrement qu’il ne s’exécute.'
+          : `Ce code contient ${frNumber(n)} caractères invisibles ou qui changent le sens d’écriture, affichés ⟨U+…⟩ à leur place : ils peuvent faire lire le code autrement qu’il ne s’exécute.`,
+      plain: 'Affiché sans couleurs : ce fichier est long ou a des lignes très longues.',
+      reasons: {
+        no_repository: 'La carte ne nomme aucun dépôt GitHub où lire le code.',
+        no_commit: 'La carte ne contient aucun commit où lire le code.',
+        unreadable: 'Le dépôt n’a pas pu être lu au commit de la carte.',
+        not_text:
+          'Ce fichier n’a pas de texte à afficher : binaire, vide, ou absent du dépôt au commit de la carte.',
+        too_large: 'Ce fichier est trop volumineux pour être affiché.',
+        out_of_range: 'Ces lignes sont après la fin du fichier au commit de la carte.',
+      },
     },
   },
   github: {

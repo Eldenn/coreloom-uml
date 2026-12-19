@@ -370,7 +370,7 @@ function ShownMap({
 }
 
 /** The repository the project reads again on each push, beside the version it produced. */
-function FollowBadge({ projectId }: { projectId: number }) {
+export function FollowBadge({ projectId }: { projectId: number }) {
   const t = useT()
   const follow = useGithubFollow(projectId)
   if (!follow.data) return null
