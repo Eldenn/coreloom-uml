@@ -264,6 +264,8 @@ export const en = {
       relation_without_label: 'This relation does not say what it does.',
       relation_in_no_view: 'No view draws this relation of the model.',
       deprecated_still_called: 'A current element still calls this deprecated one.',
+      unlinked_requirement:
+        'No confirmed code link says where this functional requirement, which must hold, lives.',
     },
     tab: 'Design',
     intro:
@@ -3981,6 +3983,8 @@ export const fr: Messages = {
       relation_without_label: 'Cette relation ne dit pas ce qu’elle fait.',
       relation_in_no_view: 'Aucune vue ne dessine cette relation du modèle.',
       deprecated_still_called: 'Un élément actuel appelle encore cet élément obsolète.',
+      unlinked_requirement:
+        'Aucun lien confirmé vers le code ne dit où vit cette exigence fonctionnelle indispensable.',
     },
     tab: 'Conception',
     intro:

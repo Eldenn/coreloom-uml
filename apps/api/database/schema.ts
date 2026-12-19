@@ -1282,6 +1282,37 @@ export class ProjectSchema extends BaseModel {
   declare userId: number
 }
 
+export class RequirementCodeLinkSchema extends BaseModel {
+  static $columns = ['codeKey', 'createdAt', 'id', 'origin', 'orphanedAt', 'projectId', 'proposedCommit', 'providerKind', 'providerModel', 'requirementId', 'state', 'updatedAt', 'userId'] as const
+  $columns = RequirementCodeLinkSchema.$columns
+  @column()
+  declare codeKey: string
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare origin: string
+  @column.dateTime()
+  declare orphanedAt: DateTime | null
+  @column()
+  declare projectId: number
+  @column()
+  declare proposedCommit: string | null
+  @column()
+  declare providerKind: string | null
+  @column()
+  declare providerModel: string | null
+  @column()
+  declare requirementId: number
+  @column()
+  declare state: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare userId: number
+}
+
 export class RequirementSchema extends BaseModel {
   static $columns = ['category', 'createdAt', 'id', 'measure', 'priority', 'projectId', 'statement', 'updatedAt', 'userId'] as const
   $columns = RequirementSchema.$columns
