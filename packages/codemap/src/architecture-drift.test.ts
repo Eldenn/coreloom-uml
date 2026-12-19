@@ -16,6 +16,7 @@ import {
   driftModelKey,
 } from './architecture-drift.ts'
 import { appKey, type CodeEdge, type CodeMap, type CodeNode, domainKey } from './code-map.ts'
+import { growth, LINEAR_RATIO_FOR_X4 } from './test-scaling.ts'
 
 const APP = 'apps/api'
 const folder = (name: string) => `${APP}/app/${name}`
@@ -428,10 +429,13 @@ describe('computeArchitectureDrift', () => {
     expect(result.truncated).toBe(2)
   })
 
-  it('stays linear on cross-imports: 700 x 700 sub-modules of two linked domains, 200 links', () => {
-    const subs = (owner: string) =>
-      Array.from({ length: 700 }, (_, i) => `${folder(owner)}/s${String(i).padStart(3, '0')}`)
-    const crossed = (withEdges: boolean): CodeMap => {
+  // Measured on a laptop (best of 2): new dependencies 0.28 s then 1.43 s, gone ones 0.18 s then
+  // 0.82 s, a ratio of about 5 for ×4 edges (×16 if quadratic; the quadratic version took 126 s
+  // at 400 x 400). A CI runner is slower, the ratio is not.
+  it('stays linear on cross-imports: 350 x 350 then 700 x 700 sub-modules of two linked domains, 200 links', () => {
+    const crossed = (size: number, withEdges: boolean): CodeMap => {
+      const subs = (owner: string) =>
+        Array.from({ length: size }, (_, i) => `${folder(owner)}/s${String(i).padStart(3, '0')}`)
       const map = apiMap(['orders', 'billing'])
       for (const path of [...subs('orders'), ...subs('billing')]) {
         map.nodes.push(
@@ -461,27 +465,52 @@ describe('computeArchitectureDrift', () => {
       ...others.map((key) => ({ elementKey: key, pattern: domainKey(`apps/other/${key}`) })),
     ]
     expect(links).toHaveLength(200)
-    const empty = crossed(false)
-    const full = crossed(true)
-    expect(full.edges.length).toBeGreaterThanOrEqual(490_000)
-
-    let started = performance.now()
-    const added = drift({ previous: empty, next: full, model: { ...model, elements }, links })
-    expect(performance.now() - started, 'new dependencies').toBeLessThan(2000)
-    expect(added.map((op) => op.op)).toEqual(['create_relation'])
-    expect(added[0]?.evidence.length).toBeLessThanOrEqual(DRIFT_MODEL_RULES.evidencePerOperation)
-
     const related = {
       ...model,
       elements,
       relations: [{ fromKey: 'orders', toKey: 'billing', label: 'Uses' }],
     }
-    started = performance.now()
-    const removed = drift({ previous: full, next: empty, model: related, links })
-    expect(performance.now() - started, 'gone dependencies').toBeLessThan(2000)
+    const maps = (size: number) => ({ empty: crossed(size, false), full: crossed(size, true) })
+    const small = maps(350)
+    const large = maps(700)
+    expect(large.full.edges.length).toBeGreaterThanOrEqual(490_000)
+
+    let added: ReturnType<typeof drift> = []
+    const adding = growth(
+      () =>
+        drift({ previous: small.empty, next: small.full, model: { ...model, elements }, links }),
+      () => {
+        added = drift({
+          previous: large.empty,
+          next: large.full,
+          model: { ...model, elements },
+          links,
+        })
+      },
+      2,
+    )
+    expect(adding.ratio, `new dependencies ${JSON.stringify(adding)}`).toBeLessThan(
+      LINEAR_RATIO_FOR_X4,
+    )
+    expect(adding.large, 'new dependencies').toBeLessThan(15_000)
+    expect(added.map((op) => op.op)).toEqual(['create_relation'])
+    expect(added[0]?.evidence.length).toBeLessThanOrEqual(DRIFT_MODEL_RULES.evidencePerOperation)
+
+    let removed: ReturnType<typeof drift> = []
+    const removing = growth(
+      () => drift({ previous: small.full, next: small.empty, model: related, links }),
+      () => {
+        removed = drift({ previous: large.full, next: large.empty, model: related, links })
+      },
+      2,
+    )
+    expect(removing.ratio, `gone dependencies ${JSON.stringify(removing)}`).toBeLessThan(
+      LINEAR_RATIO_FOR_X4,
+    )
+    expect(removing.large, 'gone dependencies').toBeLessThan(15_000)
     expect(removed.map((op) => op.op)).toEqual(['remove_relation'])
     expect(removed[0]?.evidence.length).toBeLessThanOrEqual(DRIFT_MODEL_RULES.evidencePerOperation)
-  })
+  }, 120_000)
 
   it('links an unlinked element whose key is the key the name would make, whatever the case (O4)', () => {
     for (const [folderName, key] of [
@@ -554,21 +583,30 @@ describe('computeArchitectureDrift', () => {
     ).toEqual([['link_code', 'payments']])
   })
 
-  it('stays linear on a hostile map: 50,000 new domains of one name, or of a reserved one', () => {
+  it('stays linear on a hostile map: 12,500 then 50,000 new domains of one name, or of a reserved one', () => {
     for (const name of ['x', 'title']) {
-      const next = apiMap(['orders'])
-      for (let i = 0; i < 50_000; i += 1) {
-        const path = `${folder(`d${i}`)}/${name}`
-        next.nodes.push({ key: domainKey(path), name, path, kind: 'domain' })
+      const mapOf = (count: number) => {
+        const next = apiMap(['orders'])
+        for (let i = 0; i < count; i += 1) {
+          const path = `${folder(`d${i}`)}/${name}`
+          next.nodes.push({ key: domainKey(path), name, path, kind: 'domain' })
+        }
+        return next
       }
-      const started = performance.now()
-      const ops = drift({
-        previous: apiMap(['orders']),
-        next,
-        model: baseModel(),
-        links: LINKS,
-      })
-      expect(performance.now() - started, name).toBeLessThan(1000)
+      const run = (next: CodeMap) =>
+        drift({ previous: apiMap(['orders']), next, model: baseModel(), links: LINKS })
+      const small = mapOf(12_500)
+      const large = mapOf(50_000)
+      let ops: ReturnType<typeof drift> = []
+      // Measured on a laptop: about 21 ms then 100 ms; the quadratic suffix loop took 80 s at 40,000.
+      const timed = growth(
+        () => run(small),
+        () => {
+          ops = run(large)
+        },
+      )
+      expect(timed.ratio, `${name} ${JSON.stringify(timed)}`).toBeLessThan(LINEAR_RATIO_FOR_X4)
+      expect(timed.large, name).toBeLessThan(5000)
       expect(ops).toHaveLength(DRIFT_MODEL_RULES.changesPerBatch)
       expect(new Set(ops.map((op) => ('key' in op ? op.key : ''))).size).toBe(
         DRIFT_MODEL_RULES.changesPerBatch / 2,
@@ -576,21 +614,29 @@ describe('computeArchitectureDrift', () => {
     }
   })
 
-  it('stays linear when none of 50,000 new domains is proposed (an application of no container)', () => {
-    const next = apiMap(['orders'])
-    next.nodes.push({ key: appKey('apps/other'), name: 'other', path: 'apps/other', kind: 'app' })
-    for (let i = 0; i < 50_000; i += 1) {
-      const path = `apps/other/app/d${i}/x`
-      next.nodes.push({ key: domainKey(path), name: 'x', path, kind: 'domain' })
+  it('stays linear when none of 12,500 then 50,000 new domains is proposed (an application of no container)', () => {
+    const mapOf = (count: number) => {
+      const next = apiMap(['orders'])
+      next.nodes.push({ key: appKey('apps/other'), name: 'other', path: 'apps/other', kind: 'app' })
+      for (let i = 0; i < count; i += 1) {
+        const path = `apps/other/app/d${i}/x`
+        next.nodes.push({ key: domainKey(path), name: 'x', path, kind: 'domain' })
+      }
+      return next
     }
-    const started = performance.now()
-    const ops = drift({
-      previous: apiMap(['orders']),
-      next,
-      model: baseModel(),
-      links: LINKS,
-    })
-    expect(performance.now() - started).toBeLessThan(1000)
+    const run = (next: CodeMap) =>
+      drift({ previous: apiMap(['orders']), next, model: baseModel(), links: LINKS })
+    const small = mapOf(12_500)
+    const large = mapOf(50_000)
+    let ops: ReturnType<typeof drift> = [{ op: 'deprecate_element', key: 'x', evidence: [] }]
+    const timed = growth(
+      () => run(small),
+      () => {
+        ops = run(large)
+      },
+    )
+    expect(timed.ratio, JSON.stringify(timed)).toBeLessThan(LINEAR_RATIO_FOR_X4)
+    expect(timed.large).toBeLessThan(5000)
     expect(ops).toEqual([])
   })
 
@@ -622,11 +668,15 @@ describe('driftKeyAllocator', () => {
     ])
   })
 
-  it('allocates 100,000 keys of one name in linear time', () => {
-    const next = driftKeyAllocator([])
-    const started = performance.now()
-    for (let i = 0; i < 100_000; i += 1) next('x')
-    expect(performance.now() - started).toBeLessThan(1000)
+  it('allocates 25,000 then 100,000 keys of one name in linear time', () => {
+    let next = driftKeyAllocator([])
+    const allocate = (count: number) => () => {
+      next = driftKeyAllocator([])
+      for (let i = 0; i < count; i += 1) next('x')
+    }
+    const timed = growth(allocate(25_000), allocate(100_000))
+    expect(timed.ratio, JSON.stringify(timed)).toBeLessThan(LINEAR_RATIO_FOR_X4)
+    expect(timed.large).toBeLessThan(5000)
     expect(next('x')).toBe('x_100001')
   })
 })

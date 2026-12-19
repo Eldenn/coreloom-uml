@@ -24,6 +24,7 @@ import {
   tableKey,
 } from './code-map.ts'
 import { coreloomMap } from './test-fixtures.ts'
+import { growth, LINEAR_RATIO_FOR_X4 } from './test-scaling.ts'
 
 const API = 'apps/api'
 const PROJECTS = `${API}/app/projects`
@@ -283,9 +284,13 @@ describe('codeOwners', () => {
       expect(find(path), path).toEqual(pathOwner(links, path))
       expect(find(path), path).toEqual(pathOwner(links, path))
     }
-    const started = performance.now()
-    for (let i = 0; i < 200_000; i += 1) find(`${PROJECTS}/f${i % 5000}`)
-    expect(performance.now() - started).toBeLessThan(1000)
+    const lookups = (count: number) => () => {
+      const fresh = ownerFinder(links)
+      for (let i = 0; i < count; i += 1) fresh(`${PROJECTS}/f${i}`)
+    }
+    const timed = growth(lookups(25_000), lookups(100_000))
+    expect(timed.ratio, JSON.stringify(timed)).toBeLessThan(LINEAR_RATIO_FOR_X4)
+    expect(timed.large).toBeLessThan(5000)
   })
 
   it('never lets a file pattern naming a folder take that folder from its app or domain pattern', () => {
@@ -367,46 +372,64 @@ describe('suggestCodeLinks', () => {
     })
   })
 
-  it('stays linear when nothing matches: 5,000 domains, 5,000 elements of other names', () => {
-    const map = sampleMap()
-    const size = 5000
-    const strangers: SuggestableElement<number>[] = []
-    for (let i = 0; i < size; i += 1) {
-      const folder = `apps/api/app/d${i}`
-      map.nodes.push({ key: domainKey(folder), name: `d${i}`, kind: 'domain', path: folder })
-      strangers.push({ owner: i, key: `Element_${i}`, label: `Element ${i}`, kind: 'component' })
+  it('stays linear when nothing matches: 5,000 then 20,000 domains and elements of other names', () => {
+    const inputOf = (size: number) => {
+      const map = sampleMap()
+      const strangers: SuggestableElement<number>[] = []
+      for (let i = 0; i < size; i += 1) {
+        const folder = `apps/api/app/d${i}`
+        map.nodes.push({ key: domainKey(folder), name: `d${i}`, kind: 'domain', path: folder })
+        strangers.push({ owner: i, key: `Element_${i}`, label: `Element ${i}`, kind: 'component' })
+      }
+      map.header.nodeCount = map.nodes.length
+      return { map, strangers }
     }
-    map.header.nodeCount = map.nodes.length
-    const started = performance.now()
-    const result = suggestCodeLinks(map, strangers, [], 100)
-    const elapsed = performance.now() - started
-    // No early stop can help: every domain is walked against every element by a quadratic loop.
+    const small = inputOf(5000)
+    const large = inputOf(20_000)
+    let result = suggestCodeLinks(small.map, small.strangers, [], 100)
+    // No early stop can help: a quadratic loop walks every domain against every element (×16).
+    const timed = growth(
+      () => suggestCodeLinks(small.map, small.strangers, [], 100),
+      () => {
+        result = suggestCodeLinks(large.map, large.strangers, [], 100)
+      },
+    )
     expect(result).toEqual({ suggestions: [], truncated: false })
-    expect(elapsed).toBeLessThan(1000)
+    expect(timed.ratio, JSON.stringify(timed)).toBeLessThan(LINEAR_RATIO_FOR_X4)
+    expect(timed.large).toBeLessThan(5000)
   })
 
-  it('stays linear on a hostile input: 5,000 domains, 5,000 elements, all of one name', () => {
-    const map = sampleMap()
-    const size = 5000
-    const elementsOfOneName: SuggestableElement<number>[] = []
-    const links: CodeLink<number>[] = []
-    for (let i = 0; i < size; i += 1) {
-      const folder = `apps/api/app/x${i}/shared`
-      map.nodes.push({ key: domainKey(folder), name: 'shared', kind: 'domain', path: folder })
-      // Every element is named after every domain, by key and by label, and half of them already
-      // hold a domain of that name, which a quadratic walk would test again for each domain.
-      elementsOfOneName.push({ owner: i, key: `Shared-${i}`, label: 'Shared', kind: 'component' })
-      if (i % 2 === 0) links.push({ owner: i, pattern: domainKey(`apps/web/src/y${i}/shared`) })
+  it('stays linear on a hostile input: 5,000 then 20,000 domains and elements, all of one name', () => {
+    const inputOf = (size: number) => {
+      const map = sampleMap()
+      const elementsOfOneName: SuggestableElement<number>[] = []
+      const links: CodeLink<number>[] = []
+      for (let i = 0; i < size; i += 1) {
+        const folder = `apps/api/app/x${i}/shared`
+        map.nodes.push({ key: domainKey(folder), name: 'shared', kind: 'domain', path: folder })
+        // Every element is named after every domain, by key and by label, and half of them
+        // already hold a domain of that name, which a quadratic walk would test again for each.
+        elementsOfOneName.push({ owner: i, key: `Shared-${i}`, label: 'Shared', kind: 'component' })
+        if (i % 2 === 0) links.push({ owner: i, pattern: domainKey(`apps/web/src/y${i}/shared`) })
+      }
+      map.header.nodeCount = map.nodes.length
+      return { map, elementsOfOneName, links }
     }
-    map.header.nodeCount = map.nodes.length
-    const started = performance.now()
-    const result = suggestCodeLinks(map, elementsOfOneName, links, 100)
-    const elapsed = performance.now() - started
+    const small = inputOf(5000)
+    const large = inputOf(20_000)
+    let result = suggestCodeLinks(small.map, small.elementsOfOneName, small.links, 100)
+    // Measured on a laptop: about 4 ms then 18 ms; the quadratic version took seconds at 5,000.
+    const timed = growth(
+      () => suggestCodeLinks(small.map, small.elementsOfOneName, small.links, 100),
+      () => {
+        result = suggestCodeLinks(large.map, large.elementsOfOneName, large.links, 100)
+      },
+    )
     expect(result.suggestions).toHaveLength(100)
     expect(result.truncated).toBe(true)
     expect(result.suggestions.every((s) => s.owner % 2 === 1 && s.reason === 'label')).toBe(true)
-    // The quadratic version took seconds on this input; a linear one takes milliseconds.
-    expect(elapsed).toBeLessThan(1000)
+    expect(timed.ratio, JSON.stringify(timed)).toBeLessThan(LINEAR_RATIO_FOR_X4)
+    expect(timed.large).toBeLessThan(5000)
   })
 
   const elements = [
