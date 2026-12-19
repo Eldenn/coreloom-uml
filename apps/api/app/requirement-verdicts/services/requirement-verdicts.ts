@@ -169,36 +169,44 @@ export function verdictStale(
   })
 }
 
-/** The newest ready map's hashes, read from its stored file; null when the project has none. */
-async function latestHashes(projectId: number): Promise<{ id: number; map: MapHashes } | null> {
-  const latest = await latestReadyCodeMap(projectId)
-  if (!latest?.storageKey) return null
+/** The newest ready map as a verdict is judged against: none, the session's own, or another. */
+export type NewestMap = { id: number | null; map: MapHashes | null }
+
+/**
+ * The project's newest ready map for a verdict of `review`: its id, and its hashes only when it
+ * is another map than the session's (the session's needs none: a verdict on it is current).
+ */
+export async function newestMapFor(review: RequirementReview): Promise<NewestMap> {
+  const latest = await latestReadyCodeMap(review.projectId)
+  if (!latest?.storageKey) return { id: null, map: null }
+  if (latest.id === review.codeMapId) return { id: latest.id, map: null }
   return { id: latest.id, map: mapHashes(await readCodeMapFile(latest.storageKey)) }
 }
 
 /**
  * Settles the call's reservation and stores the requirement's verdict in one transaction,
  * replacing the one before (same row, resolution open again), under the project's verdict lock
- * and the session's row lock. When the session's map is no longer the project's newest ready
- * map, the verdict is judged against the newest one's hashes (`verdictStale`); with no ready map
- * left, it is stored stale.
+ * and the session's row lock. `newest` was read before the call (`newestMapFor`); under the lock
+ * only its id is checked again, and the map read again only when a newer one became ready during
+ * the call. Not stale on the session's own map; against another, `verdictStale`; with no ready
+ * map left, stale.
  */
 export async function storeVerdict(
   review: RequirementReview,
   requirement: { id: number; projectId: number; userId: number },
   result: RequirementVerdictResult,
   readNodes: readonly ReadNode[],
+  newestBefore: NewestMap,
 ): Promise<{ review: RequirementReview; verdict: RequirementVerdict }> {
-  // Read outside the locks (a Drive read), checked again under them.
-  let newest = await latestHashes(review.projectId)
   return db.transaction(async (trx) => {
     await lockProjectVerdicts(review.projectId, trx)
     const latest = await latestReadyCodeMap(review.projectId)
-    if ((latest?.id ?? null) !== (newest?.id ?? null)) newest = await latestHashes(review.projectId)
+    const newest =
+      (latest?.id ?? null) === newestBefore.id ? newestBefore : await newestMapFor(review)
     const stale =
-      newest === null
+      newest.id === null
         ? true
-        : newest.id === review.codeMapId
+        : newest.map === null
           ? false
           : verdictStale({ commit: review.commit, readNodes }, newest.map)
     const settled = await settleCall(review.id, result.usage, trx)

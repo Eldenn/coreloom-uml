@@ -87,13 +87,14 @@ export async function reserveCall(reviewId: number): Promise<
   })
 }
 
-/** Gives a reservation back: no call was made. */
+/** Gives a reservation back: no call was made. A session deleted meanwhile has nothing to give. */
 export async function releaseCall(reviewId: number): Promise<void> {
   await db.transaction(async (trx) => {
     const review = await RequirementReview.query({ client: trx })
       .where('id', reviewId)
       .forUpdate()
-      .firstOrFail()
+      .first()
+    if (!review) return
     add(review, minus(NONE, VERDICT_CALL_BOUND), -reservedUsd(review), -1)
     review.useTransaction(trx)
     await review.save()

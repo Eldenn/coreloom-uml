@@ -56,6 +56,8 @@ const MESSAGES: Record<RequirementReviewRefusal, string> = {
   sandbox_unavailable: 'The repository could not be read in a sandbox at the map’s commit',
   sandbox_gone: 'The sandbox of this review is gone: reopen it',
   busy: 'Another verdict or opening of this review is running',
+  too_many_reviews:
+    'This account holds as many open reviews with a sandbox as it may: end one first',
   cap_reached: 'The next verdict could pass the cap of this review',
   cap_below_call: 'The cap is below what one verdict may cost',
   review_full: 'This review made as many verdicts as it may: start another one',
@@ -138,7 +140,8 @@ export default class RequirementReviewsController {
    * `POST /projects/:id/requirement-reviews`: opens a session on the project's newest ready map:
    * the one request that clones (the commit, in a new sandbox, the token to that fetch alone),
    * then cuts the sandbox off every network. Ends the project's session still open. 409 without a
-   * map, a GitHub repository or a commit, or while another opening of the account runs; 422 for a
+   * map, a GitHub repository or a commit, while another opening of the account runs, or when the
+   * account holds `sandboxesPerAccount` sessions with a live sandbox (`too_many_reviews`); 422 for a
    * cap below one call; 503 when the sandbox could not be opened.
    */
   async store({ params, request, auth, response }: HttpContext) {

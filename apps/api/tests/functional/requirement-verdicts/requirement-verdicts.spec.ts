@@ -31,6 +31,7 @@ import {
   releaseOpening,
   releaseReview,
 } from '#app/requirement-verdicts/services/requirement-review-lock'
+import { reviewSandboxMetadata } from '#app/requirement-verdicts/services/requirement-review-session'
 import { callBoundUsd } from '#app/requirement-verdicts/services/review-cost'
 import { reserveCall } from '#app/requirement-verdicts/services/review-spend'
 import type {
@@ -306,7 +307,7 @@ test.group('Requirement verdicts', (group) => {
       {
         timeoutMs: REQUIREMENT_REVIEW_LIMITS.idleMs,
         onTimeout: 'kill',
-        metadata: { ...REQUIREMENT_REVIEW_SANDBOX_METADATA },
+        metadata: reviewSandboxMetadata(),
       },
     ])
     assert.equal(review.capUsd, REQUIREMENT_REVIEW_CAP.defaultUsd)
@@ -767,13 +768,22 @@ test.group('Requirement verdicts', (group) => {
     assert.equal(row.sandboxId, 'sbx-source')
 
     sandboxes.killFails = false
-    sandboxes.listed = ['sbx-orphan']
+    sandboxes.listed = [
+      { sandboxId: 'sbx-orphan', metadata: reviewSandboxMetadata() },
+      // Another deployment's review sandbox on the same E2B team: never this sweep's.
+      {
+        sandboxId: 'sbx-other-instance',
+        metadata: { ...REQUIREMENT_REVIEW_SANDBOX_METADATA, instance: 'another' },
+      },
+    ]
     const job = new PruneRequirementReviewSandboxesJob()
     ;(job as unknown as { logger: { info: () => void } }).logger = { info: () => {} }
     await job.process()
     row = await RequirementReview.findOrFail(review.id)
     assert.isNull(row.sandboxId)
     assert.includeMembers(sandboxes.killedIds, ['sbx-source', 'sbx-orphan'])
+    assert.notInclude(sandboxes.killedIds, 'sbx-other-instance')
+    assert.match(reviewSandboxMetadata().instance ?? '', /^[0-9a-f]{12}$/)
   })
 
   test('deleting the project or the account kills the sessions’ sandboxes', async ({
@@ -853,6 +863,53 @@ test.group('Requirement verdicts', (group) => {
       (await RequirementReview.query().where('projectId', project.id).whereNull('endedAt')).length,
       1,
     )
+  })
+
+  test('an account holds at most so many sessions with a live sandbox', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    const { user, project } = await owner(client)
+    const reviews = [await openReview(client, user, project.id)]
+    for (let i = 1; i < REQUIREMENT_REVIEW_LIMITS.sandboxesPerAccount; i += 1) {
+      const other = await Project.create({ userId: user.id, name: `P${i}`, description: null })
+      await upload(client, user, other.id, changedMap(COMMIT))
+      reviews.push(await openReview(client, user, other.id))
+    }
+    // A new session of a project that has one ends it: it does not count against the cap.
+    ;(await open(client, user, project.id)).assertStatus(201)
+    const fourth = await Project.create({ userId: user.id, name: 'Fourth', description: null })
+    await upload(client, user, fourth.id, changedMap(COMMIT))
+    const created = sandboxes.created.length
+    const refused = await open(client, user, fourth.id)
+    refused.assertStatus(409)
+    assert.equal(codeOf(refused), 'too_many_reviews')
+    assert.equal(sandboxes.created.length, created, 'no sandbox started')
+    // Once one is idle past `idleMs`, it no longer counts.
+    await RequirementReview.query()
+      .where('id', reviews[1]?.id ?? 0)
+      .update({
+        sandboxUsedAt: DateTime.now()
+          .minus({ milliseconds: REQUIREMENT_REVIEW_LIMITS.idleMs + 1000 })
+          .toJSDate(),
+      })
+    ;(await open(client, user, fourth.id)).assertStatus(201)
+  })
+
+  test('a sandbox E2B killed when it refused the delay is forgotten at once', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    useModel(echoingModel().model)
+    const { user, project } = await owner(client)
+    const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    const review = await openReview(client, user, project.id)
+    sandboxes.restRefused = true
+    ;(await judge(client, user, review.id, requirementId)).assertStatus(200)
+    assert.isNull((await RequirementReview.findOrFail(review.id)).sandboxId)
+    assert.include(sandboxes.killedIds, 'sbx-source')
   })
 
   test('the owner resolves a verdict', async ({ client, assert }) => {

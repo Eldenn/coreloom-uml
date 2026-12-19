@@ -23,6 +23,7 @@ import {
   resumeReviewSandbox,
 } from '#app/requirement-verdicts/services/requirement-review-session'
 import {
+  newestMapFor,
   readableNodes,
   readForVerdict,
   storeVerdict,
@@ -154,12 +155,20 @@ export async function judgeInReview(input: {
       review.sandboxUsedAt = DateTime.now()
       const sandbox = await resumeReviewSandbox(review)
       if (!sandbox) return refused(RequirementReviewRefusal.SandboxGone)
-      const reading = await readForVerdict(sandbox, readable, read.map)
+      // The newest map's hashes (only when it is not the session's) beside the reads, before the
+      // call: nothing heavy is left for after it.
+      const [reading, newest] = await Promise.all([
+        readForVerdict(sandbox, readable, read.map),
+        newestMapFor(review),
+      ])
       if (reading === 'gone') {
         await killReviewSandbox(review)
         return refused(RequirementReviewRefusal.SandboxGone)
       }
-      await sandbox.rest(REQUIREMENT_REVIEW_LIMITS.idleMs, 'kill')
+      // Killed rather than left paused when E2B refuses the delay: then forgotten at once.
+      if ((await sandbox.rest(REQUIREMENT_REVIEW_LIMITS.idleMs, 'kill')) === 'killed') {
+        await killReviewSandbox(review)
+      }
       const paths = new Set(readable.map(({ node }) => node.path))
       const files = {
         read: reading.excerpts.length,
@@ -167,8 +176,12 @@ export async function judgeInReview(input: {
       }
       if (reading.excerpts.length === 0) return refused(RequirementReviewRefusal.NothingRead)
 
-      const left = REQUIREMENT_REVIEW_LIMITS.deadlineMs - elapsed(startedAt)
-      if (left < REQUIREMENT_REVIEW_LIMITS.minCallMs) {
+      // What is left of the deadline, keeping `postCallMs` for the writes after the call.
+      const callMs =
+        REQUIREMENT_REVIEW_LIMITS.deadlineMs -
+        elapsed(startedAt) -
+        REQUIREMENT_REVIEW_LIMITS.postCallMs
+      if (callMs < REQUIREMENT_REVIEW_LIMITS.minCallMs) {
         return refused(RequirementReviewRefusal.OutOfTime)
       }
       called = true
@@ -187,13 +200,9 @@ export async function judgeInReview(input: {
             locale: input.locale,
             bounds: VERDICT_PROMPT_BOUNDS,
           },
-          {
-            // What is left of the deadline, keeping room for the writes after the call.
-            timeoutMs: left - REQUIREMENT_REVIEW_LIMITS.minCallMs / 3,
-            maxOutputTokens: REQUIREMENT_REVIEW_LIMITS.outputTokens,
-          },
+          { timeoutMs: callMs, maxOutputTokens: REQUIREMENT_REVIEW_LIMITS.outputTokens },
         )
-        const stored = await storeVerdict(review, requirement, result, reading.readNodes)
+        const stored = await storeVerdict(review, requirement, result, reading.readNodes, newest)
         logger.info(
           {
             ...log,

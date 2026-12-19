@@ -130,28 +130,23 @@ export const codeSourceViewHourlyThrottle = limiter.define('code_source_view_hou
  * controller would answer counts: while the feature is off for the account it reads 404 without
  * spending anything.
  */
-export const requirementReviewOpenThrottle = limiter.define(
-  'requirement_review_open',
-  async (ctx) => {
+function requirementReviewOpenLimit(name: string, requests: number, every: '1 minute' | '1 hour') {
+  return limiter.define(name, async (ctx) => {
     const user = ctx.auth.getUserOrFail()
     // `define` types an async builder as `Promise<HttpLimiter> | Promise<null>`, never both.
     if (!(await requirementVerdictsEnabled(user))) return limiter.noLimit() as never
-    return limiter
-      .allowRequests(REQUIREMENT_REVIEW_LIMITS.opensPerMinute)
-      .every('1 minute')
-      .usingKey(`requirement_review_open_${user.id}`)
-  },
+    return limiter.allowRequests(requests).every(every).usingKey(`${name}_${user.id}`)
+  })
+}
+
+export const requirementReviewOpenThrottle = requirementReviewOpenLimit(
+  'requirement_review_open',
+  REQUIREMENT_REVIEW_LIMITS.opensPerMinute,
+  '1 minute',
 )
 
-export const requirementReviewOpenHourlyThrottle = limiter.define(
+export const requirementReviewOpenHourlyThrottle = requirementReviewOpenLimit(
   'requirement_review_open_hourly',
-  async (ctx) => {
-    const user = ctx.auth.getUserOrFail()
-    // `define` types an async builder as `Promise<HttpLimiter> | Promise<null>`, never both.
-    if (!(await requirementVerdictsEnabled(user))) return limiter.noLimit() as never
-    return limiter
-      .allowRequests(REQUIREMENT_REVIEW_LIMITS.opensPerHour)
-      .every('1 hour')
-      .usingKey(`requirement_review_open_hourly_${user.id}`)
-  },
+  REQUIREMENT_REVIEW_LIMITS.opensPerHour,
+  '1 hour',
 )

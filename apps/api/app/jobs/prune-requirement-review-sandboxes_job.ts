@@ -6,15 +6,17 @@ import RepositorySandbox from '#app/assistant/services/repository-sandbox'
 import {
   REQUIREMENT_REVIEW_LIMITS,
   REQUIREMENT_REVIEW_OPEN_LOCK_SECONDS,
-  REQUIREMENT_REVIEW_SANDBOX_METADATA,
 } from '#app/requirement-verdicts/constants/requirement-reviews'
 import RequirementReview from '#app/requirement-verdicts/models/requirement-review'
-import { killReviewSandbox } from '#app/requirement-verdicts/services/requirement-review-session'
+import {
+  killReviewSandbox,
+  reviewSandboxMetadata,
+} from '#app/requirement-verdicts/services/requirement-review-session'
 
 /**
  * Kills the recorded sandbox of every requirement review session unused for
  * `REQUIREMENT_REVIEW_LIMITS.idleMs`, ended or expired, and forgets it once E2B says it is killed
- * or gone; then lists the sandboxes E2B still holds with the review's metadata (running or
+ * or gone; then lists the sandboxes E2B still holds with this instance's review metadata (running or
  * paused) and kills those no row records, but for the ones started too recently to have been
  * recorded yet (an opening under way). E2B kills an idle one by itself already
  * (`onTimeout: 'kill'`); this catches what a dead process left, a kill E2B did not answer, a
@@ -53,7 +55,7 @@ export default class PruneRequirementReviewSandboxesJob extends Job<
 
     const sandboxes = await app.container.make(RepositorySandbox)
     const listed = await sandboxes.listStartedBefore(
-      { ...REQUIREMENT_REVIEW_SANDBOX_METADATA },
+      reviewSandboxMetadata(),
       now.minus({ milliseconds: RECORDING_GRACE_MS }).toJSDate(),
     )
     let orphans = 0

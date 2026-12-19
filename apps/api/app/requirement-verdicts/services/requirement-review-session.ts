@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import app from '@adonisjs/core/services/app'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import type { OpenRepositorySandbox } from '#app/assistant/services/repository-sandbox'
@@ -10,6 +11,7 @@ import {
 } from '#app/requirement-verdicts/constants/requirement-reviews'
 import RequirementReview from '#app/requirement-verdicts/models/requirement-review'
 import type User from '#app/users/models/user'
+import env from '#start/env'
 
 /*
  * The one sandbox of a requirement review session: opened (or reopened) by one request, which
@@ -23,6 +25,37 @@ import type User from '#app/users/models/user'
  * (`requirement_reviews.sandbox_id`), never a process's memory; a row forgets its sandbox only
  * once it is killed or gone, so a kill E2B did not answer is tried again by the sweep.
  */
+
+/**
+ * What a session's sandbox is created with, and what the sweep lists: its purpose, and the
+ * instance that made it (the first 12 hex characters of the sha256 of `FRONTEND_URL`, a public
+ * address, never a secret), so that two deployments sharing one E2B team never sweep each other's.
+ */
+export function reviewSandboxMetadata(): Record<string, string> {
+  const instance = createHash('sha256').update(env.get('FRONTEND_URL')).digest('hex').slice(0, 12)
+  return { ...REQUIREMENT_REVIEW_SANDBOX_METADATA, instance }
+}
+
+/**
+ * How many sessions of `userId` hold a live sandbox (recorded, used within `idleMs`, neither
+ * ended nor expired), but `except`'s (the session reopened, or the project whose open session an
+ * opening ends).
+ */
+export async function liveSandboxCount(
+  userId: number,
+  except: { reviewId?: number; projectId?: number },
+): Promise<number> {
+  const now = Date.now()
+  const query = RequirementReview.query()
+    .where('userId', userId)
+    .whereNotNull('sandboxId')
+    .whereNull('endedAt')
+    .where('sandboxUsedAt', '>=', new Date(now - REQUIREMENT_REVIEW_LIMITS.idleMs))
+    .where('createdAt', '>=', new Date(now - REQUIREMENT_REVIEW_LIMITS.maxAgeMs))
+  if (except.reviewId !== undefined) query.whereNot('id', except.reviewId)
+  if (except.projectId !== undefined) query.whereNot('projectId', except.projectId)
+  return (await query.select('id')).length
+}
 
 /**
  * A new sandbox holding `target`'s commit, cut off every network: its id, or `unavailable` when
@@ -40,7 +73,7 @@ export async function openReviewSandbox(
       cloneTimeoutMs: REQUIREMENT_REVIEW_LIMITS.cloneTimeoutMs,
     },
     TokenFlow.RequirementReview,
-    { onTimeout: 'kill', metadata: { ...REQUIREMENT_REVIEW_SANDBOX_METADATA } },
+    { onTimeout: 'kill', metadata: reviewSandboxMetadata() },
   )
   if (typeof cloned === 'string') return 'unavailable'
   if (!(await cloned.sandbox.isolate())) {
