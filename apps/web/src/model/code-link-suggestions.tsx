@@ -48,13 +48,24 @@ function SuggestionList({
   const heading = React.useRef<HTMLHeadingElement>(null)
   const { shown, truncated, dismiss } = useShownSuggestions(projectId, true)
   const update = useUpdateCodeLinks(projectId)
+  const [refocus, setRefocus] = React.useState(0)
+  const focusAfterLastRef = React.useRef(focusAfterLast)
+  React.useEffect(() => {
+    focusAfterLastRef.current = focusAfterLast
+  })
+  // Once a row went, decided from the list as it is now drawn: accepting one may take others of
+  // the same code with it, and the last one takes the part (and its heading) away.
+  React.useEffect(() => {
+    if (refocus === 0) return
+    if (heading.current) heading.current.focus()
+    else focusAfterLastRef.current()
+  }, [refocus])
   if (shown.length === 0) return null
 
   const label = (suggestion: CodeLinkSuggestion) =>
     elements.find((element) => element.id === suggestion.elementId)?.label ?? suggestion.elementKey
-  const afterRow = (wasLast: boolean) => {
-    if (wasLast) focusAfterLast()
-    else heading.current?.focus()
+  const afterRow = () => {
+    setRefocus((count) => count + 1)
   }
 
   return (
@@ -100,17 +111,13 @@ function SuggestionList({
                 aria-label={t.panel.accept(element, suggestion.codeKey)}
                 disabled={update.isPending}
                 onClick={() => {
-                  const wasLast = shown.length === 1
                   update.mutate(
                     {
                       elementId: suggestion.elementId,
                       change: (current) => addPattern(current, suggestion.codeKey),
                     },
-                    {
-                      onSuccess: () => {
-                        afterRow(wasLast)
-                      },
-                    },
+                    // After the suggestions were read again (the mutation awaits it).
+                    { onSuccess: afterRow },
                   )
                 }}
               >
@@ -122,9 +129,8 @@ function SuggestionList({
                 aria-label={t.panel.dismiss(element, suggestion.codeKey)}
                 disabled={update.isPending}
                 onClick={() => {
-                  const wasLast = shown.length === 1
                   dismiss(suggestion)
-                  afterRow(wasLast)
+                  afterRow()
                 }}
               >
                 {t.dismiss}
