@@ -42,11 +42,7 @@ import User from '#app/users/models/user'
 /** What one run did, for the job's log line: ids and counts only. */
 export type DriftRun = { outcome: DriftOutcome; proposalId?: number; operations?: number }
 
-/** Each operation of the drift as a change of `packages/uml`, with its fixed rationale. */
-export function driftChanges(operations: readonly DriftOperation[]): ModelChangeInput[] {
-  return operations.map(driftChange)
-}
-
+/** An operation of the drift as a change of `packages/uml`, with its fixed rationale. */
 function driftChange(operation: DriftOperation): ModelChangeInput {
   switch (operation.op) {
     case 'create_element':
@@ -99,34 +95,130 @@ function driftChange(operation: DriftOperation): ModelChangeInput {
   }
 }
 
+/** Strings longer than this are not read by `secretLikeInput`: a raw name is read in slices. */
+const SECRET_SCAN_SLICE = 1000
+
+/** `text` and its slices of `SECRET_SCAN_SLICE` (overlapping by half), for `secretLikeInput`. */
+function scanSlices(text: string): string[] {
+  if (text.length <= SECRET_SCAN_SLICE) return [text]
+  const out: string[] = []
+  const step = SECRET_SCAN_SLICE / 2
+  for (let at = 0; at < text.length; at += step) out.push(text.slice(at, at + SECRET_SCAN_SLICE))
+  return out
+}
+
 /**
- * The changes `createProposal` can store, judged by the same `checkProposal` first: at most
- * `MODEL_CHANGE_LIMITS.changesPerBatch` (the first ones, creations coming first), never one whose
- * values look like a secret (a folder named like a token would refuse the whole batch), and none
- * the check refuses, with what then names an element no longer created (dropped at the next
- * round). A map is a stranger's text: what it cannot say as a change is left out, never cut.
+ * What a derived text (a key, a label) would say with its separators put back: `driftModelKey`
+ * and `driftLabel` turn `-` and `.` into `_` or a space, after which a token no longer looks like
+ * one. Read as well as the raw source, never stored.
+ */
+function separatorVariants(text: string): string[] {
+  return [' ', '_'].flatMap((from) => ['-', '_', '.'].map((to) => text.replaceAll(from, to)))
+}
+
+/**
+ * The domains of new-domain operations whose RAW source (the folder's name and path as the map
+ * says them, its key) or whose derived key and label, separators put back, look like a secret:
+ * none of their operations is stored, since what is derived from them no longer looks like what
+ * it was made from (a label "Sk proj …" passes `secretLikeInput`).
+ */
+function secretDomains(operations: readonly DriftOperation[]): Set<string> {
+  const flagged = new Set<string>()
+  for (const operation of operations) {
+    if (operation.op !== 'create_element' && operation.op !== 'link_code') continue
+    const { source } = operation
+    if (flagged.has(source.domainKey)) continue
+    const texts = [
+      ...[source.name, source.path, source.domainKey].flatMap(scanSlices),
+      ...(operation.op === 'create_element'
+        ? [operation.key, operation.label].flatMap(separatorVariants)
+        : []),
+    ]
+    if (secretLikeInput(texts) !== null) flagged.add(source.domainKey)
+  }
+  return flagged
+}
+
+/**
+ * The operations of the drift as units that stand or go whole: a creation and the `link_code`
+ * of the element it creates are one unit (S1), anything else is a unit of its own. The units of a
+ * domain whose source looks like a secret are left out, and so is a relation to or from an
+ * element such a domain would have created.
+ */
+function driftUnits(operations: readonly DriftOperation[]): ModelChangeInput[][] {
+  const flagged = secretDomains(operations)
+  const lostKeys = new Set(
+    operations.flatMap((operation) =>
+      operation.op === 'create_element' && flagged.has(operation.source.domainKey)
+        ? [operation.key]
+        : [],
+    ),
+  )
+  const units: ModelChangeInput[][] = []
+  for (let i = 0; i < operations.length; i += 1) {
+    const operation = operations[i] as DriftOperation
+    if (
+      (operation.op === 'create_element' || operation.op === 'link_code') &&
+      flagged.has(operation.source.domainKey)
+    )
+      continue
+    if (
+      operation.op === 'create_relation' &&
+      (lostKeys.has(operation.fromKey) || lostKeys.has(operation.toKey))
+    )
+      continue
+    const next = operations[i + 1]
+    if (
+      operation.op === 'create_element' &&
+      next?.op === 'link_code' &&
+      next.reason === 'created' &&
+      next.key === operation.key
+    ) {
+      units.push([driftChange(operation), driftChange(next)])
+      i += 1
+    } else units.push([driftChange(operation)])
+  }
+  return units
+}
+
+/**
+ * The changes `createProposal` can store, judged by the same `checkProposal` first: never one of
+ * a domain whose source looks like a secret (`driftUnits`), at most
+ * `MODEL_CHANGE_LIMITS.changesPerBatch` (the first units, a creation never apart from its link),
+ * never one whose values look like a secret (a folder named like a token would refuse the whole
+ * batch), and none the check refuses, with the rest of its unit and what then names an element no
+ * longer created (dropped at the next round). A map is a stranger's text: what it cannot say as a
+ * change is left out, never cut.
  */
 export function storableChanges(
   model: ArchitectureModel,
-  changes: readonly ModelChangeInput[],
+  operations: readonly DriftOperation[],
 ): ModelChangeInput[] {
-  let kept = changes
-    .slice(0, MODEL_CHANGE_LIMITS.changesPerBatch)
-    .filter((change) => secretLikeInput(change) === null)
-  // Each round drops at least one change, so it ends within as many rounds as there are changes.
-  for (let round = 0; round <= MODEL_CHANGE_LIMITS.changesPerBatch && kept.length; round += 1) {
+  let units: ModelChangeInput[][] = []
+  let size = 0
+  for (const unit of driftUnits(operations)) {
+    if (size + unit.length > MODEL_CHANGE_LIMITS.changesPerBatch) break
+    if (unit.some((change) => secretLikeInput(change) !== null)) continue
+    units.push(unit)
+    size += unit.length
+  }
+  // Each round drops at least one unit, so it ends within as many rounds as there are changes.
+  for (let round = 0; round <= MODEL_CHANGE_LIMITS.changesPerBatch && units.length; round += 1) {
+    const unitAt = units.flatMap((unit, index) => unit.map(() => index))
     const judged = checkProposal(
       model,
-      { summary: DRIFT_SUMMARY, changes: kept },
+      { summary: DRIFT_SUMMARY, changes: units.flat() },
       { origin: ProposalOrigin.Code, views: new Map() },
     )
     const refused = new Set(
-      judged.problems.flatMap((problem) => (problem.index === undefined ? [] : [problem.index])),
+      judged.problems.flatMap((problem) =>
+        problem.index === undefined ? [] : [unitAt[problem.index] ?? -1],
+      ),
     )
-    if (refused.size === 0) return kept
-    kept = kept.filter((_, index) => !refused.has(index))
+    if (refused.size === 0) break
+    units = units.filter((_, index) => !refused.has(index))
   }
-  return kept
+  return units.flat()
 }
 
 /** The base map (O3): the pending code proposal's, else the newest earlier map of the lane. */
@@ -219,7 +311,7 @@ export async function computeMapDrift(codeMapId: number): Promise<DriftRun> {
       return elementKey === undefined ? [] : [{ elementKey, pattern: link.pattern }]
     }),
   })
-  const changes = storableChanges(state.model, driftChanges(operations))
+  const changes = storableChanges(state.model, operations)
   if (changes.length === 0) return { outcome: DriftOutcome.NoDrift }
 
   const result = await createProposal(

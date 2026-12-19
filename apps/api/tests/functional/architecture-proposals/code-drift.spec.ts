@@ -128,6 +128,29 @@ test.group('Architecture drift: the job', (group) => {
     assert.lengthOf(await codeProposals(project), 1)
   })
 
+  test('a new domain whose folder name looks like a secret stores no operation, even with its evidence too long to show', async ({
+    client,
+    assert,
+  }) => {
+    const { project } = await driftSetup(client, 'drift-secret@example.com')
+    await readyMap(project, FIRST_MAP)
+    // Its path passes `evidencePath`, so no evidence is kept; its key and label, derived, no
+    // longer look like the token they come from.
+    const name = `sk-proj-${'A1b2'.repeat(75)}`
+    const next = apiMap(['orders', 'billing', 'legacy'])
+    next.nodes.push({
+      key: domainKey(driftFolder(name)),
+      name: 'x',
+      path: driftFolder(name),
+      kind: 'domain',
+    })
+    next.header = { ...next.header, nodeCount: next.nodes.length }
+    const second = await readyMap(project, next)
+
+    assert.deepEqual(await computeMapDrift(second.id), { outcome: 'no_drift' })
+    assert.lengthOf(await codeProposals(project), 0)
+  })
+
   test('creates a component for a new domain no element is named after, then links it', async ({
     client,
     assert,
