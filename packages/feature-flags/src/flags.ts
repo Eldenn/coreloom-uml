@@ -25,6 +25,7 @@ export const FeatureFlagKey = {
   AgentWorkflows: 'agent-workflows',
   AgentTeams: 'agent-teams',
   RequirementExtraction: 'requirement-extraction',
+  RequirementVerdicts: 'requirement-verdicts',
 } as const
 
 export type FeatureFlagKey = (typeof FeatureFlagKey)[keyof typeof FeatureFlagKey]
@@ -206,6 +207,14 @@ export const FEATURE_FLAGS: readonly FeatureFlagDeclaration[] = [
     description:
       'Lets the owner of a project have their own model propose requirements from a document they upload (Markdown or PDF), to accept one by one. Needs Requirements and decisions on too.',
     tags: ['design', 'llm'],
+    defaultState: OFF,
+  },
+  {
+    key: FeatureFlagKey.RequirementVerdicts,
+    name: 'Requirement verdicts',
+    description:
+      "Links a project's requirements to the parts of its code graph that implement them (proposed by the owner's own model from the graph's structure, confirmed by the owner), and verdicts read in the source. Needs Requirements and decisions and Code maps on too.",
+    tags: ['design', 'code', 'llm'],
     defaultState: OFF,
   },
 ]

@@ -1,6 +1,10 @@
 import type { ModelSignalCode } from '@coreloom-uml/uml'
 import { type DesignFinding, projectDesignFindings } from '#app/decisions/services/design-review'
 import { projectModelSignals, signalSubject } from '#app/model/services/model-signals'
+import {
+  type RequirementLinkFinding,
+  requirementLinkFindings,
+} from '#app/requirement-verdicts/services/requirement-link-findings'
 import type User from '#app/users/models/user'
 
 /*
@@ -79,17 +83,21 @@ export async function modelSignalFindings(projectId: number): Promise<ModelSigna
   })
 }
 
-/** A finding the design review answers: one of the records, or one of the model. */
-export type ReviewFinding = DesignFinding | ModelSignalFinding
+/** A finding the design review answers: one of the records, of the requirement links, or of the model. */
+export type ReviewFinding = DesignFinding | RequirementLinkFinding | ModelSignalFinding
 
-/** The design review's findings of a project: its records' first, then its model's. */
+/**
+ * The design review's findings of a project: its records' first, then its requirement links'
+ * (`unlinked_requirement`, while `requirement-verdicts` is on for the owner), then its model's.
+ */
 export async function projectReviewFindings(
   projectId: number,
   owner?: User,
 ): Promise<ReviewFinding[]> {
-  const [records, model] = await Promise.all([
+  const [records, links, model] = await Promise.all([
     projectDesignFindings(projectId, owner),
+    requirementLinkFindings(projectId, owner),
     modelSignalFindings(projectId),
   ])
-  return [...records, ...model]
+  return [...records, ...links, ...model]
 }

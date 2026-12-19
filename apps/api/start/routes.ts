@@ -365,6 +365,43 @@ router
 
 /*
 |--------------------------------------------------------------------------
+| Requirement links to the code (behind `requirement-verdicts`, `design-records` and `code-maps`)
+|--------------------------------------------------------------------------
+|
+| Where a requirement lives in the code: nodes of the code graph by code key, proposed by the
+| user's own model from the graph's structure (provider in the body, its key the account's, never
+| sent, stored or logged; throttled with the other model calls) and confirmed or dismissed by the
+| owner. The list reads with the session or an API token with `read`; every write is session only.
+*/
+const requirementCodeLinksController = () =>
+  import('#app/requirement-verdicts/controllers/requirement-code-links-controller')
+router
+  .get('/projects/:id/requirement-code-links', [requirementCodeLinksController, 'index'])
+  .as('projects.requirement_code_links.index')
+  .where('id', router.matchers.number())
+  .use([middleware.auth({ guards: ['web', 'api'] }), middleware.tokenAbility(), apiTokenThrottle])
+router
+  .post('/requirements/:id/code-links/proposals', [requirementCodeLinksController, 'propose'])
+  .as('requirements.code_links.proposals.store')
+  .where('id', router.matchers.number())
+  .use([middleware.auth(), llmThrottle])
+router
+  .group(() => {
+    router
+      .post('/requirements/:id/code-links', [requirementCodeLinksController, 'store'])
+      .as('requirements.code_links.store')
+    router
+      .patch('/requirement-code-links/:id', [requirementCodeLinksController, 'update'])
+      .as('requirement_code_links.update')
+    router
+      .delete('/requirement-code-links/:id', [requirementCodeLinksController, 'destroy'])
+      .as('requirement_code_links.destroy')
+  })
+  .where('id', router.matchers.number())
+  .use(middleware.auth())
+
+/*
+|--------------------------------------------------------------------------
 | Outbound webhooks of a project (behind `architecture-agents`)
 |--------------------------------------------------------------------------
 |
