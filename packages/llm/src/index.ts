@@ -108,6 +108,7 @@ export {
   type CodingTrialUsage,
   NO_USAGE,
   runCodingTrial,
+  stepUsage,
 } from './coding-trial.ts'
 export {
   CONFORMANCE_COMMENT_MAX_LENGTH,
@@ -279,6 +280,29 @@ export {
   proposeRequirementLinks,
   rankLinkCandidates,
 } from './requirement-links.ts'
+export {
+  breakSourceTags,
+  cleanRequirementVerdict,
+  judgeRequirement,
+  quotesSource,
+  REQUIREMENT_VERDICT_INSTRUCTIONS,
+  REQUIREMENT_VERDICT_LIMITS,
+  REQUIREMENT_VERDICT_TIMEOUT_MS,
+  REQUIREMENT_VERDICTS,
+  RequirementVerdictError,
+  type RequirementVerdictResult,
+  type RequirementVerdictValue,
+  requirementVerdictPrompt,
+  sourceRuns,
+  type VerdictEvidence,
+  type VerdictExcerpt,
+  type VerdictFile,
+  type VerdictNode,
+  type VerdictSource,
+  verdictCallBound,
+  verdictExcerpts,
+  withoutQuotes,
+} from './requirement-verdict.ts'
 export {
   RESEARCH_FINDINGS_MAX_LENGTH,
   RESEARCH_INSTRUCTIONS,

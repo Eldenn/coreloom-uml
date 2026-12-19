@@ -45,10 +45,11 @@ export type OpenRepositorySandbox = {
    */
   writeSecret(path: string, content: string, related?: readonly string[]): Promise<boolean>
   /**
-   * Leaves it awake for `idleMs`, after which E2B pauses it by itself (`resume` wakes it);
+   * Leaves it awake for `idleMs` (`REPOSITORY_SANDBOX.idleMs` by default), after which E2B
+   * pauses it by itself, or kills one created with `onTimeout: 'kill'` (`resume` wakes a paused one);
    * the clone stays in it. Paused at once when E2B refuses the delay.
    */
-  rest(): Promise<void>
+  rest(idleMs?: number): Promise<void>
 }
 
 /**
@@ -316,10 +317,10 @@ export function handle(
         return false
       }
     },
-    async rest() {
+    async rest(idleMs = REPOSITORY_SANDBOX.idleMs) {
       const requestTimeoutMs = REPOSITORY_SANDBOX.closeTimeoutMs
       try {
-        await sandbox.setTimeout(REPOSITORY_SANDBOX.idleMs, { requestTimeoutMs })
+        await sandbox.setTimeout(idleMs, { requestTimeoutMs })
       } catch {
         await sandbox.pause({ requestTimeoutMs }).catch(() => false)
       }
