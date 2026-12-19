@@ -8,7 +8,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/r
 import * as React from 'react'
 
 import { client, getErrorMessage, TuyauError } from '@/lib/client'
-import { invalidateGraphNodes } from '@/lib/code-graph'
+import { invalidateGraphNodes } from '@/lib/code-graph-keys'
 import { useFeature } from '@/lib/feature-flags'
 import { modelKeys } from '@/lib/model-keys'
 

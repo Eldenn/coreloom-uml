@@ -31,7 +31,7 @@ import type { ChangeEvidence, ChangeOperation } from '@/components/ui/change-pro
 import type { FieldChange } from '@/components/ui/field-diff'
 import { architectureKeys } from '@/lib/architectures'
 import { client } from '@/lib/client'
-import { invalidateGraphNodes } from '@/lib/code-graph'
+import { invalidateGraphNodes } from '@/lib/code-graph-keys'
 import { useFeature } from '@/lib/feature-flags'
 import { modelKeys } from '@/lib/model-keys'
 import { projectKeys } from '@/lib/projects'

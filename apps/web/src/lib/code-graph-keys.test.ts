@@ -1,12 +1,7 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
-// The client reads the deployment's settings on `window` when it loads; Node has no `window`.
-vi.hoisted(() => {
-  vi.stubGlobal('window', {})
-})
-
-const { codeGraphKeys, isGraphNodeKey } = await import('@/lib/code-graph')
-const { codeMapKeys } = await import('@/lib/code-maps')
+import { codeGraphKeys, isGraphNodeKey } from '@/lib/code-graph-keys'
+import { codeMapKeys } from '@/lib/code-map-keys'
 
 describe('isGraphNodeKey', () => {
   it('matches an opened node of any map', () => {
