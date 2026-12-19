@@ -117,7 +117,7 @@ function NodePanel({
       <SheetHeader className="pr-12">
         <div className="flex flex-wrap items-center gap-2">
           <SheetTitle className="break-words">{name}</SheetTitle>
-          <ModelElementBadge element={text?.element} />
+          <ModelElementBadge element={undefined} />
         </div>
         <SheetDescription className="flex flex-wrap items-center gap-x-2">
           <span>{kindLabel}</span>
