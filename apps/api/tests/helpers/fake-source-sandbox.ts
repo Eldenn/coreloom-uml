@@ -11,9 +11,14 @@ import RepositorySandbox, {
 } from '#app/assistant/services/repository-sandbox'
 
 /*
- * A stand-in for the sandbox the source of a drawing or a review is read in (`readSource`): it
- * records what it is asked and answers each file through `read`. The command lines themselves
- * run for real in `tests/unit/assistant/repository-commands.spec.ts`. E2B is never reached.
+ * A stand-in for the sandbox the source of a drawing, a review or a requirement verdict is read in
+ * (`readSource`, `viewSource`, a requirement review session): it records what it is asked and
+ * answers each file through `read`. A sandbox it created can be resumed (`resume`), as a
+ * requirement review session does, until it is killed or expired (`expire`); a resumed one
+ * refuses any secret, as the real handle of `resume` does (`fresh: false`), and so does a fresh
+ * one once a command other than the clone ran in it. `listed` stands for what E2B lists. The
+ * command lines themselves run for real in `tests/unit/assistant/repository-commands.spec.ts`.
+ * E2B is never reached.
  */
 
 /**
@@ -38,19 +43,47 @@ export class FakeSourceSandboxes extends RepositorySandbox {
   fetches: Record<string, string>[] = []
   /** Every command line run, with its environment. */
   runs: { command: string; envs: Record<string, string>; timeoutMs?: number }[] = []
-  /** Every secret written to a sandbox (`writeSecret`), in order. */
+  /** Every secret a sandbox took (`writeSecret`), in order. */
   writes: { path: string; content: string }[] = []
+  /** Every secret a sandbox refused: a resumed one, or one a command other than the clone ran in. */
+  refusedWrites: { path: string; content: string }[] = []
   killed = 0
+  /** The ids killed, in order (asked, answered or not). */
+  killedIds: string[] = []
   /** False: E2B starts no sandbox. */
   available = true
   /** True: the sandbox does not take a secret (`writeSecret` answers false). */
   writeFails = false
+  /** True: E2B does not confirm a sandbox cut off (`isolate` answers false). */
+  isolateFails = false
+  /** True: E2B does not answer a kill (`kill` answers false; the sandbox lives on). */
+  killFails = false
+  /** True: E2B refuses a new delay (`rest` kills or pauses the sandbox). */
+  restRefused = false
   /** What fetching the commit exits with. */
   fetchExitCode = 0
-  /** What happened in the sandboxes, in order: 'fetch', 'read', 'isolate', then each command of the model. */
+  /**
+   * What happened in the sandboxes, in order: 'fetch', 'read' (once), 'isolate', 'resume',
+   * `rest <ms> <fallback>`, then each command of the model.
+   */
   events: string[] = []
   /** What a command of the model prints. */
   shellOutput = 'src/ledger.ts:4: charge()\n'
+  /** How `create` was asked to end each sandbox, and what it lists it by. */
+  created: { timeoutMs?: number; onTimeout?: string; metadata?: Record<string, string> }[] = []
+  /** Every `resume`, answered or not. */
+  resumed: { sandboxId: string; timeoutMs?: number; requestTimeoutMs?: number }[] = []
+  /**
+   * What E2B lists (`listStartedBefore`) beside the sandboxes alive, as a test plants them: other
+   * sandboxes, with the metadata they were created with.
+   */
+  listed: { sandboxId: string; metadata: Record<string, string> }[] = []
+  /** The sandboxes still alive (created, neither killed nor expired), with what they fetched. */
+  private alive = new Map<
+    string,
+    { fetched: Record<string, string>; credential?: string; metadata?: Record<string, string> }
+  >()
+  private count = 0
 
   constructor(private read: (read: SourceRead) => SourceAnswer) {
     super()
@@ -60,19 +93,67 @@ export class FakeSourceSandboxes extends RepositorySandbox {
     return true
   }
 
-  async create(): Promise<OpenRepositorySandbox | null> {
+  /** Marks a sandbox gone, as E2B ending it by itself would. */
+  expire(sandboxId: string) {
+    this.alive.delete(sandboxId)
+  }
+
+  /** Whether a sandbox is still alive. */
+  isAlive(sandboxId: string) {
+    return this.alive.has(sandboxId)
+  }
+
+  async create(
+    timeoutMs?: number,
+    onTimeout?: 'kill' | 'pause',
+    metadata?: Record<string, string>,
+  ): Promise<OpenRepositorySandbox | null> {
     if (!this.available) return null
-    let fetched: Record<string, string> = {}
+    this.created.push({ timeoutMs, onTimeout, metadata })
+    this.count += 1
+    // The first keeps the id the other specs know.
+    const sandboxId = this.count === 1 ? 'sbx-source' : `sbx-source-${String(this.count)}`
+    this.alive.set(sandboxId, { fetched: {}, ...(metadata ? { metadata } : {}) })
+    return this.handle(sandboxId, true)
+  }
+
+  async resume(
+    sandboxId: string,
+    timeoutMs?: number,
+    requestTimeoutMs?: number,
+  ): Promise<OpenRepositorySandbox | null> {
+    this.resumed.push({ sandboxId, timeoutMs, requestTimeoutMs })
+    if (!this.alive.has(sandboxId)) return null
+    this.events.push('resume')
+    return this.handle(sandboxId, false)
+  }
+
+  /** As E2B: the sandboxes (alive or planted) created with every entry of `metadata`. */
+  async listStartedBefore(metadata: Record<string, string>): Promise<string[] | null> {
+    const wanted = Object.entries(metadata)
+    const matches = (held?: Record<string, string>) =>
+      wanted.every(([key, value]) => held?.[key] === value)
+    return [
+      ...[...this.alive].filter(([, held]) => matches(held.metadata)).map(([id]) => id),
+      ...this.listed.filter((entry) => matches(entry.metadata)).map((entry) => entry.sandboxId),
+    ]
+  }
+
+  private handle(sandboxId: string, fresh: boolean): OpenRepositorySandbox {
     let written: string | undefined
-    let credential: string | undefined
+    let takesSecrets = fresh
+    const state = () => this.alive.get(sandboxId)
     return {
-      sandboxId: 'sbx-source',
+      sandboxId,
       run: async (command, envs, timeoutMs) => {
         this.runs.push({ command, envs, timeoutMs })
+        const held = state()
+        if (!held) return { exitCode: REPOSITORY_SANDBOX.goneExitCode, output: '' }
+        if (command !== CLONE_AT) takesSecrets = false
         if (command === CLONE_AT) {
-          fetched = envs
+          held.fetched = envs
           // The line reads the file and removes it.
-          credential = written
+          held.credential = written
           written = undefined
           this.fetches.push(envs)
           this.events.push('fetch')
@@ -88,10 +169,10 @@ export class FakeSourceSandboxes extends RepositorySandbox {
         if (command !== READ_FILE) return { exitCode: 1, output: '' }
         if (!this.events.includes('read')) this.events.push('read')
         const answer = this.read({
-          repository: (fetched.REPO_URL ?? '').replace(/^https:\/\/github\.com\/|\.git$/g, ''),
-          commit: fetched.REPO_COMMIT ?? '',
+          repository: (held.fetched.REPO_URL ?? '').replace(/^https:\/\/github\.com\/|\.git$/g, ''),
+          commit: held.fetched.REPO_COMMIT ?? '',
           path: envs.READ_PATH ?? '',
-          credential,
+          credential: held.credential,
         })
         if (answer === 'gone') return { exitCode: REPOSITORY_SANDBOX.goneExitCode, output: '' }
         if (answer === 'timeout') {
@@ -101,6 +182,10 @@ export class FakeSourceSandboxes extends RepositorySandbox {
       },
       readFile: async () => null,
       writeSecret: async (path, content) => {
+        if (!takesSecrets) {
+          this.refusedWrites.push({ path, content })
+          return false
+        }
         this.writes.push({ path, content })
         if (this.writeFails) return false
         if (path === cloneSecretFile(REPOSITORY_SANDBOX.root)) written = content
@@ -108,14 +193,31 @@ export class FakeSourceSandboxes extends RepositorySandbox {
       },
       isolate: async () => {
         this.events.push('isolate')
-        return true
+        return !this.isolateFails
       },
-      rest: async () => {},
+      rest: async (idleMs, fallback) => {
+        this.events.push(
+          `rest ${String(idleMs ?? REPOSITORY_SANDBOX.idleMs)}${fallback ? ` ${fallback}` : ''}`,
+        )
+        if (!this.restRefused) return 'resting' as const
+        if (fallback === 'kill') {
+          this.alive.delete(sandboxId)
+          return 'killed' as const
+        }
+        return 'paused' as const
+      },
     }
   }
 
-  async kill() {
+  async kill(sandboxId?: string) {
     this.killed += 1
+    if (sandboxId) this.killedIds.push(sandboxId)
+    if (this.killFails) return false
+    if (sandboxId) {
+      this.alive.delete(sandboxId)
+      this.listed = this.listed.filter((entry) => entry.sandboxId !== sandboxId)
+    }
+    return true
   }
 }
 

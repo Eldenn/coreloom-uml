@@ -199,22 +199,36 @@ export type SourceSandboxLimits = { sandboxTimeoutMs: number; cloneTimeoutMs: nu
 
 type Unreadable = typeof SourceAbsence.Unreadable
 
+/** A sandbox holding the commit of a `SourceCommit`, and where the clone is in it. */
+export type ClonedCommit = {
+  sandbox: OpenRepositorySandbox
+  root: string
+  /** The sandboxes it came from, to kill it. */
+  sandboxes: RepositorySandbox
+}
+
+/** How the sandbox of `cloneAtCommit` ends should nobody kill it, and what lists it. */
+export type CloneSandboxOptions = {
+  onTimeout?: 'kill' | 'pause'
+  metadata?: Record<string, string>
+}
+
 /**
- * Runs `use` in a `RepositorySandbox` of its own holding the commit of `target` (`CLONE_AT`).
- * A private repository's installation token is made first (`repositoryToken`), then GitHub is
- * asked whether the user still reads the repository (`stillGranted`, `GithubApi.canRead`)
- * before any sandbox exists; only then is the token handed to that one fetch
- * (`writeCloneCredential`), revoked as soon as the fetch answered, and again in a `finally`
- * whatever happens. The sandbox is killed in a `finally`. Answers what `use` answers, or
- * `unreadable` when anything before it failed or anything threw; never throws, never logs.
+ * A new `RepositorySandbox` holding the commit of `target` (`CLONE_AT`), left running for the
+ * caller, who kills it. A private repository's installation token is made first
+ * (`repositoryToken`), then GitHub is asked whether the user still reads the repository
+ * (`stillGranted`, `GithubApi.canRead`) before any sandbox exists; only then is the token handed
+ * to that one fetch (`writeCloneCredential`), revoked as soon as the fetch answered, and again in
+ * a `finally` whatever happens. A sandbox whose fetch failed is killed here. `unreadable` when
+ * anything failed or threw; never throws, never logs.
  */
-export async function atCommit<T extends object>(
+export async function cloneAtCommit(
   target: SourceCommit,
   user: User,
   limits: SourceSandboxLimits,
   flow: TokenFlow,
-  use: (sandbox: OpenRepositorySandbox, root: string) => Promise<T | Unreadable>,
-): Promise<T | Unreadable> {
+  options: CloneSandboxOptions = {},
+): Promise<ClonedCommit | Unreadable> {
   const { repository, commit } = target
   let access: Awaited<ReturnType<typeof repositoryToken>>
   try {
@@ -224,39 +238,68 @@ export async function atCommit<T extends object>(
   }
   if (typeof access === 'string') return SourceAbsence.Unreadable
   const revoke = revokeOnce(access, flow)
+  let sandboxes: RepositorySandbox | null = null
+  let sandbox: OpenRepositorySandbox | null = null
+  let cloned = false
   try {
     if (access && !(await stillGranted(access, user.id, repository))) {
       return SourceAbsence.Unreadable
     }
-    const sandboxes = await app.container.make(RepositorySandbox)
-    const sandbox = await sandboxes.create(limits.sandboxTimeoutMs)
+    sandboxes = await app.container.make(RepositorySandbox)
+    sandbox = await sandboxes.create(
+      limits.sandboxTimeoutMs,
+      options.onTimeout ?? 'kill',
+      options.metadata,
+    )
     if (!sandbox) return SourceAbsence.Unreadable
-    try {
-      const root = REPOSITORY_SANDBOX.root
-      if (access && !(await writeCloneCredential(sandbox, root, access.token))) {
-        return SourceAbsence.Unreadable
-      }
-      const fetched = await sandbox.run(
-        CLONE_AT,
-        {
-          REPO_ROOT: root,
-          REPO_URL: `${repository.url}.git`,
-          REPO_COMMIT: commit,
-          ...cloneKillSeconds(limits.cloneTimeoutMs),
-        },
-        limits.cloneTimeoutMs,
-      )
-      // The commit is in, or never will be: the token has no use left.
-      await revoke()
-      if (fetched.exitCode !== 0) return SourceAbsence.Unreadable
-      return await use(sandbox, root)
-    } finally {
-      await sandboxes.kill(sandbox.sandboxId)
+    const root = REPOSITORY_SANDBOX.root
+    if (access && !(await writeCloneCredential(sandbox, root, access.token))) {
+      return SourceAbsence.Unreadable
     }
+    const fetched = await sandbox.run(
+      CLONE_AT,
+      {
+        REPO_ROOT: root,
+        REPO_URL: `${repository.url}.git`,
+        REPO_COMMIT: commit,
+        ...cloneKillSeconds(limits.cloneTimeoutMs),
+      },
+      limits.cloneTimeoutMs,
+    )
+    // The commit is in, or never will be: the token has no use left.
+    await revoke()
+    if (fetched.exitCode !== 0) return SourceAbsence.Unreadable
+    cloned = true
+    return { sandbox, root, sandboxes }
   } catch {
     return SourceAbsence.Unreadable
   } finally {
+    if (!cloned && sandbox && sandboxes) await sandboxes.kill(sandbox.sandboxId)
     await revoke()
+  }
+}
+
+/**
+ * Runs `use` in a `RepositorySandbox` of its own holding the commit of `target`
+ * (`cloneAtCommit`, which keeps the token to the fetch alone), killed in a `finally`. Answers
+ * what `use` answers, or `unreadable` when anything before it failed or anything threw; never
+ * throws, never logs.
+ */
+export async function atCommit<T extends object>(
+  target: SourceCommit,
+  user: User,
+  limits: SourceSandboxLimits,
+  flow: TokenFlow,
+  use: (sandbox: OpenRepositorySandbox, root: string) => Promise<T | Unreadable>,
+): Promise<T | Unreadable> {
+  const cloned = await cloneAtCommit(target, user, limits, flow)
+  if (typeof cloned === 'string') return cloned
+  try {
+    return await use(cloned.sandbox, cloned.root)
+  } catch {
+    return SourceAbsence.Unreadable
+  } finally {
+    await cloned.sandboxes.kill(cloned.sandbox.sandboxId)
   }
 }
 
