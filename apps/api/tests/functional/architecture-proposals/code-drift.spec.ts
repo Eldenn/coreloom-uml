@@ -1,0 +1,381 @@
+import app from '@adonisjs/core/services/app'
+import drive from '@adonisjs/drive/services/main'
+import db from '@adonisjs/lucid/services/db'
+import { domainKey } from '@coreloom-uml/codemap'
+import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
+import { test } from '@japa/runner'
+import { DRIFT_RATIONALES, DRIFT_SUMMARY } from '#app/architecture-proposals/constants/code-drift'
+import ArchitectureProposal from '#app/architecture-proposals/models/architecture-proposal'
+import { computeMapDrift } from '#app/architecture-proposals/services/code-drift'
+import { CODE_MAP_LIMITS } from '#app/code-maps/constants/code-map'
+import CodeMap from '#app/code-maps/models/code-map'
+import { pruneCodeMaps } from '#app/code-maps/services/code-map-pruning'
+import { updateFlag } from '#app/feature-flags/services/feature-flags'
+import DeliverWebhookJob from '#app/jobs/deliver-webhook_job'
+import { setElementCodeLinks } from '#app/model/services/element-code-links'
+import { createRelation } from '#app/model/services/model-writes'
+import WebhookDelivery from '#app/webhooks/models/webhook-delivery'
+import WebhookResolver from '#app/webhooks/services/webhook-resolver'
+import { itemsOf } from '#tests/helpers/architecture-proposals'
+import {
+  apiMap,
+  codeProposals,
+  driftFolder,
+  driftService,
+  driftSetup,
+  FIRST_MAP,
+  readyMap,
+  runDrift,
+  SECOND_MAP,
+  THIRD_MAP,
+} from '#tests/helpers/drift-maps'
+import { withDefaultFlags } from '#tests/helpers/feature-flags'
+import { json, ON } from '#tests/helpers/model-views'
+import { createTestWebhook, FakeWebhookResolver, stubDispatch } from '#tests/helpers/webhooks'
+
+/*
+ * The architecture drift at a ready code map (`ComputeArchitectureDriftJob`, `computeMapDrift`):
+ * maps built by hand, stored as the routes store them, the job run the way the worker runs it.
+ * The queueing itself (after an upload, a `map push` or a GitHub import) is in
+ * `code-drift-queue.spec.ts`.
+ */
+
+const OFF = { enabled: false, rollout: 0, rules: [] }
+
+/** Each operation of a proposal as `[op, target, status]`, in the order sent. */
+const opsOf = async (proposal: Pick<ArchitectureProposal, 'id'>) =>
+  (await itemsOf(proposal)).map((item) => {
+    const change = item.change as { op: string; key?: string; fromKey?: string; toKey?: string }
+    return [change.op, change.key ?? `${change.fromKey}->${change.toKey}`, item.status]
+  })
+
+test.group('Architecture drift: the job', (group) => {
+  group.each.setup(() => withDefaultFlags())
+  group.each.setup(() => {
+    drive.fake()
+    return () => drive.restore()
+  })
+
+  test('the first map of a branch is a baseline: nothing is proposed', async ({
+    client,
+    assert,
+  }) => {
+    const { project } = await driftSetup(client, 'drift-baseline@example.com')
+    const first = await readyMap(project, FIRST_MAP)
+
+    assert.deepEqual(await computeMapDrift(first.id), { outcome: 'baseline' })
+    assert.lengthOf(await codeProposals(project), 0)
+  })
+
+  test('proposes what changed since the previous map, with fixed texts and evidence from the map', async ({
+    client,
+    assert,
+  }) => {
+    const { project, ids } = await driftSetup(client, 'drift-stored@example.com')
+    const first = await readyMap(project, FIRST_MAP)
+    const second = await readyMap(project, SECOND_MAP)
+
+    await runDrift(second.id)
+
+    const [proposal, ...more] = await codeProposals(project)
+    assert.lengthOf(more, 0)
+    assert.equal(proposal.summary, DRIFT_SUMMARY)
+    assert.equal(proposal.codeMapId, second.id)
+    assert.equal(proposal.baseCodeMapId, first.id)
+    assert.equal(proposal.branch, 'main')
+    assert.equal(proposal.commitSha, 'abc1234')
+    assert.equal(proposal.status, 'pending')
+    assert.deepEqual(await opsOf(proposal), [
+      // O4: the agent's "Payments" is linked to the new domain, never duplicated.
+      ['link_code', 'pay', 'pending'],
+      ['create_relation', 'orders->billing', 'pending'],
+      ['deprecate_element', 'legacy', 'pending'],
+    ])
+    const items = await itemsOf(proposal)
+    assert.deepEqual(items[0]?.change, {
+      op: 'link_code',
+      key: 'pay',
+      codeKeyPattern: domainKey(driftFolder('payments')),
+      match: 'exact',
+      rationale: DRIFT_RATIONALES.linkByName,
+      evidence: [{ path: driftFolder('payments'), codeKey: domainKey(driftFolder('payments')) }],
+    })
+    assert.equal(items[0]?.elementId, ids.pay)
+    assert.deepEqual(items[1]?.change, {
+      op: 'create_relation',
+      fromKey: 'orders',
+      toKey: 'billing',
+      label: 'Uses',
+      rationale: DRIFT_RATIONALES.createRelation,
+      evidence: [
+        { path: driftService('billing'), codeKey: driftService('billing') },
+        { path: driftService('orders'), codeKey: driftService('orders') },
+      ],
+    })
+  })
+
+  test('a second run for the same map stores nothing new', async ({ client, assert }) => {
+    const { project } = await driftSetup(client, 'drift-twice@example.com')
+    await readyMap(project, FIRST_MAP)
+    const second = await readyMap(project, SECOND_MAP)
+
+    await runDrift(second.id)
+    const run = await computeMapDrift(second.id)
+
+    assert.deepEqual(run, { outcome: 'already' })
+    assert.lengthOf(await codeProposals(project), 1)
+  })
+
+  test('creates a component for a new domain no element is named after, then links it', async ({
+    client,
+    assert,
+  }) => {
+    const { project } = await driftSetup(client, 'drift-create@example.com')
+    await readyMap(project, FIRST_MAP)
+    const second = await readyMap(project, apiMap(['orders', 'billing', 'legacy', 'user-accounts']))
+
+    await runDrift(second.id)
+
+    const [proposal] = await codeProposals(project)
+    const items = await itemsOf(proposal)
+    const evidence = [
+      { path: driftFolder('user-accounts'), codeKey: domainKey(driftFolder('user-accounts')) },
+    ]
+    assert.deepEqual(
+      items.map((item) => item.change),
+      [
+        {
+          op: 'create_element',
+          key: 'user_accounts',
+          kind: 'component',
+          parentKey: 'api',
+          label: 'User accounts',
+          rationale: DRIFT_RATIONALES.createElement,
+          evidence,
+        },
+        {
+          op: 'link_code',
+          key: 'user_accounts',
+          codeKeyPattern: domainKey(driftFolder('user-accounts')),
+          match: 'exact',
+          rationale: DRIFT_RATIONALES.linkCreated,
+          evidence,
+        },
+      ],
+    )
+    assert.deepEqual(items[1]?.dependsOn, [items[0]?.id])
+  })
+
+  test('removes a relation whose code dependencies are gone', async ({ client, assert }) => {
+    const { project, ids } = await driftSetup(client, 'drift-remove@example.com')
+    const related = await createRelation(project, {
+      fromId: ids.orders,
+      toId: ids.billing,
+      label: 'Uses',
+    })
+    assert.isTrue(related.ok)
+    await readyMap(project, apiMap(['orders', 'billing', 'legacy'], [['orders', 'billing']]))
+    const second = await readyMap(project, FIRST_MAP)
+
+    await runDrift(second.id)
+
+    const [proposal] = await codeProposals(project)
+    assert.deepEqual(await opsOf(proposal), [['remove_relation', 'orders->billing', 'pending']])
+  })
+
+  test('maps of another branch or repository are other lanes, and a map without a branch is never compared', async ({
+    client,
+    assert,
+  }) => {
+    const { project } = await driftSetup(client, 'drift-lanes@example.com')
+    await readyMap(project, FIRST_MAP)
+    const other = await readyMap(project, SECOND_MAP, { branch: 'feature/x' })
+    const fork = await readyMap(project, SECOND_MAP, {
+      repositoryUrl: 'https://github.com/acme/fork',
+    })
+    const loose = await readyMap(project, SECOND_MAP, { branch: null })
+
+    assert.deepEqual(await computeMapDrift(other.id), { outcome: 'baseline' })
+    assert.deepEqual(await computeMapDrift(fork.id), { outcome: 'baseline' })
+    assert.deepEqual(await computeMapDrift(loose.id), { outcome: 'no_branch' })
+    assert.lengthOf(await codeProposals(project), 0)
+  })
+
+  test('with a flag off for the owner, or no code link in the project, nothing is proposed', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project, ids } = await driftSetup(client, 'drift-off@example.com')
+    await readyMap(project, FIRST_MAP)
+    const second = await readyMap(project, SECOND_MAP)
+
+    for (const key of [
+      FeatureFlagKey.CodeMaps,
+      FeatureFlagKey.ArchitectureAgents,
+      FeatureFlagKey.ArchitectureModel,
+    ]) {
+      await updateFlag(key, OFF, user)
+      assert.deepEqual(await computeMapDrift(second.id), { outcome: 'off' }, key)
+      await updateFlag(key, ON, user)
+    }
+    for (const id of Object.values(ids)) await setElementCodeLinks(project, id, [])
+    assert.deepEqual(await computeMapDrift(second.id), { outcome: 'no_link' })
+    assert.lengthOf(await codeProposals(project), 0)
+  })
+
+  test('an operation the owner refused is not proposed by the next map (O2): a create_relation and a link_code', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await driftSetup(client, 'drift-refused@example.com')
+    const first = await readyMap(project, FIRST_MAP)
+    await runDrift((await readyMap(project, SECOND_MAP)).id)
+    const [old] = await codeProposals(project)
+    const [link, relation, deprecation] = await itemsOf(old)
+    assert.equal(link?.op, 'link_code')
+    assert.equal(relation?.op, 'create_relation')
+    for (const item of [link, relation]) {
+      const refused = await client
+        .post(`/proposal-items/${item?.id}/reject`)
+        .headers(json)
+        .loginAs(user)
+      refused.assertStatus(200)
+    }
+    // The deprecation still waits, so the old proposal is pending and the next map is computed
+    // from its base (the first map): it finds the same new domain and dependency again.
+    const third = await readyMap(project, THIRD_MAP)
+
+    await runDrift(third.id)
+
+    const proposals = await codeProposals(project)
+    assert.lengthOf(proposals, 2)
+    const fresh = proposals[1] as ArchitectureProposal
+    assert.equal(fresh.baseCodeMapId, first.id)
+    assert.deepEqual(await opsOf(fresh), [
+      ['create_element', 'shipping', 'pending'],
+      ['link_code', 'shipping', 'pending'],
+      ['deprecate_element', 'legacy', 'pending'],
+    ])
+    assert.equal((await ArchitectureProposal.findOrFail(old.id)).status, 'superseded')
+    const oldItems = await itemsOf(old)
+    assert.equal(oldItems.find((item) => item.id === deprecation?.id)?.status, 'stale')
+    assert.deepEqual(
+      oldItems.filter((item) => item.status === 'rejected').map((item) => item.op),
+      ['link_code', 'create_relation'],
+    )
+  })
+
+  test('a second map while a code proposal waits is computed from its base, and supersedes it', async ({
+    client,
+    assert,
+  }) => {
+    const { project } = await driftSetup(client, 'drift-supersede@example.com')
+    const first = await readyMap(project, FIRST_MAP)
+    await runDrift((await readyMap(project, SECOND_MAP)).id)
+    const third = await readyMap(project, THIRD_MAP)
+
+    await runDrift(third.id)
+
+    const [old, fresh] = await codeProposals(project)
+    assert.equal(old.status, 'superseded')
+    assert.isNotNull(old.settledAt)
+    assert.deepEqual(await opsOf(old), [
+      ['link_code', 'pay', 'stale'],
+      ['create_relation', 'orders->billing', 'stale'],
+      ['deprecate_element', 'legacy', 'stale'],
+    ])
+    assert.equal(fresh?.baseCodeMapId, first.id)
+    assert.equal(fresh?.codeMapId, third.id)
+    // Nothing pending is lost: what the old one proposed is proposed again, with the new domain.
+    assert.deepEqual(await opsOf(fresh as ArchitectureProposal), [
+      ['link_code', 'pay', 'pending'],
+      ['create_element', 'shipping', 'pending'],
+      ['link_code', 'shipping', 'pending'],
+      ['create_relation', 'orders->billing', 'pending'],
+      ['deprecate_element', 'legacy', 'pending'],
+    ])
+  })
+
+  test('a run that comes after a newer map of its branch proposed stores nothing', async ({
+    client,
+    assert,
+  }) => {
+    const { project } = await driftSetup(client, 'drift-late@example.com')
+    await readyMap(project, FIRST_MAP)
+    const second = await readyMap(project, SECOND_MAP)
+    const third = await readyMap(project, THIRD_MAP)
+
+    await runDrift(third.id)
+
+    assert.deepEqual(await computeMapDrift(second.id), { outcome: 'superseded' })
+    assert.lengthOf(await codeProposals(project), 1)
+  })
+
+  test('the base map of a pending code proposal survives pruning, one map past the limit at most', async ({
+    client,
+    assert,
+  }) => {
+    const { project } = await driftSetup(client, 'drift-prune@example.com')
+    const first = await readyMap(project, FIRST_MAP)
+    const second = await readyMap(project, SECOND_MAP)
+    await runDrift(second.id)
+    for (let n = 0; n < CODE_MAP_LIMITS.perProject; n += 1) await readyMap(project, SECOND_MAP)
+
+    await db.transaction((trx) => pruneCodeMaps(project.id, trx))
+
+    const kept = (await CodeMap.query().where('projectId', project.id)).map((row) => row.id)
+    assert.lengthOf(kept, CODE_MAP_LIMITS.perProject + 1)
+    assert.include(kept, first.id)
+    assert.notInclude(kept, second.id)
+    const [proposal] = await codeProposals(project)
+    assert.equal(proposal.baseCodeMapId, first.id)
+  })
+})
+
+test.group('Architecture drift: webhooks', (group) => {
+  let dispatched: ReturnType<typeof stubDispatch>
+  group.each.setup(() => withDefaultFlags())
+  group.each.setup(() => {
+    drive.fake()
+    app.container.swap(
+      WebhookResolver,
+      () => new FakeWebhookResolver({ 'hooks.example.com': ['93.184.216.34'] }),
+    )
+    dispatched = stubDispatch(DeliverWebhookJob)
+    return () => {
+      dispatched.restore()
+      app.container.restore(WebhookResolver)
+      drive.restore()
+    }
+  })
+
+  test('a code proposal emits proposal.created, and proposal.settled for the one it supersedes', async ({
+    client,
+    assert,
+  }) => {
+    const { project } = await driftSetup(client, 'drift-webhooks@example.com')
+    const { endpoint } = await createTestWebhook(project, {
+      events: ['proposal.created', 'proposal.settled'],
+    })
+    await readyMap(project, FIRST_MAP)
+    await runDrift((await readyMap(project, SECOND_MAP)).id)
+    await runDrift((await readyMap(project, THIRD_MAP)).id)
+    const [first, second] = await codeProposals(project)
+
+    const deliveries = await WebhookDelivery.query()
+      .where('webhookEndpointId', endpoint.id)
+      .orderBy('id', 'asc')
+    assert.deepEqual(
+      deliveries.map((delivery) => {
+        const { id, origin, status } = JSON.parse(delivery.body).proposal
+        return [delivery.event, { id, origin, status }]
+      }),
+      [
+        ['proposal.created', { id: first.id, origin: 'code', status: 'pending' }],
+        ['proposal.settled', { id: first.id, origin: 'code', status: 'superseded' }],
+        ['proposal.created', { id: second?.id, origin: 'code', status: 'pending' }],
+      ],
+    )
+    assert.lengthOf(dispatched.sent, 3)
+  })
+})

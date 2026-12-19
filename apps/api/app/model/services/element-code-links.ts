@@ -232,7 +232,7 @@ export async function addElementCodeLink(
 }
 
 /** Every exact link of the project, as `codeOwners` reads them (the element's id as owner). */
-async function projectLinks(projectId: number): Promise<CodeLink<number>[]> {
+export async function projectCodeLinks(projectId: number): Promise<CodeLink<number>[]> {
   const rows = await ModelElementCodeLink.query()
     .where('projectId', projectId)
     .where('match', ModelCodeLinkMatch.Exact)
@@ -304,7 +304,7 @@ export async function elementCodeLinks(
 ): Promise<ModelCodeLinksOutput | null> {
   const element = await projectElement(project.id, elementId)
   if (!element) return null
-  const links = await projectLinks(project.id)
+  const links = await projectCodeLinks(project.id)
   const patterns = links
     .filter((link) => link.owner === element.id)
     .map((link) => link.pattern)
@@ -339,7 +339,7 @@ export async function codeCandidates(
   if (!newest) return { codeMapId: null, candidates: [], truncated: false }
   const needle = (query ?? '').toLowerCase()
   const heldBy = new Map(
-    (await projectLinks(project.id)).map((link) => [link.pattern, link.owner] as const),
+    (await projectCodeLinks(project.id)).map((link) => [link.pattern, link.owner] as const),
   )
   const found = newest.map.nodes
     .filter(
@@ -372,7 +372,7 @@ export async function codeLinkSuggestions(
   const suggested = suggestCodeLinks(
     newest.map,
     elements.map(({ id, key, label, kind }) => ({ owner: id, key, label, kind })),
-    await projectLinks(project.id),
+    await projectCodeLinks(project.id),
   )
   return {
     codeMapId: newest.id,
@@ -413,7 +413,7 @@ export async function graphNodeElement(
   if (!node || !(await modelEnabled(owner))) return null
   const isFolder = FOLDER_GRAPH_KINDS.has(node.kind)
   if (!isFolder && node.kind !== 'entity') return null
-  const links = await projectLinks(codeMap.projectId)
+  const links = await projectCodeLinks(codeMap.projectId)
   if (links.length === 0) return null
   const covered = isFolder
     ? pathOwner(links, node.path ?? '')
