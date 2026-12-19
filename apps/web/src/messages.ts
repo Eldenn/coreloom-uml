@@ -160,6 +160,7 @@ export const en = {
       PruneConventionEvalSandboxesJob: 'Cleanup of the convention test sandboxes',
       DeliverWebhookJob: 'Webhook delivery',
       PruneWebhookDeliveriesJob: 'Cleanup of the webhook delivery logs',
+      ComputeArchitectureDriftJob: 'Architecture drift of a code map',
     } as Record<string, string>,
     retry: (attempt: number) => `Attempt ${attempt}`,
     more: (count: number) => (count === 1 ? '1 more job waiting' : `${count} more jobs waiting`),
@@ -3873,6 +3874,7 @@ export const fr: Messages = {
       PruneConventionEvalSandboxesJob: 'Nettoyage des sandboxes des tests de conventions',
       DeliverWebhookJob: 'Envoi d’un webhook',
       PruneWebhookDeliveriesJob: 'Nettoyage des journaux d’envois des webhooks',
+      ComputeArchitectureDriftJob: 'Écarts d’architecture d’une carte du code',
     },
     retry: (attempt: number) => `Tentative ${attempt}`,
     more: (count: number) =>
