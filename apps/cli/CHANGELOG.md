@@ -1,5 +1,15 @@
 # @coreloom-uml/cli
 
+## 0.3.0
+
+### Minor Changes
+
+- 341e508: `pull`, `status` and `check` follow the project named in `.coreloom-uml.json`, whichever agent conventions it follows. When several projects share the same conventions, `init` lists each one and `pull --config` asks which project the repository is. Upgrade the CLI before sharing conventions: an older one only knows the conventions, so once its project leaves them it writes the files of the one project left.
+
+### Patch Changes
+
+- 9009122: Code maps now hold `reads` and `writes` edges: a function or method that reads or writes a table through Lucid, TypeORM or Prisma is linked to that table, in maps imported from GitHub (behind the `code-graph` flag) and in maps sent by `map push`.
+
 ## 0.2.0
 
 ### Minor Changes
