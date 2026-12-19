@@ -15,13 +15,33 @@ export const MODEL_COLUMN_LENGTHS = {
 
 /** How a code link's pattern matches the code keys of a code map. */
 export const ModelCodeLinkMatch = {
-  /** The code key is the pattern: `app:apps/api`, `domain:apps/api/app/projects`. */
+  /**
+   * The pattern is a code key of version 2 (`app:apps/api`, `domain:apps/api/app/projects`, a
+   * file's path) and covers what lies inside it (`codeOwners` of `packages/codemap`). The only
+   * match written today.
+   */
   Exact: 'exact',
-  /** The code key starts with the pattern: `apps/api/app/projects/`, `route:apps/api `. */
+  /**
+   * The code key starts with the pattern. Kept in the column's values for a later version, never
+   * written: a route refuses it, and an accepted `link_code` sending it fails.
+   */
   Prefix: 'prefix',
 } as const
 export type ModelCodeLinkMatch = (typeof ModelCodeLinkMatch)[keyof typeof ModelCodeLinkMatch]
 export const MODEL_CODE_LINK_MATCHES = Object.values(ModelCodeLinkMatch)
+
+/**
+ * Bounds of the links from model elements to code: `perElement` patterns an element holds,
+ * `listed` covered files and routes a coverage lists (with their counts), `candidates` answered by
+ * the search and its query's `queryLength`, `suggestions` answered at most.
+ */
+export const MODEL_CODE_LINK_LIMITS = {
+  perElement: 20,
+  listed: 100,
+  candidates: 50,
+  queryLength: 200,
+  suggestions: 100,
+} as const
 
 /** The status an element gets when none is given. */
 export const DEFAULT_MODEL_ELEMENT_STATUS = 'current' as const

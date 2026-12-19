@@ -185,3 +185,81 @@ export type ModelRelationUpdateOutput = {
   relation: ModelRelationOutput
   views: RewrittenViewOutput[]
 }
+
+/** A route a code link covers: its key and what the map names it (`GET /projects/:id`). */
+export type ModelCoveredRouteOutput = { key: string; name: string }
+
+/**
+ * What an element's patterns cover in the project's newest ready code map (`codeOwners` of
+ * `packages/codemap`): the files and the routes, sorted by key, at most
+ * `MODEL_CODE_LINK_LIMITS.listed` each; the counts of every kind covered; and the patterns that
+ * name nothing in that map (`missing`: an application, a domain or a file it does not hold).
+ */
+export type ModelCodeCoverageOutput = {
+  codeMapId: number
+  files: string[]
+  routes: ModelCoveredRouteOutput[]
+  counts: {
+    files: number
+    symbols: number
+    routes: number
+    tables: number
+    externals: number
+  }
+  missing: string[]
+}
+
+/**
+ * Shape returned by `GET` and `PUT /projects/:id/model/elements/:elementId/code-links`: the
+ * element's patterns, sorted, and what they cover in the newest ready map (`null` while the
+ * project has none).
+ */
+export type ModelCodeLinksOutput = {
+  elementId: number
+  patterns: string[]
+  coverage: ModelCodeCoverageOutput | null
+}
+
+/** The 422 of a pattern refused: why, and which one (`patterns.<index>`). */
+export type ModelCodeLinkRefusalOutput = { error: { message: string; field: string } }
+
+/** An application or a domain of the newest ready map, offered to link. */
+export type ModelCodeCandidateOutput = {
+  key: string
+  name: string
+  kind: 'app' | 'domain'
+  /** The element of the project holding this key as a pattern already, if any. */
+  heldBy: number | null
+}
+
+/**
+ * Shape returned by `GET /projects/:id/model/code-candidates?q=`: the newest ready map's
+ * applications and domains whose key or name holds `q` (any case), sorted by key, at most
+ * `MODEL_CODE_LINK_LIMITS.candidates`; `codeMapId` null and nothing offered without a ready map.
+ */
+export type ModelCodeCandidatesOutput = {
+  codeMapId: number | null
+  candidates: ModelCodeCandidateOutput[]
+  truncated: boolean
+}
+
+/** A link proposed by name (`suggestCodeLinks`), never stored. */
+export type ModelCodeLinkSuggestionOutput = {
+  elementId: number
+  elementKey: string
+  codeKey: string
+  kind: 'app' | 'domain'
+  /** The element's key matched the folder's name, or its label did. */
+  reason: 'key' | 'label'
+}
+
+/**
+ * Shape returned by `GET /projects/:id/model/code-link-suggestions`: for the newest ready map
+ * (`codeMapId`, which the web keys the dismissed ones by), at most
+ * `MODEL_CODE_LINK_LIMITS.suggestions`, sorted by code key then element key.
+ */
+export type ModelCodeLinkSuggestionsOutput = {
+  codeMapId: number | null
+  suggestions: ModelCodeLinkSuggestionOutput[]
+  truncated: boolean
+}
