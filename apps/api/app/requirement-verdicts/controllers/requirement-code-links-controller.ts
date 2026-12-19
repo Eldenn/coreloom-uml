@@ -55,7 +55,8 @@ const NOT_A_NODE = {
 } as const
 const FULL = {
   error: {
-    message: 'This requirement holds as many links as it may: dismiss one first',
+    message:
+      'This requirement holds as many links as it may (proposed and confirmed ones count): dismiss a proposed link first',
     code: RequirementLinkRefusal.Full,
   },
 } as const
@@ -201,6 +202,7 @@ export default class RequirementCodeLinksController {
     const { state } = await request.validateUsing(updateRequirementLinkInput)
 
     const saved = await decideLink(link, state)
+    if (saved === 'gone') return response.notFound(REQUIREMENT_LINK_NOT_FOUND)
     if (saved === 'full') return response.conflict(FULL)
     const answer: RequirementCodeLinkSavedOutput = { link: serializeRequirementLink(saved) }
     return response.ok(answer)

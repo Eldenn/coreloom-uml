@@ -15,6 +15,7 @@ import LanguageModels from '#app/llm/services/language-models'
 import Project from '#app/projects/models/project'
 import { REQUIREMENT_LINK_LIMITS } from '#app/requirement-verdicts/constants/requirement-code-links'
 import RequirementCodeLink from '#app/requirement-verdicts/models/requirement-code-link'
+import { decideLink } from '#app/requirement-verdicts/services/requirement-code-links'
 import type {
   RequirementCodeLinkSavedOutput,
   RequirementCodeLinksOutput,
@@ -402,6 +403,30 @@ test.group('Requirement code links: by hand, orphans and the review', (group) =>
     assert.isFalse(link?.orphaned)
     assert.equal(link?.node?.kind, 'validator')
     assert.deepEqual(await unlinked(), [])
+  })
+
+  test('a decision reads the link again under the lock: a stale copy cannot pass the bound', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await owner()
+    await uploaded(client, user, project.id)
+    const requirementId = await requirement(client, user, project.id)
+    const files = committedMap()
+      .nodes.filter((node) => node.kind === 'file')
+      .slice(0, REQUIREMENT_LINK_LIMITS.perRequirement + 1)
+    for (const file of files.slice(0, REQUIREMENT_LINK_LIMITS.perRequirement)) {
+      ;(await linkByHand(client, user, requirementId, file.key)).assertStatus(201)
+    }
+    // A copy read while it was confirmed, then dismissed and replaced by another link.
+    const stale = await RequirementCodeLink.query()
+      .where('requirementId', requirementId)
+      .orderBy('id', 'asc')
+      .firstOrFail()
+    await decideLink(stale, 'dismissed')
+    ;(await linkByHand(client, user, requirementId, files.at(-1)?.key ?? '')).assertStatus(201)
+    // Confirming the stale copy (which still says "confirmed") must see it dismissed.
+    assert.equal(await decideLink(stale, 'confirmed'), 'full')
   })
 
   test('a dismissed link does not count, and a deleted one is gone', async ({ client, assert }) => {
