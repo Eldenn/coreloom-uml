@@ -59,6 +59,14 @@ export default class ArchitectureProposal extends BaseModel {
   @column()
   declare commitSha: string | null
 
+  /**
+   * For `origin: code`, the operations of the drift left out past the batch's size: while the
+   * lane's latest code proposal holds some, the next drift is computed from its base again, so
+   * they are proposed once this one is settled. 0 for an agent's proposal.
+   */
+  @column()
+  declare truncated: number
+
   /** The project's model revision when it was stored; null for an empty model. */
   @column({ consume: (value: string | number | null) => (value === null ? null : Number(value)) })
   declare modelRevision: number | null

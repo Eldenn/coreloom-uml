@@ -87,6 +87,8 @@ export type ProposalSource =
       /** The map's repository: with `branch`, the lane of the drift (`CodeLane`). */
       repositoryUrl: string | null
       commitSha: string | null
+      /** Operations of the drift left out past the batch's size. */
+      truncated?: number
     }
 
 /** A problem of a refused batch: the batch's, the model's or the source's, never a value. */
@@ -528,6 +530,7 @@ export async function createProposal(
           baseCodeMapId: source.origin === ProposalOrigin.Code ? source.baseCodeMapId : null,
           branch: source.branch ?? null,
           repositoryUrl: source.origin === ProposalOrigin.Code ? source.repositoryUrl : null,
+          truncated: source.origin === ProposalOrigin.Code ? (source.truncated ?? 0) : 0,
           commitSha: source.commitSha ?? null,
           modelRevision: state.modelRevision,
           settledAt: null,

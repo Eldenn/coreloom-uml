@@ -110,9 +110,10 @@ test.group('Architecture drift: the job', (group) => {
       toKey: 'billing',
       label: 'Uses',
       rationale: DRIFT_RATIONALES.createRelation,
+      // The importing file first, then the imported one.
       evidence: [
-        { path: driftService('billing'), codeKey: driftService('billing') },
         { path: driftService('orders'), codeKey: driftService('orders') },
+        { path: driftService('billing'), codeKey: driftService('billing') },
       ],
     })
   })
@@ -148,7 +149,7 @@ test.group('Architecture drift: the job', (group) => {
     next.header = { ...next.header, nodeCount: next.nodes.length }
     const second = await readyMap(project, next)
 
-    assert.deepEqual(await computeMapDrift(second.id), { outcome: 'no_drift' })
+    assert.deepEqual(await computeMapDrift(second.id), { outcome: 'no_drift', truncated: 0 })
     assert.lengthOf(await codeProposals(project), 0)
   })
 
@@ -348,7 +349,8 @@ test.group('Architecture drift: the job', (group) => {
     const [pa] = await codeProposals(project)
 
     // Repository B's first map on `main` is its own baseline, not a drift from A's base.
-    const b1 = await readyMap(project, FIRST_MAP, other)
+    // B proposes what A does not (the shipping domain): an operation pending in A would be dropped.
+    const b1 = await readyMap(project, SECOND_MAP, other)
     assert.deepEqual(await computeMapDrift(b1.id), { outcome: 'baseline' })
     const b2 = await readyMap(project, THIRD_MAP, other)
     await runDrift(b2.id)
@@ -408,6 +410,94 @@ test.group('Architecture drift: the job', (group) => {
       source(second.id, 'https://github.com/acme/other'),
     )
     assert.isTrue(elsewhere.ok)
+  })
+
+  test('the same GitHub repository written two ways is one lane, stored canonical and lower-cased', async ({
+    client,
+    assert,
+  }) => {
+    const { project } = await driftSetup(client, 'drift-canonical@example.com')
+    const first = await readyMap(project, FIRST_MAP, {
+      repositoryUrl: 'https://www.github.com/Acme/Shop.git',
+    })
+    const second = await readyMap(project, SECOND_MAP, { repositoryUrl: 'github.com/acme/shop/' })
+
+    await runDrift(second.id)
+
+    const [proposal] = await codeProposals(project)
+    assert.equal(proposal?.baseCodeMapId, first.id)
+    assert.equal(proposal?.repositoryUrl, 'https://github.com/acme/shop')
+    // Another host keeps its raw value: its own lane.
+    const gitlab = await readyMap(project, SECOND_MAP, {
+      repositoryUrl: 'https://gitlab.com/Acme/Shop',
+    })
+    assert.deepEqual(await computeMapDrift(gitlab.id), { outcome: 'baseline' })
+  })
+
+  test('past the batch, new domains take half and a deprecation still comes; what was left out comes once the proposal is settled', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await driftSetup(client, 'drift-cap@example.com')
+    const names = Array.from({ length: 30 }, (_, i) => `d${String(i).padStart(2, '0')}`)
+    const first = await readyMap(project, FIRST_MAP)
+    // Legacy is gone: a deprecation, behind 30 new domains (60 operations).
+    const many = apiMap(['orders', 'billing', ...names])
+    const second = await readyMap(project, many)
+
+    assert.deepInclude(await computeMapDrift(second.id), { outcome: 'stored', truncated: 36 })
+    const [proposal] = await codeProposals(project)
+    const ops = await opsOf(proposal as ArchitectureProposal)
+    assert.lengthOf(ops, 25)
+    assert.deepEqual(ops.at(-1), ['deprecate_element', 'legacy', 'pending'])
+    assert.equal(ops.filter(([op]) => op === 'create_element').length, 12)
+    assert.equal(proposal?.truncated, 36)
+
+    // The owner refuses all of it: the proposal is settled.
+    ;(
+      await client.post(`/proposals/${proposal?.id}/reject-rest`).headers(json).loginAs(user)
+    ).assertStatus(200)
+    const third = await readyMap(project, many)
+    await runDrift(third.id)
+
+    const [, next] = await codeProposals(project)
+    // Computed from the same base: the next twelve domains, none of what was refused.
+    assert.equal(next?.baseCodeMapId, first.id)
+    const created = (await opsOf(next as ArchitectureProposal))
+      .filter(([op]) => op === 'create_element')
+      .map(([, key]) => key)
+    assert.deepEqual(created, names.slice(12, 24))
+    assert.equal(next?.truncated, 12)
+  })
+
+  test('the base map of every lane survives pruning; a lane whose base is gone anyway keeps its proposal (base_gone)', async ({
+    client,
+    assert,
+  }) => {
+    const { project } = await driftSetup(client, 'drift-prune-lanes@example.com')
+    const other = { repositoryUrl: 'https://github.com/acme/other' }
+    const a1 = await readyMap(project, FIRST_MAP)
+    await runDrift((await readyMap(project, SECOND_MAP)).id)
+    // B proposes what A does not (the shipping domain): an operation pending in A would be dropped.
+    const b1 = await readyMap(project, SECOND_MAP, other)
+    await runDrift((await readyMap(project, THIRD_MAP, other)).id)
+    for (let n = 0; n < CODE_MAP_LIMITS.perProject; n += 1) await readyMap(project, SECOND_MAP)
+
+    await db.transaction((trx) => pruneCodeMaps(project.id, trx))
+
+    const kept = (await CodeMap.query().where('projectId', project.id)).map((row) => row.id)
+    assert.lengthOf(kept, CODE_MAP_LIMITS.perProject + 2)
+    assert.includeMembers(kept, [a1.id, b1.id])
+
+    // B's base deleted anyway: B's next map proposes nothing, and B's proposal still waits.
+    await CodeMap.query().where('id', b1.id).delete()
+    const b3 = await readyMap(project, THIRD_MAP, other)
+    assert.deepEqual(await computeMapDrift(b3.id), { outcome: 'base_gone' })
+    const lanes = (await codeProposals(project)).map((p) => [p.repositoryUrl, p.status])
+    assert.deepEqual(lanes, [
+      [DRIFT_REPOSITORY, 'pending'],
+      [other.repositoryUrl, 'pending'],
+    ])
   })
 
   test('the base map of a pending code proposal survives pruning, one map past the limit at most', async ({

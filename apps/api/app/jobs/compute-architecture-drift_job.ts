@@ -35,6 +35,7 @@ export default class ComputeArchitectureDriftJob extends Job<
         outcome: run.outcome,
         proposalId: run.proposalId ?? null,
         operations: run.operations ?? 0,
+        truncated: run.truncated ?? 0,
         durationMs: Math.round(performance.now() - started),
       },
       'architecture drift',

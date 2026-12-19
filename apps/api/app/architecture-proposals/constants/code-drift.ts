@@ -26,6 +26,12 @@ export const DRIFT_LIMITS = {
   queueTimeoutMs: 2000,
   attempts: 3,
   backoffMs: 30_000,
+  /**
+   * The base maps of pending code proposals `pruneCodeMaps` keeps past `CODE_MAP_LIMITS
+   * .perProject` (the newest proposals' first, one per lane): the maps a project may hold past
+   * its limit. A lane whose base is gone anyway answers `base_gone`.
+   */
+  keptBases: 5,
 } as const
 
 /** The job id of a map's drift: one job per map, whatever calls dispatch. */
@@ -50,6 +56,11 @@ export const DriftOutcome = {
   NoLink: 'no_link',
   /** No earlier map of the repository and branch: this one is the baseline. */
   Baseline: 'baseline',
+  /**
+   * The lane's pending code proposal lost its base map (deleted): nothing is computed from
+   * another map, and that proposal stays as it is rather than being superseded.
+   */
+  BaseGone: 'base_gone',
   /** Nothing changed that the drift reads. */
   NoDrift: 'no_drift',
   /** `createProposal` dropped every operation (refused, pending or no-op). */

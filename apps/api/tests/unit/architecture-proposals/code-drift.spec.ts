@@ -50,6 +50,39 @@ function pair(key: string, name = key, label = key): DriftOperation[] {
 const opsOf = (changes: { op: string; key?: string }[]) =>
   changes.map((change) => `${change.op}:${change.key ?? ''}`)
 
+/** The changes `storableChanges` keeps, by op and key. */
+const kept = (model: ArchitectureModel, operations: DriftOperation[]) =>
+  opsOf(storableChanges(model, operations).changes)
+
+const pairs = (count: number, prefix = 'd') =>
+  Array.from({ length: count }, (_, i) => pair(`${prefix}${String(i).padStart(2, '0')}`)).flat()
+
+/** The model with components `e00`… under the API, to deprecate. */
+function withElements(count: number): ArchitectureModel {
+  return {
+    ...MODEL,
+    elements: [
+      ...MODEL.elements,
+      ...Array.from({ length: count }, (_, i) => ({
+        key: `e${String(i).padStart(2, '0')}`,
+        kind: 'component' as const,
+        parentKey: 'api',
+        label: `E${i}`,
+        status: 'current' as const,
+        tags: [],
+        links: [],
+      })),
+    ],
+  }
+}
+
+const deprecations = (count: number): DriftOperation[] =>
+  Array.from({ length: count }, (_, i) => ({
+    op: 'deprecate_element',
+    key: `e${String(i).padStart(2, '0')}`,
+    evidence: [],
+  }))
+
 test.group('storableChanges', () => {
   test('a domain whose raw name looks like a secret is left out, with all it derives', ({
     assert,
@@ -68,10 +101,7 @@ test.group('storableChanges', () => {
       },
     ]
 
-    assert.deepEqual(opsOf(storableChanges(MODEL, operations)), [
-      'create_element:orders',
-      'link_code:orders',
-    ])
+    assert.deepEqual(kept(MODEL, operations), ['create_element:orders', 'link_code:orders'])
   })
 
   test('a secret in a raw path too long to be shown as evidence is caught all the same', ({
@@ -80,29 +110,52 @@ test.group('storableChanges', () => {
     const secret = `ghp_${'a'.repeat(300)}`
     const operations = pair('ghp_aaaa', secret, `Ghp ${'a'.repeat(190)}`)
 
-    assert.deepEqual(storableChanges(MODEL, operations), [])
+    assert.deepEqual(storableChanges(MODEL, operations), { changes: [], truncated: 0 })
   })
 
-  test('the cut at a batch never separates a creation from its link', ({ assert }) => {
-    const operations = [
-      { op: 'deprecate_element', key: 'api', evidence: [] } as DriftOperation,
-      ...Array.from({ length: 30 }, (_, i) => pair(`d${String(i).padStart(2, '0')}`)).flat(),
-    ]
+  test('new domains take half the batch at most, pairs whole, and the other kinds the rest', ({
+    assert,
+  }) => {
+    const model = withElements(30)
+    const operations = [...pairs(30), ...deprecations(30)]
 
-    const kept = opsOf(storableChanges(MODEL, operations))
+    const result = storableChanges(model, operations)
+    const ops = opsOf(result.changes)
 
-    // One deprecation and 24 pairs fill 49 places: the 25th pair does not fit whole.
-    assert.lengthOf(kept, 49)
-    assert.equal(kept.at(-1), 'link_code:d23')
+    // 12 pairs (24 operations: a 13th would pass 25), then 26 deprecations fill the batch.
+    assert.lengthOf(ops, 50)
+    assert.equal(ops.filter((op) => op.startsWith('create_element')).length, 12)
+    assert.equal(ops.at(23), 'link_code:d11')
+    assert.equal(ops.at(-1), 'deprecate_element:e25')
+    // 18 pairs and 4 deprecations left out.
+    assert.equal(result.truncated, 40)
+  })
+
+  test('a deprecation is never starved by new domains', ({ assert }) => {
+    const model = withElements(1)
+    const operations = [...pairs(25), ...deprecations(1)]
+
+    const ops = kept(model, operations)
+
+    assert.equal(ops.at(-1), 'deprecate_element:e00')
+  })
+
+  test('domains screened out for a secret do not fill the window', ({ assert }) => {
+    const secrets = Array.from({ length: 20 }, (_, i) =>
+      pair(`s${String(i).padStart(2, '0')}`, `sk-proj-${'A1b2'.repeat(8)}${i}`, `S${i}`),
+    ).flat()
+    const operations = [...secrets, ...pairs(20)]
+
+    const ops = kept(MODEL, operations)
+
+    assert.equal(ops.filter((op) => op.startsWith('create_element:d')).length, 12)
+    assert.isFalse(ops.some((op) => op.includes(':s')))
   })
 
   test('a pair one half of which is refused goes whole', ({ assert }) => {
     const [create, link] = pair('broken') as [DriftOperation, DriftOperation]
     const operations = [create, { ...link, codeKeyPattern: '' }, ...pair('orders')]
 
-    assert.deepEqual(opsOf(storableChanges(MODEL, operations)), [
-      'create_element:orders',
-      'link_code:orders',
-    ])
+    assert.deepEqual(kept(MODEL, operations), ['create_element:orders', 'link_code:orders'])
   })
 })
