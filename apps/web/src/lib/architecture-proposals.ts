@@ -382,34 +382,54 @@ export interface FollowedRepository {
 const GITHUB_REPOSITORY =
   /^https:\/\/github\.com\/[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/
 
+/** What an evidence's link reads of its proposal: who sent it, its map's repository, its commit. */
+export type EvidenceSource = Pick<Proposal, 'origin' | 'codeMapRepositoryUrl' | 'commitSha'>
+
 /**
- * Where an evidence opens on GitHub: the file at the proposal's commit, in the repository the
- * project follows. Built only from that repository's address (never from a URL a source sent),
- * the commit when it is one, and the path encoded segment by segment; null without a followed
- * GitHub repository, without a commit, or for a path that is not a plain relative one.
+ * The repository an evidence of `source` lives in. A code map's proposal names its own map's
+ * repository (`codeMapRepositoryUrl`, null once the map is gone or when it holds no GitHub
+ * repository): its commit is that map's, which the followed repository may not hold (a map pushed
+ * from another repository, a follow changed since). A coding agent's proposal keeps the repository
+ * the project follows: an agent's token says nothing of the repository it works in.
+ */
+export function evidenceRepository(
+  source: Pick<EvidenceSource, 'origin' | 'codeMapRepositoryUrl'>,
+  follow: FollowedRepository | null | undefined,
+): string | null {
+  if (source.origin === 'code') return source.codeMapRepositoryUrl
+  return follow?.repositoryUrl ?? null
+}
+
+/**
+ * Where an evidence opens on GitHub: the file at the proposal's commit, in its repository
+ * (`evidenceRepository`). Built only from that repository's address (never from a URL a source
+ * sent), the commit when it is one, and the path encoded segment by segment; null without a GitHub
+ * repository, without a commit, or for a path that is not a plain relative one.
  */
 export function evidenceHref(
   evidence: Pick<ModelChangeEvidence, 'path' | 'line'>,
+  source: EvidenceSource,
   follow: FollowedRepository | null | undefined,
-  commitSha: string | null,
 ): string | null {
-  if (!follow || !GITHUB_REPOSITORY.test(follow.repositoryUrl)) return null
+  const repositoryUrl = evidenceRepository(source, follow)
+  if (repositoryUrl === null || !GITHUB_REPOSITORY.test(repositoryUrl)) return null
+  const { commitSha } = source
   if (commitSha === null || !COMMIT.test(commitSha)) return null
   const segments = evidence.path.split('/')
   if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) return null
   const path = segments.map(encodeURIComponent).join('/')
   const line = evidence.line === undefined ? '' : `#L${String(evidence.line)}`
-  return `${follow.repositoryUrl}/blob/${commitSha}/${path}${line}`
+  return `${repositoryUrl}/blob/${commitSha}/${path}${line}`
 }
 
 /** The evidence of an operation, as the card shows it: a place, and a link when there is one. */
 export function evidenceOf(
   change: ModelChange,
+  source: EvidenceSource,
   follow: FollowedRepository | null | undefined,
-  commitSha: string | null,
 ): ChangeEvidence[] {
   return (change.evidence ?? []).map((evidence) => {
-    const href = evidenceHref(evidence, follow, commitSha)
+    const href = evidenceHref(evidence, source, follow)
     return {
       path: evidence.path,
       ...(evidence.line === undefined ? {} : { line: evidence.line }),
@@ -729,8 +749,9 @@ export interface OperationContext {
   proposalStatus: Proposal['status']
   name: ElementName
   viewTitle: (viewId: number) => string
+  /** The repository the project follows: where a coding agent's evidence opens. */
   follow: FollowedRepository | null | undefined
-  commitSha: string | null
+  source: EvidenceSource
   t: ProposalText
   tm: ModelText
 }
@@ -752,7 +773,7 @@ export function cardOperation(item: ItemRead, context: OperationContext): Change
     t.operationRef(t.position(other.position + 1), operationName(other, context)),
   )
   const reason = operationReason(item, context)
-  const evidence = evidenceOf(item.change, context.follow, context.commitSha)
+  const evidence = evidenceOf(item.change, context.source, context.follow)
   return {
     id: String(item.id),
     type: t.ops[item.op],
