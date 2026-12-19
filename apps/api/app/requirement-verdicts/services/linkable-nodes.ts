@@ -26,7 +26,7 @@ export type LinkNode = {
   candidate: boolean
   /**
    * The key of the map's node whose text a verdict reads for it, when it is not its own: a
-   * process is read at its entry (the route's handler, the job's class).
+   * process is read at its entry (the route's handler, the job's class), an entity at its model.
    */
   readKey?: string
   /** A route's verb and path. */
@@ -51,14 +51,21 @@ export function linkableNodes(
 ): ReadonlyMap<string, LinkNode> {
   const nodes = new Map<string, LinkNode>()
   const nameOf = new Map(graph.nodes.map((node) => [node.key, node.name]))
+  const pathOf = new Map(map.nodes.map((node) => [node.key, node.path]))
   for (const node of graph.nodes) {
     if (!GRAPH_KINDS.has(node.kind)) continue
+    // An entity is drawn where its model is declared: that class is what a verdict reads.
+    const model =
+      node.kind === 'entity' && node.path !== undefined
+        ? node.codeKeys?.find((key) => key !== node.key && pathOf.get(key) === node.path)
+        : undefined
     nodes.set(node.key, {
       kind: node.kind,
       name: node.name,
       ...(node.path !== undefined ? { path: node.path } : {}),
       ...(node.line !== undefined ? { line: node.line } : {}),
       candidate: true,
+      ...(model !== undefined ? { readKey: model } : {}),
       ...(node.parent && node.kind === 'entity' && nameOf.has(node.parent)
         ? { module: nameOf.get(node.parent) as string }
         : {}),

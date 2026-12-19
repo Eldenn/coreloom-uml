@@ -47,9 +47,10 @@ export type OpenRepositorySandbox = {
   /**
    * Leaves it awake for `idleMs` (`REPOSITORY_SANDBOX.idleMs` by default), after which E2B
    * pauses it by itself, or kills one created with `onTimeout: 'kill'` (`resume` wakes a paused one);
-   * the clone stays in it. Paused at once when E2B refuses the delay.
+   * the clone stays in it. When E2B refuses the delay it is paused at once, or killed with
+   * `fallback: 'kill'` (a sandbox created to be killed must never be left paused: it would not end).
    */
-  rest(idleMs?: number): Promise<void>
+  rest(idleMs?: number, fallback?: 'pause' | 'kill'): Promise<void>
 }
 
 /**
@@ -147,6 +148,7 @@ export default class RepositorySandbox {
   async resume(
     sandboxId: string,
     timeoutMs: number = REPOSITORY_SANDBOX.timeoutMs,
+    requestTimeoutMs: number = REPOSITORY_SANDBOX.startTimeoutMs,
   ): Promise<OpenRepositorySandbox | null> {
     const config = researchConfig()
     if (!config) return null
@@ -154,7 +156,7 @@ export default class RepositorySandbox {
       const sandbox = await Sandbox.connect(sandboxId, {
         ...connection(config),
         timeoutMs,
-        requestTimeoutMs: REPOSITORY_SANDBOX.startTimeoutMs,
+        requestTimeoutMs,
       })
       return handle(sandbox, { fresh: false })
     } catch {
@@ -167,28 +169,57 @@ export default class RepositorySandbox {
    * E2B does not answer.
    */
   async listPaused(metadata: Record<string, string>): Promise<string[] | null> {
+    return this.listIn('paused', metadata)
+  }
+
+  /**
+   * The ids of the running or paused sandboxes created with `metadata` (all of it) and started
+   * before `startedBefore`, every page; null when E2B does not answer.
+   */
+  async listStartedBefore(
+    metadata: Record<string, string>,
+    startedBefore: Date,
+  ): Promise<string[] | null> {
+    const running = await this.listIn('running', metadata, startedBefore)
+    const paused = await this.listIn('paused', metadata, startedBefore)
+    return running === null || paused === null ? null : [...running, ...paused]
+  }
+
+  private async listIn(
+    state: 'paused' | 'running',
+    metadata: Record<string, string>,
+    startedBefore?: Date,
+  ): Promise<string[] | null> {
     const config = researchConfig()
     if (!config) return []
     try {
       const pages = Sandbox.list({
         ...connection(config),
         requestTimeoutMs: REPOSITORY_SANDBOX.commandTimeoutMs,
-        query: { metadata, state: ['paused'] },
+        query: { metadata, state: [state] },
       })
-      return await pausedWith(pages, metadata)
+      return await sandboxesWith(pages, metadata, state, startedBefore)
     } catch {
       return null
     }
   }
 
-  /** Kills a sandbox; one already gone is not an error. */
-  async kill(sandboxId: string): Promise<void> {
+  /**
+   * Kills a sandbox: true when it is killed or was already gone, false when E2B did not answer
+   * (the sandbox may still run).
+   */
+  async kill(sandboxId: string): Promise<boolean> {
     const config = researchConfig()
-    if (!config) return
-    await Sandbox.kill(sandboxId, {
-      ...connection(config),
-      requestTimeoutMs: REPOSITORY_SANDBOX.closeTimeoutMs,
-    }).catch(() => false)
+    if (!config) return true
+    try {
+      await Sandbox.kill(sandboxId, {
+        ...connection(config),
+        requestTimeoutMs: REPOSITORY_SANDBOX.closeTimeoutMs,
+      })
+      return true
+    } catch {
+      return false
+    }
   }
 }
 
@@ -213,11 +244,27 @@ export async function pausedWith(
   },
   metadata: Record<string, string>,
 ): Promise<string[]> {
+  return sandboxesWith(pages, metadata, 'paused')
+}
+
+/** As `pausedWith`, for sandboxes in `state`, started before `startedBefore` when given. */
+export async function sandboxesWith(
+  pages: {
+    hasNext: boolean
+    nextItems(): Promise<
+      (Pick<SandboxInfo, 'sandboxId' | 'state' | 'metadata'> & { startedAt?: Date })[]
+    >
+  },
+  metadata: Record<string, string>,
+  state: 'paused' | 'running',
+  startedBefore?: Date,
+): Promise<string[]> {
   const wanted = Object.entries(metadata)
   const ids: string[] = []
   while (pages.hasNext) {
     for (const sandbox of await pages.nextItems()) {
-      if (sandbox.state !== 'paused') continue
+      if (sandbox.state !== state) continue
+      if (startedBefore && !(sandbox.startedAt && sandbox.startedAt < startedBefore)) continue
       if (!wanted.every(([key, value]) => sandbox.metadata?.[key] === value)) continue
       ids.push(sandbox.sandboxId)
     }
@@ -246,7 +293,7 @@ export function holdsSecret(
 export function handle(
   sandbox: Pick<
     Sandbox,
-    'sandboxId' | 'commands' | 'files' | 'updateNetwork' | 'setTimeout' | 'pause'
+    'sandboxId' | 'commands' | 'files' | 'updateNetwork' | 'setTimeout' | 'pause' | 'kill'
   >,
   { fresh }: { fresh: boolean },
 ): OpenRepositorySandbox {
@@ -317,12 +364,14 @@ export function handle(
         return false
       }
     },
-    async rest(idleMs = REPOSITORY_SANDBOX.idleMs) {
+    async rest(idleMs = REPOSITORY_SANDBOX.idleMs, fallback: 'pause' | 'kill' = 'pause') {
       const requestTimeoutMs = REPOSITORY_SANDBOX.closeTimeoutMs
       try {
         await sandbox.setTimeout(idleMs, { requestTimeoutMs })
       } catch {
-        await sandbox.pause({ requestTimeoutMs }).catch(() => false)
+        // A sandbox created to be killed is never left paused: a paused one has no end.
+        if (fallback === 'kill') await sandbox.kill({ requestTimeoutMs }).catch(() => false)
+        else await sandbox.pause({ requestTimeoutMs }).catch(() => false)
       }
     },
   }

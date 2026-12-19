@@ -207,3 +207,38 @@ test.group('repository sandbox paused list', () => {
     assert.deepEqual(await pausedWith(fakePages([]), { purpose: 'assistant-conversation' }), [])
   })
 })
+
+test.group('repository sandbox rest', () => {
+  function refusing() {
+    const done: string[] = []
+    const sandbox = {
+      sandboxId: 'sbx-rest',
+      commands: { run: async () => ({ exitCode: 0, stdout: '' }) },
+      files: { write: async () => ({}) },
+      updateNetwork: async () => {},
+      setTimeout: async () => {
+        throw new Error('refused')
+      },
+      pause: async () => {
+        done.push('pause')
+        return true
+      },
+      kill: async () => {
+        done.push('kill')
+        return true
+      },
+    }
+    return { opened: handle(sandbox as never, { fresh: false }), done }
+  }
+
+  test('a refused delay pauses an assistant sandbox and kills one created to be killed', async ({
+    assert,
+  }) => {
+    const paused = refusing()
+    await paused.opened.rest()
+    assert.deepEqual(paused.done, ['pause'])
+    const killed = refusing()
+    await killed.opened.rest(600_000, 'kill')
+    assert.deepEqual(killed.done, ['kill'])
+  })
+})

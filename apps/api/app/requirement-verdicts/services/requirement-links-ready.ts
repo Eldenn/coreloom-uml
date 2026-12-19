@@ -43,10 +43,7 @@ export async function requirementLinksReady(
     }
     const nodes = linkableNodes(map, read)
     const changed = await syncLinkOrphans(codeMap.projectId, (key) => nodes.has(key))
-    const stale = await markStaleVerdicts(
-      codeMap.projectId,
-      keyContentHashes(codeMap.projectId, map),
-    )
+    const stale = await markStaleVerdicts(codeMap, keyContentHashes(codeMap.projectId, map))
     if (changed.orphaned + changed.back + stale > 0) {
       logger.info({ codeMapId: codeMap.id, ...changed, stale }, 'requirement links checked')
     }

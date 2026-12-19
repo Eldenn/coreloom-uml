@@ -215,23 +215,29 @@ export async function linkByHand(
 
 /**
  * The owner confirms or dismisses a link. `full` when confirming a dismissed link would pass
- * `REQUIREMENT_LINK_LIMITS.perRequirement`.
+ * `REQUIREMENT_LINK_LIMITS.perRequirement`; `gone` when it was deleted meanwhile.
  */
 export async function decideLink(
   link: RequirementCodeLink,
   state: typeof RequirementLinkState.Confirmed | typeof RequirementLinkState.Dismissed,
-): Promise<RequirementCodeLink | 'full'> {
+): Promise<RequirementCodeLink | 'full' | 'gone'> {
   return db.transaction(async (trx) => {
     await lockRequirement(link.requirementId, trx)
-    if (link.state === RequirementLinkState.Dismissed && state !== RequirementLinkState.Dismissed) {
+    // Read again under the lock: another request may have decided it meanwhile.
+    const current = await RequirementCodeLink.query({ client: trx }).where('id', link.id).first()
+    if (!current) return 'gone'
+    if (
+      current.state === RequirementLinkState.Dismissed &&
+      state !== RequirementLinkState.Dismissed
+    ) {
       const others = await RequirementCodeLink.query({ client: trx })
-        .where('requirementId', link.requirementId)
-        .whereNot('id', link.id)
+        .where('requirementId', current.requirementId)
+        .whereNot('id', current.id)
       if (active(others) >= REQUIREMENT_LINK_LIMITS.perRequirement) return 'full'
     }
-    link.useTransaction(trx).merge({ state })
-    await link.save()
-    return link
+    current.useTransaction(trx).merge({ state })
+    await current.save()
+    return current
   })
 }
 

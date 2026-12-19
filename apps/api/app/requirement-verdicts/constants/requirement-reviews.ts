@@ -6,29 +6,55 @@ import { REQUIREMENT_LIMITS } from '#app/requirements/constants/requirement'
  * first proposal, kept in one place so that it is easy to change.
  * - `idleMs`: the session's one sandbox stays awake this long after its last use (E2B kills it
  *   by itself then: `onTimeout: 'kill'`; `PruneRequirementReviewSandboxesJob` kills what a dead
- *   process left recorded).
+ *   process left recorded, and the sandboxes no row records).
+ * - `maxAgeMs`: a session is refused past this age (409 `expired`): the browser opens a new one,
+ *   which asks GitHub again whether the owner still reads the repository.
  * - `cloneTimeoutMs`: the clone of the commit, done once per session (opening or reopening it),
  *   in the request that opens it: far under the 100 s the proxy allows one request.
  * - `bytesPerRequirement`, `filesPerRequirement`: the source one verdict reads at most (the
- *   numbered lines as sent).
+ *   numbered lines as sent, gap markers included).
  * - `requirementsPerReview`: verdict calls one session makes at most.
  * - `outputTokens`: what one call may answer at most.
+ * - `deadlineMs`: what one verdict request may take from its start, under the proxy's 100 s; the
+ *   model's timeout is what is left of it (70 s at most), and no call starts with less than
+ *   `minCallMs` left (503 `out_of_time`). `resumeTimeoutMs` and `readTimeoutMs` bound the
+ *   sandbox's steps on that path.
+ * - `opensPerMinute`, `opensPerHour`: sessions an account opens or reopens (each a GitHub token,
+ *   a sandbox and a clone), one at a time.
  */
 export const REQUIREMENT_REVIEW_LIMITS = {
   idleMs: 600_000,
+  maxAgeMs: 3_600_000,
   cloneTimeoutMs: 30_000,
   bytesPerRequirement: 64_000,
   filesPerRequirement: 8,
   requirementsPerReview: REQUIREMENT_LIMITS.perProject,
   outputTokens: 2_000,
+  deadlineMs: 90_000,
+  minCallMs: 15_000,
+  resumeTimeoutMs: 10_000,
+  readTimeoutMs: 10_000,
+  opensPerMinute: 6,
+  opensPerHour: 30,
+} as const
+
+/**
+ * What one call may send, from which its bound is derived (`VERDICT_CALL_BOUND`): the
+ * requirement's texts at the lengths a requirement may have, the source and its files.
+ */
+export const VERDICT_PROMPT_BOUNDS = {
+  statementChars: REQUIREMENT_LIMITS.statementLength,
+  measureChars: REQUIREMENT_LIMITS.measureLength,
+  sourceBytes: REQUIREMENT_REVIEW_LIMITS.bytesPerRequirement,
+  files: REQUIREMENT_REVIEW_LIMITS.filesPerRequirement,
 } as const
 
 /**
  * What a session may spend. PENDING THE OWNER'S DECISION. A priced provider (`priceOf` of the
  * convention tests: `EVAL_PRICES`, a subscription priced as its provider's key, a model not
  * listed as its provider's most expensive) is capped in US dollars, `defaultUsd` unless the owner
- * picks another within `minUsd` and `maxUsd`; a kind with no price table (`ollama`,
- * `openai-compatible`) is capped at `unpricedTokens` tokens instead.
+ * picks another within `minUsd` (or the bound of one call, when higher) and `maxUsd`; a kind with
+ * no price table (`ollama`, `openai-compatible`) is capped at `unpricedTokens` tokens instead.
  */
 export const REQUIREMENT_REVIEW_CAP = {
   defaultUsd: 5,
@@ -37,7 +63,7 @@ export const REQUIREMENT_REVIEW_CAP = {
   unpricedTokens: 2_000_000,
 } as const
 
-/** The metadata of a session's sandbox on E2B: what it is for. */
+/** The metadata of a session's sandbox on E2B: what it is for, and what the sweep lists. */
 export const REQUIREMENT_REVIEW_SANDBOX_METADATA = { purpose: 'requirement-review' } as const
 
 /** The sweep of the sandboxes of idle or ended sessions (`node ace assistant:setup`). */
@@ -46,8 +72,26 @@ export const REQUIREMENT_REVIEW_PRUNE_SCHEDULE = {
   pattern: '*/10 * * * *',
 } as const
 
-/** One verdict call at a time per session: the Redis slot lives at most this long. */
-export const REQUIREMENT_REVIEW_LOCK_SECONDS = 120
+/**
+ * One verdict (or one reopening) at a time per session: the Redis slot outlives the request's
+ * deadline with a margin for the writes after it. It only spares a second request the work: the
+ * cap is reserved in the database (`reserveCall`).
+ */
+export const REQUIREMENT_REVIEW_LOCK_SECONDS =
+  Math.ceil(REQUIREMENT_REVIEW_LIMITS.deadlineMs / 1000) + 60
+
+/**
+ * One opening (or reopening) at a time per account: the slot outlives the opening's steps
+ * (a token, GitHub's answer, the sandbox's start, the credential, the clone, the network cut).
+ */
+export const REQUIREMENT_REVIEW_OPEN_LOCK_SECONDS = 120
+
+/**
+ * The space of `pg_advisory_xact_lock(space, projectId)`: the writes of a project's verdicts and
+ * their staleness (`storeVerdict`, `markStaleVerdicts`) and the opening of a session run one at a
+ * time per project.
+ */
+export const REQUIREMENT_VERDICT_LOCK_SPACE = 246_002
 
 export { REQUIREMENT_VERDICT_LIMITS, REQUIREMENT_VERDICTS }
 
@@ -73,14 +117,22 @@ export const RequirementReviewRefusal = {
   Unavailable: 'sandbox_unavailable',
   /** The session's sandbox is gone (ended by E2B, killed): reopen it. */
   SandboxGone: 'sandbox_gone',
-  /** Another verdict of the session is running. */
+  /** Another verdict or reopening of the session, or another opening of the account, is running. */
   Busy: 'busy',
   /** The next call could pass the session's cap. */
   CapReached: 'cap_reached',
+  /** The cap asked is below what one call may cost (422). */
+  CapBelowCall: 'cap_below_call',
   /** The session made `requirementsPerReview` calls. */
   ReviewFull: 'review_full',
   /** The session is ended. */
   Ended: 'ended',
+  /** The session is older than `maxAgeMs`: open a new one. */
+  Expired: 'expired',
+  /** The provider sent is not the session's: open a new session. */
+  ProviderChanged: 'provider_changed',
+  /** Too little of the request's deadline was left to start the call (503): try again. */
+  OutOfTime: 'out_of_time',
   /** The map the session reads was deleted. */
   MapGone: 'map_gone',
   /** The requirement has no confirmed link to a node of the session's map. */

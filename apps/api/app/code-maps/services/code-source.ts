@@ -200,7 +200,12 @@ export type SourceSandboxLimits = { sandboxTimeoutMs: number; cloneTimeoutMs: nu
 type Unreadable = typeof SourceAbsence.Unreadable
 
 /** A sandbox holding the commit of a `SourceCommit`, and where the clone is in it. */
-export type ClonedCommit = { sandbox: OpenRepositorySandbox; root: string }
+export type ClonedCommit = {
+  sandbox: OpenRepositorySandbox
+  root: string
+  /** The sandboxes it came from, to kill it. */
+  sandboxes: RepositorySandbox
+}
 
 /** How the sandbox of `cloneAtCommit` ends should nobody kill it, and what lists it. */
 export type CloneSandboxOptions = {
@@ -265,7 +270,7 @@ export async function cloneAtCommit(
     await revoke()
     if (fetched.exitCode !== 0) return SourceAbsence.Unreadable
     cloned = true
-    return { sandbox, root }
+    return { sandbox, root, sandboxes }
   } catch {
     return SourceAbsence.Unreadable
   } finally {
@@ -294,8 +299,7 @@ export async function atCommit<T extends object>(
   } catch {
     return SourceAbsence.Unreadable
   } finally {
-    const sandboxes = await app.container.make(RepositorySandbox)
-    await sandboxes.kill(cloned.sandbox.sandboxId)
+    await cloned.sandboxes.kill(cloned.sandbox.sandboxId)
   }
 }
 
