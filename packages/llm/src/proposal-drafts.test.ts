@@ -92,6 +92,41 @@ describe('proposalDraftsPrompt', () => {
 })
 
 describe('cleanProposalDrafts', () => {
+  it('strips one pair of quotes wrapping a whole value or the id, then tests it for empty again', () => {
+    const { drafts, dropped } = cleanProposalDrafts(
+      [
+        {
+          id: '"o1"',
+          label: '"invoices"',
+          description: '“Keeps the invoices.”',
+          technology: '`AdonisJS`',
+        },
+        { id: "'o2'", label: null, description: null, technology: '«HTTP»' },
+      ],
+      [CREATE, RELATION],
+    )
+    expect(drafts).toEqual([
+      { id: 41, label: 'invoices', description: 'Keeps the invoices.', technology: 'AdonisJS' },
+      { id: 42, technology: 'HTTP' },
+    ])
+    expect(dropped).toBe(0)
+
+    const quoted = cleanProposalDrafts(
+      [
+        // Only a pair that wraps the whole value goes; only one pair; an empty pair is empty.
+        { id: 'o1', label: '"Orders" and "Billing"', description: "‘'Nested'’", technology: '""' },
+      ],
+      [CREATE],
+    )
+    expect(quoted.drafts).toEqual([
+      { id: 41, label: '"Orders" and "Billing"', description: "'Nested'" },
+    ])
+    expect(quoted.dropped).toBe(1)
+  })
+
+  it('asks for texts without surrounding quotes', () => {
+    expect(PROPOSAL_DRAFTS_INSTRUCTIONS).toContain('without surrounding quotes')
+  })
   it('keeps only the editable fields of an operation asked, once, cleaned and bounded', () => {
     const { drafts, dropped } = cleanProposalDrafts(
       [
