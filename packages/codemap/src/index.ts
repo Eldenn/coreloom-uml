@@ -33,6 +33,23 @@ export {
   textSubjects,
 } from './code-graph-subjects.ts'
 export {
+  CODE_PATTERN_KINDS,
+  type CodeLink,
+  type CodeLinkSuggestion,
+  type CodeLinkSuggestions,
+  type CodeOwnership,
+  type CodePattern,
+  type CodePatternKind,
+  codeOwners,
+  codePatternProblem,
+  edgeCoverageSlice,
+  matchCodePattern,
+  parseCodePattern,
+  pathOwner,
+  type SuggestableElement,
+  suggestCodeLinks,
+} from './code-links.ts'
+export {
   appKey,
   CODE_MAP_LIMITS,
   CODE_MAP_VERSION,
@@ -51,6 +68,7 @@ export {
   codeMapSchema,
   codeNodeSchema,
   columnKey,
+  compare,
   domainKey,
   EDGE_KINDS,
   ENTRY_KINDS,

@@ -288,9 +288,9 @@ test.group('Code graph texts: reading', (group) => {
         origin: 'owner',
         stale: false,
         provider: null,
-        element: null,
       },
     )
+    assert.notProperty(body.texts[0], 'element')
     assert.containsSubset(
       body.texts.find((item) => item.id === byModel.id),
       { origin: 'model', stale: true },

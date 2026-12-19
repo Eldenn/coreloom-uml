@@ -10,6 +10,7 @@ import {
 
 import { assistantKeys } from '@/lib/assistant'
 import { apiBaseUrl, client } from '@/lib/client'
+import { codeMapKeys } from '@/lib/code-map-keys'
 import { useFeature } from '@/lib/feature-flags'
 import { githubKeys } from '@/lib/github'
 import { MODEL_CALL, type StoredProvider, useStoredProvider } from '@/lib/llm-provider'
@@ -36,17 +37,7 @@ export type SuggestedDiagramKind = CodeMapSuggestion['kind']
 /** Largest file the API takes, as `CODE_MAP_LIMITS.uploadSize` says. */
 export const CODE_MAP_MAX_BYTES = 50 * 1024 * 1024
 
-export const codeMapKeys = {
-  all: ['code-maps'] as const,
-  list: (projectId: number) => ['code-maps', 'list', projectId] as const,
-  detail: (id: number) => ['code-maps', 'detail', id] as const,
-  links: (id: number, diagramId: number) =>
-    ['code-maps', 'detail', id, 'links', diagramId] as const,
-  processes: (id: number) => ['code-maps', 'detail', id, 'processes'] as const,
-  suggestions: (id: number) => ['code-maps', 'detail', id, 'suggestions'] as const,
-  /** Every conformance read: they change with the links and with the project's maps. */
-  conformance: ['code-maps', 'conformance'] as const,
-}
+export { codeMapKeys }
 
 /** How often a map the server is still reading is asked about again. */
 const READING_POLL_MS = 3000
