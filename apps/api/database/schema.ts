@@ -347,7 +347,7 @@ export class ArchitectureProposalRefusalSchema extends BaseModel {
 }
 
 export class ArchitectureProposalSchema extends BaseModel {
-  static $columns = ['agentLabel', 'apiTokenId', 'baseCodeMapId', 'branch', 'codeMapId', 'commitSha', 'createdAt', 'id', 'modelRevision', 'origin', 'projectId', 'settledAt', 'status', 'summary', 'updatedAt', 'userId'] as const
+  static $columns = ['agentLabel', 'apiTokenId', 'baseCodeMapId', 'branch', 'codeMapId', 'commitSha', 'createdAt', 'id', 'modelRevision', 'origin', 'projectId', 'repositoryUrl', 'settledAt', 'status', 'summary', 'updatedAt', 'userId'] as const
   $columns = ArchitectureProposalSchema.$columns
   @column()
   declare agentLabel: string | null
@@ -371,6 +371,8 @@ export class ArchitectureProposalSchema extends BaseModel {
   declare origin: string
   @column()
   declare projectId: number
+  @column()
+  declare repositoryUrl: string | null
   @column.dateTime()
   declare settledAt: DateTime | null
   @column()

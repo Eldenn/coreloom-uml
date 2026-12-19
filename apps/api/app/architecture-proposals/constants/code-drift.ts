@@ -44,7 +44,7 @@ export const DriftOutcome = {
   NoBranch: 'no_branch',
   /** A proposal of this map exists already (a second run stores nothing). */
   Already: 'already',
-  /** A newer map of the same branch already has its code proposal. */
+  /** A newer map of the same lane (repository and branch) already has its code proposal. */
   Superseded: 'superseded',
   /** The project holds no code link. */
   NoLink: 'no_link',

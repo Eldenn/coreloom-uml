@@ -19,6 +19,7 @@ import {
 } from '#app/architecture-proposals/constants/code-drift'
 import { ProposalOrigin, ProposalStatus } from '#app/architecture-proposals/constants/proposal'
 import ArchitectureProposal from '#app/architecture-proposals/models/architecture-proposal'
+import { type CodeLane, whereCodeLane } from '#app/architecture-proposals/services/proposal-lanes'
 import { readModelState } from '#app/architecture-proposals/services/proposal-state'
 import { createProposal } from '#app/architecture-proposals/services/proposal-writes'
 import { CodeMapStatus } from '#app/code-maps/constants/code-map'
@@ -221,15 +222,15 @@ export function storableChanges(
   return units.flat()
 }
 
-/** The base map (O3): the pending code proposal's, else the newest earlier map of the lane. */
-async function baseMap(codeMap: CodeMap & { branch: string }): Promise<CodeMap | null> {
-  const pending = await ArchitectureProposal.query()
-    .where('projectId', codeMap.projectId)
-    .where('origin', ProposalOrigin.Code)
-    .where('status', ProposalStatus.Pending)
-    .where('branch', codeMap.branch)
-    .whereNotNull('baseCodeMapId')
-    .first()
+/** The base map (O3): the pending code proposal's of the lane, else its newest earlier map. */
+async function baseMap(codeMap: CodeMap, lane: CodeLane): Promise<CodeMap | null> {
+  const pending = await whereCodeLane(
+    ArchitectureProposal.query()
+      .where('projectId', codeMap.projectId)
+      .where('status', ProposalStatus.Pending)
+      .whereNotNull('baseCodeMapId'),
+    lane,
+  ).first()
   const readyQuery = () =>
     CodeMap.query()
       .where('projectId', codeMap.projectId)
@@ -240,18 +241,21 @@ async function baseMap(codeMap: CodeMap & { branch: string }): Promise<CodeMap |
     const base = await readyQuery().where('id', pending.baseCodeMapId).first()
     if (base) return base
   }
-  const query = readyQuery().where('branch', codeMap.branch).where('id', '<', codeMap.id)
-  if (codeMap.repositoryUrl === null) query.whereNull('repositoryUrl')
-  else query.where('repositoryUrl', codeMap.repositoryUrl)
+  const query = readyQuery()
+    .where('branch', lane.branch ?? '')
+    .where('id', '<', codeMap.id)
+  if (lane.repositoryUrl === null) query.whereNull('repositoryUrl')
+  else query.where('repositoryUrl', lane.repositoryUrl)
   return query.orderBy('id', 'desc').first()
 }
 
 /**
  * Computes the drift of a ready map and stores it as a code proposal through `createProposal`
- * (which supersedes the pending one of the branch and drops what the owner refused). Does
- * nothing unless `architecture-model`, `architecture-agents` and `code-maps` are on for the map's
- * owner and the project holds a code link; the first map of a lane is its baseline. A second run
- * for the same map stores nothing.
+ * (which supersedes the pending one of the lane, refuses a map older than one its lane proposed,
+ * and drops what the owner refused). The lane is the map's repository and branch (`CodeLane`).
+ * Does nothing unless `architecture-model`, `architecture-agents` and `code-maps` are on for the
+ * map's owner and the project holds a code link; the first map of a lane is its baseline. A second
+ * run for the same map stores nothing.
  */
 export async function computeMapDrift(codeMapId: number): Promise<DriftRun> {
   const codeMap = await CodeMap.find(codeMapId)
@@ -265,21 +269,21 @@ export async function computeMapDrift(codeMapId: number): Promise<DriftRun> {
   if (!(await codeLinksEnabled(owner))) return { outcome: DriftOutcome.Off }
   const branch = codeMap.branch
   if (branch === null) return { outcome: DriftOutcome.NoBranch }
+  const lane: CodeLane = { repositoryUrl: codeMap.repositoryUrl, branch }
 
-  const proposals = await ArchitectureProposal.query()
-    .where('projectId', project.id)
-    .where('origin', ProposalOrigin.Code)
-    .where((query) => query.where('codeMapId', codeMap.id).orWhere('branch', branch))
-    .select('id', 'codeMapId')
-  if (proposals.some((proposal) => proposal.codeMapId === codeMap.id))
+  if (await ArchitectureProposal.query().where('codeMapId', codeMap.id).first())
     return { outcome: DriftOutcome.Already }
-  // A run that comes after a newer map of the branch already proposed would supersede it.
-  if (proposals.some((proposal) => (proposal.codeMapId ?? 0) > codeMap.id))
-    return { outcome: DriftOutcome.Superseded }
+  // A run that comes after a newer map of the lane already proposed would supersede it (checked
+  // again by `createProposal` under the project's lock, for two runs at once).
+  const newer = await whereCodeLane(
+    ArchitectureProposal.query().where('projectId', project.id).where('codeMapId', '>', codeMap.id),
+    lane,
+  ).first()
+  if (newer) return { outcome: DriftOutcome.Superseded }
 
   const links = await projectCodeLinks(project.id)
   if (links.length === 0) return { outcome: DriftOutcome.NoLink }
-  const base = await baseMap(codeMap as CodeMap & { branch: string })
+  const base = await baseMap(codeMap, lane)
   if (!base?.storageKey) return { outcome: DriftOutcome.Baseline }
 
   const [previous, next]: CodeMapValue[] = await Promise.all([
@@ -322,6 +326,7 @@ export async function computeMapDrift(codeMapId: number): Promise<DriftRun> {
       codeMapId: codeMap.id,
       baseCodeMapId: base.id,
       branch,
+      repositoryUrl: codeMap.repositoryUrl,
       commitSha: codeMap.commitSha,
     },
   )
@@ -333,6 +338,7 @@ export async function computeMapDrift(codeMapId: number): Promise<DriftRun> {
     }
   }
   if (result.reason === 'empty') return { outcome: DriftOutcome.Empty, operations: 0 }
+  if (result.reason === 'outdated') return { outcome: DriftOutcome.Superseded }
   logger.warn(
     {
       codeMapId: codeMap.id,

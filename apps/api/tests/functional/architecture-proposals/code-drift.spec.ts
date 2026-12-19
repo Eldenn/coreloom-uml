@@ -7,6 +7,7 @@ import { test } from '@japa/runner'
 import { DRIFT_RATIONALES, DRIFT_SUMMARY } from '#app/architecture-proposals/constants/code-drift'
 import ArchitectureProposal from '#app/architecture-proposals/models/architecture-proposal'
 import { computeMapDrift } from '#app/architecture-proposals/services/code-drift'
+import { createProposal } from '#app/architecture-proposals/services/proposal-writes'
 import type { ProposalOutput } from '#app/architecture-proposals/validators/architecture-proposals-output'
 import { CODE_MAP_LIMITS } from '#app/code-maps/constants/code-map'
 import CodeMap from '#app/code-maps/models/code-map'
@@ -334,6 +335,79 @@ test.group('Architecture drift: the job', (group) => {
 
     assert.deepEqual(await computeMapDrift(second.id), { outcome: 'superseded' })
     assert.lengthOf(await codeProposals(project), 1)
+  })
+
+  test('two repositories on one branch are two lanes: neither takes the other as base nor supersedes it', async ({
+    client,
+    assert,
+  }) => {
+    const { project } = await driftSetup(client, 'drift-two-repos@example.com')
+    const other = { repositoryUrl: 'https://github.com/acme/other' }
+    const a1 = await readyMap(project, FIRST_MAP)
+    await runDrift((await readyMap(project, SECOND_MAP)).id)
+    const [pa] = await codeProposals(project)
+
+    // Repository B's first map on `main` is its own baseline, not a drift from A's base.
+    const b1 = await readyMap(project, FIRST_MAP, other)
+    assert.deepEqual(await computeMapDrift(b1.id), { outcome: 'baseline' })
+    const b2 = await readyMap(project, THIRD_MAP, other)
+    await runDrift(b2.id)
+    // A's next map is not "older" than B's proposal: it is computed from A's own base.
+    const a3 = await readyMap(project, THIRD_MAP)
+    await runDrift(a3.id)
+
+    const proposals = await codeProposals(project)
+    assert.deepEqual(
+      proposals.map((p) => [p.codeMapId, p.baseCodeMapId, p.repositoryUrl, p.status]),
+      [
+        [pa?.codeMapId, a1.id, DRIFT_REPOSITORY, 'superseded'],
+        [b2.id, b1.id, other.repositoryUrl, 'pending'],
+        [a3.id, a1.id, DRIFT_REPOSITORY, 'pending'],
+      ],
+    )
+  })
+
+  test('under the project lock, a code proposal of a map older than, or the same as, one of its lane is refused', async ({
+    client,
+    assert,
+  }) => {
+    const { project } = await driftSetup(client, 'drift-race@example.com')
+    const first = await readyMap(project, FIRST_MAP)
+    const second = await readyMap(project, SECOND_MAP)
+    const third = await readyMap(project, THIRD_MAP)
+    await runDrift(third.id)
+    const batch = {
+      summary: DRIFT_SUMMARY,
+      changes: [{ op: 'deprecate_element', key: 'legacy', rationale: 'x' }],
+    }
+    const source = (codeMapId: number, repositoryUrl = DRIFT_REPOSITORY) => ({
+      origin: 'code' as const,
+      codeMapId,
+      baseCodeMapId: first.id,
+      branch: 'main',
+      repositoryUrl,
+      commitSha: 'abc1234',
+    })
+
+    // As a worker that passed the guard before the newer map's proposal was stored would send it.
+    assert.deepEqual(await createProposal(project, batch, source(second.id)), {
+      ok: false,
+      reason: 'outdated',
+    })
+    assert.deepEqual(await createProposal(project, batch, source(third.id)), {
+      ok: false,
+      reason: 'outdated',
+    })
+    const [only, ...more] = await codeProposals(project)
+    assert.lengthOf(more, 0)
+    assert.equal(only?.status, 'pending')
+    // Another repository on the same branch is another lane.
+    const elsewhere = await createProposal(
+      project,
+      batch,
+      source(second.id, 'https://github.com/acme/other'),
+    )
+    assert.isTrue(elsewhere.ok)
   })
 
   test('the base map of a pending code proposal survives pruning, one map past the limit at most', async ({

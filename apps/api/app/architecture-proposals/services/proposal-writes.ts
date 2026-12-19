@@ -23,6 +23,7 @@ import ArchitectureProposalItem, {
   type ProposalItemBefore,
 } from '#app/architecture-proposals/models/architecture-proposal-item'
 import { proposalsEnabled } from '#app/architecture-proposals/services/owned-proposal'
+import { type CodeLane, whereCodeLane } from '#app/architecture-proposals/services/proposal-lanes'
 import {
   bindRefusals,
   blockingRefusals,
@@ -82,6 +83,8 @@ export type ProposalSource =
       /** The map the drift was computed from (O3). */
       baseCodeMapId: number | null
       branch: string | null
+      /** The map's repository: with `branch`, the lane of the drift (`CodeLane`). */
+      repositoryUrl: string | null
       commitSha: string | null
     }
 
@@ -115,6 +118,11 @@ export type CreateProposalResult =
   | { ok: false; reason: 'empty'; dropped: DroppedChange[] }
   /** The project already has `PROPOSAL_LIMITS.agentPending` agent proposals waiting. */
   | { ok: false; reason: 'full' }
+  /**
+   * A code proposal whose lane already holds one of the same or a newer map (checked under the
+   * project's lock: two drifts run at once never let the older map supersede the newer).
+   */
+  | { ok: false; reason: 'outdated' }
   /** No such project, or `architecture-agents` or `architecture-model` is off for its owner. */
   | { ok: false; reason: 'not_found' }
 
@@ -305,21 +313,19 @@ function sortOut(
 }
 
 /**
- * Marks the code proposal pending for the same project and branch `superseded` and its pending
- * operations `stale` (O3: the next drift is computed from its base map); answers it.
+ * Marks the code proposal pending for the same project and lane (repository and branch)
+ * `superseded` and its pending operations `stale` (O3: the next drift is computed from its base
+ * map); answers it.
  */
 async function supersedeCodeProposal(
   projectId: number,
-  branch: string | null,
+  lane: CodeLane,
   trx: TransactionClientContract,
 ): Promise<ArchitectureProposal | null> {
   const query = ArchitectureProposal.query({ client: trx })
     .where('projectId', projectId)
-    .where('origin', ProposalOrigin.Code)
     .where('status', ProposalStatus.Pending)
-  if (branch === null) query.whereNull('branch')
-  else query.where('branch', branch)
-  const old = await query.forUpdate().first()
+  const old = await whereCodeLane(query, lane).forUpdate().first()
   if (!old) return null
   const now = DateTime.now()
   await ArchitectureProposalItem.query({ client: trx })
@@ -443,6 +449,16 @@ export async function createProposal(
           throw new ProposalRefused({ ok: false, reason: 'full' })
       }
 
+      // A drift that passed its own check before a newer map of its lane was proposed (two
+      // workers at once) is refused here, under the lock: the older never supersedes the newer.
+      if (source.origin === ProposalOrigin.Code) {
+        const query = ArchitectureProposal.query({ client: trx })
+          .where('projectId', project.id)
+          .where('codeMapId', '>=', source.codeMapId)
+        if (await whereCodeLane(query, source).first())
+          throw new ProposalRefused({ ok: false, reason: 'outdated' })
+      }
+
       // Judged again on the model as the lock holds it.
       const state = await readModelState(project.id, trx)
       const views = await linkedProjectViews(project.id, trx)
@@ -452,11 +468,11 @@ export async function createProposal(
       const { batch, check } = judged
       const changes = batch.changes
 
-      // A new code proposal replaces the one pending for its branch first, so what it proposes
+      // A new code proposal replaces the one pending for its lane first, so what it proposes
       // again is not dropped as already pending.
       const superseded =
         source.origin === ProposalOrigin.Code
-          ? await supersedeCodeProposal(project.id, source.branch, trx)
+          ? await supersedeCodeProposal(project.id, source, trx)
           : null
       const idByKey = new Map(state.elements.map((element) => [element.key, element.id]))
       const hashes = changes.map((change) => fingerprintHash(change, idByKey))
@@ -495,6 +511,7 @@ export async function createProposal(
           codeMapId: source.origin === ProposalOrigin.Code ? source.codeMapId : null,
           baseCodeMapId: source.origin === ProposalOrigin.Code ? source.baseCodeMapId : null,
           branch: source.branch ?? null,
+          repositoryUrl: source.origin === ProposalOrigin.Code ? source.repositoryUrl : null,
           commitSha: source.commitSha ?? null,
           modelRevision: state.modelRevision,
           settledAt: null,

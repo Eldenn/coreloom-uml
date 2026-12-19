@@ -49,6 +49,13 @@ export default class ArchitectureProposal extends BaseModel {
   @column()
   declare branch: string | null
 
+  /**
+   * The repository of a code proposal's map, kept after the map is deleted: with `branch`, the
+   * lane of the drift (O3). Null for an agent's proposal, or a map that names no repository.
+   */
+  @column()
+  declare repositoryUrl: string | null
+
   @column()
   declare commitSha: string | null
 
