@@ -65,6 +65,18 @@ export type ProposalOutput = {
   /** Whether the token it was sent with still exists. */
   tokenActive: boolean
   codeMapId: number | null
+  /**
+   * For `origin: code`, the repository of the proposal's map, only when it is a canonical
+   * `https://github.com/<owner>/<name>` address (`parseGithubRepository`): the web builds an
+   * evidence's link from it, at the proposal's `commitSha`. It is what the map's source declared:
+   * the address the owner gave for a GitHub import, or what a `map push` or an upload said of
+   * itself (`repositoryUrl`, or the map's header), not checked against GitHub. So it can name any
+   * public github.com repository, never another host, an address with credentials, or a path
+   * beyond the repository. Null for `origin: agent` (an agent's token says nothing of its
+   * repository: the web keeps the project's followed one), once the map is deleted, or when the
+   * map holds no GitHub repository.
+   */
+  codeMapRepositoryUrl: string | null
   baseCodeMapId: number | null
   branch: string | null
   commitSha: string | null
@@ -100,4 +112,21 @@ export type DroppedChangeOutput = {
 export type ProposalReviewOutput = {
   item: ProposalItemOutput
   proposal: ProposalOutput
+}
+
+/** What `POST /proposals/:id/drafts` answers: the proposal with its drafted texts. */
+export type ProposalDraftsOutput = {
+  proposal: ProposalOutput
+  /** Operations whose texts were written. */
+  drafted: number
+  /**
+   * Texts left as the owner wrote them (an owner's edit by `PATCH /proposal-items/:id`): never
+   * asked for nor overwritten. A drafted text counts as the source's, not the owner's: a later
+   * draft may write it again.
+   */
+  kept: number
+  /** Answers or texts of the model that were dropped (an id not asked, an empty, addressed or secret-like text). */
+  dropped: number
+  /** Operations left out of the prompt by its size. */
+  omitted: number
 }

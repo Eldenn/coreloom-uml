@@ -275,7 +275,7 @@ export class ArchitectureMilestoneSchema extends BaseModel {
 }
 
 export class ArchitectureProposalItemSchema extends BaseModel {
-  static $columns = ['architectureProposalId', 'base', 'before', 'blocksResend', 'change', 'createdAt', 'decidedAt', 'dependsOn', 'diagramId', 'elementId', 'failure', 'fingerprintHash', 'id', 'keyRefs', 'op', 'position', 'problems', 'projectId', 'relationId', 'status', 'updatedAt', 'writtenViews'] as const
+  static $columns = ['architectureProposalId', 'base', 'before', 'blocksResend', 'change', 'createdAt', 'decidedAt', 'dependsOn', 'diagramId', 'elementId', 'failure', 'fingerprintHash', 'id', 'keyRefs', 'op', 'position', 'problems', 'projectId', 'relationId', 'sentTexts', 'status', 'updatedAt', 'writtenViews'] as const
   $columns = ArchitectureProposalItemSchema.$columns
   @column()
   declare architectureProposalId: number
@@ -316,6 +316,8 @@ export class ArchitectureProposalItemSchema extends BaseModel {
   @column()
   declare relationId: number | null
   @column()
+  declare sentTexts: any | null
+  @column()
   declare status: string
   @column.dateTime({ autoCreate: true, autoUpdate: true })
   declare updatedAt: DateTime
@@ -347,7 +349,7 @@ export class ArchitectureProposalRefusalSchema extends BaseModel {
 }
 
 export class ArchitectureProposalSchema extends BaseModel {
-  static $columns = ['agentLabel', 'apiTokenId', 'baseCodeMapId', 'branch', 'codeMapId', 'commitSha', 'createdAt', 'id', 'modelRevision', 'origin', 'projectId', 'settledAt', 'status', 'summary', 'updatedAt', 'userId'] as const
+  static $columns = ['agentLabel', 'apiTokenId', 'baseCodeMapId', 'branch', 'codeMapId', 'commitSha', 'createdAt', 'id', 'modelRevision', 'origin', 'projectId', 'repositoryUrl', 'settledAt', 'status', 'summary', 'truncated', 'updatedAt', 'userId'] as const
   $columns = ArchitectureProposalSchema.$columns
   @column()
   declare agentLabel: string | null
@@ -371,12 +373,16 @@ export class ArchitectureProposalSchema extends BaseModel {
   declare origin: string
   @column()
   declare projectId: number
+  @column()
+  declare repositoryUrl: string | null
   @column.dateTime()
   declare settledAt: DateTime | null
   @column()
   declare status: string
   @column()
   declare summary: string
+  @column()
+  declare truncated: number
   @column.dateTime({ autoCreate: true, autoUpdate: true })
   declare updatedAt: DateTime
   @column()

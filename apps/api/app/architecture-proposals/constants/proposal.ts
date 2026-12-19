@@ -80,6 +80,12 @@ export const ProposalErrorCode = {
   NotRejected: 'not_rejected',
   NothingToEdit: 'nothing_to_edit',
   InvalidEdit: 'invalid_edit',
+  /** "Draft the texts" on a proposal that is not a code proposal (O6: an agent writes its own). */
+  NotCode: 'not_code',
+  /** "Draft the texts" where no pending operation has a free text to write. */
+  NothingToDraft: 'nothing_to_draft',
+  /** "Draft the texts" on a code proposal whose map was deleted since. */
+  CodeMapGone: 'code_map_gone',
 } as const
 export type ProposalErrorCode = (typeof ProposalErrorCode)[keyof typeof ProposalErrorCode]
 

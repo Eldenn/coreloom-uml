@@ -2,6 +2,7 @@
 // language. Kept apart from the hooks (`architecture-proposals.ts`), like `webhook-errors.ts`.
 import { problemTexts } from '@/lib/architecture-proposals'
 import { getErrorMessage, TuyauError } from '@/lib/client'
+import { type ProviderCallFailure, providerCallFailure } from '@/lib/llm-provider'
 import type { Messages } from '@/messages'
 
 type ProposalText = Messages['proposals']
@@ -80,4 +81,35 @@ export function proposalErrorMessage(error: unknown, t: ProposalText, tm: ModelT
     default:
       return t.errors[PLAIN_REFUSALS[code]]
   }
+}
+
+/** The `code` of a refused "Draft the texts" (409, the API's `ProposalErrorCode`). */
+export const DRAFT_ERROR_CODES = [
+  'not_code',
+  'not_pending',
+  'nothing_to_draft',
+  'code_map_gone',
+] as const
+export type DraftErrorCode = (typeof DRAFT_ERROR_CODES)[number]
+
+const isDraftErrorCode = (code: unknown): code is DraftErrorCode =>
+  typeof code === 'string' && (DRAFT_ERROR_CODES as readonly string[]).includes(code)
+
+/**
+ * Why "Draft the texts" failed, in the owner's language: each refusal of the proposal by its code
+ * (409), a proposal gone or a provider that cannot be used here (404), and anything about the
+ * provider (502 by its `reason`, 429, 422) the way every other call of the owner's model says it
+ * (`describeProvider`, `useProviderFailureText`).
+ */
+export function draftErrorMessage(
+  error: unknown,
+  t: ProposalText,
+  describeProvider: (failure: ProviderCallFailure) => string,
+): string {
+  if (error instanceof TuyauError) {
+    if (error.status === 404) return t.drafts.errors.unavailable
+    const code = (error.response as RefusalBody | undefined)?.error?.code
+    if (error.status === 409 && isDraftErrorCode(code)) return t.drafts.errors[code]
+  }
+  return describeProvider(providerCallFailure(error))
 }

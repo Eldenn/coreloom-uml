@@ -919,6 +919,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/architecture-proposals-controller').default['rejectRest']>>>
     }
   }
+  'proposals.drafts': {
+    methods: ["POST"]
+    pattern: '/proposals/:id/drafts'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/architecture-proposals/validators/architecture-proposals-input').draftProposalTextsInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/architecture-proposals/validators/architecture-proposals-input').draftProposalTextsInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/architecture-proposals-controller').default['drafts']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/architecture-proposals/controllers/architecture-proposals-controller').default['drafts']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'proposal_items.accept': {
     methods: ["POST"]
     pattern: '/proposal-items/:id/accept'

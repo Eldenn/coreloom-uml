@@ -100,6 +100,7 @@ export async function codeSource(project: Project, branch = 'main'): Promise<Pro
     codeMapId: codeMap.id,
     baseCodeMapId: null,
     branch,
+    repositoryUrl: null,
     commitSha: 'abc1234',
   }
 }

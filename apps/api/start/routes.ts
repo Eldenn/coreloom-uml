@@ -442,6 +442,12 @@ router
     router
       .post('/proposals/:id/reject-rest', [proposalsController, 'rejectRest'])
       .as('proposals.reject_rest')
+    // "Draft the texts" of a code proposal: one call of the owner's own model (behind `code-maps`
+    // too), the provider in the body, its key the account's (never sent, stored or logged).
+    router
+      .post('/proposals/:id/drafts', [proposalsController, 'drafts'])
+      .as('proposals.drafts')
+      .use(llmThrottle)
     router
       .post('/proposal-items/:id/accept', [proposalItemsController, 'accept'])
       .as('proposal_items.accept')

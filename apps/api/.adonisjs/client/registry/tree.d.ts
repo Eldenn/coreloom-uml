@@ -252,6 +252,7 @@ export interface ApiDefinition {
   proposals: {
     show: typeof routes['proposals.show']
     rejectRest: typeof routes['proposals.reject_rest']
+    drafts: typeof routes['proposals.drafts']
   }
   proposalItems: {
     accept: typeof routes['proposal_items.accept']

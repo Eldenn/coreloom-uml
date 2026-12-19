@@ -3,6 +3,7 @@ import { TuyauError } from '@tuyau/core/client'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { ItemRead, OperationContext, Proposal } from '@/lib/architecture-proposals'
+import type { ProviderCallFailure } from '@/lib/llm-provider'
 import { en, fr } from '@/messages'
 
 // The client reads the deployment's settings on `window` when it loads; Node has no `window`.
@@ -17,9 +18,9 @@ const {
   concernsElement,
   deadDependencies,
   decisionShown,
+  draftable,
   editBody,
   editableTexts,
-  evidenceHref,
   itemFields,
   modelBefore,
   PROPOSAL_PROBLEM_CODES,
@@ -27,7 +28,8 @@ const {
   resendShown,
   withProposal,
 } = await import('@/lib/architecture-proposals')
-const { proposalErrorMessage } = await import('@/lib/architecture-proposal-errors')
+const { DRAFT_ERROR_CODES, draftErrorMessage, proposalErrorMessage } =
+  await import('@/lib/architecture-proposal-errors')
 
 const t = en.proposals
 const tm = en.model
@@ -68,7 +70,7 @@ const context = (items: ItemRead[], extra: Partial<OperationContext> = {}): Oper
   name: labels,
   viewTitle: (id) => (id === 7 ? 'Containers' : t.unknownView(id)),
   follow: null,
-  commitSha: null,
+  source: { origin: 'agent', codeMapRepositoryUrl: null, commitSha: null },
   t,
   tm,
   ...extra,
@@ -143,43 +145,14 @@ describe('authorLine', () => {
   })
 })
 
-describe('evidenceHref', () => {
+describe('evidence on the card', () => {
   const follow = { repositoryUrl: 'https://github.com/acme/shop' }
   const sha = 'abcdef1234567'
-
-  it('opens the file at the commit in the repository the project follows', () => {
-    expect(evidenceHref({ path: 'src/orders/service.ts', line: 42 }, follow, sha)).toBe(
-      'https://github.com/acme/shop/blob/abcdef1234567/src/orders/service.ts#L42',
-    )
-    expect(evidenceHref({ path: 'README.md' }, follow, sha)).toBe(
-      'https://github.com/acme/shop/blob/abcdef1234567/README.md',
-    )
-  })
-
-  it('links nothing without a followed repository or a commit', () => {
-    expect(evidenceHref({ path: 'a.ts' }, null, sha)).toBeNull()
-    expect(evidenceHref({ path: 'a.ts' }, undefined, sha)).toBeNull()
-    expect(evidenceHref({ path: 'a.ts' }, follow, null)).toBeNull()
-    expect(evidenceHref({ path: 'a.ts' }, follow, 'main')).toBeNull()
-  })
-
-  it('never takes its host from the evidence: only a github.com repository is linked', () => {
-    expect(evidenceHref({ path: 'a.ts' }, { repositoryUrl: 'https://evil.test/a/b' }, sha)).toBe(
-      null,
-    )
-    expect(
-      evidenceHref({ path: 'a.ts' }, { repositoryUrl: 'javascript:alert(1)//github.com/a/b' }, sha),
-    ).toBeNull()
-    const href = evidenceHref({ path: 'https://evil.test/x' }, follow, sha)
-    expect(href).toBeNull()
-  })
-
-  it('encodes each segment of the path and refuses one that climbs out', () => {
-    expect(evidenceHref({ path: 'docs/a b#c?.md' }, follow, sha)).toBe(
-      'https://github.com/acme/shop/blob/abcdef1234567/docs/a%20b%23c%3F.md',
-    )
-    expect(evidenceHref({ path: '../secrets' }, follow, sha)).toBeNull()
-    expect(evidenceHref({ path: '/etc/passwd' }, follow, sha)).toBeNull()
+  const agent = { origin: 'agent' as const, codeMapRepositoryUrl: null, commitSha: sha }
+  const code = (codeMapRepositoryUrl: string | null) => ({
+    origin: 'code' as const,
+    codeMapRepositoryUrl,
+    commitSha: sha,
   })
 
   it('hands the card a link only where one is built', () => {
@@ -187,7 +160,7 @@ describe('evidenceHref', () => {
       ...createPayments,
       evidence: [{ path: 'src/pay.ts', line: 3 }],
     }
-    const withFollow = cardOperation(item(1, change), context([], { follow, commitSha: sha }))
+    const withFollow = cardOperation(item(1, change), context([], { follow, source: agent }))
     expect(withFollow.evidence).toEqual([
       {
         path: 'src/pay.ts',
@@ -197,6 +170,19 @@ describe('evidenceHref', () => {
     ])
     const without = cardOperation(item(1, change), context([]))
     expect(without.evidence).toEqual([{ path: 'src/pay.ts', line: 3 }])
+    const fromMap = cardOperation(
+      item(1, change),
+      context([], { follow, source: code('https://github.com/acme/billing') }),
+    )
+    expect(fromMap.evidence).toEqual([
+      {
+        path: 'src/pay.ts',
+        line: 3,
+        href: 'https://github.com/acme/billing/blob/abcdef1234567/src/pay.ts#L3',
+      },
+    ])
+    const mapGone = cardOperation(item(1, change), context([], { follow, source: code(null) }))
+    expect(mapGone.evidence).toEqual([{ path: 'src/pay.ts', line: 3 }])
   })
 })
 
@@ -553,5 +539,76 @@ describe('proposalErrorMessage', () => {
 
   it('falls back on the API’s message for anything else', () => {
     expect(proposalErrorMessage(refusal(500, { error: { message: 'Boom.' } }), t, tm)).toBe('Boom.')
+  })
+})
+
+describe('draftable', () => {
+  const proposal = (origin: 'agent' | 'code', items: ItemRead[], status = 'pending' as const) => ({
+    origin,
+    status,
+    items,
+  })
+  const createRelation: ModelChange = {
+    op: 'create_relation',
+    fromKey: 'shop',
+    toKey: 'payments',
+    label: 'pays with',
+  }
+
+  it('offers it on a code map’s pending proposal with a pending creation only', () => {
+    expect(draftable(proposal('code', [item(1, createPayments)]))).toBe(true)
+    expect(draftable(proposal('code', [item(1, addToView), item(2, createRelation)]))).toBe(true)
+    expect(draftable(proposal('agent', [item(1, createPayments)]))).toBe(false)
+    expect(draftable(proposal('code', [item(1, addToView)]))).toBe(false)
+    expect(draftable(proposal('code', [item(1, createPayments, { status: 'accepted' })]))).toBe(
+      false,
+    )
+    expect(
+      draftable({ ...proposal('code', [item(1, createPayments)]), status: 'superseded' as const }),
+    ).toBe(false)
+  })
+})
+
+describe('draftErrorMessage', () => {
+  const refusal = (status: number, body: unknown) =>
+    Object.assign(new TuyauError(`Request failed with status ${String(status)}`), {
+      kind: 'http' as const,
+      status,
+      response: body,
+    })
+  /** Says a provider failure as its kind and reason, to see which way it went. */
+  const describeProvider = (failure: ProviderCallFailure) =>
+    failure.kind === 'provider' ? `provider:${failure.reason}` : failure.kind
+
+  it('says each refusal of the proposal by its code, in the owner’s language', () => {
+    for (const code of DRAFT_ERROR_CODES) {
+      expect(
+        draftErrorMessage(refusal(409, { error: { code, message: 'x' } }), t, describeProvider),
+      ).toBe(t.drafts.errors[code])
+      expect(
+        draftErrorMessage(
+          refusal(409, { error: { code, message: 'x' } }),
+          fr.proposals,
+          describeProvider,
+        ),
+      ).toBe(fr.proposals.drafts.errors[code])
+    }
+    expect(
+      draftErrorMessage(refusal(404, { error: { message: 'Not found' } }), t, describeProvider),
+    ).toBe(t.drafts.errors.unavailable)
+  })
+
+  it('says a provider’s failure the way every other model call does', () => {
+    expect(
+      draftErrorMessage(
+        refusal(502, { error: { message: 'x' }, reason: 'timeout' }),
+        t,
+        describeProvider,
+      ),
+    ).toBe('provider:timeout')
+    expect(
+      draftErrorMessage(refusal(422, { error: { message: 'No key saved.' } }), t, describeProvider),
+    ).toBe('refused')
+    expect(draftErrorMessage(new Error('offline'), t, describeProvider)).toBe('other')
   })
 })
