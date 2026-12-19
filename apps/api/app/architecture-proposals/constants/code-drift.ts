@@ -31,6 +31,9 @@ export const DRIFT_LIMITS = {
 /** The job id of a map's drift: one job per map, whatever calls dispatch. */
 export const driftJobId = (codeMapId: number) => `architecture-drift-${codeMapId}`
 
+/** The languages "Draft the texts" writes in. */
+export const DRAFT_LOCALES = ['en', 'fr'] as const
+
 /** What one run of the drift did, for its log line (never a value of the map or the model). */
 export const DriftOutcome = {
   /** The map is gone, not ready, or holds no file. */

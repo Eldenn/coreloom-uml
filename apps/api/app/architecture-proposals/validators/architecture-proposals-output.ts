@@ -109,3 +109,14 @@ export type ProposalReviewOutput = {
   item: ProposalItemOutput
   proposal: ProposalOutput
 }
+
+/** What `POST /proposals/:id/drafts` answers: the proposal with its drafted texts. */
+export type ProposalDraftsOutput = {
+  proposal: ProposalOutput
+  /** Operations whose texts were written. */
+  drafted: number
+  /** Answers or texts of the model that were dropped (an id not asked, an empty, addressed or secret-like text). */
+  dropped: number
+  /** Operations left out of the prompt by its size. */
+  omitted: number
+}

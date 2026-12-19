@@ -754,8 +754,8 @@ const EDITABLE: Partial<Record<ModelChange['op'], readonly (keyof ItemTextEdit)[
   update_relation: ['technology'],
 }
 
-/** The texts of this operation the owner may edit. */
-function editableFields(change: ModelChange): (keyof ItemTextEdit)[] {
+/** The texts of this operation the owner may edit (and "Draft the texts" may write). */
+export function editableFields(change: ModelChange): (keyof ItemTextEdit)[] {
   const fields = EDITABLE[change.op] ?? []
   if (change.op !== 'update_element' && change.op !== 'update_relation') return [...fields]
   return fields.filter((field) => (change as Partial<Record<string, unknown>>)[field] !== undefined)
