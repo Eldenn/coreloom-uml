@@ -266,6 +266,20 @@ export {
   withoutInvisibleCharacters,
 } from './requirement-extraction.ts'
 export {
+  breakLinkTags,
+  cleanLinkProposals,
+  LINK_PROPOSAL_INSTRUCTIONS,
+  LINK_PROPOSAL_LIMITS,
+  LINK_PROPOSAL_TIMEOUT_MS,
+  type LinkCandidate,
+  type LinkProposalResult,
+  type LinkProposalSource,
+  type LinkRequirement,
+  linkProposalPrompt,
+  proposeRequirementLinks,
+  rankLinkCandidates,
+} from './requirement-links.ts'
+export {
   RESEARCH_FINDINGS_MAX_LENGTH,
   RESEARCH_INSTRUCTIONS,
   RESEARCH_MAX_OUTPUT_TOKENS,

@@ -59,6 +59,9 @@ export interface ApiDefinition {
     designReview: {
       show: typeof routes['projects.design_review.show']
     }
+    requirementCodeLinks: {
+      index: typeof routes['projects.requirement_code_links.index']
+    }
     webhooks: {
       index: typeof routes['projects.webhooks.index']
       store: typeof routes['projects.webhooks.store']
@@ -195,6 +198,12 @@ export interface ApiDefinition {
   requirements: {
     update: typeof routes['requirements.update']
     destroy: typeof routes['requirements.destroy']
+    codeLinks: {
+      proposals: {
+        store: typeof routes['requirements.code_links.proposals.store']
+      }
+      store: typeof routes['requirements.code_links.store']
+    }
   }
   decisions: {
     update: typeof routes['decisions.update']
@@ -248,6 +257,10 @@ export interface ApiDefinition {
   }
   designFindings: {
     update: typeof routes['design_findings.update']
+  }
+  requirementCodeLinks: {
+    update: typeof routes['requirement_code_links.update']
+    destroy: typeof routes['requirement_code_links.destroy']
   }
   proposals: {
     show: typeof routes['proposals.show']

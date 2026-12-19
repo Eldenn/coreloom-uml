@@ -390,6 +390,36 @@ const routes = {
     tokens: [{"old":"/design-findings/:id","type":0,"val":"design-findings","end":""},{"old":"/design-findings/:id","type":1,"val":"id","end":""}],
     types: placeholder as Registry['design_findings.update']['types'],
   },
+  'projects.requirement_code_links.index': {
+    methods: ["GET","HEAD"],
+    pattern: '/projects/:id/requirement-code-links',
+    tokens: [{"old":"/projects/:id/requirement-code-links","type":0,"val":"projects","end":""},{"old":"/projects/:id/requirement-code-links","type":1,"val":"id","end":""},{"old":"/projects/:id/requirement-code-links","type":0,"val":"requirement-code-links","end":""}],
+    types: placeholder as Registry['projects.requirement_code_links.index']['types'],
+  },
+  'requirements.code_links.proposals.store': {
+    methods: ["POST"],
+    pattern: '/requirements/:id/code-links/proposals',
+    tokens: [{"old":"/requirements/:id/code-links/proposals","type":0,"val":"requirements","end":""},{"old":"/requirements/:id/code-links/proposals","type":1,"val":"id","end":""},{"old":"/requirements/:id/code-links/proposals","type":0,"val":"code-links","end":""},{"old":"/requirements/:id/code-links/proposals","type":0,"val":"proposals","end":""}],
+    types: placeholder as Registry['requirements.code_links.proposals.store']['types'],
+  },
+  'requirements.code_links.store': {
+    methods: ["POST"],
+    pattern: '/requirements/:id/code-links',
+    tokens: [{"old":"/requirements/:id/code-links","type":0,"val":"requirements","end":""},{"old":"/requirements/:id/code-links","type":1,"val":"id","end":""},{"old":"/requirements/:id/code-links","type":0,"val":"code-links","end":""}],
+    types: placeholder as Registry['requirements.code_links.store']['types'],
+  },
+  'requirement_code_links.update': {
+    methods: ["PATCH"],
+    pattern: '/requirement-code-links/:id',
+    tokens: [{"old":"/requirement-code-links/:id","type":0,"val":"requirement-code-links","end":""},{"old":"/requirement-code-links/:id","type":1,"val":"id","end":""}],
+    types: placeholder as Registry['requirement_code_links.update']['types'],
+  },
+  'requirement_code_links.destroy': {
+    methods: ["DELETE"],
+    pattern: '/requirement-code-links/:id',
+    tokens: [{"old":"/requirement-code-links/:id","type":0,"val":"requirement-code-links","end":""},{"old":"/requirement-code-links/:id","type":1,"val":"id","end":""}],
+    types: placeholder as Registry['requirement_code_links.destroy']['types'],
+  },
   'projects.webhooks.index': {
     methods: ["GET","HEAD"],
     pattern: '/projects/:id/webhooks',

@@ -775,6 +775,66 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/decisions/controllers/design-findings-controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'projects.requirement_code_links.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/projects/:id/requirement-code-links'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-code-links-controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-code-links-controller').default['index']>>>
+    }
+  }
+  'requirements.code_links.proposals.store': {
+    methods: ["POST"]
+    pattern: '/requirements/:id/code-links/proposals'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/requirement-verdicts/validators/requirement-code-links-input').proposeRequirementLinksInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/requirement-verdicts/validators/requirement-code-links-input').proposeRequirementLinksInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-code-links-controller').default['propose']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-code-links-controller').default['propose']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'requirements.code_links.store': {
+    methods: ["POST"]
+    pattern: '/requirements/:id/code-links'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/requirement-verdicts/validators/requirement-code-links-input').createRequirementLinkInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/requirement-verdicts/validators/requirement-code-links-input').createRequirementLinkInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-code-links-controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-code-links-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'requirement_code_links.update': {
+    methods: ["PATCH"]
+    pattern: '/requirement-code-links/:id'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/requirement-verdicts/validators/requirement-code-links-input').updateRequirementLinkInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/requirement-verdicts/validators/requirement-code-links-input').updateRequirementLinkInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-code-links-controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-code-links-controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'requirement_code_links.destroy': {
+    methods: ["DELETE"]
+    pattern: '/requirement-code-links/:id'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-code-links-controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-code-links-controller').default['destroy']>>>
+    }
+  }
   'projects.webhooks.index': {
     methods: ["GET","HEAD"]
     pattern: '/projects/:id/webhooks'
