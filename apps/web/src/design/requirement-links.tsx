@@ -60,7 +60,7 @@ export function RequirementLinks({
         <Button
           variant="ghost"
           size="sm"
-          className="-ml-2 w-fit text-muted-foreground"
+          className="-ml-2 h-auto w-fit text-left whitespace-normal text-muted-foreground"
           aria-controls={contentId}
           aria-label={`${t.linksSummary(confirmed, proposed)} · ${t.linksOf(requirement.statement)}`}
         >
@@ -116,12 +116,16 @@ function LinkRow({ projectId, link }: { projectId: number; link: RequirementCode
   }
   return (
     <li className="flex flex-wrap items-start gap-x-3 gap-y-1.5 rounded-md bg-secondary/40 px-2.5 py-2">
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
+      <div className="flex min-w-[min(100%,16rem)] flex-1 flex-col gap-1">
         <div className="flex flex-wrap items-center gap-1.5">
           {link.node && <Badge variant="outline">{link.node.kind}</Badge>}
           <span className="text-[13px] font-medium break-all text-foreground">{name}</span>
           <Badge variant={STATE_VARIANT[link.state]}>{t.states[link.state]}</Badge>
-          {link.orphaned && <Badge variant="destructive">{t.orphaned}</Badge>}
+          {link.orphaned && (
+            <Badge variant="destructive" className="h-auto rounded-md text-left whitespace-normal">
+              {t.orphaned}
+            </Badge>
+          )}
         </div>
         <p className="m-0 font-mono text-[12px] break-all text-muted-foreground">
           {linkPlace(link, t.nodeGone)}

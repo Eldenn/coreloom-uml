@@ -292,7 +292,6 @@ function RequirementItem({
             {t.design.measure}: {requirement.measure}
           </ItemDescription>
         )}
-        {codeLinks && <RequirementLinks projectId={projectId} requirement={requirement} />}
       </ItemContent>
       <RowActions
         name={requirement.statement}
@@ -304,6 +303,11 @@ function RequirementItem({
           onDeleted()
         }}
       />
+      {codeLinks && (
+        <div className="min-w-0 basis-full">
+          <RequirementLinks projectId={projectId} requirement={requirement} />
+        </div>
+      )}
     </Item>
   )
 }

@@ -57,7 +57,7 @@ export function RequirementReview({
   const provider = useStoredProvider()
 
   return (
-    <Card>
+    <Card role="region" aria-labelledby="requirement-review-title">
       <CardHeader>
         <CardTitle id="requirement-review-title">{t.review}</CardTitle>
         <CardDescription>{t.reviewDescription}</CardDescription>
@@ -196,7 +196,7 @@ function ReviewSetup({
     new Date(estimate.pricesCheckedOn),
   )
   return (
-    <section aria-labelledby="requirement-review-title" className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4">
       <EstimateFigures estimate={estimate} capUsd={capUsd} />
       {estimate.priced ? (
         <CapField
@@ -223,7 +223,7 @@ function ReviewSetup({
           </Button>
         )}
       </div>
-    </section>
+    </div>
   )
 }
 
