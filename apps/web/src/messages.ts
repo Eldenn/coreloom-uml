@@ -18,6 +18,14 @@ interface TokenFigures {
 const enNumber = (value: number) => new Intl.NumberFormat('en').format(value)
 const frNumber = (value: number) => new Intl.NumberFormat('fr').format(value)
 
+/** One form or the other by each language's plural rules (French writes "0 opération"). */
+const enPlurals = new Intl.PluralRules('en')
+const frPlurals = new Intl.PluralRules('fr')
+const enPlural = (count: number, one: string, other: string) =>
+  enPlurals.select(count) === 'one' ? one : other
+const frPlural = (count: number, one: string, other: string) =>
+  frPlurals.select(count) === 'one' ? one : other
+
 export const en = {
   brand: 'Coreloom UML',
   nav: {
@@ -2253,6 +2261,54 @@ export const en = {
       invalidEdit: 'These texts cannot be kept.',
       gone: 'This proposal is no longer there.',
       generic: 'That could not be saved.',
+    },
+    drafts: {
+      title: 'Texts to fill',
+      hint: 'Your own model drafts the names, descriptions and technologies of the new elements and relations. It is sent only the structure of the code map (names, folders, routes, tables), never the code. Every text stays yours to edit before you accept.',
+      action: 'Draft the texts',
+      withModel: (model: string) => `With ${model}.`,
+      drafting: (model: string) => `Drafting with ${model}…`,
+      noProvider:
+        'Your own model can draft these texts from the structure of the code map only, never the code itself. Choose a provider in Settings to draft them.',
+      openSettings: 'Open Settings',
+      failed: 'The texts could not be drafted.',
+      result: (drafted: number, dropped: number, omitted: number) =>
+        [
+          drafted === 0
+            ? 'No text was drafted.'
+            : enPlural(
+                drafted,
+                'Texts drafted for 1 operation.',
+                `Texts drafted for ${enNumber(drafted)} operations.`,
+              ),
+          ...(dropped > 0
+            ? [
+                enPlural(
+                  dropped,
+                  '1 text of the model was set aside (empty, holding an address or looking like a secret).',
+                  `${enNumber(dropped)} texts of the model were set aside (empty, holding an address or looking like a secret).`,
+                ),
+              ]
+            : []),
+          ...(omitted > 0
+            ? [
+                enPlural(
+                  omitted,
+                  '1 operation was left out: the request would have been too long.',
+                  `${enNumber(omitted)} operations were left out: the request would have been too long.`,
+                ),
+              ]
+            : []),
+        ].join(' '),
+      errors: {
+        not_code: 'Only a proposal computed from a code map can have its texts drafted.',
+        not_pending: 'Nothing of this proposal waits any more: there is no text to draft.',
+        nothing_to_draft: 'No pending operation of this proposal has a text to draft.',
+        code_map_gone:
+          'The code map of this proposal was deleted: its texts can no longer be drafted. Edit them by hand.',
+        unavailable:
+          'This proposal is no longer there, or the provider chosen in Settings cannot be used here.',
+      },
     },
     edit: {
       title: 'Edit the proposed texts',
@@ -6036,6 +6092,56 @@ export const fr: Messages = {
       invalidEdit: 'Ces textes ne peuvent pas être gardés.',
       gone: 'Cette proposition n’existe plus.',
       generic: 'Enregistrement impossible.',
+    },
+    drafts: {
+      title: 'Textes à remplir',
+      hint: 'Votre propre modèle rédige les noms, descriptions et technologies des nouveaux éléments et relations. Il ne reçoit que la structure de la carte du code (noms, dossiers, routes, tables), jamais le code. Chaque texte reste modifiable avant que vous acceptiez.',
+      action: 'Rédiger les textes',
+      withModel: (model) => `Avec ${model}.`,
+      drafting: (model) => `Rédaction avec ${model}…`,
+      noProvider:
+        'Votre propre modèle peut rédiger ces textes à partir de la structure de la carte du code seulement, jamais du code lui-même. Choisissez un fournisseur dans les réglages pour les rédiger.',
+      openSettings: 'Ouvrir les réglages',
+      failed: 'Les textes n’ont pas pu être rédigés.',
+      result: (drafted, dropped, omitted) =>
+        [
+          drafted === 0
+            ? 'Aucun texte n’a été rédigé.'
+            : frPlural(
+                drafted,
+                `Textes rédigés pour ${frNumber(drafted)} opération.`,
+                `Textes rédigés pour ${frNumber(drafted)} opérations.`,
+              ),
+          ...(dropped > 0
+            ? [
+                frPlural(
+                  dropped,
+                  `${frNumber(dropped)} texte du modèle a été écarté (vide, contenant une adresse ou ressemblant à un secret).`,
+                  `${frNumber(dropped)} textes du modèle ont été écartés (vides, contenant une adresse ou ressemblant à un secret).`,
+                ),
+              ]
+            : []),
+          ...(omitted > 0
+            ? [
+                frPlural(
+                  omitted,
+                  `${frNumber(omitted)} opération a été laissée de côté : la demande aurait été trop longue.`,
+                  `${frNumber(omitted)} opérations ont été laissées de côté : la demande aurait été trop longue.`,
+                ),
+              ]
+            : []),
+        ].join(' '),
+      errors: {
+        not_code:
+          'Seule une proposition calculée à partir d’une carte du code peut faire rédiger ses textes.',
+        not_pending: 'Plus rien de cette proposition n’est en attente : aucun texte à rédiger.',
+        nothing_to_draft:
+          'Aucune opération en attente de cette proposition n’a de texte à rédiger.',
+        code_map_gone:
+          'La carte du code de cette proposition a été supprimée : ses textes ne peuvent plus être rédigés. Modifiez-les à la main.',
+        unavailable:
+          'Cette proposition n’existe plus, ou le fournisseur choisi dans les réglages ne peut pas être utilisé ici.',
+      },
     },
     edit: {
       title: 'Modifier les textes proposés',
