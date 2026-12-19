@@ -109,10 +109,13 @@ export function verdict(
 export const estimate: ReviewEstimate = {
   codeMapId: MAP_ID,
   requirementIds: [11, 12, 13],
+  unreadableRequirementIds: [],
   priced: true,
-  perRequirement: { inputTokens: 40_000, outputTokens: 2_000, usd: 0.15 },
+  perCall: { inputTokens: 40_000, outputTokens: 2_000, usd: 0.15 },
   totalTokens: 126_000,
   totalUsd: 0.45,
+  capUsd: 5,
+  requirementsAllowed: 33,
   defaultCapUsd: 5,
   capTokens: null,
   minCapUsd: 0.5,
@@ -120,9 +123,9 @@ export const estimate: ReviewEstimate = {
   pricesCheckedOn: '2026-11-30',
 }
 
-export function review(calls: number, spentUsd: number): RequirementReview {
+export function review(calls: number, spentUsd: number, id = 77): RequirementReview {
   return {
-    id: 77,
+    id,
     projectId: PROJECT_ID,
     codeMapId: MAP_ID,
     commit: COMMIT,
@@ -134,6 +137,7 @@ export function review(calls: number, spentUsd: number): RequirementReview {
     calls,
     sandboxHeld: true,
     ended: false,
+    expired: false,
     createdAt: AT,
   }
 }

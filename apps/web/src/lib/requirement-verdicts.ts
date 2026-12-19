@@ -3,7 +3,7 @@
 // code, then whether the code there holds it, judged by the owner's own model in a review session.
 // The review is a loop run from this browser, one request per requirement so that each fits in what
 // the proxy allows one; what it decides after each answer is `nextStep` (`requirement-review.ts`).
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as React from 'react'
 
 import { client, TuyauError } from '@/lib/client'
@@ -21,7 +21,11 @@ import {
   FRESH_ATTEMPT,
   type LoopStep,
   nextStep,
+  type OpenStop,
+  openStop,
   refusedAnswer,
+  renewedCap,
+  reopenStep,
   retriedAttempt,
   type SkipReason,
   type StopReason,
@@ -155,16 +159,26 @@ export function useResolveVerdict(projectId: number) {
   })
 }
 
-/** What a review would judge and the most it may cost with `provider`; no model is called. */
-export function useReviewEstimate(projectId: number, provider: StoredProvider | null) {
+/** What a review would judge and the most it may cost with `provider` and `capUsd`. */
+export function useReviewEstimate(
+  projectId: number,
+  provider: StoredProvider | null,
+  capUsd: number | null,
+) {
   return useQuery({
-    queryKey: keys.estimate(projectId, provider),
+    queryKey: [...keys.estimate(projectId, provider), capUsd] as const,
     queryFn: () =>
       client.api.projects.requirementReviews.estimate({
         params: { id: projectId },
-        query: { kind: provider?.kind ?? 'anthropic', model: provider?.model ?? '' },
+        query: {
+          kind: provider?.kind ?? 'anthropic',
+          model: provider?.model ?? '',
+          ...(capUsd === null ? {} : { capUsd }),
+        },
       }),
     enabled: provider !== null,
+    // A new cap keeps the figures shown until the new ones arrive.
+    placeholderData: keepPreviousData,
   })
 }
 
@@ -179,11 +193,15 @@ export interface ReviewProgress {
   current: number | null
   skipped: { requirementId: number; why: SkipReason }[]
   /** Why the loop stopped before the end, or null. */
-  stopped: StopReason | 'stopped' | 'not_opened' | null
+  stopped: StopReason | OpenStop | 'stopped' | null
   /** The failure behind `provider`, `failed` or `not_opened`. */
   failure: ProviderCallFailure | null
   /** The session as the last answer gave it: what it spent, against its cap. */
   review: RequirementReview | null
+  /** What the sessions this loop replaced (too old) spent, in US dollars. */
+  spentBeforeUsd: number
+  /** The owner's cap for the whole loop, or null when it is capped in tokens. */
+  capUsd: number | null
 }
 
 const START: ReviewProgress = {
@@ -195,6 +213,8 @@ const START: ReviewProgress = {
   stopped: null,
   failure: null,
   review: null,
+  spentBeforeUsd: 0,
+  capUsd: null,
 }
 
 export interface ReviewRun {
@@ -223,6 +243,13 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
 /** Read through a function, so that a check after an `await` is not narrowed away. */
 const isAborted = (signal: AbortSignal) => signal.aborted
 
+/** A failed request, as the loop reads it. */
+function answerOf(error: unknown, signal: AbortSignal): VerdictAnswer {
+  if (error instanceof TuyauError && !isAborted(signal))
+    return refusedAnswer(error.status ?? 0, error.response)
+  return { kind: 'lost' }
+}
+
 /** Ends a session; best effort: the API's sweep kills its sandbox anyway. */
 async function endReview(id: number): Promise<void> {
   try {
@@ -235,9 +262,10 @@ async function endReview(id: number): Promise<void> {
 /** Opens a session: the one request that clones. */
 async function openReview(
   projectId: number,
-  { provider, capUsd }: ReviewRun,
+  provider: StoredProvider,
+  capUsd: number | undefined,
   signal: AbortSignal,
-): Promise<{ review: RequirementReview } | { error: unknown }> {
+): Promise<{ review: RequirementReview } | { error: unknown; answer: VerdictAnswer }> {
   try {
     return await client.api.projects.requirementReviews.store({
       params: { id: projectId },
@@ -246,21 +274,25 @@ async function openReview(
       ...MODEL_CALL,
     })
   } catch (error) {
-    return { error }
+    return { error, answer: answerOf(error, signal) }
   }
 }
 
-/** A new sandbox for a session whose sandbox is gone; false when it could not be opened. */
-async function reopenReview(projectId: number, reviewId: number, signal: AbortSignal) {
+/** A new sandbox for a session whose sandbox is gone, answered as the loop reads it. */
+async function reopenReview(
+  projectId: number,
+  reviewId: number,
+  signal: AbortSignal,
+): Promise<VerdictAnswer> {
   try {
     await client.api.projects.requirementReviews.sandbox({
       params: { id: projectId, reviewId },
       signal,
       ...MODEL_CALL,
     })
-    return true
-  } catch {
-    return false
+    return { kind: 'judged' }
+  } catch (error) {
+    return answerOf(error, signal)
   }
 }
 
@@ -270,59 +302,96 @@ interface Judged {
   error?: unknown
 }
 
-async function judgeOnce(
-  reviewId: number,
-  requirementId: number,
-  locale: 'en' | 'fr',
-  signal: AbortSignal,
-): Promise<Judged> {
-  try {
-    const judged = await client.api.requirementReviews.verdicts.store({
-      params: { id: reviewId },
-      body: { requirementId, locale },
-      signal,
-      ...MODEL_CALL,
-    })
-    return { answer: { kind: 'judged' }, review: judged.review }
-  } catch (error) {
-    if (error instanceof TuyauError && !isAborted(signal))
-      return { answer: refusedAnswer(error.status ?? 0, error.response), error }
-    return { answer: { kind: 'lost' }, error }
-  }
-}
-
 interface Settled {
   step: LoopStep
   outcome: Judged
 }
 
-/** The session a loop judges in, and what stops it. */
-interface LoopSession {
+/**
+ * The loop's state across requirements: the session it judges in (replaced once when too old),
+ * what stops it, and how it tells the screen.
+ */
+interface Loop {
   projectId: number
-  reviewId: number
-  locale: 'en' | 'fr'
+  run: ReviewRun
   signal: AbortSignal
+  review: RequirementReview
+  renewed: boolean
+  spentBeforeUsd: number
+  show: (update: (old: ReviewProgress) => ReviewProgress) => void
+}
+
+async function judgeOnce(loop: Loop, requirementId: number): Promise<Judged> {
+  try {
+    const judged = await client.api.requirementReviews.verdicts.store({
+      params: { id: loop.review.id },
+      // The session's provider: the API refuses another one (`provider_changed`).
+      body: { requirementId, ...callBody(loop.run.provider), locale: loop.run.locale },
+      signal: loop.signal,
+      ...MODEL_CALL,
+    })
+    loop.review = judged.review
+    return { answer: { kind: 'judged' }, review: judged.review }
+  } catch (error) {
+    return { answer: answerOf(error, loop.signal), error }
+  }
 }
 
 /**
- * One requirement, tried again as `nextStep` says (a sandbox reopened once, a busy session waited
- * for once), until a step moves on or stops; null once the owner stopped the review.
+ * Replaces a session too old with a new one, given what the owner's cap has left; the step that
+ * stops the loop when it cannot be opened, else null.
  */
-async function judgeRequirement(
-  { projectId, reviewId, locale, signal }: LoopSession,
-  requirementId: number,
-): Promise<Settled | null> {
+async function renewReview(loop: Loop): Promise<LoopStep | null> {
+  const old = loop.review
+  const capUsd = renewedCap(loop.run.capUsd, loop.spentBeforeUsd + old.spentUsd)
+  void endReview(old.id)
+  const opened = await openReview(loop.projectId, loop.run.provider, capUsd, loop.signal)
+  if ('error' in opened)
+    return {
+      action: 'stop',
+      why: openStop(opened.answer) === 'cap_below_call' ? 'cap_reached' : 'expired',
+    }
+  loop.renewed = true
+  loop.spentBeforeUsd += old.spentUsd
+  loop.review = opened.review
+  const spentBeforeUsd = loop.spentBeforeUsd
+  loop.show((progress) => ({ ...progress, review: opened.review, spentBeforeUsd }))
+  return null
+}
+
+/** Carries out a step that tries the requirement again; the next step decided, or null to retry. */
+async function retry(loop: Loop, step: LoopStep, attempt: Attempt): Promise<LoopStep | null> {
+  if (step.action === 'wait') await pause(BUSY_WAIT_MS, loop.signal)
+  if (step.action === 'renew') return renewReview(loop)
+  if (step.action !== 'reopen') return null
+  const answer = await reopenReview(loop.projectId, loop.review.id, loop.signal)
+  if (isAborted(loop.signal)) return null
+  const next = reopenStep(answer, attempt, loop.renewed)
+  return next.action === 'again' ? null : next
+}
+
+const RETRIES = new Set<LoopStep['action']>(['reopen', 'wait', 'again', 'renew'])
+
+/**
+ * One requirement, tried again as `nextStep` and `reopenStep` say (a sandbox reopened once, a busy
+ * session waited for once, a call short of time asked again once, a session too old replaced once
+ * in the loop), until a step moves on or stops; null once the owner stopped the review.
+ */
+async function judgeRequirement(loop: Loop, requirementId: number): Promise<Settled | null> {
   let attempt: Attempt = FRESH_ATTEMPT
   for (;;) {
-    const outcome = await judgeOnce(reviewId, requirementId, locale, signal)
-    if (isAborted(signal)) return null
-    const step = nextStep(outcome.answer, attempt)
-    if (step.action !== 'reopen' && step.action !== 'wait') return { step, outcome }
-    attempt = retriedAttempt(attempt, step)
-    if (step.action === 'reopen' && !(await reopenReview(projectId, reviewId, signal)))
-      return { step: { action: 'stop', why: 'sandbox_gone' }, outcome }
-    if (step.action === 'wait') await pause(BUSY_WAIT_MS, signal)
-    if (isAborted(signal)) return null
+    const outcome = await judgeOnce(loop, requirementId)
+    if (isAborted(loop.signal)) return null
+    let step = nextStep(outcome.answer, attempt, loop.renewed)
+    while (RETRIES.has(step.action)) {
+      attempt = retriedAttempt(attempt, step)
+      // Null: ask the requirement again; else what the retry decided (a stop, or another retry).
+      const decided = await retry(loop, step, attempt)
+      if (isAborted(loop.signal)) return null
+      if (decided === null) break
+      step = decided
+    }
+    if (!RETRIES.has(step.action)) return { step, outcome }
   }
 }
 
@@ -381,28 +450,34 @@ export function useRequirementReview(projectId: number) {
       const controller = new AbortController()
       abort.current = controller
       const { signal } = controller
-      setProgress({ ...START, total: run.requirementIds.length })
-      const opened = await openReview(projectId, run, signal)
+      setProgress({ ...START, total: run.requirementIds.length, capUsd: run.capUsd ?? null })
+      const opened = await openReview(projectId, run.provider, run.capUsd, signal)
       if ('error' in opened) {
         abort.current = null
+        const why = isAborted(signal) ? 'stopped' : openStop(opened.answer)
         setProgress((old) => ({
           ...old,
-          stopped: isAborted(signal) ? 'stopped' : 'not_opened',
-          failure: isAborted(signal) ? null : providerCallFailure(opened.error),
+          stopped: why,
+          failure: why === 'not_opened' ? providerCallFailure(opened.error) : null,
         }))
         await refresh()
         return
       }
-      const reviewId = opened.review.id
+      const loop: Loop = {
+        projectId,
+        run,
+        signal,
+        review: opened.review,
+        renewed: false,
+        spentBeforeUsd: 0,
+        show: setProgress,
+      }
       setProgress((old) => ({ ...old, review: opened.review }))
       try {
         for (const requirementId of run.requirementIds) {
           if (isAborted(signal)) break
           setProgress((old) => ({ ...old, current: requirementId }))
-          const settled = await judgeRequirement(
-            { projectId, reviewId, locale: run.locale, signal },
-            requirementId,
-          )
+          const settled = await judgeRequirement(loop, requirementId)
           if (settled === null) break
           setProgress((old) => afterStep(old, requirementId, settled))
           // Each verdict shows as soon as it is stored.
@@ -414,7 +489,7 @@ export function useRequirementReview(projectId: number) {
       } finally {
         abort.current = null
         setProgress((old) => ({ ...old, current: null }))
-        await endReview(reviewId)
+        await endReview(loop.review.id)
         await refresh()
       }
     },

@@ -287,7 +287,6 @@ export const en = {
       low: (min: string) => `The cap is at least ${min}.`,
       high: (max: string) => `The cap is at most ${max}.`,
     },
-    capBelowTotal: 'Below the most the review may cost: it may stop before the last requirements.',
     capTokens: (tokens: string) =>
       `This provider has no price table: the review stops before a call that could pass ${tokens} tokens.`,
     whoPays: (checkedOn: string) =>
@@ -318,7 +317,26 @@ export const en = {
       provider: 'Your model could not be called.',
       failed: 'The review stopped.',
       not_opened: 'The review could not start.',
+      expired:
+        'The review was open for an hour, the longest one may last, and a new one could not be opened.',
+      provider_changed:
+        'The provider was changed in Settings since this review started: the review is ended. Start it again to judge with the new one.',
+      out_of_time: 'Your model had too little time to answer, twice: try again later.',
+      cap_below_call: 'The cap is below what one verdict may cost.',
+      opening_busy: 'Another review of your account is opening: wait for it, then start again.',
+      rate_limited:
+        'Too many reviews were started in a short time: wait a few minutes, then start again.',
     },
+    capBelowCallMin: (min: string) => `Raise the cap to at least ${min}.`,
+    unreadableTitle: 'Not judged',
+    unreadableText:
+      'These requirements are linked only to folders, modules or nodes with no file to read: a verdict reads files. Link them to the files or functions where they live.',
+    capCovers: (allowed: number, total: number) =>
+      allowed >= total
+        ? `This cap covers every requirement to judge, at worst.`
+        : `This cap covers at least ${enNumber(allowed)} of the ${enNumber(total)} requirements, at worst.`,
+    opinion:
+      'Your model’s opinion, from the source it read. The repository’s own text may have steered it: check the evidence.',
     // Verdicts.
     verdicts: 'Verdicts',
     noVerdict: 'No verdict yet.',
@@ -4062,8 +4080,6 @@ export const fr: Messages = {
       low: (min: string) => `Le plafond est d’au moins ${min}.`,
       high: (max: string) => `Le plafond est d’au plus ${max}.`,
     },
-    capBelowTotal:
-      'Sous le coût maximal de la revue : elle peut s’arrêter avant les dernières exigences.',
     capTokens: (tokens: string) =>
       `Ce fournisseur n’a pas de grille de prix : la revue s’arrête avant un appel qui pourrait dépasser ${tokens} jetons.`,
     whoPays: (checkedOn: string) =>
@@ -4094,7 +4110,27 @@ export const fr: Messages = {
       provider: 'Votre modèle n’a pas pu être appelé.',
       failed: 'La revue s’est arrêtée.',
       not_opened: 'La revue n’a pas pu démarrer.',
+      expired:
+        'La revue était ouverte depuis une heure, la durée maximale d’une revue, et une nouvelle n’a pas pu être ouverte.',
+      provider_changed:
+        'Le fournisseur a été changé dans les Réglages depuis le début de cette revue : elle est terminée. Relancez-la pour juger avec le nouveau.',
+      out_of_time: 'Votre modèle a manqué de temps pour répondre, deux fois : réessayez plus tard.',
+      cap_below_call: 'Le plafond est inférieur au coût possible d’un verdict.',
+      opening_busy:
+        'Une autre revue de votre compte est en cours d’ouverture : attendez-la, puis relancez.',
+      rate_limited:
+        'Trop de revues ont été lancées en peu de temps : attendez quelques minutes, puis relancez.',
     },
+    capBelowCallMin: (min: string) => `Relevez le plafond à au moins ${min}.`,
+    unreadableTitle: 'Non jugées',
+    unreadableText:
+      'Ces exigences ne sont liées qu’à des dossiers, des modules ou des nœuds sans fichier à lire : un verdict lit des fichiers. Liez-les aux fichiers ou aux fonctions où elles vivent.',
+    capCovers: (allowed: number, total: number) =>
+      allowed >= total
+        ? 'Ce plafond couvre toutes les exigences à juger, au pire.'
+        : `Ce plafond couvre au moins ${frNumber(allowed)} des ${frNumber(total)} exigences, au pire.`,
+    opinion:
+      'L’avis de votre modèle, d’après le source qu’il a lu. Le texte du dépôt a pu l’orienter : vérifiez les preuves.',
     // Verdicts.
     verdicts: 'Verdicts',
     noVerdict: 'Aucun verdict pour l’instant.',

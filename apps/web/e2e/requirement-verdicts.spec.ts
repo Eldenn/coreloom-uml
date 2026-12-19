@@ -3,7 +3,7 @@
 // model, then confirmed; a review run from the browser, one requirement after the other, stopped by
 // the cap; a stale verdict offered again; and no serious accessibility violation on the way.
 import AxeBuilder from '@axe-core/playwright'
-import { expect, type Page, test } from '@playwright/test'
+import { expect, type Page, type Request, test } from '@playwright/test'
 
 import type { RequirementCodeLink, RequirementVerdict } from '../src/lib/requirement-verdicts'
 import { PROJECT_ID } from './fixtures/code-graph'
@@ -151,6 +151,7 @@ test('a review judges each requirement in turn and stops at the cap', async ({ p
   }
   const api = await openDesign(page, ['requirement-verdicts'], state)
   const judged: number[] = []
+  const providers: unknown[] = []
   let openBody: unknown = null
   let ended = false
   api
@@ -159,8 +160,12 @@ test('a review judges each requirement in turn and stops at the cap', async ({ p
       return { status: 201, body: { review: review(0, 0) } }
     })
     .on('POST', '/requirement-reviews/77/verdicts', (_url, request) => {
-      const { requirementId } = request.postDataJSON() as { requirementId: number }
+      const { requirementId, provider } = request.postDataJSON() as {
+        requirementId: number
+        provider: unknown
+      }
       judged.push(requirementId)
+      providers.push(provider)
       if (requirementId === 13)
         return {
           status: 409,
@@ -200,6 +205,9 @@ test('a review judges each requirement in turn and stops at the cap', async ({ p
   await expect(panel.getByText('$0.45 (126,000 tokens)')).toBeVisible()
   await expect(panel.getByLabel('Cap')).toHaveValue(/5\.00/)
   await expect(
+    panel.getByText('This cap covers every requirement to judge, at worst.'),
+  ).toBeVisible()
+  await expect(
     panel.getByText(
       /on your own key or subscription\. A subscription is priced as its provider’s key/,
     ),
@@ -214,13 +222,16 @@ test('a review judges each requirement in turn and stops at the cap', async ({ p
   ).toBeVisible()
   // One request per requirement, in order; the third refused, the session ended.
   expect(judged).toEqual([11, 12, 13])
+  // Every verdict names the session's provider: the browser's.
+  expect(providers).toEqual([PROVIDER, PROVIDER, PROVIDER])
   expect(openBody).toEqual({ provider: PROVIDER, capUsd: 5 })
   await expect.poll(() => ended).toBe(true)
   await expect(panel.getByText('2 requirements judged.', { exact: false })).toBeVisible()
 
-  // The verdicts show as finding cards, what is missing included.
+  // The verdicts show as finding cards, what is missing included, each said to be an opinion.
   await expect(panel.getByText('Partly met')).toBeVisible()
   await expect(panel.getByText('No timeout on the clone step.', { exact: false })).toBeVisible()
+  await expect(panel.getByText(/^Your model’s opinion, from the source it read\./)).toHaveCount(2)
   await expect(
     panel
       .getByRole('link', { name: /apps\/api\/app\/shared\/authorization\/assert-owner\.ts:4-18/ })
@@ -228,6 +239,84 @@ test('a review judges each requirement in turn and stops at the cap', async ({ p
   ).toHaveAttribute('href', /#L4-L18$/)
 
   await expectNoSeriousViolation(page)
+  expect(api.unhandled).toEqual([])
+})
+
+test('a session too old is replaced once, with what the cap has left, and the review goes on', async ({
+  page,
+}) => {
+  const state: State = {
+    links: [
+      link(1, 11, ownerCheck, 'confirmed'),
+      link(3, 12, importTimeout, 'confirmed'),
+      link(4, 13, webhookSecret, 'confirmed'),
+    ],
+    verdicts: [],
+  }
+  const api = await openDesign(page, ['requirement-verdicts'], state)
+  const calls: string[] = []
+  const opened: unknown[] = []
+  const ended: number[] = []
+  const judge = (id: number) => (_url: URL, request: Request) => {
+    const { requirementId } = request.postDataJSON() as { requirementId: number }
+    calls.push(`${String(id)}:${String(requirementId)}`)
+    if (id === 77 && requirementId === 12)
+      return {
+        status: 409,
+        body: { error: { message: 'This review is too old', code: 'expired' } },
+      }
+    const stored = verdict(100 + requirementId, requirementId, 'met')
+    state.verdicts = [...state.verdicts, stored]
+    return {
+      body: {
+        verdict: stored,
+        review: review(1, 0.12, id),
+        dropped: { evidence: 0, sentences: 0 },
+        files: { read: 1, omitted: 0 },
+      },
+    }
+  }
+  api
+    .on('POST', REVIEWS, (_url, request) => {
+      opened.push(request.postDataJSON())
+      return { status: 201, body: { review: review(0, 0, opened.length === 1 ? 77 : 78) } }
+    })
+    .on('POST', '/requirement-reviews/77/verdicts', judge(77))
+    .on('POST', '/requirement-reviews/78/verdicts', judge(78))
+    .on('DELETE', /\/requirement-reviews\/7[78]$/, (url) => {
+      ended.push(Number(url.pathname.split('/').pop()))
+      return { status: 204, body: null }
+    })
+  await page.goto(DESIGN_TAB)
+  const panel = page.getByRole('region', { name: 'Requirements in the code' })
+  await panel.getByRole('button', { name: 'Start review' }).click()
+  await expect(panel.getByText('3 requirements judged.', { exact: false })).toBeVisible()
+  expect(calls).toEqual(['77:11', '77:12', '78:12', '78:13'])
+  // The new session gets what the owner's cap has left: 5 − 0.12.
+  expect(opened).toEqual([
+    { provider: PROVIDER, capUsd: 5 },
+    { provider: PROVIDER, capUsd: 4.88 },
+  ])
+  await expect.poll(() => [...ended].sort()).toEqual([77, 78])
+  expect(api.unhandled).toEqual([])
+})
+
+test('requirements with nothing to read are said not to be judged, and why', async ({ page }) => {
+  const state: State = {
+    links: [
+      link(1, 11, ownerCheck, 'confirmed'),
+      link(4, 13, 'apps/api/app/webhooks/', 'confirmed'),
+    ],
+    verdicts: [],
+  }
+  const api = await openDesign(page, ['requirement-verdicts'], state)
+  api.on('GET', ESTIMATE, {
+    body: { ...estimate, requirementIds: [11], unreadableRequirementIds: [13] },
+  })
+  await page.goto(DESIGN_TAB)
+  const unreadable = page.getByRole('region', { name: 'Not judged' })
+  await expect(unreadable.getByText(requirements[2].statement)).toBeVisible()
+  await expect(unreadable.getByText(/a verdict reads files/)).toBeVisible()
   expect(api.unhandled).toEqual([])
 })
 

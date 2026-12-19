@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  type Attempt,
   capProblem,
   evidencePlace,
-  fitsInCap,
   formatTokens,
   formatUsd,
   FRESH_ATTEMPT,
   linkPlace,
+  type LoopStep,
   nextStep,
+  openStop,
   refusedAnswer,
+  renewedCap,
+  reopenStep,
   retriedAttempt,
   shortCommit,
   sortLinks,
@@ -22,64 +26,122 @@ function refused(status: number, code: string | null = null, reason: string | nu
   return refusedAnswer(status, reason === null ? {} : { reason })
 }
 
+/** A fresh requirement in a loop that has not renewed its session yet. */
+const first = (answer: Parameters<typeof nextStep>[0]) => nextStep(answer, FRESH_ATTEMPT, false)
+const after = (step: LoopStep): Attempt => retriedAttempt(FRESH_ATTEMPT, step)
+
 describe('nextStep', () => {
   it('goes on after a verdict', () => {
-    expect(nextStep({ kind: 'judged' }, FRESH_ATTEMPT)).toEqual({ action: 'next' })
+    expect(first({ kind: 'judged' })).toEqual({ action: 'next' })
   })
 
-  it('stops at the cap, at a full or ended session and when the map is gone', () => {
-    for (const code of ['cap_reached', 'review_full', 'ended', 'map_gone'])
-      expect(nextStep(refused(409, code), FRESH_ATTEMPT)).toEqual({ action: 'stop', why: code })
+  it('stops at the cap, at a full or ended session, when the map is gone or the provider changed', () => {
+    for (const code of ['cap_reached', 'review_full', 'ended', 'map_gone', 'provider_changed'])
+      expect(first(refused(409, code))).toEqual({ action: 'stop', why: code })
   })
 
   it('reopens a sandbox gone once, then stops', () => {
     const answer = refused(409, 'sandbox_gone')
-    const first = nextStep(answer, FRESH_ATTEMPT)
-    expect(first).toEqual({ action: 'reopen' })
-    expect(nextStep(answer, retriedAttempt(FRESH_ATTEMPT, first))).toEqual({
-      action: 'stop',
-      why: 'sandbox_gone',
-    })
+    const step = first(answer)
+    expect(step).toEqual({ action: 'reopen' })
+    expect(nextStep(answer, after(step), false)).toEqual({ action: 'stop', why: 'sandbox_gone' })
   })
 
   it('waits once for a busy session or a throttle, then stops', () => {
     for (const answer of [refused(409, 'busy'), refused(429)]) {
-      const first = nextStep(answer, FRESH_ATTEMPT)
-      expect(first).toEqual({ action: 'wait' })
-      expect(nextStep(answer, retriedAttempt(FRESH_ATTEMPT, first))).toEqual({
-        action: 'stop',
-        why: 'busy',
-      })
+      const step = first(answer)
+      expect(step).toEqual({ action: 'wait' })
+      expect(nextStep(answer, after(step), false)).toEqual({ action: 'stop', why: 'busy' })
     }
   })
 
+  it('asks a call short of time again once, then stops', () => {
+    const answer = refused(503, 'out_of_time')
+    const step = first(answer)
+    expect(step).toEqual({ action: 'again' })
+    expect(nextStep(answer, after(step), false)).toEqual({ action: 'stop', why: 'out_of_time' })
+  })
+
+  it('replaces a session too old once in the loop, then stops', () => {
+    const answer = refused(409, 'expired')
+    expect(first(answer)).toEqual({ action: 'renew' })
+    expect(nextStep(answer, FRESH_ATTEMPT, true)).toEqual({ action: 'stop', why: 'expired' })
+  })
+
+  it('starts the requirement afresh in a new session', () => {
+    const tried: Attempt = { reopened: true, retried: true, timedOut: true }
+    expect(retriedAttempt(tried, { action: 'renew' })).toEqual(FRESH_ATTEMPT)
+  })
+
   it('keeps one retry of each kind apart', () => {
-    const waited = retriedAttempt(FRESH_ATTEMPT, { action: 'wait' })
-    expect(nextStep(refused(409, 'sandbox_gone'), waited)).toEqual({ action: 'reopen' })
+    const waited = after({ action: 'wait' })
+    expect(nextStep(refused(409, 'sandbox_gone'), waited, false)).toEqual({ action: 'reopen' })
+    expect(nextStep(refused(503, 'out_of_time'), waited, false)).toEqual({ action: 'again' })
   })
 
   it('passes over a requirement with nothing to read', () => {
-    expect(nextStep(refused(409, 'no_links'), FRESH_ATTEMPT)).toEqual({
-      action: 'skip',
-      why: 'no_links',
-    })
-    expect(nextStep(refused(422, 'nothing_read'), FRESH_ATTEMPT)).toEqual({
-      action: 'skip',
-      why: 'nothing_read',
-    })
+    expect(first(refused(409, 'no_links'))).toEqual({ action: 'skip', why: 'no_links' })
+    expect(first(refused(422, 'nothing_read'))).toEqual({ action: 'skip', why: 'nothing_read' })
   })
 
   it('stops on a provider failure, an unknown refusal or a lost request', () => {
-    expect(nextStep(refused(502, null, 'auth'), FRESH_ATTEMPT)).toEqual({
+    expect(first(refused(502, null, 'auth'))).toEqual({ action: 'stop', why: 'provider' })
+    expect(first(refused(404))).toEqual({ action: 'stop', why: 'failed' })
+    expect(first(refused(409, 'something_new'))).toEqual({ action: 'stop', why: 'failed' })
+    expect(first({ kind: 'lost' })).toEqual({ action: 'stop', why: 'failed' })
+  })
+})
+
+describe('reopenStep', () => {
+  const reopened = after({ action: 'reopen' })
+
+  it('asks the requirement again once a sandbox answered', () => {
+    expect(reopenStep({ kind: 'judged' }, reopened, false)).toEqual({ action: 'again' })
+  })
+
+  it('replaces a session too old, once', () => {
+    expect(reopenStep(refused(409, 'expired'), reopened, false)).toEqual({ action: 'renew' })
+    expect(reopenStep(refused(409, 'expired'), reopened, true)).toEqual({
       action: 'stop',
-      why: 'provider',
+      why: 'expired',
     })
-    expect(nextStep(refused(404), FRESH_ATTEMPT)).toEqual({ action: 'stop', why: 'failed' })
-    expect(nextStep(refused(409, 'something_new'), FRESH_ATTEMPT)).toEqual({
+  })
+
+  it('waits once for another reopening or a throttle', () => {
+    expect(reopenStep(refused(409, 'busy'), reopened, false)).toEqual({ action: 'wait' })
+    expect(reopenStep(refused(429), reopened, false)).toEqual({ action: 'wait' })
+    expect(
+      reopenStep(refused(409, 'busy'), retriedAttempt(reopened, { action: 'wait' }), false),
+    ).toEqual({ action: 'stop', why: 'busy' })
+  })
+
+  it('stops when the sandbox cannot be reopened', () => {
+    expect(reopenStep(refused(503, 'sandbox_unavailable'), reopened, false)).toEqual({
       action: 'stop',
-      why: 'failed',
+      why: 'sandbox_gone',
     })
-    expect(nextStep({ kind: 'lost' }, FRESH_ATTEMPT)).toEqual({ action: 'stop', why: 'failed' })
+    expect(reopenStep({ kind: 'lost' }, reopened, false)).toEqual({
+      action: 'stop',
+      why: 'sandbox_gone',
+    })
+  })
+})
+
+describe('openStop', () => {
+  it('says why a session could not be opened, and never retries', () => {
+    expect(openStop(refused(422, 'cap_below_call'))).toBe('cap_below_call')
+    expect(openStop(refused(409, 'busy'))).toBe('opening_busy')
+    expect(openStop(refused(429))).toBe('rate_limited')
+    expect(openStop(refused(409, 'no_map'))).toBe('not_opened')
+    expect(openStop({ kind: 'lost' })).toBe('not_opened')
+  })
+})
+
+describe('renewedCap', () => {
+  it('gives the new session what the owner’s cap has left, never more', () => {
+    expect(renewedCap(5, 1.236)).toBe(3.76)
+    expect(renewedCap(5, 6)).toBe(0)
+    expect(renewedCap(undefined, 1)).toBeUndefined()
   })
 })
 
@@ -112,13 +174,6 @@ describe('money and tokens', () => {
     expect(capProblem(51, 0.5, 50)).toBe('high')
     expect(capProblem(0.5, 0.5, 50)).toBeNull()
     expect(capProblem(50, 0.5, 50)).toBeNull()
-  })
-
-  it('says whether the most a review may cost fits in the cap', () => {
-    expect(fitsInCap(3, 5)).toBe(true)
-    expect(fitsInCap(6, 5)).toBe(false)
-    expect(fitsInCap(null, 5)).toBe(true)
-    expect(fitsInCap(6, null)).toBe(true)
   })
 })
 

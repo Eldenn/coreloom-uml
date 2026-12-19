@@ -24,7 +24,6 @@ import {
   type CapProblem,
   capProblem,
   evidencePlace,
-  fitsInCap,
   formatTokens,
   formatUsd,
   shortCommit,
@@ -33,7 +32,6 @@ import {
   verdictComment,
 } from '@/lib/requirement-review'
 import {
-  type RequirementReview as Session,
   type RequirementVerdict,
   type ReviewEstimate,
   type ReviewProgress,
@@ -78,6 +76,43 @@ export function RequirementReview({
   )
 }
 
+/** `value`, once it has not changed for `ms`. */
+function useSettled<T>(value: T, ms: number): T {
+  const [settled, setSettled] = React.useState(value)
+  React.useEffect(() => {
+    const timer = setTimeout(() => {
+      setSettled(value)
+    }, ms)
+    return () => {
+      clearTimeout(timer)
+    }
+  }, [value, ms])
+  return settled
+}
+
+/** How long a typed cap waits before the estimate is read again for it. */
+const CAP_SETTLE_MS = 400
+
+/**
+ * The estimate for the cap the owner types: read again for a cap the API accepts once the owner
+ * stops typing, the figures shown meanwhile kept. `problem` says why the cap typed cannot be sent.
+ */
+function useCappedEstimate(projectId: number, provider: StoredProvider) {
+  const [cap, setCap] = React.useState<number | null>(null)
+  const settledCap = useSettled(cap, CAP_SETTLE_MS)
+  const [bounds, setBounds] = React.useState<{ min: number; max: number } | null>(null)
+  const asked =
+    bounds && capProblem(settledCap, bounds.min, bounds.max) === null ? settledCap : null
+  const estimate = useReviewEstimate(projectId, provider, asked)
+  const data = estimate.data
+  // The bounds come with the estimate (they depend on the provider): kept from the last answer.
+  if (data?.priced && (bounds?.min !== data.minCapUsd || bounds.max !== data.maxCapUsd))
+    setBounds({ min: data.minCapUsd, max: data.maxCapUsd })
+  const capUsd = cap ?? data?.defaultCapUsd ?? null
+  const problem = data?.priced ? capProblem(capUsd, data.minCapUsd, data.maxCapUsd) : null
+  return { estimate, capUsd, problem, setCap }
+}
+
 function ReviewRunner({
   projectId,
   provider,
@@ -88,13 +123,9 @@ function ReviewRunner({
   requirements: readonly Requirement[]
 }) {
   const { locale } = useLocale()
-  const estimate = useReviewEstimate(projectId, provider)
+  const { estimate, capUsd, problem, setCap } = useCappedEstimate(projectId, provider)
   const review = useRequirementReview(projectId)
-  const [cap, setCap] = React.useState<number | null>(null)
-
   const data = estimate.data
-  const capUsd = cap ?? data?.defaultCapUsd ?? null
-  const problem = data?.priced ? capProblem(capUsd, data.minCapUsd, data.maxCapUsd) : null
   const judgeable = new Set(data?.requirementIds ?? [])
   const start = (requirementIds: readonly number[]) => {
     if (!data || problem) return
@@ -127,7 +158,15 @@ function ReviewRunner({
           />
         )}
       </EstimateGate>
-      <RunStatus progress={review.progress} running={review.running} requirements={requirements} />
+      {data && data.unreadableRequirementIds.length > 0 && (
+        <Unreadable ids={data.unreadableRequirementIds} requirements={requirements} />
+      )}
+      <RunStatus
+        progress={review.progress}
+        running={review.running}
+        requirements={requirements}
+        minCapUsd={data?.minCapUsd ?? null}
+      />
       <VerdictList
         projectId={projectId}
         requirements={requirements}
@@ -236,7 +275,7 @@ function EstimateFigures({
 }) {
   const t = useT().requirementVerdicts
   const { locale } = useLocale()
-  const per = estimate.perRequirement
+  const per = estimate.perCall
   const amount = (usd: number | null, tokens: number) => {
     const count = formatTokens(tokens, locale)
     return usd === null ? t.tokens(count) : t.usdAndTokens(formatUsd(usd, locale), count)
@@ -246,6 +285,8 @@ function EstimateFigures({
     [t.perRequirement, amount(per.usd, per.inputTokens + per.outputTokens)],
     [t.total, amount(estimate.totalUsd, estimate.totalTokens)],
   ]
+  // What the API computed for this very cap (or, unpriced, for its token cap).
+  const covered = !estimate.priced || estimate.capUsd === capUsd
   return (
     <>
       <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
@@ -256,10 +297,45 @@ function EstimateFigures({
           </React.Fragment>
         ))}
       </dl>
-      {estimate.priced && !fitsInCap(estimate.totalUsd, capUsd) && (
-        <p className="m-0 text-[13px] text-warning">{t.capBelowTotal}</p>
+      {covered && (
+        <p
+          className={
+            estimate.requirementsAllowed < estimate.requirementIds.length
+              ? 'm-0 text-[13px] text-warning'
+              : 'm-0 text-[13px] text-muted-foreground'
+          }
+        >
+          {t.capCovers(estimate.requirementsAllowed, estimate.requirementIds.length)}
+        </p>
       )}
     </>
+  )
+}
+
+/** The requirements a review leaves out, and why: nothing they are linked to is a file. */
+function Unreadable({
+  ids,
+  requirements,
+}: {
+  ids: readonly number[]
+  requirements: readonly Requirement[]
+}) {
+  const t = useT().requirementVerdicts
+  const statements = ids.map(
+    (id) => requirements.find((item) => item.id === id)?.statement ?? t.requirementGone,
+  )
+  return (
+    <section aria-labelledby="requirement-unreadable-title" className="flex flex-col gap-2">
+      <h3 id="requirement-unreadable-title" className="m-0 text-sm font-medium">
+        {t.unreadableTitle}
+      </h3>
+      <p className="m-0 max-w-prose text-[13px] text-muted-foreground">{t.unreadableText}</p>
+      <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-[13px] text-foreground">
+        {statements.map((statement, index) => (
+          <li key={ids[index]}>{statement}</li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
@@ -322,11 +398,19 @@ function CapField({
   )
 }
 
-/** What a session spent against its cap, in dollars or, unpriced, in tokens. */
-function spentText(t: Messages, session: Session | null, locale: string): string | null {
+/**
+ * What the loop spent against the owner's cap: the sessions it replaced plus the current one, in
+ * dollars or, unpriced, in tokens. Read from the last answer, after its call settled.
+ */
+function spentText(t: Messages, progress: ReviewProgress, locale: string): string | null {
+  const session = progress.review
   if (!session) return null
-  if (session.capUsd !== null)
-    return t.spent(formatUsd(session.spentUsd, locale), formatUsd(session.capUsd, locale))
+  const capUsd = progress.capUsd ?? session.capUsd
+  if (capUsd !== null)
+    return t.spent(
+      formatUsd(progress.spentBeforeUsd + session.spentUsd, locale),
+      formatUsd(capUsd, locale),
+    )
   const { input, cacheWrite, output } = session.tokens
   return t.spentTokens(
     formatTokens(input + cacheWrite + output, locale),
@@ -339,18 +423,24 @@ function RunStatus({
   progress,
   running,
   requirements,
+  minCapUsd,
 }: {
   progress: ReviewProgress
   running: boolean
   requirements: readonly Requirement[]
+  minCapUsd: number | null
 }) {
   const t = useT().requirementVerdicts
   const { locale } = useLocale()
-  const spent = spentText(t, progress.review, locale)
+  const spent = spentText(t, progress, locale)
   if (running)
     return <RunningStatus progress={progress} spent={spent} requirements={requirements} />
   if (progress.total === 0) return null
-  return <EndedStatus progress={progress} spent={spent} />
+  const minimum =
+    progress.stopped === 'cap_below_call' && minCapUsd !== null
+      ? t.capBelowCallMin(formatUsd(minCapUsd, locale))
+      : null
+  return <EndedStatus progress={progress} spent={spent} minimum={minimum} />
 }
 
 function RunningStatus({
@@ -387,11 +477,20 @@ function RunningStatus({
   )
 }
 
-function EndedStatus({ progress, spent }: { progress: ReviewProgress; spent: string | null }) {
+function EndedStatus({
+  progress,
+  spent,
+  minimum,
+}: {
+  progress: ReviewProgress
+  spent: string | null
+  minimum: string | null
+}) {
   const t = useT().requirementVerdicts
   const failureText = useProviderFailureText()
   const { stopped } = progress
   const details = [
+    minimum,
     t.done(progress.judged),
     progress.failure ? failureText(progress.failure) : null,
     spent,
@@ -527,6 +626,8 @@ function VerdictItem({
           )
         }}
       />
+      {/* The comment is plain text (never linked): a third party may have steered it. */}
+      <p className="m-0 text-[12px] text-muted-foreground">{t.opinion}</p>
     </li>
   )
 }
