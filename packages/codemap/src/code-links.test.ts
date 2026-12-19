@@ -5,6 +5,7 @@ import {
   codePatternProblem,
   matchCodePattern,
   parseCodePattern,
+  pathOwner,
   suggestCodeLinks,
 } from './code-links.ts'
 import {
@@ -254,6 +255,18 @@ describe('codeOwners', () => {
       { owner: 'billing', pattern: domainKey(BILLING) },
     ]
     expect(ownerOf(codeOwners(sampleMap(), tie), SHARED_TABLE)).toBe('billing')
+  })
+
+  it('answers a folder or a file by its path alone, as the map would', () => {
+    const links: CodeLink<string>[] = [
+      { owner: 'api', pattern: appKey(API) },
+      { owner: 'projects', pattern: domainKey(PROJECTS) },
+    ]
+    const owners = codeOwners(sampleMap(), links)
+    expect(pathOwner(links, PROJECTS)).toEqual(owners.get(domainKey(PROJECTS)))
+    expect(pathOwner(links, `${API}/app/lib`)?.owner).toBe('api')
+    expect(pathOwner(links, 'apps/web/src')).toBeUndefined()
+    expect(pathOwner([{ owner: 'root', pattern: 'app:.' }], '')?.owner).toBe('root')
   })
 
   it('reads numeric owners and is deterministic whatever the order of links, nodes and edges', () => {

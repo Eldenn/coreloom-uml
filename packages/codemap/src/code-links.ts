@@ -172,6 +172,19 @@ function deepestLink<Owner extends string | number>(
 }
 
 /**
+ * The owner of a folder or a file of the repository by its path alone (`''` for the root): the
+ * deepest pattern covering it, as `codeOwners` gives a node with that path. For what is not a node
+ * of the map (a folder module of the code graph) or to answer one node without reading the map.
+ */
+export function pathOwner<Owner extends string | number>(
+  links: readonly CodeLink<Owner>[],
+  path: string,
+): CodeOwnership<Owner> | undefined {
+  const link = deepestLink(indexPatterns(links), path)
+  return link && { owner: link.owner, pattern: link.pattern, through: 'path' }
+}
+
+/**
  * The owner of every node of the map the links cover, at most one each:
  * - a node with a path (code, a domain, an application) belongs to the deepest pattern covering
  *   it (`matchCodePattern`): a file pattern before any folder, then the longest folder; for one

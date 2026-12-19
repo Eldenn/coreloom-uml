@@ -43,6 +43,7 @@ export {
   codePatternProblem,
   matchCodePattern,
   parseCodePattern,
+  pathOwner,
   type SuggestableElement,
   suggestCodeLinks,
 } from './code-links.ts'
