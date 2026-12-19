@@ -21,6 +21,7 @@ import {
 import ArchitectureProposal from '#app/architecture-proposals/models/architecture-proposal'
 import ArchitectureProposalItem, {
   type ProposalItemBefore,
+  type ProposalItemTexts,
 } from '#app/architecture-proposals/models/architecture-proposal-item'
 import { proposalsEnabled } from '#app/architecture-proposals/services/owned-proposal'
 import { type CodeLane, whereCodeLane } from '#app/architecture-proposals/services/proposal-lanes'
@@ -313,6 +314,21 @@ function sortOut(
 }
 
 /**
+ * The free texts of a change as its source sent them (`ArchitectureProposalItem.sentTexts`), the
+ * ones the owner may edit: an element's label, description and technology, a relation's
+ * technology.
+ */
+function sentTexts(change: ModelChange): ProposalItemTexts {
+  const texts: ProposalItemTexts = {}
+  const fields = change as Partial<Record<keyof ProposalItemTexts, unknown>>
+  for (const field of ['label', 'description', 'technology'] as const) {
+    const value = fields[field]
+    if (typeof value === 'string') texts[field] = value
+  }
+  return texts
+}
+
+/**
  * Marks the code proposal pending for the same project and lane (repository and branch)
  * `superseded` and its pending operations `stale` (O3: the next drift is computed from its base
  * map); answers it.
@@ -535,6 +551,7 @@ export async function createProposal(
             position,
             op: change.op,
             change,
+            sentTexts: sentTexts(change),
             fingerprintHash: hashes[position] as string,
             keyRefs,
             ...targetOfChange(change, state, views),

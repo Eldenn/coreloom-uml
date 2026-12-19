@@ -115,6 +115,11 @@ export type ProposalDraftsOutput = {
   proposal: ProposalOutput
   /** Operations whose texts were written. */
   drafted: number
+  /**
+   * Texts left as the owner wrote them: an editable text no longer the one the drift sent (an
+   * owner's edit, or an earlier draft) is never asked for nor overwritten.
+   */
+  kept: number
   /** Answers or texts of the model that were dropped (an id not asked, an empty, addressed or secret-like text). */
   dropped: number
   /** Operations left out of the prompt by its size. */

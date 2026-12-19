@@ -762,29 +762,60 @@ export function editableFields(change: ModelChange): (keyof ItemTextEdit)[] {
 }
 
 export type EditOutcome =
-  | { outcome: 'edited'; item: ArchitectureProposalItem }
+  /** `kept`: with `onlyUnedited`, the fields left as the owner wrote them. */
+  | { outcome: 'edited'; item: ArchitectureProposalItem; kept: (keyof ItemTextEdit)[] }
   | { outcome: 'not_found' }
   | { outcome: 'not_pending'; item: ArchitectureProposalItem }
   /** A field this operation has no free text for, or none to edit at all. */
   | { outcome: 'nothing_to_edit'; fields: string[] }
   | { outcome: 'invalid'; problems: ProposalItemProblem[] }
+  /** With `onlyUnedited`: every field sent holds a text the owner wrote, none was written. */
+  | { outcome: 'kept'; kept: (keyof ItemTextEdit)[] }
+
+/**
+ * Whether a free text of an operation is still the one its source sent (`sentTexts`), or empty:
+ * one "Draft the texts" may write. A text the owner edited, or a text of an operation stored
+ * before the sent texts were kept (`sentTexts` null) that is not empty, is the owner's.
+ */
+export function isUneditedText(
+  item: Pick<ArchitectureProposalItem, 'change' | 'sentTexts'>,
+  field: keyof ItemTextEdit,
+): boolean {
+  const current = (item.change as Partial<Record<keyof ItemTextEdit, unknown>>)[field]
+  if (current === undefined || current === null || current === '') return true
+  return item.sentTexts !== null && item.sentTexts[field] === current
+}
 
 /**
  * Edits the free texts of a pending operation (an element's label, description and technology; a
  * relation's technology; for an update, only those it sends): its structure, and so its
  * fingerprint, never moves. `null` or `''` clears a text; on a creation, it leaves the text out.
- * A text that looks like a secret is refused before the schema reads it.
+ * A text that looks like a secret is refused before the schema reads it. With `onlyUnedited` (the
+ * drafts), a field whose text is no longer the one the source sent is left as it is, under the
+ * same lock (`isUneditedText`), and named in `kept`.
  */
 export async function editItem(
   project: Project,
   itemId: number,
-  edit: ItemTextEdit,
+  requested: ItemTextEdit,
+  options: { onlyUnedited?: boolean } = {},
 ): Promise<EditOutcome> {
   return db.transaction(async (trx): Promise<EditOutcome> => {
     const locked = await lockItem(project.id, itemId, trx)
     if (!locked) return { outcome: 'not_found' }
     const { item } = locked
     if (item.status !== ProposalItemStatus.Pending) return { outcome: 'not_pending', item }
+    const kept: (keyof ItemTextEdit)[] = []
+    const edit: ItemTextEdit = { ...requested }
+    if (options.onlyUnedited) {
+      for (const field of Object.keys(edit) as (keyof ItemTextEdit)[]) {
+        if (edit[field] === undefined || isUneditedText(item, field)) continue
+        kept.push(field)
+        delete edit[field]
+      }
+      if (kept.length && Object.values(edit).every((value) => value === undefined))
+        return { outcome: 'kept', kept }
+    }
     const allowed = editableFields(item.change)
     const sent = (Object.keys(edit) as (keyof ItemTextEdit)[]).filter(
       (field) => edit[field] !== undefined,
@@ -820,7 +851,7 @@ export async function editItem(
     item.useTransaction(trx)
     item.change = parsed.data
     await item.save()
-    return { outcome: 'edited', item }
+    return { outcome: 'edited', item, kept }
   })
 }
 

@@ -7,7 +7,10 @@ import type {
 } from '@coreloom-uml/llm'
 import { ProposalItemStatus } from '#app/architecture-proposals/constants/proposal'
 import type ArchitectureProposalItem from '#app/architecture-proposals/models/architecture-proposal-item'
-import { editableFields } from '#app/architecture-proposals/services/proposal-reviews'
+import {
+  editableFields,
+  isUneditedText,
+} from '#app/architecture-proposals/services/proposal-reviews'
 
 /*
  * What "Draft the texts" sends the owner's model about a code proposal: its pending operations
@@ -76,14 +79,25 @@ function describeDomain(map: CodeMapValue, domain: Domain): DraftModule {
   }
 }
 
-/** The pending operations whose texts can be drafted, each with the texts it may take. */
+/**
+ * The pending operations whose texts can be drafted, each with the texts it may take: those the
+ * owner may edit (`editableFields`) that are still as the source sent them, or empty
+ * (`isUneditedText`); `kept` counts the texts left out because the owner wrote them.
+ */
 export function draftableItems(items: readonly ArchitectureProposalItem[]) {
-  return items
+  let kept = 0
+  const draftable = items
     .filter((item) => item.status === ProposalItemStatus.Pending)
     .filter((item) => item.change.op === 'create_element' || item.change.op === 'create_relation')
-    .map((item) => ({ item, fields: editableFields(item.change) as DraftTextField[] }))
+    .map((item) => {
+      const editable = editableFields(item.change) as DraftTextField[]
+      const fields = editable.filter((field) => isUneditedText(item, field))
+      kept += editable.length - fields.length
+      return { item, fields }
+    })
     .filter(({ fields }) => fields.length > 0)
     .sort((a, b) => a.item.position - b.item.position)
+  return { draftable, kept }
 }
 
 /** What the model reads to draft the texts of `items`, from the proposal's map. */
@@ -108,7 +122,7 @@ export function draftSource(
     if (!described.has(domain.key)) described.set(domain.key, describeDomain(map, domain))
     return [domain.key]
   }
-  const operations: DraftOperation[] = draftableItems(items).map(({ item, fields }) => {
+  const operations: DraftOperation[] = draftableItems(items).draftable.map(({ item, fields }) => {
     const change = item.change
     const named = new Set<string>()
     for (const evidence of change.evidence ?? []) {

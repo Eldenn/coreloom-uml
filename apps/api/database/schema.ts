@@ -275,7 +275,7 @@ export class ArchitectureMilestoneSchema extends BaseModel {
 }
 
 export class ArchitectureProposalItemSchema extends BaseModel {
-  static $columns = ['architectureProposalId', 'base', 'before', 'blocksResend', 'change', 'createdAt', 'decidedAt', 'dependsOn', 'diagramId', 'elementId', 'failure', 'fingerprintHash', 'id', 'keyRefs', 'op', 'position', 'problems', 'projectId', 'relationId', 'status', 'updatedAt', 'writtenViews'] as const
+  static $columns = ['architectureProposalId', 'base', 'before', 'blocksResend', 'change', 'createdAt', 'decidedAt', 'dependsOn', 'diagramId', 'elementId', 'failure', 'fingerprintHash', 'id', 'keyRefs', 'op', 'position', 'problems', 'projectId', 'relationId', 'sentTexts', 'status', 'updatedAt', 'writtenViews'] as const
   $columns = ArchitectureProposalItemSchema.$columns
   @column()
   declare architectureProposalId: number
@@ -315,6 +315,8 @@ export class ArchitectureProposalItemSchema extends BaseModel {
   declare projectId: number
   @column()
   declare relationId: number | null
+  @column()
+  declare sentTexts: any | null
   @column()
   declare status: string
   @column.dateTime({ autoCreate: true, autoUpdate: true })

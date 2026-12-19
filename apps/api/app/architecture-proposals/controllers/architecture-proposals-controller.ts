@@ -121,7 +121,8 @@ export default class ArchitectureProposalsController {
    * the browser keeps, its key read by `resolveCredential`), with no tool, given the structure of
    * the map's domains the pending operations concern, never source code; the texts it writes go
    * through the same path as `PATCH /proposal-items/:id` (`editItem`), on pending operations and
-   * their editable texts only, so no fingerprint moves. Session only, behind the proposals' flags
+   * their editable texts still as the drift sent them (or empty: an owner's text is kept, `kept`),
+   * so no fingerprint moves and no owner's word is lost. Session only, behind the proposals' flags
    * and `code-maps`. 409 `not_code` for an agent's proposal (O6), `not_pending` when nothing
    * waits, `nothing_to_draft`, `code_map_gone`; 502 `{ reason }` when the provider fails. Nothing
    * of the prompt or the answer is logged: counts only.
@@ -143,10 +144,11 @@ export default class ArchitectureProposalsController {
       )
     if (!proposal.items.some((item) => item.status === ProposalItemStatus.Pending))
       return refuse(ProposalErrorCode.NotPending, 'No operation of this proposal is pending.')
-    if (draftableItems(proposal.items).length === 0)
+    const { draftable, kept: keptBefore } = draftableItems(proposal.items)
+    if (draftable.length === 0)
       return refuse(
         ProposalErrorCode.NothingToDraft,
-        'No pending operation of this proposal has a text to draft.',
+        'No pending operation of this proposal has a text left to draft.',
       )
     const codeMap = proposal.codeMapId ? await CodeMap.find(proposal.codeMapId) : null
     if (!codeMap?.storageKey)
@@ -179,9 +181,12 @@ export default class ArchitectureProposalsController {
       return response.badGateway(llmFailure(error.reason))
     }
     let drafted = 0
+    let kept = keptBefore
     for (const { id, ...texts } of result.drafts) {
-      const edited = await editItem(project, id, texts)
+      // Checked again under the item's lock: a text the owner edits meanwhile is kept too.
+      const edited = await editItem(project, id, texts, { onlyUnedited: true })
       if (edited.outcome === 'edited') drafted += 1
+      if (edited.outcome === 'edited' || edited.outcome === 'kept') kept += edited.kept.length
     }
     logger.info(
       {
@@ -191,6 +196,7 @@ export default class ArchitectureProposalsController {
         modules: source.modules.length,
         answered: result.drafts.length,
         drafted,
+        kept,
         dropped: result.dropped,
         omitted: result.omitted,
       },
@@ -199,6 +205,7 @@ export default class ArchitectureProposalsController {
     const answer: ProposalDraftsOutput = {
       proposal: serializeProposal(await loadProposal(proposal.id)),
       drafted,
+      kept,
       dropped: result.dropped,
       omitted: result.omitted,
     }

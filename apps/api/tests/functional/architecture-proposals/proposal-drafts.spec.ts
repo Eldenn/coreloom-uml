@@ -199,6 +199,48 @@ test.group('Architecture proposals: Draft the texts', (group) => {
     // Nothing of the prompt or the answer is logged.
     assert.notInclude(logs.lines.join('\n'), MARK)
     assert.notInclude(logs.lines.join('\n'), 'user-accounts')
+    assert.equal(body.kept, 0)
+  })
+
+  test('never overwrites a text the owner already edited, and says how many it kept', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project, proposal } = await setup(client, 'drafts-kept@example.com')
+    const created = await changeOf(project, 'create_element')
+    ;(
+      await client
+        .patch(`/proposal-items/${created.id}`)
+        .headers(json)
+        .loginAs(user)
+        .json({ label: 'Customer accounts' })
+    ).assertStatus(200)
+    const first = draftingModel()
+    useModel(first.model)
+
+    const response = await draft(client, user, proposal.id)
+
+    response.assertStatus(200)
+    const body = response.body() as ProposalDraftsOutput
+    assert.equal(body.drafted, 1)
+    assert.equal(body.kept, 1)
+    // The owner's label is not even asked for.
+    assert.notInclude(first.prompts[0] ?? '', 'write: label')
+    assert.include(first.prompts[0] ?? '', 'write: description, technology')
+    assert.deepInclude((await ArchitectureProposalItem.findOrFail(created.id)).change, {
+      label: 'Customer accounts',
+      description: `Keeps the ${MARK} accounts.\nServes them.`,
+      technology: 'AdonisJS',
+    })
+
+    // A drafted text is no longer the one the drift sent either: nothing is left to draft, and
+    // the owner's model is not called.
+    const { model, prompts } = draftingModel()
+    useModel(model)
+    const again = await draft(client, user, proposal.id)
+    again.assertStatus(409)
+    assert.equal(again.body().error.code, 'nothing_to_draft')
+    assert.lengthOf(prompts, 0)
   })
 
   test('the prompt holds names, paths and kinds of the map only, never a file content', async ({

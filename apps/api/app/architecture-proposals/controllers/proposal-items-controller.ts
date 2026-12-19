@@ -149,6 +149,9 @@ export default class ProposalItemsController {
         })
       case 'edited':
         return response.ok(await reviewed(result.item))
+      // Only the drafts ask `onlyUnedited`: never here.
+      case 'kept':
+        return response.ok(await reviewed(owned.item))
     }
   }
 
