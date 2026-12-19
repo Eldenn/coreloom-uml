@@ -239,14 +239,21 @@ test.group('Architecture proposals: Draft the texts', (group) => {
       technology: 'AdonisJS',
     })
 
-    // A drafted text is no longer the one the drift sent either: nothing is left to draft, and
-    // the owner's model is not called.
+    // A drafted text is the source's, not the owner's: a second click drafts it again, and only
+    // the owner's label is kept.
     const { model, prompts } = draftingModel()
     useModel(model)
     const again = await draft(client, user, proposal.id)
-    again.assertStatus(409)
-    assert.equal(again.body().error.code, 'nothing_to_draft')
-    assert.lengthOf(prompts, 0)
+    again.assertStatus(200)
+    const second = again.body() as ProposalDraftsOutput
+    assert.equal(second.drafted, 1)
+    assert.equal(second.kept, 1)
+    assert.lengthOf(prompts, 1)
+    assert.include(prompts[0] ?? '', 'write: description, technology')
+    assert.deepInclude((await ArchitectureProposalItem.findOrFail(created.id)).sentTexts ?? {}, {
+      description: `Keeps the ${MARK} accounts.\nServes them.`,
+      technology: 'AdonisJS',
+    })
   })
 
   test('a draft the edit path refuses counts as dropped', async ({ client, assert }) => {

@@ -64,8 +64,9 @@ export default class ArchitectureProposalItem extends BaseModel {
 
   /**
    * The free texts of `change` as the source sent them, kept apart from the owner's edits: "Draft
-   * the texts" writes only a text still as sent, or empty. Null for the operations stored before
-   * it was kept: only their empty texts are drafted.
+   * the texts" writes only a text still as sent, or empty, and records what it writes here (a
+   * drafted text is the source's); an owner's edit removes its field. Null for the operations
+   * stored before it was kept: only their empty texts are drafted.
    */
   @column(nullableJson)
   declare sentTexts: ProposalItemTexts | null

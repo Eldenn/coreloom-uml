@@ -851,12 +851,18 @@ export async function editItem(
     item.useTransaction(trx)
     item.change = parsed.data
     // The owner's text is the owner's: what the source sent for that field is no longer kept
-    // (`isUneditedText` then reads it as the owner's, unless the owner cleared it).
-    if (!options.onlyUnedited && item.sentTexts) {
-      const remaining = { ...item.sentTexts }
-      for (const field of sent) delete remaining[field]
-      item.sentTexts = remaining
+    // (`isUneditedText` then reads it as the owner's, unless the owner cleared it). A drafted
+    // text is recorded as sent: it is the source's, not the owner's, and may be drafted again.
+    const remaining = { ...(item.sentTexts ?? {}) }
+    for (const field of sent) {
+      if (!options.onlyUnedited) delete remaining[field]
+      else {
+        const value = (parsed.data as Partial<Record<keyof ItemTextEdit, unknown>>)[field]
+        if (typeof value === 'string') remaining[field] = value
+        else delete remaining[field]
+      }
     }
+    if (item.sentTexts !== null || options.onlyUnedited) item.sentTexts = remaining
     await item.save()
     return { outcome: 'edited', item, kept }
   })

@@ -120,8 +120,9 @@ export type ProposalDraftsOutput = {
   /** Operations whose texts were written. */
   drafted: number
   /**
-   * Texts left as the owner wrote them: an editable text no longer the one the drift sent (an
-   * owner's edit, or an earlier draft) is never asked for nor overwritten.
+   * Texts left as the owner wrote them (an owner's edit by `PATCH /proposal-items/:id`): never
+   * asked for nor overwritten. A drafted text counts as the source's, not the owner's: a later
+   * draft may write it again.
    */
   kept: number
   /** Answers or texts of the model that were dropped (an id not asked, an empty, addressed or secret-like text). */
