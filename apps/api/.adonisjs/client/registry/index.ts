@@ -462,6 +462,12 @@ const routes = {
     tokens: [{"old":"/proposals/:id/reject-rest","type":0,"val":"proposals","end":""},{"old":"/proposals/:id/reject-rest","type":1,"val":"id","end":""},{"old":"/proposals/:id/reject-rest","type":0,"val":"reject-rest","end":""}],
     types: placeholder as Registry['proposals.reject_rest']['types'],
   },
+  'proposals.drafts': {
+    methods: ["POST"],
+    pattern: '/proposals/:id/drafts',
+    tokens: [{"old":"/proposals/:id/drafts","type":0,"val":"proposals","end":""},{"old":"/proposals/:id/drafts","type":1,"val":"id","end":""},{"old":"/proposals/:id/drafts","type":0,"val":"drafts","end":""}],
+    types: placeholder as Registry['proposals.drafts']['types'],
+  },
   'proposal_items.accept': {
     methods: ["POST"],
     pattern: '/proposal-items/:id/accept',
