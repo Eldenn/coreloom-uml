@@ -33,6 +33,8 @@ import { DesignBrief } from '@/design/design-brief'
 import { DecisionForm, RequirementForm } from '@/design/design-forms'
 import { DesignReview } from '@/design/design-review'
 import { RequirementExtraction } from '@/design/requirement-extraction'
+import { RequirementLinks } from '@/design/requirement-links'
+import { RequirementReview } from '@/design/requirement-review'
 import { getErrorMessage } from '@/lib/client'
 import {
   awaitsReview,
@@ -43,6 +45,7 @@ import {
   useDeleteRequirement,
   useRequirements,
 } from '@/lib/design-records'
+import { useFeature } from '@/lib/feature-flags'
 import { useT } from '@/lib/locale'
 import { type ProjectDiagram, useProjectDiagrams } from '@/lib/project-diagrams'
 
@@ -64,6 +67,11 @@ export function DesignTab({ projectId }: { projectId: number }) {
   const [decision, setDecision] = React.useState<Draft<Decision>>(null)
   const addRequirementRef = React.useRef<HTMLButtonElement>(null)
   const addDecisionRef = React.useRef<HTMLButtonElement>(null)
+  // Requirement links and verdicts: behind their own flag, with the code maps they read.
+  const verdictsFlag = useFeature('requirement-verdicts')
+  const codeMaps = useFeature('code-maps')
+  const designRecords = useFeature('design-records')
+  const verdictsOn = verdictsFlag && codeMaps && designRecords
 
   if (requirements.isPending || decisions.isPending) return <Skeleton className="h-64 w-full" />
   if (requirements.isError || decisions.isError)
@@ -107,6 +115,7 @@ export function DesignTab({ projectId }: { projectId: number }) {
             key={item.id}
             projectId={projectId}
             requirement={item}
+            codeLinks={verdictsOn}
             onEdit={() => {
               setRequirement({ item })
             }}
@@ -114,6 +123,7 @@ export function DesignTab({ projectId }: { projectId: number }) {
           />
         ))}
       </Section>
+      {verdictsOn && <RequirementReview projectId={projectId} requirements={requirements.data} />}
       <AgentProposals
         projectId={projectId}
         proposals={decisions.data.filter(awaitsReview)}
@@ -261,9 +271,10 @@ interface ItemProps {
 function RequirementItem({
   projectId,
   requirement,
+  codeLinks,
   onEdit,
   onDeleted,
-}: ItemProps & { requirement: Requirement }) {
+}: ItemProps & { requirement: Requirement; codeLinks: boolean }) {
   const t = useT()
   const remove = useDeleteRequirement(projectId)
   return (
@@ -292,6 +303,11 @@ function RequirementItem({
           onDeleted()
         }}
       />
+      {codeLinks && (
+        <div className="min-w-0 basis-full">
+          <RequirementLinks projectId={projectId} requirement={requirement} />
+        </div>
+      )}
     </Item>
   )
 }

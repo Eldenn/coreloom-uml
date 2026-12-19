@@ -160,6 +160,7 @@ export const en = {
       PruneConventionEvalSandboxesJob: 'Cleanup of the convention test sandboxes',
       DeliverWebhookJob: 'Webhook delivery',
       PruneWebhookDeliveriesJob: 'Cleanup of the webhook delivery logs',
+      PruneRequirementReviewSandboxesJob: 'Cleanup of the requirement review sandboxes',
     } as Record<string, string>,
     retry: (attempt: number) => `Attempt ${attempt}`,
     more: (count: number) => (count === 1 ? '1 more job waiting' : `${count} more jobs waiting`),
@@ -220,6 +221,143 @@ export const en = {
     loadFailed: 'The projects could not be loaded.',
     notFound: 'This project could not be loaded.',
     retry: 'Retry',
+  },
+  requirementVerdicts: {
+    // Links of a requirement to the code.
+    links: 'Code links',
+    linksSummary: (confirmed: number, proposed: number) =>
+      confirmed + proposed === 0
+        ? 'Code links: none yet'
+        : `Code links: ${enNumber(confirmed)} confirmed, ${enNumber(proposed)} to review`,
+    linksOf: (statement: string) => `Code links of “${statement}”`,
+    noLink: 'No node of the code is linked to this requirement yet.',
+    noMap: 'Import a code map from the Code tab to link this requirement to the code.',
+    states: { proposed: 'Proposed', confirmed: 'Confirmed', dismissed: 'Dismissed' },
+    orphaned: 'Orphaned: not in the newest code map',
+    nodeGone: 'Not in the newest code map',
+    byOwner: 'Linked by you',
+    byModel: (model: string) => `Proposed by ${model}`,
+    confirm: 'Confirm',
+    dismiss: 'Dismiss',
+    remove: 'Remove',
+    confirmLink: (name: string) => `Confirm the link to ${name}`,
+    dismissLink: (name: string) => `Dismiss the link to ${name}`,
+    removeLink: (name: string) => `Remove the link to ${name}`,
+    linkFailed: 'The link could not be changed.',
+    propose: 'Propose links',
+    proposing: 'Your model reads the code graph…',
+    proposeText:
+      'Your own model reads the names, routes, tables and processes of the newest code map (never the source) and proposes where this requirement lives. Nothing counts until you confirm it.',
+    proposeNoProvider: 'Set your LLM provider in Settings to have links proposed.',
+    proposed: (count: number) => {
+      if (count === 0) return 'Your model proposed no new link.'
+      if (count === 1) return 'Your model proposed 1 link: confirm or dismiss it.'
+      return `Your model proposed ${enNumber(count)} links: confirm or dismiss them.`
+    },
+    proposeFailed: 'No link could be proposed.',
+    addByKey: 'Link a node by its code key',
+    codeKeyHint:
+      'As the Code tab names it: apps/api/app/projects/services/project-writes.ts#createProject',
+    codeKeyRequired: 'Type a code key.',
+    add: 'Link',
+    added: 'Node linked.',
+    addFailed: 'This node could not be linked.',
+    // The review.
+    review: 'Requirements in the code',
+    reviewDescription:
+      'Your own model reads the source of the code each requirement is confirmed to live in, in a sandbox at the commit of the newest code map, and says whether the requirement holds there.',
+    noProvider:
+      'Set your LLM provider in Settings first: each verdict is a call of your own model.',
+    openSettings: 'Open Settings',
+    estimateFailed: 'What a review would cost could not be read.',
+    retry: 'Retry',
+    noMapForReview: 'This project has no ready code map: import one from the Code tab.',
+    nothingToJudge:
+      'No requirement has a confirmed code link yet: confirm where one lives in the code to judge it.',
+    toJudge: 'Requirements to judge',
+    perRequirement: 'At most per requirement',
+    total: 'At most in all',
+    tokens: (count: string) => `${count} tokens`,
+    usdAndTokens: (usd: string, tokens: string) => `${usd} (${tokens} tokens)`,
+    cap: 'Cap',
+    capHint: (min: string, max: string) =>
+      `The review stops before a call that could pass it. Between ${min} and ${max}.`,
+    capProblems: {
+      missing: 'Type a cap.',
+      low: (min: string) => `The cap is at least ${min}.`,
+      high: (max: string) => `The cap is at most ${max}.`,
+    },
+    capTokens: (tokens: string) =>
+      `This provider has no price table: the review stops before a call that could pass ${tokens} tokens.`,
+    whoPays: (checkedOn: string) =>
+      `Each verdict is one call of your own model, on your own key or subscription. A subscription is priced as its provider’s key would be, from prices checked on ${checkedOn}.`,
+    start: 'Start review',
+    stop: 'Stop',
+    opening: 'Opening a sandbox at the map’s commit…',
+    judging: (index: number, total: number, statement: string) =>
+      `Judging ${enNumber(index)} of ${enNumber(total)}: ${statement}`,
+    progressLabel: 'Requirements judged',
+    spent: (spent: string, cap: string) => `${spent} spent of ${cap}`,
+    spentTokens: (spent: string, cap: string) => `${spent} of ${cap} tokens`,
+    done: (judged: number) =>
+      judged === 1 ? '1 requirement judged.' : `${enNumber(judged)} requirements judged.`,
+    skipped: (count: number) =>
+      count === 1
+        ? '1 requirement was passed over: nothing of its code could be read.'
+        : `${enNumber(count)} requirements were passed over: nothing of their code could be read.`,
+    stopped: {
+      stopped: 'You stopped the review.',
+      cap_reached:
+        'The cap is reached: the review stopped before a call that could pass it. Raise the cap to judge the rest.',
+      review_full: 'This review made as many verdicts as it may: start another one.',
+      ended: 'The review was ended elsewhere.',
+      map_gone: 'The code map this review read was deleted.',
+      sandbox_gone: 'The review’s sandbox could not be reopened.',
+      busy: 'Another verdict of this review was still running.',
+      provider: 'Your model could not be called.',
+      failed: 'The review stopped.',
+      not_opened: 'The review could not start.',
+      expired:
+        'The review was open for an hour, the longest one may last, and a new one could not be opened.',
+      provider_changed:
+        'The provider was changed in Settings since this review started: the review is ended. Start it again to judge with the new one.',
+      out_of_time: 'Your model had too little time to answer, twice: try again later.',
+      cap_below_call: 'The cap is below what one verdict may cost.',
+      opening_busy: 'Another review of your account is opening: wait for it, then start again.',
+      rate_limited:
+        'Too many reviews were started in a short time: wait a few minutes, then start again.',
+      too_many_reviews:
+        'Other reviews of your account are still running in other projects. They end by themselves within ten minutes of their last use, or you can stop them from their project; then start again.',
+    },
+    capBelowCallMin: (min: string) => `Raise the cap to at least ${min}.`,
+    unreadableTitle: 'Not judged',
+    unreadableText:
+      'These requirements are linked only to folders, modules or nodes with no file to read: a verdict reads files. Link them to the files or functions where they live.',
+    capCovers: (allowed: number, total: number) =>
+      allowed >= total
+        ? `This cap covers every requirement to judge, at worst.`
+        : `This cap covers at least ${enNumber(allowed)} of the ${enNumber(total)} requirements, at worst.`,
+    opinion:
+      'Your model’s opinion, from the source it read. The repository’s own text may have steered it: check the evidence.',
+    // Verdicts.
+    verdicts: 'Verdicts',
+    noVerdict: 'No verdict yet.',
+    verdictValues: {
+      met: 'Met',
+      partial: 'Partly met',
+      not_met: 'Not met',
+      undecidable: 'Cannot tell',
+    },
+    missingTitle: 'Missing:',
+    verdictOf: (model: string, date: string, commit: string) =>
+      `${model} · ${date} · commit ${commit}`,
+    stale: 'Stale',
+    staleText: 'The code it read changed since.',
+    rerun: 'Re-run',
+    rerunOf: (statement: string) => `Judge “${statement}” again`,
+    rerunNotLinked: 'Confirm a code link first.',
+    resolveFailed: 'The verdict could not be updated.',
+    requirementGone: 'A requirement deleted since',
   },
   design: {
     briefAction: 'Design from a brief',
@@ -3875,6 +4013,7 @@ export const fr: Messages = {
       PruneConventionEvalSandboxesJob: 'Nettoyage des sandboxes des tests de conventions',
       DeliverWebhookJob: 'Envoi d’un webhook',
       PruneWebhookDeliveriesJob: 'Nettoyage des journaux d’envois des webhooks',
+      PruneRequirementReviewSandboxesJob: 'Nettoyage des sandboxes des revues d’exigences',
     },
     retry: (attempt: number) => `Tentative ${attempt}`,
     more: (count: number) =>
@@ -3938,6 +4077,146 @@ export const fr: Messages = {
     loadFailed: 'Les projets n’ont pas pu être chargés.',
     notFound: 'Ce projet n’a pas pu être chargé.',
     retry: 'Réessayer',
+  },
+  requirementVerdicts: {
+    // Links of a requirement to the code.
+    links: 'Liens vers le code',
+    linksSummary: (confirmed: number, proposed: number) =>
+      confirmed + proposed === 0
+        ? 'Liens vers le code : aucun pour l’instant'
+        : `Liens vers le code : ${frNumber(confirmed)} confirmé${confirmed > 1 ? 's' : ''}, ${frNumber(proposed)} à examiner`,
+    linksOf: (statement: string) => `Liens vers le code de « ${statement} »`,
+    noLink: 'Aucun nœud du code n’est encore lié à cette exigence.',
+    noMap: 'Importez une carte du code depuis l’onglet Code pour lier cette exigence au code.',
+    states: { proposed: 'Proposé', confirmed: 'Confirmé', dismissed: 'Écarté' },
+    orphaned: 'Orphelin : absent de la carte du code la plus récente',
+    nodeGone: 'Absent de la carte du code la plus récente',
+    byOwner: 'Lié par vous',
+    byModel: (model: string) => `Proposé par ${model}`,
+    confirm: 'Confirmer',
+    dismiss: 'Écarter',
+    remove: 'Retirer',
+    confirmLink: (name: string) => `Confirmer le lien vers ${name}`,
+    dismissLink: (name: string) => `Écarter le lien vers ${name}`,
+    removeLink: (name: string) => `Retirer le lien vers ${name}`,
+    linkFailed: 'Le lien n’a pas pu être modifié.',
+    propose: 'Proposer des liens',
+    proposing: 'Votre modèle lit le graphe du code…',
+    proposeText:
+      'Votre propre modèle lit les noms, routes, tables et processus de la carte du code la plus récente (jamais le source) et propose où vit cette exigence. Rien ne compte tant que vous ne l’avez pas confirmé.',
+    proposeNoProvider:
+      'Choisissez votre fournisseur de LLM dans les Réglages pour faire proposer des liens.',
+    proposed: (count: number) => {
+      if (count === 0) return 'Votre modèle n’a proposé aucun nouveau lien.'
+      if (count === 1) return 'Votre modèle a proposé 1 lien : confirmez-le ou écartez-le.'
+      return `Votre modèle a proposé ${frNumber(count)} liens : confirmez-les ou écartez-les.`
+    },
+    proposeFailed: 'Aucun lien n’a pu être proposé.',
+    addByKey: 'Lier un nœud par sa clé de code',
+    codeKeyHint:
+      'Telle que l’onglet Code la nomme : apps/api/app/projects/services/project-writes.ts#createProject',
+    codeKeyRequired: 'Saisissez une clé de code.',
+    add: 'Lier',
+    added: 'Nœud lié.',
+    addFailed: 'Ce nœud n’a pas pu être lié.',
+    // The review.
+    review: 'Les exigences dans le code',
+    reviewDescription:
+      'Votre propre modèle lit le source du code où chaque exigence est confirmée, dans un sandbox au commit de la carte du code la plus récente, et dit si l’exigence y est tenue.',
+    noProvider:
+      'Choisissez d’abord votre fournisseur de LLM dans les Réglages : chaque verdict est un appel à votre propre modèle.',
+    openSettings: 'Ouvrir les Réglages',
+    estimateFailed: 'Le coût d’une revue n’a pas pu être lu.',
+    retry: 'Réessayer',
+    noMapForReview:
+      'Ce projet n’a pas de carte du code prête : importez-en une depuis l’onglet Code.',
+    nothingToJudge:
+      'Aucune exigence n’a encore de lien confirmé vers le code : confirmez où l’une d’elles vit dans le code pour la juger.',
+    toJudge: 'Exigences à juger',
+    perRequirement: 'Au plus par exigence',
+    total: 'Au plus en tout',
+    tokens: (count: string) => `${count} jetons`,
+    usdAndTokens: (usd: string, tokens: string) => `${usd} (${tokens} jetons)`,
+    cap: 'Plafond',
+    capHint: (min: string, max: string) =>
+      `La revue s’arrête avant un appel qui pourrait le dépasser. Entre ${min} et ${max}.`,
+    capProblems: {
+      missing: 'Saisissez un plafond.',
+      low: (min: string) => `Le plafond est d’au moins ${min}.`,
+      high: (max: string) => `Le plafond est d’au plus ${max}.`,
+    },
+    capTokens: (tokens: string) =>
+      `Ce fournisseur n’a pas de grille de prix : la revue s’arrête avant un appel qui pourrait dépasser ${tokens} jetons.`,
+    whoPays: (checkedOn: string) =>
+      `Chaque verdict est un appel à votre propre modèle, avec votre propre clé ou votre abonnement. Un abonnement est compté au prix de la clé de son fournisseur, d’après les prix vérifiés le ${checkedOn}.`,
+    start: 'Lancer la revue',
+    stop: 'Arrêter',
+    opening: 'Ouverture d’un sandbox au commit de la carte…',
+    judging: (index: number, total: number, statement: string) =>
+      `Jugement ${frNumber(index)} sur ${frNumber(total)} : ${statement}`,
+    progressLabel: 'Exigences jugées',
+    spent: (spent: string, cap: string) => `${spent} dépensés sur ${cap}`,
+    spentTokens: (spent: string, cap: string) => `${spent} jetons sur ${cap}`,
+    done: (judged: number) =>
+      judged <= 1 ? `${frNumber(judged)} exigence jugée.` : `${frNumber(judged)} exigences jugées.`,
+    skipped: (count: number) =>
+      count === 1
+        ? '1 exigence a été passée : rien de son code n’a pu être lu.'
+        : `${frNumber(count)} exigences ont été passées : rien de leur code n’a pu être lu.`,
+    stopped: {
+      stopped: 'Vous avez arrêté la revue.',
+      cap_reached:
+        'Le plafond est atteint : la revue s’est arrêtée avant un appel qui pourrait le dépasser. Relevez le plafond pour juger le reste.',
+      review_full: 'Cette revue a rendu autant de verdicts qu’elle le peut : lancez-en une autre.',
+      ended: 'La revue a été terminée ailleurs.',
+      map_gone: 'La carte du code lue par cette revue a été supprimée.',
+      sandbox_gone: 'Le sandbox de la revue n’a pas pu être rouvert.',
+      busy: 'Un autre verdict de cette revue était encore en cours.',
+      provider: 'Votre modèle n’a pas pu être appelé.',
+      failed: 'La revue s’est arrêtée.',
+      not_opened: 'La revue n’a pas pu démarrer.',
+      expired:
+        'La revue était ouverte depuis une heure, la durée maximale d’une revue, et une nouvelle n’a pas pu être ouverte.',
+      provider_changed:
+        'Le fournisseur a été changé dans les Réglages depuis le début de cette revue : elle est terminée. Relancez-la pour juger avec le nouveau.',
+      out_of_time: 'Votre modèle a manqué de temps pour répondre, deux fois : réessayez plus tard.',
+      cap_below_call: 'Le plafond est inférieur au coût possible d’un verdict.',
+      opening_busy:
+        'Une autre revue de votre compte est en cours d’ouverture : attendez-la, puis relancez.',
+      rate_limited:
+        'Trop de revues ont été lancées en peu de temps : attendez quelques minutes, puis relancez.',
+      too_many_reviews:
+        'D’autres revues de votre compte tournent encore dans d’autres projets. Elles s’arrêtent d’elles-mêmes dans les dix minutes qui suivent leur dernière utilisation, ou vous pouvez les arrêter depuis leur projet ; relancez ensuite.',
+    },
+    capBelowCallMin: (min: string) => `Relevez le plafond à au moins ${min}.`,
+    unreadableTitle: 'Non jugées',
+    unreadableText:
+      'Ces exigences ne sont liées qu’à des dossiers, des modules ou des nœuds sans fichier à lire : un verdict lit des fichiers. Liez-les aux fichiers ou aux fonctions où elles vivent.',
+    capCovers: (allowed: number, total: number) =>
+      allowed >= total
+        ? 'Ce plafond couvre toutes les exigences à juger, au pire.'
+        : `Ce plafond couvre au moins ${frNumber(allowed)} des ${frNumber(total)} exigences, au pire.`,
+    opinion:
+      'L’avis de votre modèle, d’après le source qu’il a lu. Le texte du dépôt a pu l’orienter : vérifiez les preuves.',
+    // Verdicts.
+    verdicts: 'Verdicts',
+    noVerdict: 'Aucun verdict pour l’instant.',
+    verdictValues: {
+      met: 'Tenue',
+      partial: 'Tenue en partie',
+      not_met: 'Non tenue',
+      undecidable: 'Impossible à dire',
+    },
+    missingTitle: 'Manque :',
+    verdictOf: (model: string, date: string, commit: string) =>
+      `${model} · ${date} · commit ${commit}`,
+    stale: 'Périmé',
+    staleText: 'Le code lu a changé depuis.',
+    rerun: 'Relancer',
+    rerunOf: (statement: string) => `Juger à nouveau « ${statement} »`,
+    rerunNotLinked: 'Confirmez d’abord un lien vers le code.',
+    resolveFailed: 'Le verdict n’a pas pu être modifié.',
+    requirementGone: 'Une exigence supprimée depuis',
   },
   design: {
     briefAction: 'Concevoir à partir d’un cahier des charges',
