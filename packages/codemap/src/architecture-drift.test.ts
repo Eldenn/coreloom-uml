@@ -386,6 +386,22 @@ describe('computeArchitectureDrift', () => {
     expect(result.truncated).toBe(70)
   })
 
+  it('reads no domain the caller skips, before the window: the next ones take its place', () => {
+    const names = Array.from({ length: 30 }, (_, i) => `d${String(i).padStart(2, '0')}`)
+    const skipped = new Set(names.slice(0, 10).map((name) => domainKey(folder(name))))
+    const result = computeArchitectureDrift({
+      previous: apiMap(['orders']),
+      next: apiMap(['orders', ...names]),
+      model: baseModel(),
+      links: LINKS,
+      skipDomains: skipped,
+    })
+    expect(
+      result.operations.filter((op) => op.op === 'create_element').map((op) => op.key),
+    ).toEqual(names.slice(10, 30))
+    expect(result.truncated).toBe(0)
+  })
+
   it('still takes a single link that fits after a pair that does not', () => {
     // One link (an unlinked "Aaa"), 24 pairs: 49 operations; the 25th pair does not fit, the
     // domain named after "Payments" (a link) still does.

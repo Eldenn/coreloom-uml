@@ -141,6 +141,11 @@ export type ArchitectureDriftInput = {
   next: CodeMap
   model: DriftModel
   links: readonly DriftLink[]
+  /**
+   * Keys of new domains not to read (the caller's: domains whose link the owner refused). Left
+   * out before the batch's window, so they never take the place of others.
+   */
+  skipDomains?: ReadonlySet<string>
 }
 
 const DEPRECATED = 'deprecated'
@@ -420,6 +425,7 @@ export function computeArchitectureDrift(input: ArchitectureDriftInput): Archite
     .sort((a, b) => compare(a.key, b.key))
   const limit = DRIFT_MODEL_RULES.changesPerBatch
   for (const domain of newDomains) {
+    if (input.skipDomains?.has(domain.key)) continue
     const app = applicationOf(domain.path)
     if (!app) continue
     const owner = ownerOf(domain.path)
