@@ -1,6 +1,9 @@
 // Where the evidence of an architecture proposal's operation (a file and a line a source named)
-// opens on GitHub. A link is built only from a repository address of the right shape, a commit and
-// a plain relative path, never from a URL a source sent; the path itself stays a stranger's text.
+// opens on GitHub. A link is built only from a repository address limited to the canonical
+// `https://github.com/<owner>/<name>` form, a commit and a plain relative path. That address is
+// what the repository's source declared (the followed repository, or the code map's: the address
+// given for a GitHub import, or what `map push` or an upload says of itself), never checked against
+// GitHub; the evidence path itself stays a stranger's text.
 import type { ModelChange, ModelChangeEvidence } from '@coreloom-uml/uml'
 
 import type { ChangeEvidence } from '@/components/ui/change-proposal-card'
@@ -42,9 +45,11 @@ export function evidenceRepository(
 
 /**
  * Where an evidence opens on GitHub: the file at the proposal's commit, in its repository
- * (`evidenceRepository`). Built only from that repository's address (never from a URL a source
- * sent), the commit when it is one, and the path encoded segment by segment; null without a GitHub
- * repository, without a commit, or for a path that is not a plain relative one.
+ * (`evidenceRepository`). Built only when that repository's address has the canonical github.com
+ * form (it is what the source declared, not checked against GitHub: a wrong one gives a github.com
+ * link to another repository or to nothing, never to another host), the commit when it is one, and
+ * the path encoded segment by segment; null without such a repository, without a commit, or for a
+ * path that is not a plain relative one.
  */
 export function evidenceHref(
   evidence: Pick<ModelChangeEvidence, 'path' | 'line'>,
