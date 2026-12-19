@@ -3944,7 +3944,7 @@ export const fr: Messages = {
       ScanSkillVersionJob: 'Scan d’une copie de skill',
       CaptureSkillVersionJob: 'Synchro d’un skill',
       ClassifySkillTopicsJob: 'Classement des skills par thème',
-      ImportGithubCodeMapJob: 'Import d’une code map depuis GitHub',
+      ImportGithubCodeMapJob: 'Import d’une carte du code depuis GitHub',
       FollowGithubPushJob: 'Push GitHub',
       PruneAssistantSandboxesJob: 'Nettoyage des sandboxes de l’assistant',
       RefreshWatchJob: 'Actualisation de la veille',
