@@ -26,6 +26,11 @@ import { type CodeMap, type CodeNode, compare, within } from './code-map.ts'
  *    in `next`: removed;
  * 4. an element whose patterns covered code in `previous` and cover nothing in `next`: deprecated.
  * Outside packages (`module:`) and outside services (`external`) are left out.
+ *
+ * A map is a stranger's input: the work is linear in its size (no pass per new domain over the
+ * map, key suffixes counted per base), and the new domains read stop at what one batch can hold
+ * (`DRIFT_MODEL_RULES.changesPerBatch`, the first ones by key). No clock is read: the result
+ * depends on the input alone, and a map's size is bounded by `CODE_MAP_LIMITS` at its upload.
  */
 
 /** The rules of `packages/uml` the operations must respect, copied (checked by a test). */
@@ -56,6 +61,8 @@ export const DRIFT_MODEL_RULES = {
   evidencePath: 300,
   /** `MODEL_CHANGE_LIMITS.codeKey`. */
   codeKey: 1300,
+  /** `MODEL_CHANGE_LIMITS.changesPerBatch`: the new domains read at most. */
+  changesPerBatch: 50,
 } as const
 
 /** The label of a relation the drift proposes. */
@@ -86,6 +93,13 @@ export type DriftLink = { elementKey: string; pattern: string }
 /** Where the map shows a change: a path of the repository, its line, the node's key. */
 export type DriftEvidence = { path: string; line?: number; codeKey?: string }
 
+/**
+ * The domain an operation of a new domain comes from, as the map says it (raw, untransformed):
+ * the API screens it before anything derived from it (a key, a label) is stored, since a derived
+ * value no longer looks like what it was made from.
+ */
+export type DriftSource = { domainKey: string; path: string; name: string }
+
 export type DriftOperation =
   | {
       op: 'create_element'
@@ -94,6 +108,7 @@ export type DriftOperation =
       parentKey: string
       label: string
       evidence: DriftEvidence[]
+      source: DriftSource
     }
   | {
       op: 'link_code'
@@ -103,6 +118,7 @@ export type DriftOperation =
       /** `created`: the element the same drift creates; `name`: an element of that name (O4). */
       reason: 'created' | 'name'
       evidence: DriftEvidence[]
+      source: DriftSource
     }
   | {
       op: 'create_relation'
@@ -143,13 +159,11 @@ function normalizedName(value: string): string {
 const lastSegment = (folder: string) => folder.slice(folder.lastIndexOf('/') + 1)
 
 /**
- * A key of the model made from a folder's name: accents dropped, every other character but a
+ * The base of a key made from a folder's name: accents dropped, every other character but a
  * letter, a digit or `_` turned into `_` (`user-accounts` → `user_accounts`), `_` before a leading
- * digit, cut to `DRIFT_MODEL_RULES.keyLength`; a reserved word gets `_module`, and a key `taken`
- * already holds (compared without case, as the model refuses two keys that differ only by case)
- * gets `_2`, `_3`… `taken` holds lower-cased keys.
+ * digit, cut to `DRIFT_MODEL_RULES.keyLength`; a reserved word gets `_module`.
  */
-export function driftModelKey(name: string, taken: ReadonlySet<string>): string {
+function keyBase(name: string): string {
   let base = name
     .normalize('NFKD')
     .replace(/\p{M}/gu, '')
@@ -159,12 +173,40 @@ export function driftModelKey(name: string, taken: ReadonlySet<string>): string 
   if (/^[0-9]/.test(base)) base = `_${base}`
   base = base.slice(0, DRIFT_MODEL_RULES.keyLength)
   if (RESERVED.has(base.toLowerCase())) base = `${base}_module`
-  let key = base
-  for (let n = 2; taken.has(key.toLowerCase()); n += 1) {
-    const suffix = `_${n}`
-    key = `${base.slice(0, DRIFT_MODEL_RULES.keyLength - suffix.length)}${suffix}`
+  return base
+}
+
+/**
+ * Keys of the model made from folder names, none of them taken (`taken`, compared without case,
+ * as the model refuses two keys that differ only by case), nor given twice: the base of a name
+ * (`keyBase`), then `_2`, `_3`… The next suffix of each base is remembered, so N names of one base
+ * cost O(N) in all, never O(N²): a hostile map may hold thousands of folders of one name.
+ */
+export function driftKeyAllocator(taken: Iterable<string>): (name: string) => string {
+  const used = new Set<string>()
+  for (const key of taken) used.add(key.toLowerCase())
+  const nextSuffix = new Map<string, number>()
+  return (name: string) => {
+    const base = keyBase(name)
+    const id = base.toLowerCase()
+    let key = base
+    if (used.has(key.toLowerCase())) {
+      let n = nextSuffix.get(id) ?? 2
+      do {
+        const suffix = `_${n}`
+        key = `${base.slice(0, DRIFT_MODEL_RULES.keyLength - suffix.length)}${suffix}`
+        n += 1
+      } while (used.has(key.toLowerCase()))
+      nextSuffix.set(id, n)
+    }
+    used.add(key.toLowerCase())
+    return key
   }
-  return key
+}
+
+/** One key made from a folder's name, none of `taken` (lower-cased keys): `driftKeyAllocator`. */
+export function driftModelKey(name: string, taken: ReadonlySet<string>): string {
+  return driftKeyAllocator(taken)(name)
 }
 
 /** A label made from a folder's name: `user-accounts` → "User accounts". */
@@ -238,20 +280,20 @@ function domainsOf(map: CodeMap): Map<string, CodeNode & { path: string }> {
   return out
 }
 
-/** The application a domain lies in: the deepest `app` node whose folder holds it. */
-function applicationOf(map: CodeMap, domainPath: string): CodeNode | undefined {
-  let best: CodeNode | undefined
-  let depth = -1
-  for (const node of map.nodes) {
-    if (node.kind !== 'app') continue
-    const folder = node.path === undefined || node.path === '.' ? '' : node.path
-    if (folder === domainPath || !within(domainPath, folder)) continue
-    if (folder.length > depth) {
-      best = node
-      depth = folder.length
-    }
-  }
-  return best
+/**
+ * The application of a domain: the deepest `app` node whose folder holds it. The `app` nodes are
+ * read once, deepest first (a map holds a few; its domains may be thousands).
+ */
+function applicationFinder(map: CodeMap): (domainPath: string) => CodeNode | undefined {
+  const apps = map.nodes
+    .filter((node) => node.kind === 'app')
+    .map((node) => ({
+      node,
+      folder: node.path === undefined || node.path === '.' ? '' : node.path,
+    }))
+    .sort((a, b) => b.folder.length - a.folder.length || compare(a.node.key, b.node.key))
+  return (domainPath) =>
+    apps.find(({ folder }) => folder !== domainPath && within(domainPath, folder))?.node
 }
 
 /** The dependencies between two domains (`domain:` keys at both ends). */
@@ -290,7 +332,8 @@ export function computeArchitectureDrift(input: ArchitectureDriftInput): DriftOp
   // 1. New domains.
   const previousKeys = new Set(previous.nodes.map((node) => node.key))
   const nextDomains = domainsOf(next)
-  const taken = new Set(model.elements.map((element) => element.key.toLowerCase()))
+  const applicationOf = applicationFinder(next)
+  const allocateKey = driftKeyAllocator(model.elements.map((element) => element.key))
   const claimed = new Set<string>()
   const domainOps: DriftOperation[] = []
   /** The links the new domains get, for the coverage of new dependencies. */
@@ -299,14 +342,19 @@ export function computeArchitectureDrift(input: ArchitectureDriftInput): DriftOp
   const newDomains = [...nextDomains.values()]
     .filter((domain) => !previousKeys.has(domain.key))
     .sort((a, b) => compare(a.key, b.key))
+  // Bounded before anything is computed per domain: at most what one batch can hold, the first
+  // domains by key, a creation never apart from its link (a hostile map may add thousands).
+  const limit = DRIFT_MODEL_RULES.changesPerBatch
   for (const domain of newDomains) {
-    const app = applicationOf(next, domain.path)
+    if (domainOps.length >= limit) break
+    const app = applicationOf(domain.path)
     if (!app) continue
     const owner = pathOwner(links, domain.path)
     if (!owner || owner.pattern !== app.key) continue
     const container = byKey.get(owner.owner)
     if (container?.kind !== 'container' || container.status === DEPRECATED) continue
     const name = lastSegment(domain.path)
+    const source = { domainKey: domain.key, path: domain.path, name }
     const wanted = normalizedName(name)
     const evidence = evidenceOf(domain.path, undefined, domain.key)
     const candidates =
@@ -336,11 +384,12 @@ export function computeArchitectureDrift(input: ArchitectureDriftInput): DriftOp
         match: 'exact',
         reason: 'name',
         evidence,
+        source,
       })
       continue
     }
-    const key = driftModelKey(name, taken)
-    taken.add(key.toLowerCase())
+    if (domainOps.length + 2 > limit) break
+    const key = allocateKey(name)
     created.add(key)
     added.push({ owner: key, pattern: domain.key })
     domainOps.push(
@@ -351,6 +400,7 @@ export function computeArchitectureDrift(input: ArchitectureDriftInput): DriftOp
         parentKey: container.key,
         label: driftLabel(name),
         evidence,
+        source,
       },
       {
         op: 'link_code',
@@ -359,6 +409,7 @@ export function computeArchitectureDrift(input: ArchitectureDriftInput): DriftOp
         match: 'exact',
         reason: 'created',
         evidence,
+        source,
       },
     )
   }

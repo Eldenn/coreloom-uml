@@ -11,6 +11,7 @@ import {
   DRIFT_MODEL_RULES,
   type DriftLink,
   type DriftModel,
+  driftKeyAllocator,
   driftLabel,
   driftModelKey,
 } from './architecture-drift.ts'
@@ -105,6 +106,11 @@ describe('computeArchitectureDrift', () => {
     const evidence = [
       { path: folder('user-accounts'), codeKey: domainKey(folder('user-accounts')) },
     ]
+    const source = {
+      domainKey: domainKey(folder('user-accounts')),
+      path: folder('user-accounts'),
+      name: 'user-accounts',
+    }
     expect(ops).toEqual([
       {
         op: 'create_element',
@@ -113,6 +119,7 @@ describe('computeArchitectureDrift', () => {
         parentKey: 'api',
         label: 'User accounts',
         evidence,
+        source,
       },
       {
         op: 'link_code',
@@ -121,6 +128,7 @@ describe('computeArchitectureDrift', () => {
         match: 'exact',
         reason: 'created',
         evidence,
+        source,
       },
     ])
   })
@@ -152,6 +160,11 @@ describe('computeArchitectureDrift', () => {
         match: 'exact',
         reason: 'name',
         evidence: [{ path: folder('payments'), codeKey: domainKey(folder('payments')) }],
+        source: {
+          domainKey: domainKey(folder('payments')),
+          path: folder('payments'),
+          name: 'payments',
+        },
       },
     ])
   })
@@ -353,6 +366,97 @@ describe('computeArchitectureDrift', () => {
       'deprecate_element',
     ])
   })
+
+  it('stops at what one batch can hold of new domains, in key order, never splitting a pair', () => {
+    const names = Array.from({ length: 60 }, (_, i) => `d${String(i).padStart(2, '0')}`)
+    const ops = computeArchitectureDrift({
+      previous: apiMap(['orders']),
+      next: apiMap(['orders', ...names]),
+      model: baseModel(),
+      links: LINKS,
+    })
+    expect(ops).toHaveLength(DRIFT_MODEL_RULES.changesPerBatch)
+    expect(ops.filter((op) => op.op === 'create_element').map((op) => op.key)).toEqual(
+      names.slice(0, DRIFT_MODEL_RULES.changesPerBatch / 2),
+    )
+    expect(ops.at(-1)?.op).toBe('link_code')
+  })
+
+  it('stays linear on a hostile map: 50,000 new domains of one name, or of a reserved one', () => {
+    for (const name of ['x', 'title']) {
+      const next = apiMap(['orders'])
+      for (let i = 0; i < 50_000; i += 1) {
+        const path = `${folder(`d${i}`)}/${name}`
+        next.nodes.push({ key: domainKey(path), name, path, kind: 'domain' })
+      }
+      const started = performance.now()
+      const ops = computeArchitectureDrift({
+        previous: apiMap(['orders']),
+        next,
+        model: baseModel(),
+        links: LINKS,
+      })
+      expect(performance.now() - started, name).toBeLessThan(1000)
+      expect(ops).toHaveLength(DRIFT_MODEL_RULES.changesPerBatch)
+      expect(new Set(ops.map((op) => ('key' in op ? op.key : ''))).size).toBe(
+        DRIFT_MODEL_RULES.changesPerBatch / 2,
+      )
+    }
+  })
+
+  it('stays linear when none of 50,000 new domains is proposed (an application of no container)', () => {
+    const next = apiMap(['orders'])
+    next.nodes.push({ key: appKey('apps/other'), name: 'other', path: 'apps/other', kind: 'app' })
+    for (let i = 0; i < 50_000; i += 1) {
+      const path = `apps/other/app/d${i}/x`
+      next.nodes.push({ key: domainKey(path), name: 'x', path, kind: 'domain' })
+    }
+    const started = performance.now()
+    const ops = computeArchitectureDrift({
+      previous: apiMap(['orders']),
+      next,
+      model: baseModel(),
+      links: LINKS,
+    })
+    expect(performance.now() - started).toBeLessThan(1000)
+    expect(ops).toEqual([])
+  })
+
+  it('names the domain each new-domain operation comes from, as the map says it', () => {
+    const ops = computeArchitectureDrift({
+      previous: apiMap(['orders']),
+      next: apiMap(['orders', 'user-accounts']),
+      model: baseModel(),
+      links: LINKS,
+    })
+    const source = {
+      domainKey: domainKey(folder('user-accounts')),
+      path: folder('user-accounts'),
+      name: 'user-accounts',
+    }
+    expect(ops.map((op) => ('source' in op ? op.source : null))).toEqual([source, source])
+  })
+})
+
+describe('driftKeyAllocator', () => {
+  it('gives each name its own key, suffixes counted per base, the taken ones skipped', () => {
+    const next = driftKeyAllocator(['orders', 'Orders_3'])
+    expect(['orders', 'orders', 'orders', 'title', 'title'].map(next)).toEqual([
+      'orders_2',
+      'orders_4',
+      'orders_5',
+      'title_module',
+      'title_module_2',
+    ])
+  })
+
+  it('allocates 100,000 keys of one name in linear time', () => {
+    const next = driftKeyAllocator([])
+    const started = performance.now()
+    for (let i = 0; i < 100_000; i += 1) next('x')
+    expect(performance.now() - started).toBeLessThan(1000)
+    expect(next('x')).toBe('x_100001')
+  })
 })
 
 describe('driftModelKey', () => {
@@ -402,5 +506,6 @@ describe('DRIFT_MODEL_RULES', () => {
     expect(DRIFT_MODEL_RULES.evidencePerOperation).toBe(MODEL_CHANGE_LIMITS.evidence)
     expect(DRIFT_MODEL_RULES.evidencePath).toBe(MODEL_CHANGE_LIMITS.evidencePath)
     expect(DRIFT_MODEL_RULES.codeKey).toBe(MODEL_CHANGE_LIMITS.codeKey)
+    expect(DRIFT_MODEL_RULES.changesPerBatch).toBe(MODEL_CHANGE_LIMITS.changesPerBatch)
   })
 })

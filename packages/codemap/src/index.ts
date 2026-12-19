@@ -9,6 +9,8 @@ export {
   type DriftModel,
   type DriftOperation,
   type DriftRelation,
+  type DriftSource,
+  driftKeyAllocator,
   driftLabel,
   driftModelKey,
 } from './architecture-drift.ts'
