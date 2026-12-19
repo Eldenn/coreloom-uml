@@ -18,6 +18,7 @@ import { latestReadyCodeMap } from '#app/code-maps/services/code-conformance'
 import { readCodeMapFile } from '#app/code-maps/services/code-map-storage'
 import { isFeatureEnabled } from '#app/feature-flags/services/feature-flags'
 import {
+  EDGE_SLICE_CACHE_LIMITS,
   MODEL_CODE_LINK_LIMITS,
   ModelCodeLinkErrorCode,
   ModelCodeLinkMatch,
@@ -25,6 +26,7 @@ import {
 import ModelElement from '#app/model/models/model-element'
 import ModelElementCodeLink from '#app/model/models/model-element-code-link'
 import { modelEnabled } from '#app/model/services/model-flag'
+import { SizedPromiseCache } from '#app/model/services/sized-promise-cache'
 import type {
   ModelCodeCandidatesOutput,
   ModelCodeCoverageOutput,
@@ -409,32 +411,21 @@ const FOLDER_GRAPH_KINDS: ReadonlySet<GraphNode['kind']> = new Set([
   'module',
 ])
 
-/** How many maps' edge slices (`edgeCoverageSlice`) this process keeps for the badge. */
-const SLICES_KEPT = 8
-
 /**
  * The edge slices of the maps whose entities were opened last, by storage key (a stored map file
- * never changes: a new extraction is a new key), oldest first. The promise is kept so concurrent
- * opens of one map read its file once; a failed read is not kept.
+ * never changes: a new extraction is a new key), within `EDGE_SLICE_CACHE_LIMITS` (maps, and
+ * edges in all; a slice above the edge budget alone is never kept). Concurrent opens of one map
+ * read its file once; a failed read is not kept (`SizedPromiseCache`).
  */
-const slices = new Map<string, Promise<CodeMapValue>>()
+const slices = new SizedPromiseCache<CodeMapValue>({
+  maxEntries: EDGE_SLICE_CACHE_LIMITS.maps,
+  maxSize: EDGE_SLICE_CACHE_LIMITS.edges,
+  sizeOf: (slice) => slice.edges.length,
+})
 
 /** The part of a stored map `codeOwners` needs for an entity, read and cut once per map. */
 function edgeSliceOf(storageKey: string): Promise<CodeMapValue> {
-  const kept = slices.get(storageKey)
-  if (kept) {
-    slices.delete(storageKey)
-    slices.set(storageKey, kept)
-    return kept
-  }
-  const read = readCodeMapFile(storageKey).then(edgeCoverageSlice)
-  read.catch(() => slices.delete(storageKey))
-  slices.set(storageKey, read)
-  if (slices.size > SLICES_KEPT) {
-    const oldest = slices.keys().next().value
-    if (oldest !== undefined) slices.delete(oldest)
-  }
-  return read
+  return slices.get(storageKey, () => readCodeMapFile(storageKey).then(edgeCoverageSlice))
 }
 
 /**
