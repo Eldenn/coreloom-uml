@@ -17,12 +17,22 @@ export async function proposalsEnabled(user: User): Promise<boolean> {
   )
 }
 
+/**
+ * A query of proposals with what their output reads: their operations, and the repository of a
+ * code proposal's map (`codeMapRepositoryUrl`), so that `serializeProposal` reads nothing more.
+ */
+export function proposalsQuery() {
+  return ArchitectureProposal.query()
+    .preload('items')
+    .preload('codeMap', (codeMap) => codeMap.select('id', 'repositoryUrl'))
+}
+
 /** The proposal with this id and its operations, if `user` owns it; null otherwise (404). */
 export async function findOwnedProposal(
   id: number,
   user: User,
 ): Promise<{ proposal: ArchitectureProposal; project: Project } | null> {
-  const proposal = await ArchitectureProposal.query().where('id', id).preload('items').first()
+  const proposal = await proposalsQuery().where('id', id).first()
   if (!proposal || !assertOwner(proposal, user)) return null
   const project = await Project.find(proposal.projectId)
   if (!project || !assertOwner(project, user)) return null
@@ -43,5 +53,5 @@ export async function findOwnedItem(
 
 /** A proposal and its operations as they are now, for a gesture's answer. */
 export function loadProposal(id: number): Promise<ArchitectureProposal> {
-  return ArchitectureProposal.query().where('id', id).preload('items').firstOrFail()
+  return proposalsQuery().where('id', id).firstOrFail()
 }

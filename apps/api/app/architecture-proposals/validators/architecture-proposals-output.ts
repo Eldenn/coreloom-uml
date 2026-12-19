@@ -65,6 +65,14 @@ export type ProposalOutput = {
   /** Whether the token it was sent with still exists. */
   tokenActive: boolean
   codeMapId: number | null
+  /**
+   * For `origin: code`, the repository of the proposal's map, when it is a
+   * `https://github.com/<owner>/<name>` address: the web builds an evidence's link from it and the
+   * proposal's `commitSha`. Null for `origin: agent` (an agent's token says nothing of its
+   * repository: the web keeps the project's followed one), once the map is deleted, or when the
+   * map holds no GitHub repository.
+   */
+  codeMapRepositoryUrl: string | null
   baseCodeMapId: number | null
   branch: string | null
   commitSha: string | null

@@ -14,6 +14,7 @@ import {
   findOwnedProposal,
   loadProposal,
   proposalsEnabled,
+  proposalsQuery,
 } from '#app/architecture-proposals/services/owned-proposal'
 import { rejectRest } from '#app/architecture-proposals/services/proposal-reviews'
 import { listProposalsInput } from '#app/architecture-proposals/validators/architecture-proposals-input'
@@ -37,10 +38,7 @@ export default class ArchitectureProposalsController {
     const project = await findOwnedProject(params.id, user)
     if (!project) return response.notFound(PROJECT_NOT_FOUND)
 
-    const query = ArchitectureProposal.query()
-      .where('projectId', project.id)
-      .preload('items')
-      .orderBy('id', 'desc')
+    const query = proposalsQuery().where('projectId', project.id).orderBy('id', 'desc')
     if (status) query.where('status', status)
     if (origin) query.where('origin', origin)
     return response.ok(await paginate(query, { page, perPage }, (row) => serializeProposal(row)))

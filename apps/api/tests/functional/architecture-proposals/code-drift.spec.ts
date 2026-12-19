@@ -7,6 +7,7 @@ import { test } from '@japa/runner'
 import { DRIFT_RATIONALES, DRIFT_SUMMARY } from '#app/architecture-proposals/constants/code-drift'
 import ArchitectureProposal from '#app/architecture-proposals/models/architecture-proposal'
 import { computeMapDrift } from '#app/architecture-proposals/services/code-drift'
+import type { ProposalOutput } from '#app/architecture-proposals/validators/architecture-proposals-output'
 import { CODE_MAP_LIMITS } from '#app/code-maps/constants/code-map'
 import CodeMap from '#app/code-maps/models/code-map'
 import { pruneCodeMaps } from '#app/code-maps/services/code-map-pruning'
@@ -16,10 +17,11 @@ import { setElementCodeLinks } from '#app/model/services/element-code-links'
 import { createRelation } from '#app/model/services/model-writes'
 import WebhookDelivery from '#app/webhooks/models/webhook-delivery'
 import WebhookResolver from '#app/webhooks/services/webhook-resolver'
-import { itemsOf } from '#tests/helpers/architecture-proposals'
+import { AGENT, itemsOf, propose } from '#tests/helpers/architecture-proposals'
 import {
   apiMap,
   codeProposals,
+  DRIFT_REPOSITORY,
   driftFolder,
   driftService,
   driftSetup,
@@ -332,7 +334,7 @@ test.group('Architecture drift: the job', (group) => {
   })
 })
 
-test.group('Architecture drift: webhooks', (group) => {
+test.group('Architecture drift: webhooks and the output', (group) => {
   let dispatched: ReturnType<typeof stubDispatch>
   group.each.setup(() => withDefaultFlags())
   group.each.setup(() => {
@@ -377,5 +379,51 @@ test.group('Architecture drift: webhooks', (group) => {
       ],
     )
     assert.lengthOf(dispatched.sent, 3)
+  })
+
+  test('codeMapRepositoryUrl names the repository of a code proposal map, null for another host, a deleted map or an agent', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await driftSetup(client, 'drift-repository@example.com')
+    await readyMap(project, FIRST_MAP)
+    const second = await readyMap(project, SECOND_MAP)
+    await runDrift(second.id)
+    const [proposal] = await codeProposals(project)
+    const agent = await propose(
+      project,
+      [
+        {
+          op: 'create_element',
+          key: 'search',
+          kind: 'component',
+          parentKey: 'api',
+          label: 'Search',
+        },
+      ],
+      AGENT,
+    )
+    const read = async (id: number) => {
+      const response = await client.get(`/proposals/${id}`).headers(json).loginAs(user)
+      response.assertStatus(200)
+      return (response.body() as { proposal: ProposalOutput }).proposal
+    }
+
+    assert.equal((await read(proposal.id)).codeMapRepositoryUrl, DRIFT_REPOSITORY)
+    assert.isNull((await read(agent.proposal.id)).codeMapRepositoryUrl)
+    const listed = await client.get(`/projects/${project.id}/proposals`).headers(json).loginAs(user)
+    assert.deepEqual(
+      (listed.body() as { data: ProposalOutput[] }).data.map((item) => item.codeMapRepositoryUrl),
+      [null, DRIFT_REPOSITORY],
+    )
+
+    await CodeMap.query()
+      .where('id', second.id)
+      .update({ repositoryUrl: 'https://gitlab.com/acme/shop' })
+    assert.isNull((await read(proposal.id)).codeMapRepositoryUrl)
+    ;(await client.delete(`/code-maps/${second.id}`).headers(json).loginAs(user)).assertStatus(204)
+    const gone = await read(proposal.id)
+    assert.isNull(gone.codeMapId)
+    assert.isNull(gone.codeMapRepositoryUrl)
   })
 })
