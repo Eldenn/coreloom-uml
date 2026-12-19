@@ -43,6 +43,19 @@ export const MODEL_CODE_LINK_LIMITS = {
   suggestions: 100,
 } as const
 
+/**
+ * The `code` of a pattern refused by `PUT …/code-links` (422), for the web to say in the owner's
+ * language: `invalid_pattern` (not `app:<folder>`, `domain:<folder>` or a file's path; `..`, an
+ * absolute path, a backslash, a control character or too long), `pattern_held` (another element
+ * of the project holds it; the message names that element).
+ */
+export const ModelCodeLinkErrorCode = {
+  InvalidPattern: 'invalid_pattern',
+  PatternHeld: 'pattern_held',
+} as const
+export type ModelCodeLinkErrorCode =
+  (typeof ModelCodeLinkErrorCode)[keyof typeof ModelCodeLinkErrorCode]
+
 /** The status an element gets when none is given. */
 export const DEFAULT_MODEL_ELEMENT_STATUS = 'current' as const
 
