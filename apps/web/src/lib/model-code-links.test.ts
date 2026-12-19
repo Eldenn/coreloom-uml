@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
+import { en, fr } from '@/messages'
+
 // The client reads the deployment's settings on `window` when it loads; Node has no `window`.
 vi.hoisted(() => {
   vi.stubGlobal('window', {})
@@ -7,6 +9,9 @@ vi.hoisted(() => {
 
 const {
   addPattern,
+  CODE_LINK_REFUSAL_CODES,
+  CodeLinkRefusedError,
+  codeLinksErrorMessage,
   DISMISSED_MAX,
   dismissedIn,
   refusalField,
@@ -99,19 +104,27 @@ describe('patterns', () => {
 describe('refusalField', () => {
   const sent = ['app:apps/api', 'domain:apps/api/app/payments']
 
-  it('names the pattern of the field refused, with the reason', () => {
+  it('names the pattern of the field refused, with its code', () => {
     expect(
-      refusalField({ error: { message: 'Held by Billing.', field: 'patterns.1' } }, sent),
-    ).toEqual({ message: 'Held by Billing.', pattern: 'domain:apps/api/app/payments' })
+      refusalField(
+        { error: { message: 'Held by Billing.', field: 'patterns.1', code: 'pattern_held' } },
+        sent,
+      ),
+    ).toEqual({ code: 'pattern_held', pattern: 'domain:apps/api/app/payments' })
+    expect(
+      refusalField(
+        { error: { message: 'Not a key.', field: 'patterns.0', code: 'invalid_pattern' } },
+        sent,
+      ),
+    ).toEqual({ code: 'invalid_pattern', pattern: 'app:apps/api' })
   })
 
-  it('keeps the reason alone when the field names no pattern sent', () => {
-    expect(refusalField({ error: { message: 'No.', field: 'patterns.9' } }, sent)).toEqual({
-      message: 'No.',
-      pattern: null,
-    })
+  it('keeps no code it does not know, and no pattern the field does not name', () => {
+    expect(
+      refusalField({ error: { message: 'No.', field: 'patterns.9', code: 'other' } }, sent),
+    ).toEqual({ code: null, pattern: null })
     expect(refusalField({ error: { message: 'No.', field: 'other' } }, sent)).toEqual({
-      message: 'No.',
+      code: null,
       pattern: null,
     })
   })
@@ -119,6 +132,31 @@ describe('refusalField', () => {
   it('reads nothing from another body', () => {
     expect(refusalField({ errors: [{ message: 'Required', field: 'patterns' }] }, sent)).toBeNull()
     expect(refusalField(undefined, sent)).toBeNull()
-    expect(refusalField({ error: { field: 'patterns.0' } }, sent)).toBeNull()
+    expect(refusalField({ error: 'nope' }, sent)).toBeNull()
+  })
+})
+
+describe('codeLinksErrorMessage', () => {
+  const t = en.model.codeLinks
+
+  it('says a known refusal in the owner’s language, never the API’s English', () => {
+    const held = new CodeLinkRefusedError('pattern_held', 'app:apps/api')
+    expect(codeLinksErrorMessage(held, fr.model.codeLinks)).toBe(
+      fr.model.codeLinks.refused('app:apps/api', fr.model.codeLinks.refusals.pattern_held),
+    )
+    const invalid = new CodeLinkRefusedError('invalid_pattern', null)
+    expect(codeLinksErrorMessage(invalid, t)).toBe(t.refusals.invalid_pattern)
+  })
+
+  it('falls back to the generic sentence for a refusal without a known code', () => {
+    expect(codeLinksErrorMessage(new CodeLinkRefusedError(null, 'app:apps/api'), t)).toBe(t.failed)
+    expect(codeLinksErrorMessage(new Error('boom'), t)).toBe('boom')
+  })
+
+  it('has a sentence for every code, in each language', () => {
+    for (const code of CODE_LINK_REFUSAL_CODES) {
+      expect(en.model.codeLinks.refusals[code]).toBeTruthy()
+      expect(fr.model.codeLinks.refusals[code]).not.toBe(en.model.codeLinks.refusals[code])
+    }
   })
 })

@@ -8,7 +8,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/r
 import * as React from 'react'
 
 import { client, getErrorMessage, TuyauError } from '@/lib/client'
-import { codeMapKeys } from '@/lib/code-maps'
+import { invalidateGraphNodes } from '@/lib/code-graph'
 import { useFeature } from '@/lib/feature-flags'
 import { modelKeys } from '@/lib/model-keys'
 
@@ -65,22 +65,36 @@ export function useCodeLinkSuggestions(projectId: number, enabled: boolean) {
   })
 }
 
-/** A pattern the API refused (422), named when the set sent holds it. */
+/** The codes of a refused `PUT …/code-links` (422 `{ error: { message, field, code } }`). */
+export const CODE_LINK_REFUSAL_CODES = ['invalid_pattern', 'pattern_held'] as const
+export type CodeLinkRefusalCode = (typeof CODE_LINK_REFUSAL_CODES)[number]
+
+const isRefusalCode = (code: unknown): code is CodeLinkRefusalCode =>
+  typeof code === 'string' && (CODE_LINK_REFUSAL_CODES as readonly string[]).includes(code)
+
+/**
+ * A pattern the API refused (422): why, by its code (null: one this version does not know), and
+ * the pattern, when the set sent holds it. The API's English message is never shown.
+ */
 export class CodeLinkRefusedError extends Error {
+  readonly code: CodeLinkRefusalCode | null
   readonly pattern: string | null
 
-  constructor(message: string, pattern: string | null) {
-    super(message)
+  constructor(code: CodeLinkRefusalCode | null, pattern: string | null) {
+    super(code ?? 'refused')
     this.name = 'CodeLinkRefusedError'
+    this.code = code
     this.pattern = pattern
   }
 }
 
 /**
- * Replaces an element's whole set of patterns with `change` applied to the set stored now (read
- * again first, so that a link written elsewhere meanwhile is not lost). Then reads again what a
- * link changes: the element's links, the suggestions, the candidates (`heldBy`), the model and the
- * opened nodes of the code graph (their badge).
+ * Replaces an element's whole set of patterns with `change` applied to the set as stored when the
+ * write starts: it is read again first, which narrows the window in which a link written
+ * elsewhere (another tab, an accepted `link_code`) is overwritten, but does not close it: a write
+ * landing between that read and this PUT is lost (the API takes the whole set and has no version
+ * to check). Then reads again what a link changes: the element's links, the suggestions, the
+ * candidates (`heldBy`), the model and the opened nodes of every code graph (their badge).
  */
 export function useUpdateCodeLinks(projectId: number) {
   const queryClient = useQueryClient()
@@ -106,35 +120,39 @@ export function useUpdateCodeLinks(projectId: number) {
         const refusal: unknown =
           error instanceof TuyauError && error.status === 422 ? error.response : null
         const field = refusalField(refusal, patterns)
-        throw field ? new CodeLinkRefusedError(field.message, field.pattern) : error
+        throw field ? new CodeLinkRefusedError(field.code, field.pattern) : error
       }
     },
     onSuccess: (links, { elementId }) => {
       queryClient.setQueryData(modelKeys.codeLinks(projectId, elementId), links)
-      const mapId = links.coverage?.codeMapId
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: modelKeys.codeLinkSuggestions(projectId) }),
         queryClient.invalidateQueries({ queryKey: modelKeys.codeCandidatesAll(projectId) }),
         queryClient.invalidateQueries({ queryKey: modelKeys.project(projectId) }),
-        ...(mapId === undefined
-          ? []
-          : [
-              queryClient.invalidateQueries({
-                queryKey: [...codeMapKeys.detail(mapId), 'graph', 'node'],
-              }),
-            ]),
+        invalidateGraphNodes(queryClient),
       ])
     },
   })
 }
 
-/** What a refused write says: the pattern refused and why, or the API's message. */
+/**
+ * What a refused write says, in the owner's language: the pattern refused and why, by its code;
+ * the generic sentence for a refusal whose code this version does not know; the error's own
+ * message (a network failure, another status) otherwise.
+ */
 export function codeLinksErrorMessage(
   error: unknown,
-  t: { refused: (pattern: string, reason: string) => string; failed: string },
+  t: {
+    refused: (pattern: string, reason: string) => string
+    refusals: Record<CodeLinkRefusalCode, string>
+    failed: string
+  },
 ): string {
-  if (error instanceof CodeLinkRefusedError)
-    return error.pattern === null ? error.message : t.refused(error.pattern, error.message)
+  if (error instanceof CodeLinkRefusedError) {
+    if (error.code === null) return t.failed
+    const reason = t.refusals[error.code]
+    return error.pattern === null ? reason : t.refused(error.pattern, reason)
+  }
   return getErrorMessage(error, t.failed)
 }
 
@@ -153,21 +171,23 @@ export function removePattern(patterns: readonly string[], pattern: string): str
 }
 
 /**
- * The pattern a 422 of `PUT …/code-links` names (`{ error: { message, field: 'patterns.<i>' } }`)
- * in the set that was sent, and why; null for any other body (VineJS's own `errors` included).
+ * Why a 422 of `PUT …/code-links` (`{ error: { message, field: 'patterns.<i>', code } }`) refused
+ * the set that was sent: its code (null: one this version does not know) and the pattern the
+ * field names; null for any other body (VineJS's own `errors` included). The message, in English,
+ * is not kept.
  */
 export function refusalField(
   body: unknown,
   patterns: readonly string[],
-): { message: string; pattern: string | null } | null {
+): { code: CodeLinkRefusalCode | null; pattern: string | null } | null {
   if (typeof body !== 'object' || body === null) return null
   const refusal = (body as { error?: unknown }).error
   if (typeof refusal !== 'object' || refusal === null) return null
-  const { message, field } = refusal as { message?: unknown; field?: unknown }
+  const { message, field, code } = refusal as { message?: unknown; field?: unknown; code?: unknown }
   if (typeof message !== 'string') return null
   const index = typeof field === 'string' ? /^patterns\.(\d+)$/.exec(field)?.[1] : undefined
   const pattern = index === undefined ? undefined : patterns[Number(index)]
-  return { message, pattern: pattern ?? null }
+  return { code: isRefusalCode(code) ? code : null, pattern: pattern ?? null }
 }
 
 /** A suggestion's identity within a map: its element and its code key. */

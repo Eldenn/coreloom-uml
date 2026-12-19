@@ -745,6 +745,11 @@ export const en = {
       heldHere: 'Linked to this element',
       heldElsewhere: 'Linked to another element',
       refused: (pattern: string, reason: string) => `${pattern} could not be linked. ${reason}`,
+      refusals: {
+        invalid_pattern:
+          'It is not an application, a domain or a file key of the code map, or it holds “..”.',
+        pattern_held: 'Another element holds it already: remove it there first.',
+      },
       failed: 'The links to code could not be saved.',
       suggestions: 'Suggested by name',
       suggestionsHint:
@@ -4471,6 +4476,11 @@ export const fr: Messages = {
       heldHere: 'Lié à cet élément',
       heldElsewhere: 'Lié à un autre élément',
       refused: (pattern, reason) => `${pattern} n’a pas pu être lié. ${reason}`,
+      refusals: {
+        invalid_pattern:
+          'Ce n’est pas une clé d’application, de domaine ou de fichier de la carte du code, ou elle contient « .. ».',
+        pattern_held: 'Un autre élément le détient déjà : retirez-le d’abord de celui-ci.',
+      },
       failed: 'Les liens vers le code n’ont pas pu être enregistrés.',
       suggestions: 'Suggérés par le nom',
       suggestionsHint:
