@@ -6,6 +6,7 @@ import { findOwnedProject } from '#app/projects/services/owned-project'
 import { RequirementLinkState } from '#app/requirement-verdicts/constants/requirement-code-links'
 import {
   REQUIREMENT_REVIEW_CAP,
+  REQUIREMENT_REVIEW_LIMITS,
   RequirementReviewRefusal,
 } from '#app/requirement-verdicts/constants/requirement-reviews'
 import RequirementCodeLink from '#app/requirement-verdicts/models/requirement-code-link'
@@ -20,6 +21,7 @@ import {
 import {
   killReviewSandbox,
   killReviewSandboxes,
+  liveSandboxCount,
   openReviewSandbox,
 } from '#app/requirement-verdicts/services/requirement-review-session'
 import {
@@ -83,6 +85,7 @@ export async function endReview(review: RequirementReview): Promise<void> {
 /** Why an opening or a reopening refused. */
 export type OpeningRefusal =
   | typeof RequirementReviewRefusal.Busy
+  | typeof RequirementReviewRefusal.TooManyReviews
   | typeof RequirementReviewRefusal.Unavailable
   | typeof RequirementReviewRefusal.Ended
   | typeof RequirementReviewRefusal.Expired
@@ -105,6 +108,13 @@ export async function openReview(
   const holder = await acquireOpening(user.id)
   if (!holder) return { refused: RequirementReviewRefusal.Busy }
   try {
+    // Checked under the account's opening slot: two openings cannot both pass it.
+    if (
+      (await liveSandboxCount(user.id, { projectId: project.id })) >=
+      REQUIREMENT_REVIEW_LIMITS.sandboxesPerAccount
+    ) {
+      return { refused: RequirementReviewRefusal.TooManyReviews }
+    }
     const sandboxId = await openReviewSandbox(target, user)
     if (sandboxId === 'unavailable') return { refused: RequirementReviewRefusal.Unavailable }
     const priced = reviewPrice(provider.kind, provider.model) !== null
@@ -182,6 +192,12 @@ export async function reopenReview(
       await review.refresh()
       if (review.endedAt) return { refused: RequirementReviewRefusal.Ended }
       if (reviewExpired(review)) return { refused: RequirementReviewRefusal.Expired }
+      if (
+        (await liveSandboxCount(user.id, { reviewId: review.id })) >=
+        REQUIREMENT_REVIEW_LIMITS.sandboxesPerAccount
+      ) {
+        return { refused: RequirementReviewRefusal.TooManyReviews }
+      }
       await killReviewSandbox(review)
       const sandboxId = await openReviewSandbox(target, user)
       if (sandboxId === 'unavailable') return { refused: RequirementReviewRefusal.Unavailable }

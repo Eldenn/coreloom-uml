@@ -16,11 +16,13 @@ import { REQUIREMENT_LIMITS } from '#app/requirements/constants/requirement'
  * - `requirementsPerReview`: verdict calls one session makes at most.
  * - `outputTokens`: what one call may answer at most.
  * - `deadlineMs`: what one verdict request may take from its start, under the proxy's 100 s; the
- *   model's timeout is what is left of it (70 s at most), and no call starts with less than
- *   `minCallMs` left (503 `out_of_time`). `resumeTimeoutMs` and `readTimeoutMs` bound the
- *   sandbox's steps on that path.
+ *   model's timeout is what is left of it minus `postCallMs` (the writes after the call; 70 s at
+ *   most), and no call starts with less than `minCallMs` for it (503 `out_of_time`).
+ *   `resumeTimeoutMs` and `readTimeoutMs` bound the sandbox's steps on that path.
  * - `opensPerMinute`, `opensPerHour`: sessions an account opens or reopens (each a GitHub token,
  *   a sandbox and a clone), one at a time.
+ * - `sandboxesPerAccount`: sessions of one account holding a live sandbox (used within `idleMs`)
+ *   at once; opening or reopening one more answers 409 `too_many_reviews`.
  */
 export const REQUIREMENT_REVIEW_LIMITS = {
   idleMs: 600_000,
@@ -32,10 +34,12 @@ export const REQUIREMENT_REVIEW_LIMITS = {
   outputTokens: 2_000,
   deadlineMs: 90_000,
   minCallMs: 15_000,
+  postCallMs: 10_000,
   resumeTimeoutMs: 10_000,
   readTimeoutMs: 10_000,
   opensPerMinute: 6,
   opensPerHour: 30,
+  sandboxesPerAccount: 3,
 } as const
 
 /**
@@ -119,6 +123,8 @@ export const RequirementReviewRefusal = {
   SandboxGone: 'sandbox_gone',
   /** Another verdict or reopening of the session, or another opening of the account, is running. */
   Busy: 'busy',
+  /** The account holds `sandboxesPerAccount` sessions with a live sandbox already. */
+  TooManyReviews: 'too_many_reviews',
   /** The next call could pass the session's cap. */
   CapReached: 'cap_reached',
   /** The cap asked is below what one call may cost (422). */

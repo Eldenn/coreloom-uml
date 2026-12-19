@@ -8,6 +8,7 @@ import {
   killReviewSandboxes,
   reviewSandboxesOf,
 } from '#app/requirement-verdicts/services/requirement-review-session'
+import { lockProjectVerdicts } from '#app/requirement-verdicts/services/requirement-verdicts'
 import type User from '#app/users/models/user'
 
 /** The fields of a project a route or an accepted assistant action writes. */
@@ -51,6 +52,9 @@ export async function deleteProject(
   client?: TransactionClientContract,
 ): Promise<() => Promise<void>> {
   const run = async (trx: TransactionClientContract) => {
+    // The project's verdict lock first, as every write of its reviews and verdicts takes it: no
+    // session opens, and no verdict is stored, while its rows go.
+    await lockProjectVerdicts(project.id, trx)
     // The conventions before the project, as everywhere both are locked: deleting them takes the
     // same rows the other way round.
     const follows = Project.query({ client: trx }).where('id', project.id).select('agentConfigId')

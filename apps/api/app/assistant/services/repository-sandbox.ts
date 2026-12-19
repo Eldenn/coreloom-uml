@@ -48,9 +48,10 @@ export type OpenRepositorySandbox = {
    * Leaves it awake for `idleMs` (`REPOSITORY_SANDBOX.idleMs` by default), after which E2B
    * pauses it by itself, or kills one created with `onTimeout: 'kill'` (`resume` wakes a paused one);
    * the clone stays in it. When E2B refuses the delay it is paused at once, or killed with
-   * `fallback: 'kill'` (a sandbox created to be killed must never be left paused: it would not end).
+   * `fallback: 'kill'` (a sandbox created to be killed must never be left paused: it would not end);
+   * answers which.
    */
-  rest(idleMs?: number, fallback?: 'pause' | 'kill'): Promise<void>
+  rest(idleMs?: number, fallback?: 'pause' | 'kill'): Promise<'resting' | 'paused' | 'killed'>
 }
 
 /**
@@ -368,10 +369,15 @@ export function handle(
       const requestTimeoutMs = REPOSITORY_SANDBOX.closeTimeoutMs
       try {
         await sandbox.setTimeout(idleMs, { requestTimeoutMs })
+        return 'resting' as const
       } catch {
         // A sandbox created to be killed is never left paused: a paused one has no end.
-        if (fallback === 'kill') await sandbox.kill({ requestTimeoutMs }).catch(() => false)
-        else await sandbox.pause({ requestTimeoutMs }).catch(() => false)
+        if (fallback === 'kill') {
+          await sandbox.kill({ requestTimeoutMs }).catch(() => false)
+          return 'killed' as const
+        }
+        await sandbox.pause({ requestTimeoutMs }).catch(() => false)
+        return 'paused' as const
       }
     },
   }

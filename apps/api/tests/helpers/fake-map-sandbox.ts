@@ -113,7 +113,7 @@ export class FakeMapSandboxes extends RepositorySandbox {
         this.isolatedAfter.push(this.runs.map((run) => run.command))
         return !this.isolateFails
       },
-      rest: async () => {},
+      rest: async () => 'resting' as const,
     }
   }
 

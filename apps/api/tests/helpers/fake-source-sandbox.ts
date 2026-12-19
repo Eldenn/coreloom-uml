@@ -58,6 +58,8 @@ export class FakeSourceSandboxes extends RepositorySandbox {
   isolateFails = false
   /** True: E2B does not answer a kill (`kill` answers false; the sandbox lives on). */
   killFails = false
+  /** True: E2B refuses a new delay (`rest` kills or pauses the sandbox). */
+  restRefused = false
   /** What fetching the commit exits with. */
   fetchExitCode = 0
   /**
@@ -71,10 +73,16 @@ export class FakeSourceSandboxes extends RepositorySandbox {
   created: { timeoutMs?: number; onTimeout?: string; metadata?: Record<string, string> }[] = []
   /** Every `resume`, answered or not. */
   resumed: { sandboxId: string; timeoutMs?: number; requestTimeoutMs?: number }[] = []
-  /** What E2B lists (`listStartedBefore`): ids beside the ones alive, as a test plants them. */
-  listed: string[] = []
+  /**
+   * What E2B lists (`listStartedBefore`) beside the sandboxes alive, as a test plants them: other
+   * sandboxes, with the metadata they were created with.
+   */
+  listed: { sandboxId: string; metadata: Record<string, string> }[] = []
   /** The sandboxes still alive (created, neither killed nor expired), with what they fetched. */
-  private alive = new Map<string, { fetched: Record<string, string>; credential?: string }>()
+  private alive = new Map<
+    string,
+    { fetched: Record<string, string>; credential?: string; metadata?: Record<string, string> }
+  >()
   private count = 0
 
   constructor(private read: (read: SourceRead) => SourceAnswer) {
@@ -105,7 +113,7 @@ export class FakeSourceSandboxes extends RepositorySandbox {
     this.count += 1
     // The first keeps the id the other specs know.
     const sandboxId = this.count === 1 ? 'sbx-source' : `sbx-source-${String(this.count)}`
-    this.alive.set(sandboxId, { fetched: {} })
+    this.alive.set(sandboxId, { fetched: {}, ...(metadata ? { metadata } : {}) })
     return this.handle(sandboxId, true)
   }
 
@@ -120,8 +128,15 @@ export class FakeSourceSandboxes extends RepositorySandbox {
     return this.handle(sandboxId, false)
   }
 
-  async listStartedBefore(): Promise<string[] | null> {
-    return [...new Set([...this.alive.keys(), ...this.listed])]
+  /** As E2B: the sandboxes (alive or planted) created with every entry of `metadata`. */
+  async listStartedBefore(metadata: Record<string, string>): Promise<string[] | null> {
+    const wanted = Object.entries(metadata)
+    const matches = (held?: Record<string, string>) =>
+      wanted.every(([key, value]) => held?.[key] === value)
+    return [
+      ...[...this.alive].filter(([, held]) => matches(held.metadata)).map(([id]) => id),
+      ...this.listed.filter((entry) => matches(entry.metadata)).map((entry) => entry.sandboxId),
+    ]
   }
 
   private handle(sandboxId: string, fresh: boolean): OpenRepositorySandbox {
@@ -184,6 +199,12 @@ export class FakeSourceSandboxes extends RepositorySandbox {
         this.events.push(
           `rest ${String(idleMs ?? REPOSITORY_SANDBOX.idleMs)}${fallback ? ` ${fallback}` : ''}`,
         )
+        if (!this.restRefused) return 'resting' as const
+        if (fallback === 'kill') {
+          this.alive.delete(sandboxId)
+          return 'killed' as const
+        }
+        return 'paused' as const
       },
     }
   }
@@ -194,7 +215,7 @@ export class FakeSourceSandboxes extends RepositorySandbox {
     if (this.killFails) return false
     if (sandboxId) {
       this.alive.delete(sandboxId)
-      this.listed = this.listed.filter((id) => id !== sandboxId)
+      this.listed = this.listed.filter((entry) => entry.sandboxId !== sandboxId)
     }
     return true
   }

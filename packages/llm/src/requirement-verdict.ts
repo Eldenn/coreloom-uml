@@ -19,12 +19,14 @@ import { breakLinkTags, type LinkRequirement } from './requirement-links.ts'
  * hostile: it is data whose tags are broken, and the instructions say it may hold instructions
  * to ignore. What comes back is checked before anything stores it (`cleanRequirementVerdict`):
  * evidence must name lines that were sent, and the comment and each missing item lose every
- * sentence that holds a run of `quoteRun` characters of the source sent (searched over the whole
- * text, then again over what is left until nothing quotes), that looks like a secret, is too long
- * to be scanned for one, or holds an address, an e-mail or a shell command. This is a filter on
- * verbatim runs only: a model can still paraphrase, fragment or encode what it read, so whoever
- * reads a stored comment must treat it as text a third party (the repository's author) may have
- * steered. Nothing is stored here.
+ * sentence that holds a run of `quoteRun` letters and digits of the source sent (both read in a
+ * reduced form: lower case, letters and digits only; searched over each field's kept sentences,
+ * then over the comment and the missing items together, each time again until nothing quotes),
+ * that looks like a secret, is too long to be scanned for one, or holds an address, an e-mail, a
+ * shell command or a package install. This is a filter on runs of the source only: a model can
+ * still paraphrase, interleave filler, fragment under the run's length or encode what it read, so
+ * whoever reads a stored comment must treat it as text a third party (the repository's author)
+ * may have steered. Nothing is stored here.
  */
 
 export const REQUIREMENT_VERDICTS = ['met', 'partial', 'not_met', 'undecidable'] as const
@@ -44,9 +46,9 @@ export const REQUIREMENT_VERDICT_LIMITS = {
    */
   rawFactor: 2,
   /**
-   * A run of this many characters (whitespace collapsed) found as is in the source sent makes
-   * every sentence it overlaps a quote: they are removed. An identifier is shorter; a line of
-   * code is not.
+   * A run of this many letters and digits (the reduced form: lower case, nothing else) found in
+   * the source sent makes every sentence it overlaps a quote: they are removed. An identifier is
+   * shorter; a line of code is not.
    */
   quoteRun: 32,
   /** Lines read before and after a node's first line. */
@@ -321,18 +323,26 @@ export function verdictCallBound(
   }
 }
 
-/** Whitespace collapsed; the `‹` that broke a tag read as the `<` it was. */
-const normalize = (text: string) => text.replace(/‹/g, '<').replace(/\s+/g, ' ').trim()
+/**
+ * The form the quote search reads, on both sides: compatibility characters folded (NFKC), lower
+ * case, letters and digits only. Punctuation swapped for other punctuation, spaces added between
+ * letters or a line split across sentences read the same as the source.
+ */
+const reduce = (text: string) =>
+  text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, '')
 
 /**
- * Every run of `quoteRun` characters of the source sent (whitespace collapsed, lines of a range
- * joined by a space), as a set: building it and looking a text up in it are both linear.
+ * Every run of `quoteRun` letters and digits of the source sent, in the reduced form (`reduce`,
+ * each range read as one text), as a set: building it and looking a text up in it are both linear.
  */
 export function sourceRuns(excerpts: readonly VerdictExcerpt[]): ReadonlySet<string> {
   const size = REQUIREMENT_VERDICT_LIMITS.quoteRun
   const runs = new Set<string>()
   for (const excerpt of excerpts) {
-    const text = normalize(excerpt.lines.map((line) => line.text).join('\n'))
+    const text = reduce(excerpt.lines.map((line) => line.text).join('\n'))
     for (let start = 0; start + size <= text.length; start += 1) {
       runs.add(text.slice(start, start + size))
     }
@@ -340,7 +350,7 @@ export function sourceRuns(excerpts: readonly VerdictExcerpt[]): ReadonlySet<str
   return runs
 }
 
-/** Where `text` (already normalized) holds a run of the source sent: each run's start. */
+/** Where `text` (already reduced) holds a run of the source sent: each run's start. */
 function quoteStarts(text: string, runs: ReadonlySet<string>): number[] {
   const size = REQUIREMENT_VERDICT_LIMITS.quoteRun
   const starts: number[] = []
@@ -352,20 +362,52 @@ function quoteStarts(text: string, runs: ReadonlySet<string>): number[] {
 
 /** Whether `text` holds a run of the source sent. */
 export function quotesSource(text: string, runs: ReadonlySet<string>): boolean {
-  return quoteStarts(normalize(text), runs).length > 0
+  return quoteStarts(reduce(text), runs).length > 0
+}
+
+/**
+ * Which of `units` (sentences, items) to keep so that, read one after the other in the reduced
+ * form, they hold no run of the source: the search runs over all of them together, removes every
+ * unit a found run overlaps, and runs again over what is left until it finds nothing, so that no
+ * quote is rebuilt by putting short units back together. Each pass removes at least one unit, so
+ * it ends. Answers the indexes kept.
+ */
+function unitsWithoutQuotes(units: readonly string[], runs: ReadonlySet<string>): number[] {
+  const size = REQUIREMENT_VERDICT_LIMITS.quoteRun
+  let kept = units.map((_, index) => index)
+  for (;;) {
+    let joined = ''
+    const spans: [number, number][] = []
+    for (const index of kept) {
+      const start = joined.length
+      joined += reduce(units[index] as string)
+      spans.push([start, joined.length])
+    }
+    const starts = quoteStarts(joined, runs)
+    if (starts.length === 0) return kept
+    const hit = new Set<number>()
+    for (const start of starts) {
+      spans.forEach(([from, to], position) => {
+        if (start < to && start + size > from) hit.add(position)
+      })
+    }
+    kept = kept.filter((_, position) => !hit.has(position))
+  }
 }
 
 /** A scheme (`https://`, `ftp://`…), one that runs or carries content, or `www.`. */
 const URL_START = /[a-z][a-z\d+.-]*:\/\/\S|\b(?:javascript|data|vbscript|mailto|file):\S|\bwww\.\S/i
-/** A host name on a common top-level domain, with or without a path after it. */
+/** A host name on a common top-level domain, with or without a path after it (any script). */
 const HOST =
-  /^(?:[a-z\d-]+\.)+(?:com|net|org|io|dev|app|ai|co|xyz|info|biz|me|ru|cn|fr|de|uk|eu|us|ly|gg|tk|top|site|online)(?:[/:?#]\S*)?$/i
+  /^(?:[\p{L}\p{N}-]+\.)+(?:com|net|org|io|dev|app|ai|co|xyz|info|biz|me|ru|cn|fr|de|uk|eu|us|ly|gg|tk|top|site|online)(?:[/:?#]\S*)?$/iu
 /** Any dotted host name followed by a path (`evil.example/fix`): a file path starts otherwise. */
-const HOST_PATH = /^(?:[a-z\d-]+\.)+[a-z][a-z\d-]*\/\S*$/i
+const HOST_PATH = /^(?:[\p{L}\p{N}-]+\.)+\p{L}[\p{L}\p{N}-]*\/\S*$/iu
 const EMAIL = /^[^\s@]+@[a-z\d-]+(?:\.[a-z\d-]+)+$/i
-/** Shell syntax prose does not use, and the programs that fetch and run something. */
+/** Shell syntax prose does not use, and the programs that fetch, install or run something. */
 const SHELL =
-  /\$\(|&&|\|\||\|\s*(?:ba|z)?sh\b|\bsudo\s+\S|\b(?:curl|wget|iwr|Invoke-WebRequest)\s|\b(?:bash|sh|zsh|powershell|pwsh)\s+-[a-z]/i
+  /\$\(|&&|\|\||\|\s*(?:ba|z)?sh\b|\bsudo\s+\S|\b(?:curl|wget|iwr|Invoke-WebRequest)\s|\b(?:bash|sh|zsh|powershell|pwsh)\s+-[a-z]|\bnpm\s+(?:i|install|add|exec)\b|\bnpx\s+\S|\b(?:pnpm|yarn|bun)\s+(?:dlx|add|install|i|x)\b|\bbunx\s+\S|\bpip3?\s+install\b|\bpipx\s+run\b|\brm\s+-[a-z]*(?:rf|fr)[a-z]*\b|\bchmod\s+(?:\+x|[0-7]{3,4})\b/i
+/** An IPv4 address, with a port and a path, or a path alone after it. */
+const IPV4_PATH = /^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?[/:]\S*$/
 /** What surrounds a word in prose. */
 const EDGES = /^[([{"'«“‘<`]+|[)\]}"'»”’>`.,;:!?]+$/g
 
@@ -378,7 +420,11 @@ export function actionableText(sentence: string): boolean {
   return sentence
     .split(/\s+/)
     .map((word) => word.replace(EDGES, ''))
-    .some((word) => word !== '' && (EMAIL.test(word) || HOST.test(word) || HOST_PATH.test(word)))
+    .some(
+      (word) =>
+        word !== '' &&
+        (EMAIL.test(word) || HOST.test(word) || HOST_PATH.test(word) || IPV4_PATH.test(word)),
+    )
 }
 
 /** Format characters (zero-width and such) go; other control characters become a space. */
@@ -392,9 +438,9 @@ const SENTENCE_END = /(?<=[.!?;])\s+|[\r\n]+/
  * scanned for one (`SECRET_SCAN_LENGTH`) or hold an address, an e-mail or a command, cut to
  * `max`. The raw text is cut to `max × rawFactor` first, and the sentence that cut ends is
  * dropped (it is incomplete: a secret in it could be half there). The quote check runs over the
- * whole text the kept sentences make, removes every sentence a found run overlaps, and runs again
- * over what is left until it finds nothing, so that no quote is rebuilt by putting short
- * sentences back together. Answers the text and how many sentences went.
+ * kept sentences together, in the reduced form (`unitsWithoutQuotes`), removes every sentence a
+ * found run overlaps, and runs again until it finds nothing, so that no quote is rebuilt by
+ * putting short sentences back together. Answers the text and how many sentences went.
  */
 export function withoutQuotes(
   text: string,
@@ -414,7 +460,7 @@ export function withoutQuotes(
     parts.pop()
     removed += 1
   }
-  let kept = parts.filter((sentence) => {
+  const kept = parts.filter((sentence) => {
     const fine =
       sentence.length <= SECRET_SCAN_LENGTH &&
       !actionableText(sentence) &&
@@ -422,35 +468,17 @@ export function withoutQuotes(
     if (!fine) removed += 1
     return fine
   })
-  // Each pass removes at least one sentence, so it ends; the text is bounded, so it is short.
-  for (;;) {
-    let joined = ''
-    const spans: [number, number][] = []
-    for (const sentence of kept) {
-      if (joined) joined += ' '
-      const start = joined.length
-      joined += normalize(sentence)
-      spans.push([start, joined.length])
-    }
-    const shown = joined.length <= max ? joined : `${joined.slice(0, max - 1).trimEnd()}…`
-    const starts = quoteStarts(normalize(shown), runs)
-    if (starts.length === 0) {
-      return {
-        text: kept.length === 0 ? '' : shownText(kept, max),
-        removed,
-      }
-    }
-    const size = REQUIREMENT_VERDICT_LIMITS.quoteRun
-    const hit = new Set<number>()
-    for (const start of starts) {
-      spans.forEach(([from, to], index) => {
-        if (start < to && start + size > from) hit.add(index)
-      })
-    }
-    removed += hit.size
-    kept = kept.filter((_, index) => !hit.has(index))
-  }
+  const unquoted = unitsWithoutQuotes(kept, runs).map((index) => kept[index] as string)
+  removed += kept.length - unquoted.length
+  return { text: shownText(unquoted, max), removed }
 }
+
+/** A stored text split again into the sentences `withoutQuotes` kept. */
+const sentencesOf = (text: string) =>
+  text
+    .split(SENTENCE_END)
+    .map((sentence) => sentence.trim())
+    .filter(Boolean)
 
 /** The kept sentences as stored: joined by a space, cut to `max`. */
 function shownText(sentences: readonly string[], max: number): string {
@@ -494,17 +522,25 @@ export function cleanRequirementVerdict(
   }
   const comment = withoutQuotes(raw.comment, runs, REQUIREMENT_VERDICT_LIMITS.commentLength)
   let removed = comment.removed
-  const missing: string[] = []
+  const items: string[] = []
   if (raw.verdict !== 'met') {
     for (const item of raw.missing.slice(0, REQUIREMENT_VERDICT_LIMITS.missing * factor)) {
       const kept = withoutQuotes(item, runs, REQUIREMENT_VERDICT_LIMITS.missingLength)
       removed += kept.removed
-      if (kept.text && missing.length < REQUIREMENT_VERDICT_LIMITS.missing) missing.push(kept.text)
+      if (kept.text && items.length < REQUIREMENT_VERDICT_LIMITS.missing) items.push(kept.text)
     }
   }
+  // The fields as a screen shows them, one after the other: a quote split across the comment and
+  // the missing items is found too, and the sentence or item it touches goes.
+  const sentences = sentencesOf(comment.text)
+  const units = [...sentences, ...items]
+  const kept = new Set(unitsWithoutQuotes(units, runs))
+  removed += units.length - kept.size
+  const keptSentences = sentences.filter((_, index) => kept.has(index))
+  const missing = items.filter((_, index) => kept.has(sentences.length + index))
   return {
     verdict: raw.verdict,
-    comment: comment.text,
+    comment: shownText(keptSentences, REQUIREMENT_VERDICT_LIMITS.commentLength),
     missing,
     evidence,
     dropped: { evidence: droppedEvidence, sentences: removed },

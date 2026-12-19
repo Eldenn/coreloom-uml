@@ -265,6 +265,7 @@ class FakeSandboxes extends RepositorySandbox {
       },
       rest: async () => {
         this.rested += 1
+        return 'resting' as const
       },
     }
   }
