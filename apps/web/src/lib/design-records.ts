@@ -102,6 +102,8 @@ export type DesignFinding = DesignReview['findings'][number]
 export type DesignModelFinding = DesignReview['modelFindings'][number]
 
 const reviewKey = (projectId: number) => [...keys.decisions(projectId), 'review'] as const
+/** The design review's query key, for the writes of other domains that change what it says. */
+export const designReviewKey = reviewKey
 
 /**
  * What the records say against themselves, and what the owner's model found in the views; read
