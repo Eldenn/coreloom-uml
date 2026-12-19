@@ -1,3 +1,5 @@
+import { GITHUB_SOURCE_LIMITS } from '#app/github/constants/github'
+
 /** Where a code map came from. */
 export const CodeMapSource = {
   /** Sent by the CLI with an API token. */
@@ -119,6 +121,36 @@ export const SOURCE_READ_LIMITS = {
   /** Past it nothing is read and the drawing goes on from the structure. */
   cloneTimeoutMs: 30_000,
 } as const
+
+/**
+ * The code panel (`GET /code-maps/:id/source`, `services/code-source-view.ts`): one text file of
+ * the map's repository at its commit, read in a sandbox of its own for that one request. A whole
+ * file is answered up to `GITHUB_SOURCE_LIMITS.fileBytes` (what `READ_FILE` gives); a range is at
+ * most `lines` lines.
+ */
+export const CODE_SOURCE_VIEW_LIMITS = {
+  /** Lines of a range, at most. */
+  lines: 500,
+  /** A whole file, at most: `READ_FILE` cuts one byte past it, and a larger one has no text. */
+  fileBytes: GITHUB_SOURCE_LIMITS.fileBytes,
+  /** Reads a minute per user, past which the route answers 429. */
+  perMinute: 20,
+  /** The sandbox ends by itself after this, should the API die first. */
+  sandboxTimeoutMs: 60_000,
+  /** Past it the file is answered as unreadable. */
+  cloneTimeoutMs: 30_000,
+  /** Past it `READ_FILE` is stopped and the file answered as unreadable. */
+  readTimeoutMs: 10_000,
+  /** Reads an hour per user, past which 429: each private read costs the App 3 GitHub calls. */
+  perHour: 200,
+} as const
+
+/**
+ * The header every code panel read carries (`GET /code-maps/:id/source`): a page of another site
+ * cannot send it without a CORS preflight, which only the web's origins pass. The web mirrors
+ * these two values (it cannot import the API): keep both sides equal.
+ */
+export const CODE_PANEL_CLIENT_HEADER = { name: 'X-Coreloom-Client', value: 'web' } as const
 
 export const GITHUB_IMPORT_LIMITS = {
   /**

@@ -32,6 +32,7 @@ import { DecisionElements, DecisionParts } from '@/design/decision-parts'
 import { DesignBrief } from '@/design/design-brief'
 import { DecisionForm, RequirementForm } from '@/design/design-forms'
 import { DesignReview } from '@/design/design-review'
+import { RequirementExtraction } from '@/design/requirement-extraction'
 import { getErrorMessage } from '@/lib/client'
 import {
   awaitsReview,
@@ -96,6 +97,7 @@ export function DesignTab({ projectId }: { projectId: number }) {
         addLabel={t.design.addRequirement}
         emptyLabel={t.design.noRequirement}
         addRef={addRequirementRef}
+        actions={<RequirementExtraction projectId={projectId} />}
         onAdd={() => {
           setRequirement({})
         }}
@@ -206,6 +208,7 @@ function Section({
   addLabel,
   emptyLabel,
   addRef,
+  actions,
   onAdd,
   children,
 }: {
@@ -215,6 +218,8 @@ function Section({
   addLabel: string
   emptyLabel: string
   addRef: React.Ref<HTMLButtonElement>
+  /** Other actions, before the button that adds. */
+  actions?: React.ReactNode
   onAdd: () => void
   children: React.ReactNode[]
 }) {
@@ -223,7 +228,8 @@ function Section({
       <CardHeader>
         <CardTitle id={id}>{title}</CardTitle>
         <CardDescription>{description}</CardDescription>
-        <CardAction>
+        <CardAction className="flex flex-wrap justify-end gap-2">
+          {actions}
           <Button ref={addRef} variant="outline" size="sm" onClick={onAdd}>
             <PlusIcon /> {addLabel}
           </Button>

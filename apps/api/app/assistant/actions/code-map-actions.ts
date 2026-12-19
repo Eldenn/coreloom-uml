@@ -22,6 +22,7 @@ import {
   ActionImpact,
   AssistantTargetKind,
 } from '#app/assistant/constants/assistant'
+import { codeGraphEnabled } from '#app/code-graphs/services/code-graph-flag'
 import {
   CODE_MAP_LIMITS,
   CodeMapStatus,
@@ -70,6 +71,13 @@ import type User from '#app/users/models/user'
 
 /** Every code action is offered only while the code map routes answer. */
 const available = (user: User) => codeMapsEnabled(user)
+
+/**
+ * The actions on links and reviews are offered only while `code-graph` is off too: the Code tab
+ * it turns on no longer shows what they read or change. They go with that API (removal of PR 9).
+ */
+const linksAvailable = async (user: User) =>
+  (await available(user)) && !(await codeGraphEnabled(user))
 
 /** Findings, links or elements a read answers per diagram. */
 const READ_ITEMS_MAX = 50
@@ -198,7 +206,7 @@ export const CODE_MAP_ACTIONS: readonly AssistantAction[] = [
       "How the diagrams of one of the owner's projects match its code: for each diagram, the open findings of the newest conformance review (with their ids, for resolve_review_finding) and the findings of the deterministic match against the project's newest ready code map, each with its level and sentence. To start a new conformance review, send the owner to the Code tab of the project: a review is never started from here.",
     input: z.object({ projectId: idInput() }),
     kind: AssistantToolKind.Read,
-    available,
+    available: linksAvailable,
     async read({ projectId }, user) {
       const project = await findOwnedProject(projectId, user)
       if (!project) return { error: NOT_FOUND_SENTENCE }
@@ -227,7 +235,7 @@ export const CODE_MAP_ACTIONS: readonly AssistantAction[] = [
       "The links the owner decided between the elements of one diagram and places in the code (elementId, codeKey, status), and, when the map is ready, what the match proposes for each element (its candidate code keys). The diagram must be in the map's project.",
     input: z.object({ codeMapId: idInput(), diagramId: idInput() }),
     kind: AssistantToolKind.Read,
-    available,
+    available: linksAvailable,
     async read({ codeMapId, diagramId }, user) {
       const target = await linkTarget(codeMapId, diagramId, user)
       if (!target) return { error: NOT_FOUND_SENTENCE }
@@ -387,7 +395,7 @@ export const CODE_MAP_ACTIONS: readonly AssistantAction[] = [
         if (twice) context.addIssue({ code: 'custom', message: `${pairs([twice])}: listed twice.` })
       }),
     kind: AssistantToolKind.Write,
-    available,
+    available: linksAvailable,
     problem({ add = [], remove = [] }) {
       return add.length + remove.length === 0 ? 'Name at least one link to add or remove.' : null
     },
@@ -425,7 +433,7 @@ export const CODE_MAP_ACTIONS: readonly AssistantAction[] = [
       'Proposes to mark a finding of a conformance review `done` (the diagram or the code was fixed), `dismissed` (not worth acting on) or `open` again. Take its id from read_code_conformance.',
     input: z.object({ findingId: idInput(), resolution: z.enum(CodeReviewResolution) }),
     kind: AssistantToolKind.Write,
-    available,
+    available: linksAvailable,
     async subject({ findingId }, user) {
       const finding = await findOwnedFinding(findingId, user)
       // Enough to recognise it: the conversation keeps this, not the review's whole comment.
@@ -451,7 +459,7 @@ export const CODE_MAP_ACTIONS: readonly AssistantAction[] = [
       "Proposes to delete one of the owner's conformance reviews with all its findings. It cannot be undone: propose it only when the owner clearly asked for this deletion.",
     input: z.object({ codeReviewId: idInput() }),
     kind: AssistantToolKind.Write,
-    available,
+    available: linksAvailable,
     destructive: true,
     async subject({ codeReviewId }, user) {
       const review = await findOwnedCodeReview(codeReviewId, user)

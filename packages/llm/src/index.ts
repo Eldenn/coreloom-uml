@@ -72,6 +72,21 @@ export {
   jsonFromText,
 } from './claude-code.ts'
 export {
+  CODE_TEXT_NAME_MAX_LENGTH,
+  CODE_TEXT_SENTENCE_MAX_LENGTH,
+  CODE_TEXTS_PROMPT_CHARS,
+  CODE_TEXTS_TIMEOUT_MS,
+  type CodeText,
+  type CodeTextModule,
+  type CodeTextProcess,
+  type CodeTextsResult,
+  type CodeTextsSource,
+  cleanCodeTexts,
+  codeTextLine,
+  codeTextsPrompt,
+  writeCodeTexts,
+} from './code-graph-texts.ts'
+export {
   CODEX_OAUTH,
   CODEX_OAUTH_TIMEOUT_MS,
   type CodexCredential,
@@ -237,6 +252,19 @@ export {
   requiresApiKey,
   takesBaseUrl,
 } from './provider.ts'
+export {
+  cleanRequirementProposals,
+  type ExtractionDrops,
+  extractRequirements,
+  type ProposedRequirement,
+  REQUIREMENT_EXTRACTION_INSTRUCTIONS,
+  REQUIREMENT_EXTRACTION_LIMITS,
+  REQUIREMENT_EXTRACTION_TIMEOUT_MS,
+  type RequirementExtractionResult,
+  type RequirementExtractionSource,
+  requirementExtractionPrompt,
+  withoutInvisibleCharacters,
+} from './requirement-extraction.ts'
 export {
   RESEARCH_FINDINGS_MAX_LENGTH,
   RESEARCH_INSTRUCTIONS,

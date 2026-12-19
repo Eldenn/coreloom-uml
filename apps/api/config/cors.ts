@@ -12,7 +12,11 @@ export default defineConfig({
   origin: frontendOrigins(env.get('FRONTEND_URL')),
   methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
   headers: true,
-  exposeHeaders: ['X-Request-Id'],
+  /**
+   * Headers the SPA may read on another origin: `Retry-After` tells it how long to wait after a
+   * 429 of the rate limits.
+   */
+  exposeHeaders: ['X-Request-Id', 'Retry-After'],
   credentials: true,
   maxAge: 90,
 })

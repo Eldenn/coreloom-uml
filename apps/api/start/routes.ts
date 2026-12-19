@@ -5,6 +5,8 @@ import {
   apiTokenThrottle,
   authThrottle,
   cliLoginThrottle,
+  codeSourceViewHourlyThrottle,
+  codeSourceViewThrottle,
   llmThrottle,
   terminalThrottle,
   webhookTestsThrottle,
@@ -194,6 +196,8 @@ const codeMapConformanceController = () =>
 const codeMapSuggestionsController = () =>
   import('#app/code-maps/controllers/code-map-suggestions-controller')
 const codeGraphsController = () => import('#app/code-graphs/controllers/code-graphs-controller')
+const codeGraphTextsController = () =>
+  import('#app/code-graphs/controllers/code-graph-texts-controller')
 router
   .group(() => {
     router
@@ -230,6 +234,9 @@ router
     router
       .get('/code-maps/:id/graph/nodes', [codeGraphsController, 'node'])
       .as('code_maps.graph.node')
+    router
+      .get('/code-maps/:id/graph/texts', [codeGraphTextsController, 'index'])
+      .as('code_maps.graph.texts.index')
     router
       .patch('/code-map-suggestions/:id', [codeMapSuggestionsController, 'update'])
       .as('code_map_suggestions.update')
@@ -306,8 +313,9 @@ router
 |--------------------------------------------------------------------------
 |
 | What the architecture has to hold, and the decisions taken to hold it, with the options weighed.
-| The assistant reads both before it draws a view of the project. These routes call no model.
-| Session only.
+| The assistant reads both before it draws a view of the project. These routes call no model, but
+| the design review of an architecture and the requirements proposed from a document
+| (`requirement-extraction` too, throttled with the other model calls). Session only.
 */
 const requirementsController = () => import('#app/requirements/controllers/requirements-controller')
 const decisionsController = () => import('#app/decisions/controllers/decisions-controller')
@@ -320,6 +328,13 @@ router
     router
       .post('/projects/:id/requirements', [requirementsController, 'store'])
       .as('projects.requirements.store')
+    router
+      .post('/projects/:id/requirements/extractions', [
+        () => import('#app/requirements/controllers/requirement-extractions-controller'),
+        'store',
+      ])
+      .as('projects.requirements.extractions.store')
+      .use(llmThrottle)
     router.patch('/requirements/:id', [requirementsController, 'update']).as('requirements.update')
     router
       .delete('/requirements/:id', [requirementsController, 'destroy'])
@@ -482,6 +497,44 @@ router
   .where('id', router.matchers.number())
   .where('diagramId', router.matchers.number())
   .use([middleware.auth(), llmThrottle])
+
+/*
+| The texts of a code graph written by the user's own model (behind `code-maps` and `code-graph`):
+| one batch of keys a request, the provider in the body, its key the account's (never sent,
+| stored or logged). The owner's edit makes a text theirs. Session only.
+*/
+router
+  .post('/code-maps/:id/graph/texts', [codeGraphTextsController, 'store'])
+  .as('code_maps.graph.texts.store')
+  .where('id', router.matchers.number())
+  .use([middleware.auth(), llmThrottle])
+router
+  .patch('/code-graph-texts/:id', [codeGraphTextsController, 'update'])
+  .as('code_graph_texts.update')
+  .where('id', router.matchers.number())
+  .use(middleware.auth())
+
+/*
+| The code panel: one text file of the map's repository at its commit, whole or `?from=&to=`
+| lines, read on demand in a sandbox of its own (behind `code-maps` and `code-graph`). The one
+| answer of the API that holds source code: the owner's session only, from the web only (a
+| token, or a request without `CODE_PANEL_CLIENT_HEADER` or whose `Sec-Fetch-Dest` is not
+| `empty`, reads 404: both guards are taken so the controller can answer it so),
+| `Cache-Control: no-store`, never traced (`isUntracedIncomingRequest`), one read at a time and
+| at most `CODE_SOURCE_VIEW_LIMITS.perMinute` a minute and `perHour` an hour per user.
+*/
+router
+  .get('/code-maps/:id/source', [
+    () => import('#app/code-maps/controllers/code-map-source-controller'),
+    'show',
+  ])
+  .as('code_maps.source.show')
+  .where('id', router.matchers.number())
+  .use([
+    middleware.auth({ guards: ['web', 'api'] }),
+    codeSourceViewThrottle,
+    codeSourceViewHourlyThrottle,
+  ])
 
 /*
 | A process no diagram documents, drawn by the user's own model (provider and key in the body,

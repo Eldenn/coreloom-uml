@@ -15,6 +15,7 @@ import AgentConfigReadyRule from '#app/agent-configs/models/agent-config-ready-r
 import AgentConfigRole from '#app/agent-configs/models/agent-config-role'
 import AgentConfigRule from '#app/agent-configs/models/agent-config-rule'
 import Architecture from '#app/architectures/models/architecture'
+import { ASSISTANT_ACTIONS, isAvailable } from '#app/assistant/actions/registry'
 import { AssistantRole } from '#app/assistant/constants/assistant'
 import AssistantConversation from '#app/assistant/models/assistant-conversation'
 import AssistantMessage from '#app/assistant/models/assistant-message'
@@ -2011,6 +2012,44 @@ test.group('Assistant actions - code maps', (group) => {
     const offered = model.doGenerateCalls[0]?.tools?.map((item) => item.name) ?? []
     for (const name of CODE_TOOLS) assert.notInclude(offered, name)
     assert.include(offered, 'list_projects')
+  })
+
+  test('with code-graph on, the actions on links and reviews are no longer offered', async ({
+    client,
+    assert,
+  }) => {
+    const f = await setup('code-graph-on@example.com')
+    await updateFlag(FeatureFlagKey.CodeMaps, ON, f.user)
+    const linkTools = [
+      'set_diagram_code_links',
+      'resolve_review_finding',
+      'delete_code_review',
+      'list_diagram_code_links',
+      'read_code_conformance',
+    ]
+    const registry = async () => {
+      const offered: string[] = []
+      for (const action of ASSISTANT_ACTIONS) {
+        if (await isAvailable(action, f.user)) offered.push(action.name)
+      }
+      return offered
+    }
+
+    // code-graph off: all nine, as before.
+    const before = await registry()
+    for (const name of CODE_TOOLS) assert.include(before, name)
+
+    await updateFlag(FeatureFlagKey.CodeGraph, ON, f.user)
+    const after = await registry()
+    for (const name of linkTools) assert.notInclude(after, name)
+    for (const name of CODE_TOOLS.filter((tool) => !linkTools.includes(tool))) {
+      assert.include(after, name)
+    }
+    // The tools the model is given follow the registry.
+    const { model } = await send(client, f, [{ text: 'Nothing.' }])
+    const offered = model.doGenerateCalls[0]?.tools?.map((item) => item.name) ?? []
+    for (const name of linkTools) assert.notInclude(offered, name)
+    assert.include(offered, 'list_code_maps')
   })
 
   test('a code action accepted after code-maps was turned off fails not_found', async ({

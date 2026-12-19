@@ -439,6 +439,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/code-graphs/controllers/code-graphs-controller').default['node']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'code_maps.graph.texts.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/code-maps/:id/graph/texts'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/code-graphs/controllers/code-graph-texts-controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/code-graphs/controllers/code-graph-texts-controller').default['index']>>>
+    }
+  }
   'code_map_suggestions.update': {
     methods: ["PATCH"]
     pattern: '/code-map-suggestions/:id'
@@ -641,6 +653,18 @@ export interface Registry {
       query: ExtractQuery<InferInput<(typeof import('#app/requirements/validators/requirements-input').createRequirementInput)>>
       response: ExtractResponse<Awaited<ReturnType<import('#app/requirements/controllers/requirements-controller').default['store']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirements/controllers/requirements-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'projects.requirements.extractions.store': {
+    methods: ["POST"]
+    pattern: '/projects/:id/requirements/extractions'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/requirements/validators/requirements-input').extractRequirementsInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/requirements/validators/requirements-input').extractRequirementsInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/requirements/controllers/requirement-extractions-controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirements/controllers/requirement-extractions-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
   'requirements.update': {
@@ -1013,6 +1037,42 @@ export interface Registry {
       query: ExtractQuery<InferInput<(typeof import('#app/code-reviews/validators/code-reviews-input').reviewDiagramInput)>>
       response: ExtractResponse<Awaited<ReturnType<import('#app/code-reviews/controllers/code-review-diagrams-controller').default['store']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/code-reviews/controllers/code-review-diagrams-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'code_maps.graph.texts.store': {
+    methods: ["POST"]
+    pattern: '/code-maps/:id/graph/texts'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/code-graphs/validators/code-graph-texts-input').writeCodeGraphTextsInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/code-graphs/validators/code-graph-texts-input').writeCodeGraphTextsInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/code-graphs/controllers/code-graph-texts-controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/code-graphs/controllers/code-graph-texts-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'code_graph_texts.update': {
+    methods: ["PATCH"]
+    pattern: '/code-graph-texts/:id'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/code-graphs/validators/code-graph-texts-input').updateCodeGraphTextInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/code-graphs/validators/code-graph-texts-input').updateCodeGraphTextInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/code-graphs/controllers/code-graph-texts-controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/code-graphs/controllers/code-graph-texts-controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'code_maps.source.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/code-maps/:id/source'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQueryForGet<InferInput<(typeof import('#app/code-maps/validators/code-map-source-input').codeSourceViewInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/code-maps/controllers/code-map-source-controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/code-maps/controllers/code-map-source-controller').default['show']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
   'code_maps.processes.propose': {

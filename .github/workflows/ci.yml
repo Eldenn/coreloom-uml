@@ -113,6 +113,43 @@ jobs:
           E2B_API_KEY: ci-placeholder
         run: docker compose -f infra/docker-compose.production.yml config --quiet
 
+  # The web app's screen tests (Playwright + axe) on its production build, the API mocked from
+  # fixtures: no backend (`test:e2e`). The performance spec (e2e/code-graph-perf.spec.ts, `@perf`)
+  # is not run here: its budgets are measured on a desktop, and a shared runner's times are not
+  # comparable.
+  web-screens:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.5.2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.3.0
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium for Playwright
+        run: pnpm --filter @coreloom-uml/web exec playwright install --with-deps chromium
+
+      - name: The Code tab
+        run: pnpm --filter @coreloom-uml/web test:e2e
+
+      # What a failure leaves to look at: the HTML report and each failed test's trace.
+      - name: Keep the screen tests' report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-screens-report
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
+          retention-days: 14
+
   # Our Harbor classes (infra/evals/coreloom_harbor): their tests are the only offline proof that
   # the key reaches the agent's command through a file only (never a command line, an env or a
   # standard input), that the agent's user cannot become root and that each phase's

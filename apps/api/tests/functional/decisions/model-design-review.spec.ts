@@ -197,6 +197,36 @@ test.group('Design review by the model', (group) => {
     assert.lengthOf(model.doGenerateCalls, 0)
   })
 
+  test('functional requirements are left out of what the model reads', async ({
+    client,
+    assert,
+  }) => {
+    const f = await setup('design-model-functional@example.com')
+    await Requirement.create({
+      projectId: f.project.id,
+      userId: f.user.id,
+      category: 'functional',
+      priority: 'must',
+      statement: 'A project keeps its five most recent code maps.',
+      measure: null,
+    })
+    const model = answeringModel(answer(f, ['Checkout calls the mailer.']))
+    useModel(model)
+
+    ;(await review(client, f)).assertStatus(200)
+    const prompt = JSON.stringify(model.doGenerateCalls[0]?.prompt)
+    assert.include(prompt, 'Checkout stays up when mail is down.')
+    assert.notInclude(prompt, 'five most recent code maps')
+
+    // With functional requirements only and no decision, there is nothing to review against.
+    await f.requirement.merge({ category: 'functional' }).save()
+    await f.decision.delete()
+    const nothing = await review(client, f)
+    nothing.assertStatus(422)
+    assert.include(nothing.body().error.message, 'functional')
+    assert.lengthOf(model.doGenerateCalls, 1)
+  })
+
   test('a failed call answers its reason and keeps the earlier findings', async ({
     client,
     assert,

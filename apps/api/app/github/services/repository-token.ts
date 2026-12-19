@@ -29,6 +29,8 @@ export const TokenFlow = {
   Assistant: 'assistant',
   /** The source of a drawing or a review (`readSource`). */
   Source: 'source',
+  /** The code panel's file (`viewSource`). */
+  SourceView: 'source_view',
   /** A GitHub code map import (`ImportGithubCodeMapJob`). */
   Import: 'import',
 } as const

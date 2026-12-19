@@ -29,7 +29,10 @@ import { NodeSDK } from '@opentelemetry/sdk-node'
 import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic-conventions'
 // A pure function of the request's headers: it reads no setting, so this file still reads its
 // configuration from `process.env` only.
-import { isUntracedOutgoingRequest } from './app/shared/telemetry/untraced-requests.js'
+import {
+  isUntracedIncomingRequest,
+  isUntracedOutgoingRequest,
+} from './app/shared/telemetry/untraced-requests.js'
 
 function startTelemetry(): NodeSDK | null {
   const endpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT
@@ -54,6 +57,8 @@ function startTelemetry(): NodeSDK | null {
         // No span for a webhook's call: its URL may hold a capability token.
         '@opentelemetry/instrumentation-http': {
           ignoreOutgoingRequestHook: isUntracedOutgoingRequest,
+          // No span for the code panel: its query names a file of the owner's repository.
+          ignoreIncomingRequestHook: isUntracedIncomingRequest,
         },
       }),
     ],

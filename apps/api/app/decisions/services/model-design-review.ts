@@ -9,20 +9,22 @@ import DesignFinding from '#app/decisions/models/design-finding'
 import { reviewed } from '#app/decisions/services/agent-proposals'
 import type { DesignModelFindingOutput } from '#app/decisions/validators/decisions-output'
 import Diagram from '#app/diagrams/models/diagram'
+import { RequirementCategory } from '#app/requirements/constants/requirement'
 import Requirement from '#app/requirements/models/requirement'
 import { assertOwner } from '#app/shared/authorization/assert-owner'
 import type User from '#app/users/models/user'
 
 /** Why an architecture cannot be reviewed now: nothing to read it against, or nothing drawn. */
 export const DesignReviewProblem = {
-  NoRecord: 'The project has no requirement and no decision to review against.',
+  NoRecord: 'The project has no decision and no requirement but functional ones to review against.',
   NoView: 'The architecture has no view with content to review.',
 } as const
 
 /**
  * What the model reads about an architecture of a project: its views with content, in order, as
  * PlantUML without layout, the project's requirements (the ones that must hold first) and its
- * decisions still standing. A problem when there is nothing to compare.
+ * decisions still standing. A problem when there is nothing to compare. Functional requirements
+ * are left out: code serves them, and their verdicts are read in the code, not in the views.
  */
 export async function designReviewSource(
   architecture: Architecture & { projectId: number },
@@ -31,6 +33,7 @@ export async function designReviewSource(
   const [requirements, decisions, diagrams] = await Promise.all([
     Requirement.query()
       .where('projectId', architecture.projectId)
+      .whereNot('category', RequirementCategory.Functional)
       .orderBy('priority', 'asc')
       .orderBy('id', 'asc'),
     reviewed(Decision.query().where('projectId', architecture.projectId))

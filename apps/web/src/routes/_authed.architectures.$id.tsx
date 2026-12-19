@@ -188,10 +188,14 @@ function useSidePanel(view: { id: number; kind: DiagramKind } | undefined) {
   }
 }
 
-/** The findings of the newest code review on the open view, behind the code maps flag. */
+/**
+ * The findings of the newest code review on the open view, behind the code maps flag; none while
+ * `code-graph` is on, which takes the reviews of diagrams out of the interface.
+ */
 function useOpenViewFindings(projectId: number | null, diagramId: number | undefined) {
   const codeMaps = useFeature('code-maps')
-  return useDiagramFindings(codeMaps ? projectId : null, diagramId)
+  const codeGraph = useFeature('code-graph')
+  return useDiagramFindings(codeMaps && !codeGraph ? projectId : null, diagramId)
 }
 
 function Workspace({ architecture }: { architecture: ArchitectureDetail }) {

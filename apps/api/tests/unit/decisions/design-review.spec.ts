@@ -56,3 +56,25 @@ test.group('reviewDesign - parts of views', () => {
     assert.deepEqual(findings, [])
   })
 })
+
+test.group('reviewDesign - requirements no decision serves', () => {
+  test('flags a must no accepted decision serves, never a functional one', ({ assert }) => {
+    const findings = reviewDesign(
+      [
+        { id: 1, category: 'availability', priority: 'must', statement: 'Stays up.' },
+        { id: 2, category: 'functional', priority: 'must', statement: 'Keeps five maps.' },
+        { id: 3, category: 'cost', priority: 'should', statement: 'Cheap.' },
+        { id: 4, category: 'security', priority: 'must', statement: 'Encrypted.' },
+      ],
+      [{ id: 9, title: 'Encrypt', status: 'accepted', requirementIds: [4], diagramIds: [7] }],
+    )
+    assert.deepEqual(findings, [
+      {
+        kind: DesignFindingKind.UnservedRequirement,
+        requirementId: 1,
+        decisionId: null,
+        subject: 'Stays up.',
+      },
+    ])
+  })
+})

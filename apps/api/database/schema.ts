@@ -542,6 +542,37 @@ export class ClaudeCodeStateSchema extends BaseModel {
   declare version: number
 }
 
+export class CodeGraphTextSchema extends BaseModel {
+  static $columns = ['codeKey', 'createdAt', 'fingerprint', 'id', 'kind', 'name', 'origin', 'projectId', 'providerKind', 'providerModel', 'sentence', 'updatedAt', 'userId'] as const
+  $columns = CodeGraphTextSchema.$columns
+  @column()
+  declare codeKey: string
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare fingerprint: string
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare kind: string
+  @column()
+  declare name: string
+  @column()
+  declare origin: string
+  @column()
+  declare projectId: number
+  @column()
+  declare providerKind: string | null
+  @column()
+  declare providerModel: string | null
+  @column()
+  declare sentence: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare userId: number
+}
+
 export class CodeMapSuggestionSchema extends BaseModel {
   static $columns = ['architectureId', 'codeMapId', 'conversationId', 'createdAt', 'focus', 'id', 'kind', 'position', 'reason', 'status', 'title', 'updatedAt'] as const
   $columns = CodeMapSuggestionSchema.$columns

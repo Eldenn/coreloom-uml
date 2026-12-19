@@ -48,6 +48,9 @@ export interface ApiDefinition {
     requirements: {
       index: typeof routes['projects.requirements.index']
       store: typeof routes['projects.requirements.store']
+      extractions: {
+        store: typeof routes['projects.requirements.extractions.store']
+      }
     }
     decisions: {
       index: typeof routes['projects.decisions.index']
@@ -94,6 +97,13 @@ export interface ApiDefinition {
     graph: {
       show: typeof routes['code_maps.graph.show']
       node: typeof routes['code_maps.graph.node']
+      texts: {
+        index: typeof routes['code_maps.graph.texts.index']
+        store: typeof routes['code_maps.graph.texts.store']
+      }
+    }
+    source: {
+      show: typeof routes['code_maps.source.show']
     }
   }
   codeMapSuggestions: {
@@ -259,6 +269,9 @@ export interface ApiDefinition {
   }
   codeReviewFindings: {
     update: typeof routes['code_review_findings.update']
+  }
+  codeGraphTexts: {
+    update: typeof routes['code_graph_texts.update']
   }
   agentConfigs: {
     index: typeof routes['agent_configs.index']
