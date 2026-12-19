@@ -470,6 +470,118 @@ test.group('Architecture drift: the job', (group) => {
     assert.equal(next?.truncated, 12)
   })
 
+  test('a computation from a reused truncated base that stores nothing ends the reuse: the next map takes the previous one as base', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await driftSetup(client, 'drift-unfreeze@example.com')
+    const names = Array.from({ length: 30 }, (_, i) => `d${String(i).padStart(2, '0')}`)
+    await readyMap(project, FIRST_MAP)
+    await runDrift((await readyMap(project, apiMap(['orders', 'billing', ...names]))).id)
+    const [truncated] = await codeProposals(project)
+    ;(
+      await client.post(`/proposals/${truncated?.id}/reject-rest`).headers(json).loginAs(user)
+    ).assertStatus(200)
+
+    // The code went back to the base: from the reused base, nothing changed.
+    const third = await readyMap(project, FIRST_MAP)
+    assert.deepEqual(await computeMapDrift(third.id), { outcome: 'no_drift', truncated: 0 })
+    await truncated?.refresh()
+    assert.equal(truncated?.truncated, 0)
+
+    const fourth = await readyMap(project, SECOND_MAP)
+    await runDrift(fourth.id)
+    const [, next] = await codeProposals(project)
+    assert.equal(next?.baseCodeMapId, third.id)
+  })
+
+  test('a truncated proposal whose base is gone says how many operations are lost', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await driftSetup(client, 'drift-lost@example.com')
+    const names = Array.from({ length: 30 }, (_, i) => `d${String(i).padStart(2, '0')}`)
+    const first = await readyMap(project, FIRST_MAP)
+    await runDrift((await readyMap(project, apiMap(['orders', 'billing', ...names]))).id)
+    const [truncated] = await codeProposals(project)
+    ;(
+      await client.post(`/proposals/${truncated?.id}/reject-rest`).headers(json).loginAs(user)
+    ).assertStatus(200)
+    await CodeMap.query().where('id', first.id).delete()
+
+    const third = await readyMap(project, SECOND_MAP)
+    assert.deepInclude(await computeMapDrift(third.id), { truncatedLost: 36 })
+    await truncated?.refresh()
+    assert.equal(truncated?.truncated, 0)
+  })
+
+  test('secret-named new domains sorted first never keep a legitimate one out of the window', async ({
+    client,
+    assert,
+  }) => {
+    const { project } = await driftSetup(client, 'drift-secret-window@example.com')
+    await readyMap(project, FIRST_MAP)
+    // 25 folders named like GitHub tokens, sorted before "payments": 50 operations.
+    const secrets = Array.from(
+      { length: 25 },
+      (_, i) => `ghp_${String(i).padStart(2, '0')}${'a'.repeat(34)}`,
+    )
+    const next = await readyMap(
+      project,
+      apiMap(['orders', 'billing', 'payments', ...secrets], [['orders', 'billing']]),
+    )
+
+    assert.deepInclude(await computeMapDrift(next.id), { outcome: 'stored', truncated: 0 })
+    const [proposal] = await codeProposals(project)
+    assert.deepEqual(await opsOf(proposal as ArchitectureProposal), [
+      ['link_code', 'pay', 'pending'],
+      ['create_relation', 'orders->billing', 'pending'],
+      ['deprecate_element', 'legacy', 'pending'],
+    ])
+  })
+
+  test('pruning keeps only the base of the latest code proposal of a lane, not an old superseded truncated one', async ({
+    client,
+    assert,
+  }) => {
+    const { project } = await driftSetup(client, 'drift-prune-latest@example.com')
+    const m1 = await readyMap(project, FIRST_MAP)
+    const m2 = await readyMap(project, FIRST_MAP)
+    const batch = (key: string) => ({
+      summary: DRIFT_SUMMARY,
+      changes: [{ op: 'deprecate_element', key, rationale: 'x' }],
+    })
+    const source = (codeMapId: number, baseCodeMapId: number, truncated: number) => ({
+      origin: 'code' as const,
+      codeMapId,
+      baseCodeMapId,
+      branch: 'main',
+      repositoryUrl: DRIFT_REPOSITORY,
+      commitSha: 'abc1234',
+      truncated,
+    })
+    const old = await createProposal(
+      project,
+      batch('legacy'),
+      source((await readyMap(project, FIRST_MAP)).id, m1.id, 5),
+    )
+    assert.isTrue(old.ok)
+    const latest = await createProposal(
+      project,
+      batch('billing'),
+      source((await readyMap(project, FIRST_MAP)).id, m2.id, 0),
+    )
+    assert.isTrue(latest.ok)
+    for (let n = 0; n < CODE_MAP_LIMITS.perProject; n += 1) await readyMap(project, SECOND_MAP)
+
+    await db.transaction((trx) => pruneCodeMaps(project.id, trx))
+
+    const kept = (await CodeMap.query().where('projectId', project.id)).map((row) => row.id)
+    assert.include(kept, m2.id)
+    assert.notInclude(kept, m1.id)
+    assert.lengthOf(kept, CODE_MAP_LIMITS.perProject + 1)
+  })
+
   test('the base map of every lane survives pruning; a lane whose base is gone anyway keeps its proposal (base_gone)', async ({
     client,
     assert,

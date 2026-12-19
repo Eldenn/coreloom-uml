@@ -4,6 +4,9 @@ import {
   type CodeMap as CodeMapValue,
   computeArchitectureDrift,
   type DriftOperation,
+  type DriftSource,
+  driftLabel,
+  driftModelKey,
 } from '@coreloom-uml/codemap'
 import {
   type ArchitectureModel,
@@ -15,6 +18,7 @@ import {
   secretLikeInput,
 } from '@coreloom-uml/uml'
 import {
+  DRIFT_LIMITS,
   DRIFT_RATIONALES,
   DRIFT_SUMMARY,
   DriftOutcome,
@@ -64,6 +68,8 @@ export type DriftRun = {
   proposalId?: number
   operations?: number
   truncated?: number
+  /** Operations a truncated proposal left out, lost with its base (said once). */
+  truncatedLost?: number
 }
 
 /** An operation of the drift as a change of `packages/uml`, with its fixed rationale. */
@@ -141,10 +147,39 @@ function separatorVariants(text: string): string[] {
 }
 
 /**
- * The domains of new-domain operations whose RAW source (the folder's name and path as the map
- * says them, its key) or whose derived key and label, separators put back, look like a secret:
- * none of their operations is stored, since what is derived from them no longer looks like what
- * it was made from (a label "Sk proj …" passes `secretLikeInput`).
+ * Whether a new domain looks like a secret: its RAW source (the folder's name and path as the map
+ * says them, its key), or the key and label the drift derives from its name with their separators
+ * put back (a label "Sk proj …" passes `secretLikeInput` on its own).
+ */
+function isSecretSource(source: DriftSource): boolean {
+  const texts = [
+    ...[source.name, source.path, source.domainKey].flatMap(scanSlices),
+    ...[driftModelKey(source.name, NO_KEYS), driftLabel(source.name)].flatMap(separatorVariants),
+  ]
+  return secretLikeInput(texts) !== null
+}
+
+const NO_KEYS: ReadonlySet<string> = new Set()
+
+/**
+ * The keys of `next`'s new domains (not in `previous`) that look like a secret
+ * (`isSecretSource`): given to the drift as `skipDomains`, so they take no place in its own
+ * window. Linear in the map's size.
+ */
+export function secretNewDomains(previous: CodeMapValue, next: CodeMapValue): Set<string> {
+  const known = new Set(previous.nodes.map((node) => node.key))
+  const flagged = new Set<string>()
+  for (const node of next.nodes) {
+    if (node.kind !== 'domain' || node.path === undefined || known.has(node.key)) continue
+    const name = node.path.slice(node.path.lastIndexOf('/') + 1)
+    if (isSecretSource({ domainKey: node.key, path: node.path, name })) flagged.add(node.key)
+  }
+  return flagged
+}
+
+/**
+ * The domains of new-domain operations whose source looks like a secret (`isSecretSource`), or
+ * whose key and label as the operation carries them do: none of their operations is stored.
  */
 function secretDomains(operations: readonly DriftOperation[]): Set<string> {
   const flagged = new Set<string>()
@@ -152,13 +187,11 @@ function secretDomains(operations: readonly DriftOperation[]): Set<string> {
     if (operation.op !== 'create_element' && operation.op !== 'link_code') continue
     const { source } = operation
     if (flagged.has(source.domainKey)) continue
-    const texts = [
-      ...[source.name, source.path, source.domainKey].flatMap(scanSlices),
-      ...(operation.op === 'create_element'
+    const derived =
+      operation.op === 'create_element'
         ? [operation.key, operation.label].flatMap(separatorVariants)
-        : []),
-    ]
-    if (secretLikeInput(texts) !== null) flagged.add(source.domainKey)
+        : []
+    if (isSecretSource(source) || secretLikeInput(derived) !== null) flagged.add(source.domainKey)
   }
   return flagged
 }
@@ -167,33 +200,49 @@ function secretDomains(operations: readonly DriftOperation[]): Set<string> {
  * What the owner refused that still blocks (`blockingRefusals`), for the drift to leave out
  * before its windows rather than after (`createProposal` drops it again under its lock): the
  * fingerprints, and the domains whose `link_code` of a code proposal was refused, so a refused
- * domain never takes the place of the next ones.
+ * domain never takes the place of the next ones. Bounded: only refused links to `newDomains`
+ * (the new domains of the map, read in slices of `DRIFT_LIMITS.refusalKeysPerQuery`, the keys
+ * compared in SQL) and at most `DRIFT_LIMITS.refusedLinksRead` of them, the newest first; a
+ * refusal past that bound only loses its place-keeping (`createProposal` still drops it).
  */
 async function ownerRefusals(
   projectId: number,
   state: ProjectModelState,
+  newDomains: readonly string[],
 ): Promise<DriftRefusals & { domains: Set<string> }> {
   return db.transaction(async (trx) => {
     const hashes = await blockingRefusals(projectId, state, trx)
     const idByKey = new Map(state.elements.map((element) => [element.key, element.id]))
     const domains = new Set<string>()
-    if (hashes.size === 0) return { hashes, idByKey, domains }
-    const links = await ArchitectureProposalItem.query({ client: trx })
-      .where('projectId', projectId)
-      .where('op', 'link_code')
-      .where('status', ProposalItemStatus.Rejected)
-      .whereIn(
-        'architectureProposalId',
-        ArchitectureProposal.query({ client: trx })
-          .where('projectId', projectId)
-          .where('origin', ProposalOrigin.Code)
-          .select('id'),
-      )
-      .select('change')
-    for (const { change } of links) {
-      if (change.op !== 'link_code') continue
-      if (fingerprintVariants(change, idByKey).some((hash) => hashes.has(hash)))
-        domains.add(change.codeKeyPattern)
+    if (hashes.size === 0 || newDomains.length === 0) return { hashes, idByKey, domains }
+    let read = 0
+    for (
+      let at = 0;
+      at < newDomains.length && read < DRIFT_LIMITS.refusedLinksRead;
+      at += DRIFT_LIMITS.refusalKeysPerQuery
+    ) {
+      const keys = newDomains.slice(at, at + DRIFT_LIMITS.refusalKeysPerQuery)
+      const links = await ArchitectureProposalItem.query({ client: trx })
+        .where('projectId', projectId)
+        .where('op', 'link_code')
+        .where('status', ProposalItemStatus.Rejected)
+        .whereIn(db.raw(`change->>'codeKeyPattern'`), keys)
+        .whereIn(
+          'architectureProposalId',
+          ArchitectureProposal.query({ client: trx })
+            .where('projectId', projectId)
+            .where('origin', ProposalOrigin.Code)
+            .select('id'),
+        )
+        .orderBy('id', 'desc')
+        .limit(DRIFT_LIMITS.refusedLinksRead - read)
+        .select('change')
+      read += links.length
+      for (const { change } of links) {
+        if (change.op !== 'link_code') continue
+        if (fingerprintVariants(change, idByKey).some((hash) => hashes.has(hash)))
+          domains.add(change.codeKeyPattern)
+      }
     }
     return { hashes, idByKey, domains }
   })
@@ -333,20 +382,28 @@ export function storableChanges(
   return { changes: units.flat(), truncated }
 }
 
+/** What `baseMap` found. */
+type LaneBase = {
+  base: CodeMap | null
+  /** The pending proposal's base is gone: nothing is computed. */
+  gone: boolean
+  /** The latest proposal left operations out and its base is reused: it ends the reuse. */
+  reusedFrom?: ArchitectureProposal
+  /** The latest proposal left operations out but its base is gone: they are lost. */
+  lostFrom?: ArchitectureProposal
+}
+
 /**
  * The base map (O3) of the lane:
  * - with a pending code proposal, its base; when that base is gone (`base_code_map_id` set to
  *   null by its deletion), `gone`: the drift is not computed from another map, so that proposal
  *   is not superseded by a drift that would no longer propose again what it held;
- * - else, when the lane's latest code proposal left operations out (`truncated`), its base if it
- *   still exists: what was decided is no longer proposed (applied, or refused: O2), what was left
- *   out comes now;
+ * - else, when the lane's latest code proposal left operations out (`truncated > 0`), its base if
+ *   it still exists (`reusedFrom`): what was decided is no longer proposed (applied, or refused:
+ *   O2), what was left out comes now; if it is gone, what was left out is lost (`lostFrom`);
  * - else the lane's newest earlier map.
  */
-async function baseMap(
-  codeMap: CodeMap,
-  lane: CodeLane,
-): Promise<{ base: CodeMap | null; gone: boolean }> {
+async function baseMap(codeMap: CodeMap, lane: CodeLane): Promise<LaneBase> {
   const latest = await whereCodeLane(
     ArchitectureProposal.query().where('projectId', codeMap.projectId),
     lane,
@@ -365,9 +422,11 @@ async function baseMap(
     const base = await baseOf(latest)
     return { base, gone: base === null }
   }
+  let lostFrom: ArchitectureProposal | undefined
   if (latest && latest.truncated > 0) {
     const base = await baseOf(latest)
-    if (base) return { base, gone: false }
+    if (base) return { base, gone: false, reusedFrom: latest }
+    lostFrom = latest
   }
   // The maps of a project are few (`CODE_MAP_LIMITS.perProject`): their repositories are compared
   // in their lane form (`laneRepository`), as stored on the proposals.
@@ -378,7 +437,14 @@ async function baseMap(
   return {
     base: earlier.find((map) => laneRepository(map.repositoryUrl) === lane.repositoryUrl) ?? null,
     gone: false,
+    lostFrom,
   }
+}
+
+/** Marks a truncated proposal's left-out operations as no longer to come (`truncated = 0`). */
+async function endTruncation(proposal: ArchitectureProposal | undefined) {
+  if (!proposal) return
+  await ArchitectureProposal.query().where('id', proposal.id).update({ truncated: 0 })
 }
 
 /**
@@ -415,21 +481,30 @@ export async function computeMapDrift(codeMapId: number): Promise<DriftRun> {
 
   const links = await projectCodeLinks(project.id)
   if (links.length === 0) return { outcome: DriftOutcome.NoLink }
-  const { base, gone } = await baseMap(codeMap, lane)
+  const { base, gone, reusedFrom, lostFrom } = await baseMap(codeMap, lane)
   if (gone) return { outcome: DriftOutcome.BaseGone }
-  if (!base?.storageKey) return { outcome: DriftOutcome.Baseline }
+  // What a truncated proposal left out is lost with its base: said once, in this run's result.
+  await endTruncation(lostFrom)
+  const lost = lostFrom ? { truncatedLost: lostFrom.truncated } : {}
+  if (!base?.storageKey) return { outcome: DriftOutcome.Baseline, ...lost }
 
   const [previous, next]: CodeMapValue[] = await Promise.all([
     readCodeMapFile(base.storageKey),
     readCodeMapFile(codeMap.storageKey),
   ])
+  const known = new Set(previous.nodes.map((node) => node.key))
+  const newDomains = next.nodes
+    .filter((node) => node.kind === 'domain' && !known.has(node.key))
+    .map((node) => node.key)
   const state = await readModelState(project.id)
-  const refusals = await ownerRefusals(project.id, state)
+  const refusals = await ownerRefusals(project.id, state, newDomains)
+  // Screened before the drift's own window: a secret-named domain takes no place in it.
+  const skipDomains = new Set([...refusals.domains, ...secretNewDomains(previous, next)])
   const keyOf = new Map(state.elements.map((element) => [element.id, element.key]))
   const drift = computeArchitectureDrift({
     previous,
     next,
-    skipDomains: refusals.domains,
+    skipDomains,
     model: {
       elements: state.model.elements.map(({ key, kind, label, parentKey, status }) => ({
         key,
@@ -454,7 +529,13 @@ export async function computeMapDrift(codeMapId: number): Promise<DriftRun> {
   const { changes } = storable
   /** Operations left out past the batch's size, by the drift and by the cut. */
   const truncated = drift.truncated + storable.truncated
-  if (changes.length === 0) return { outcome: DriftOutcome.NoDrift, truncated }
+  // A computation from a reused base that stores nothing, with nothing left out, ends the reuse:
+  // the next map is compared with this one.
+  const settle = async (outcome: DriftOutcome, run: Partial<DriftRun> = {}): Promise<DriftRun> => {
+    if (truncated === 0) await endTruncation(reusedFrom)
+    return { outcome, ...run, truncated, ...lost }
+  }
+  if (changes.length === 0) return settle(DriftOutcome.NoDrift)
 
   const result = await createProposal(
     project,
@@ -475,10 +556,11 @@ export async function computeMapDrift(codeMapId: number): Promise<DriftRun> {
       proposalId: result.proposal.id,
       operations: result.kept.length,
       truncated,
+      ...lost,
     }
   }
-  if (result.reason === 'empty') return { outcome: DriftOutcome.Empty, operations: 0, truncated }
-  if (result.reason === 'outdated') return { outcome: DriftOutcome.Superseded }
+  if (result.reason === 'empty') return settle(DriftOutcome.Empty, { operations: 0 })
+  if (result.reason === 'outdated') return { outcome: DriftOutcome.Superseded, ...lost }
   logger.warn(
     {
       codeMapId: codeMap.id,
@@ -487,5 +569,5 @@ export async function computeMapDrift(codeMapId: number): Promise<DriftRun> {
     },
     'architecture drift not stored',
   )
-  return { outcome: DriftOutcome.Refused }
+  return { outcome: DriftOutcome.Refused, ...lost }
 }

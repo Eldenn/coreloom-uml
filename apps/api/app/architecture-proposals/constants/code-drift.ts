@@ -32,6 +32,14 @@ export const DRIFT_LIMITS = {
    * its limit. A lane whose base is gone anyway answers `base_gone`.
    */
   keptBases: 5,
+  /**
+   * The refused `link_code` operations a drift reads at most (`ownerRefusals`), the newest first,
+   * only those to the map's new domains: a refusal past it keeps no place in the window, and
+   * `createProposal` still drops its operation.
+   */
+  refusedLinksRead: 1000,
+  /** The new domains' keys compared in one query when reading those refusals. */
+  refusalKeysPerQuery: 1000,
 } as const
 
 /** The job id of a map's drift: one job per map, whatever calls dispatch. */

@@ -60,9 +60,11 @@ export default class ArchitectureProposal extends BaseModel {
   declare commitSha: string | null
 
   /**
-   * For `origin: code`, the operations of the drift left out past the batch's size: while the
-   * lane's latest code proposal holds some, the next drift is computed from its base again, so
-   * they are proposed once this one is settled. 0 for an agent's proposal.
+   * For `origin: code`, the operations of the drift left out past the batch's size. Only
+   * `truncated > 0` matters: while the lane's latest code proposal holds some, the next drift is
+   * computed from its base again, so they are proposed once this one is settled; a computation
+   * from that base that stores nothing with nothing left out sets it back to 0, and so does the
+   * loss of that base (`truncatedLost`). The value itself is informative. 0 for an agent's.
    */
   @column()
   declare truncated: number
