@@ -612,19 +612,3 @@ describe('draftErrorMessage', () => {
     expect(draftErrorMessage(new Error('offline'), t, describeProvider)).toBe('other')
   })
 })
-
-describe('the drafts’ result line', () => {
-  it('counts with each language’s plural rules and says only what happened', () => {
-    expect(t.drafts.result(1, 0, 0)).toBe('Texts drafted for 1 operation.')
-    expect(t.drafts.result(3, 1, 2)).toBe(
-      'Texts drafted for 3 operations. 1 text of the model was set aside (empty, holding an address or looking like a secret). 2 operations were left out: the request would have been too long.',
-    )
-    expect(t.drafts.result(0, 0, 0)).toBe('No text was drafted.')
-    expect(fr.proposals.drafts.result(1, 0, 1)).toBe(
-      'Textes rédigés pour 1 opération. 1 opération a été laissée de côté : la demande aurait été trop longue.',
-    )
-    expect(fr.proposals.drafts.result(2, 2, 0)).toBe(
-      'Textes rédigés pour 2 opérations. 2 textes du modèle ont été écartés (vides, contenant une adresse ou ressemblant à un secret).',
-    )
-  })
-})

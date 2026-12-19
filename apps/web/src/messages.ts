@@ -5,6 +5,18 @@ import type { ProposalProblemCode } from '@/lib/architecture-proposals'
 import type { CliCommandKey } from '@/lib/cli-commands'
 import type { CodeMapStatus } from '@/lib/code-maps'
 
+/** What "Draft the texts" answers it did (`POST /proposals/:id/drafts`), counted. */
+interface DraftCounts {
+  /** Operations whose texts were written. */
+  drafted: number
+  /** Texts already written (by the owner or an earlier draft), left as they are. */
+  kept: number
+  /** Texts of the model set aside. */
+  dropped: number
+  /** Operations left out of the request by its size. */
+  omitted: number
+}
+
 /** A convention test's tokens, each already written for the reader's language. */
 interface TokenFigures {
   total: string
@@ -2272,7 +2284,7 @@ export const en = {
         'Your own model can draft these texts from the structure of the code map only, never the code itself. Choose a provider in Settings to draft them.',
       openSettings: 'Open Settings',
       failed: 'The texts could not be drafted.',
-      result: (drafted: number, dropped: number, omitted: number) =>
+      result: ({ drafted, kept, dropped, omitted }: DraftCounts) =>
         [
           drafted === 0
             ? 'No text was drafted.'
@@ -2281,6 +2293,15 @@ export const en = {
                 'Texts drafted for 1 operation.',
                 `Texts drafted for ${enNumber(drafted)} operations.`,
               ),
+          ...(kept > 0
+            ? [
+                enPlural(
+                  kept,
+                  '1 text already written, by you or an earlier draft, was left as it is.',
+                  `${enNumber(kept)} texts already written, by you or an earlier draft, were left as they are.`,
+                ),
+              ]
+            : []),
           ...(dropped > 0
             ? [
                 enPlural(
@@ -2303,7 +2324,8 @@ export const en = {
       errors: {
         not_code: 'Only a proposal computed from a code map can have its texts drafted.',
         not_pending: 'Nothing of this proposal waits any more: there is no text to draft.',
-        nothing_to_draft: 'No pending operation of this proposal has a text to draft.',
+        nothing_to_draft:
+          'Every text of this proposal’s pending operations is already written, by you or an earlier draft: nothing is left to draft. Each one can still be edited on its operation.',
         code_map_gone:
           'The code map of this proposal was deleted: its texts can no longer be drafted. Edit them by hand.',
         unavailable:
@@ -6103,7 +6125,7 @@ export const fr: Messages = {
         'Votre propre modèle peut rédiger ces textes à partir de la structure de la carte du code seulement, jamais du code lui-même. Choisissez un fournisseur dans les réglages pour les rédiger.',
       openSettings: 'Ouvrir les réglages',
       failed: 'Les textes n’ont pas pu être rédigés.',
-      result: (drafted, dropped, omitted) =>
+      result: ({ drafted, kept, dropped, omitted }) =>
         [
           drafted === 0
             ? 'Aucun texte n’a été rédigé.'
@@ -6112,6 +6134,15 @@ export const fr: Messages = {
                 `Textes rédigés pour ${frNumber(drafted)} opération.`,
                 `Textes rédigés pour ${frNumber(drafted)} opérations.`,
               ),
+          ...(kept > 0
+            ? [
+                frPlural(
+                  kept,
+                  `${frNumber(kept)} texte déjà écrit, par vous ou une rédaction précédente, a été laissé tel quel.`,
+                  `${frNumber(kept)} textes déjà écrits, par vous ou une rédaction précédente, ont été laissés tels quels.`,
+                ),
+              ]
+            : []),
           ...(dropped > 0
             ? [
                 frPlural(
@@ -6136,7 +6167,7 @@ export const fr: Messages = {
           'Seule une proposition calculée à partir d’une carte du code peut faire rédiger ses textes.',
         not_pending: 'Plus rien de cette proposition n’est en attente : aucun texte à rédiger.',
         nothing_to_draft:
-          'Aucune opération en attente de cette proposition n’a de texte à rédiger.',
+          'Tous les textes des opérations en attente de cette proposition sont déjà écrits, par vous ou une rédaction précédente : il ne reste rien à rédiger. Chacun reste modifiable sur son opération.',
         code_map_gone:
           'La carte du code de cette proposition a été supprimée : ses textes ne peuvent plus être rédigés. Modifiez-les à la main.',
         unavailable:

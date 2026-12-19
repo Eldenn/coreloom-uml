@@ -36,7 +36,7 @@ export function ProposalDrafts({
   /** What the line beside the button says: the run, its outcome, else which model would run. */
   const status = (model: string) => {
     if (draft.isPending) return tr.drafting(model)
-    if (result) return tr.result(result.drafted, result.dropped, result.omitted)
+    if (result) return tr.result(result)
     return tr.withModel(model)
   }
 
