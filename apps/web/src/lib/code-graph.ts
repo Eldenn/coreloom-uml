@@ -1,7 +1,13 @@
 // Query and mutation hooks for the code graph of a map (the pattern of src/lib/query.ts): the system
 // and application levels, each level opened since, the texts of its modules and processes (a pass
 // of the owner's model, the owner's own edits) and the code of a node, read on demand.
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  type QueryClient,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import * as React from 'react'
 
 import { client, TuyauError } from '@/lib/client'
@@ -28,6 +34,29 @@ export const codeGraphKeys = {
 
 /** A map never changes once ready: its graph and levels are read once. */
 const READ_ONCE = { staleTime: Infinity } as const
+
+/** The shape of an opened node's key, any map and any node: `codeGraphKeys.level`. */
+const NODE_KEY = codeGraphKeys.level(0, '')
+const NODE_MAP_AT = codeMapKeys.detail(0).length - 1
+
+/** Whether a query key is an opened node of the code graph, of any map. */
+export function isGraphNodeKey(key: readonly unknown[]): boolean {
+  if (key.length !== NODE_KEY.length) return false
+  return key.every((part, index) => {
+    if (index === NODE_MAP_AT) return typeof part === 'number'
+    if (index === NODE_KEY.length - 1) return typeof part === 'string'
+    return part === NODE_KEY[index]
+  })
+}
+
+/**
+ * Reads again every opened node of every map: the node names the model element whose code links
+ * cover it (its badge), which a map's being read once does not follow. Called by every write of
+ * the links (the element's sheet, an accepted `link_code`).
+ */
+export function invalidateGraphNodes(queryClient: QueryClient) {
+  return queryClient.invalidateQueries({ predicate: (query) => isGraphNodeKey(query.queryKey) })
+}
 
 /** `GET /code-maps/:id/graph`: the system and application levels. */
 export function useCodeGraph(mapId: number) {

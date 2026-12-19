@@ -31,6 +31,7 @@ import type { ChangeEvidence, ChangeOperation } from '@/components/ui/change-pro
 import type { FieldChange } from '@/components/ui/field-diff'
 import { architectureKeys } from '@/lib/architectures'
 import { client } from '@/lib/client'
+import { invalidateGraphNodes } from '@/lib/code-graph'
 import { useFeature } from '@/lib/feature-flags'
 import { modelKeys } from '@/lib/model-keys'
 import { projectKeys } from '@/lib/projects'
@@ -170,6 +171,8 @@ function useRefresh(projectId: number, { model }: { model: boolean }) {
             queryClient.invalidateQueries({ queryKey: modelKeys.project(projectId) }),
             queryClient.invalidateQueries({ queryKey: architectureKeys.all }),
             queryClient.invalidateQueries({ queryKey: projectKeys.all }),
+            // An accepted `link_code` links code: the opened nodes name the element (their badge).
+            invalidateGraphNodes(queryClient),
           ]
         : []),
     ])
