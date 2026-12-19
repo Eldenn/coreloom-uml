@@ -292,7 +292,7 @@ export async function computeMapDrift(codeMapId: number): Promise<DriftRun> {
   ])
   const state = await readModelState(project.id)
   const keyOf = new Map(state.elements.map((element) => [element.id, element.key]))
-  const operations = computeArchitectureDrift({
+  const { operations } = computeArchitectureDrift({
     previous,
     next,
     model: {

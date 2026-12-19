@@ -91,18 +91,20 @@ const LINKS: DriftLink[] = [
   { elementKey: 'billing', pattern: domainKey(folder('billing')) },
 ]
 
+/** The operations of the drift (`computeArchitectureDrift`), its truncated count aside. */
+const drift = (input: Parameters<typeof computeArchitectureDrift>[0]) =>
+  computeArchitectureDrift(input).operations
+
 describe('computeArchitectureDrift', () => {
   it('proposes nothing between two identical maps', () => {
     const map = apiMap(['orders', 'billing'], [dependsOn('orders', 'billing')])
-    expect(
-      computeArchitectureDrift({ previous: map, next: map, model: baseModel(), links: LINKS }),
-    ).toEqual([])
+    expect(drift({ previous: map, next: map, model: baseModel(), links: LINKS })).toEqual([])
   })
 
   it('creates a component under the linked container for a new domain, then links it', () => {
     const previous = apiMap(['orders', 'billing'])
     const next = apiMap(['orders', 'billing', 'user-accounts'])
-    const ops = computeArchitectureDrift({ previous, next, model: baseModel(), links: LINKS })
+    const ops = drift({ previous, next, model: baseModel(), links: LINKS })
     const evidence = [
       { path: folder('user-accounts'), codeKey: domainKey(folder('user-accounts')) },
     ]
@@ -136,7 +138,7 @@ describe('computeArchitectureDrift', () => {
   it('only links an unlinked element that has the new domain name, by label or key (O4)', () => {
     const previous = apiMap(['orders', 'billing'])
     const next = apiMap(['orders', 'billing', 'payments', 'pay-svc'])
-    const ops = computeArchitectureDrift({ previous, next, model: baseModel(), links: LINKS })
+    const ops = drift({ previous, next, model: baseModel(), links: LINKS })
     expect(
       ops.map((op) => [op.op, 'key' in op ? op.key : '', 'reason' in op ? op.reason : '']),
     ).toEqual([
@@ -146,7 +148,7 @@ describe('computeArchitectureDrift', () => {
       ['create_element', 'payments', ''],
       ['link_code', 'payments', 'created'],
     ])
-    const alone = computeArchitectureDrift({
+    const alone = drift({
       previous,
       next: apiMap(['orders', 'billing', 'payments']),
       model: baseModel(),
@@ -172,7 +174,7 @@ describe('computeArchitectureDrift', () => {
   it('never links by name an element that holds a pattern, nor a deprecated one', () => {
     const model = baseModel()
     const links = [...LINKS, { elementKey: 'pay_svc', pattern: 'apps/api/app/legacy/pay.ts' }]
-    const ops = computeArchitectureDrift({
+    const ops = drift({
       previous: apiMap(['orders']),
       next: apiMap(['orders', 'payments']),
       model,
@@ -184,7 +186,7 @@ describe('computeArchitectureDrift', () => {
   it('proposes nothing for a new domain of an application linked to no container', () => {
     const links = LINKS.filter((link) => link.elementKey !== 'api')
     expect(
-      computeArchitectureDrift({
+      drift({
         previous: apiMap(['orders']),
         next: apiMap(['orders', 'search']),
         model: baseModel(),
@@ -196,15 +198,16 @@ describe('computeArchitectureDrift', () => {
   it('draws a new dependency between two covered domains as a relation "Uses"', () => {
     const previous = apiMap(['orders', 'billing'])
     const next = apiMap(['orders', 'billing'], [dependsOn('orders', 'billing')])
-    expect(computeArchitectureDrift({ previous, next, model: baseModel(), links: LINKS })).toEqual([
+    expect(drift({ previous, next, model: baseModel(), links: LINKS })).toEqual([
       {
         op: 'create_relation',
         fromKey: 'orders',
         toKey: 'billing',
         label: 'Uses',
         evidence: [
-          { path: serviceOf('billing'), codeKey: serviceOf('billing') },
+          // The importing file first, then the imported one.
           { path: serviceOf('orders'), codeKey: serviceOf('orders') },
+          { path: serviceOf('billing'), codeKey: serviceOf('billing') },
         ],
       },
     ])
@@ -221,7 +224,7 @@ describe('computeArchitectureDrift', () => {
       ],
     )
     next.nodes.push(fn(source, 'late', 30), fn(source, 'early', 4))
-    const [op] = computeArchitectureDrift({ previous, next, model: baseModel(), links: LINKS })
+    const [op] = drift({ previous, next, model: baseModel(), links: LINKS })
     expect(op?.evidence).toContainEqual({ path: source, line: 4, codeKey: `${source}#early` })
   })
 
@@ -231,9 +234,9 @@ describe('computeArchitectureDrift', () => {
     const stored = baseModel({
       relations: [{ fromKey: 'orders', toKey: 'billing', label: 'Bills' }],
     })
-    expect(computeArchitectureDrift({ previous, next, model: stored, links: LINKS })).toEqual([])
+    expect(drift({ previous, next, model: stored, links: LINKS })).toEqual([])
     const implied = baseModel({ implied: [{ fromKey: 'orders', toKey: 'billing' }] })
-    expect(computeArchitectureDrift({ previous, next, model: implied, links: LINKS })).toEqual([])
+    expect(drift({ previous, next, model: implied, links: LINKS })).toEqual([])
   })
 
   it('draws no relation inside one element, nor from an element to its own container', () => {
@@ -241,13 +244,13 @@ describe('computeArchitectureDrift', () => {
     const previous = apiMap(['orders', 'billing'])
     const next = apiMap(['orders', 'billing'], [dependsOn('orders', 'billing')])
     // `billing` is covered by the API itself now: orders → api is a component to its container.
-    expect(computeArchitectureDrift({ previous, next, model: baseModel(), links })).toEqual([])
+    expect(drift({ previous, next, model: baseModel(), links })).toEqual([])
   })
 
   it('draws a relation from a new domain once it gets its component', () => {
     const previous = apiMap(['orders'])
     const next = apiMap(['orders', 'shipping'], [dependsOn('shipping', 'orders')])
-    const ops = computeArchitectureDrift({ previous, next, model: baseModel(), links: LINKS })
+    const ops = drift({ previous, next, model: baseModel(), links: LINKS })
     expect(ops.map((op) => op.op)).toEqual(['create_element', 'link_code', 'create_relation'])
     expect(ops[2]).toMatchObject({ fromKey: 'shipping', toKey: 'orders', label: 'Uses' })
   })
@@ -256,7 +259,7 @@ describe('computeArchitectureDrift', () => {
     const model = baseModel({ relations: [{ fromKey: 'orders', toKey: 'billing', label: 'Uses' }] })
     const previous = apiMap(['orders', 'billing'], [dependsOn('orders', 'billing')])
     const next = apiMap(['orders', 'billing'])
-    expect(computeArchitectureDrift({ previous, next, model, links: LINKS })).toEqual([
+    expect(drift({ previous, next, model, links: LINKS })).toEqual([
       {
         op: 'remove_relation',
         fromKey: 'orders',
@@ -272,13 +275,13 @@ describe('computeArchitectureDrift', () => {
       relations: [{ fromKey: 'billing', toKey: 'orders', label: 'Reads' }],
     })
     const map = apiMap(['orders', 'billing'])
-    expect(computeArchitectureDrift({ previous: map, next: map, model, links: LINKS })).toEqual([])
+    expect(drift({ previous: map, next: map, model, links: LINKS })).toEqual([])
   })
 
   it('deprecates an element whose patterns covered code and cover nothing now', () => {
     const previous = apiMap(['orders', 'billing'])
     const next = apiMap(['orders'])
-    expect(computeArchitectureDrift({ previous, next, model: baseModel(), links: LINKS })).toEqual([
+    expect(drift({ previous, next, model: baseModel(), links: LINKS })).toEqual([
       {
         op: 'deprecate_element',
         key: 'billing',
@@ -296,7 +299,7 @@ describe('computeArchitectureDrift', () => {
       ),
     }
     expect(
-      computeArchitectureDrift({
+      drift({
         previous: apiMap(['orders', 'billing']),
         next: apiMap(['orders']),
         model: deprecated,
@@ -304,7 +307,7 @@ describe('computeArchitectureDrift', () => {
       }),
     ).toEqual([])
     expect(
-      computeArchitectureDrift({
+      drift({
         previous: apiMap(['orders']),
         next: apiMap(['orders']),
         model,
@@ -326,9 +329,7 @@ describe('computeArchitectureDrift', () => {
       { key: 'module:stripe', name: 'stripe', kind: 'module' },
       { key: 'external:api.stripe.com', name: 'api.stripe.com', kind: 'external' },
     )
-    expect(computeArchitectureDrift({ previous, next, model: baseModel(), links: LINKS })).toEqual(
-      [],
-    )
+    expect(drift({ previous, next, model: baseModel(), links: LINKS })).toEqual([])
   })
 
   it('gives the same operations in the same order whatever the order of the input', () => {
@@ -339,8 +340,8 @@ describe('computeArchitectureDrift', () => {
       [dependsOn('orders', 'billing'), dependsOn('alpha', 'orders'), dependsOn('zeta', 'billing')],
     )
     const links = [...LINKS, { elementKey: 'pay_svc', pattern: domainKey(folder('legacy')) }]
-    const once = computeArchitectureDrift({ previous, next, model, links })
-    const reversed = computeArchitectureDrift({
+    const once = drift({ previous, next, model, links })
+    const reversed = drift({
       previous: {
         ...previous,
         nodes: [...previous.nodes].reverse(),
@@ -351,7 +352,7 @@ describe('computeArchitectureDrift', () => {
       links: [...links].reverse(),
     })
     expect(reversed).toEqual(once)
-    expect(computeArchitectureDrift({ previous, next, model, links })).toEqual(once)
+    expect(drift({ previous, next, model, links })).toEqual(once)
     expect(once.map((op) => op.op)).toEqual([
       'create_element',
       'link_code',
@@ -369,17 +370,172 @@ describe('computeArchitectureDrift', () => {
 
   it('stops at what one batch can hold of new domains, in key order, never splitting a pair', () => {
     const names = Array.from({ length: 60 }, (_, i) => `d${String(i).padStart(2, '0')}`)
-    const ops = computeArchitectureDrift({
+    const result = computeArchitectureDrift({
       previous: apiMap(['orders']),
       next: apiMap(['orders', ...names]),
       model: baseModel(),
       links: LINKS,
     })
+    const ops = result.operations
     expect(ops).toHaveLength(DRIFT_MODEL_RULES.changesPerBatch)
     expect(ops.filter((op) => op.op === 'create_element').map((op) => op.key)).toEqual(
       names.slice(0, DRIFT_MODEL_RULES.changesPerBatch / 2),
     )
     expect(ops.at(-1)?.op).toBe('link_code')
+    // Thirty-five domains of two operations each are left out, and said so.
+    expect(result.truncated).toBe(70)
+  })
+
+  it('still takes a single link that fits after a pair that does not', () => {
+    // One link (an unlinked "Aaa"), 24 pairs: 49 operations; the 25th pair does not fit, the
+    // domain named after "Payments" (a link) still does.
+    const names = [
+      'aaa',
+      ...Array.from({ length: 25 }, (_, i) => `d${String(i).padStart(2, '0')}`),
+      'payments',
+    ]
+    const model = baseModel()
+    const result = computeArchitectureDrift({
+      previous: apiMap(['orders']),
+      next: apiMap(['orders', ...names]),
+      model: {
+        ...model,
+        elements: [
+          ...model.elements,
+          { key: 'aaa', kind: 'component', label: 'Aaa', parentKey: 'api', status: 'current' },
+        ],
+      },
+      links: LINKS,
+    })
+    expect(result.operations.at(-1)).toMatchObject({ op: 'link_code', key: 'pay_svc' })
+    expect(result.operations).toHaveLength(DRIFT_MODEL_RULES.changesPerBatch)
+    expect(result.truncated).toBe(2)
+  })
+
+  it('stays linear on cross-imports: 700 x 700 sub-modules of two linked domains, 200 links', () => {
+    const subs = (owner: string) =>
+      Array.from({ length: 700 }, (_, i) => `${folder(owner)}/s${String(i).padStart(3, '0')}`)
+    const crossed = (withEdges: boolean): CodeMap => {
+      const map = apiMap(['orders', 'billing'])
+      for (const path of [...subs('orders'), ...subs('billing')]) {
+        map.nodes.push(
+          { key: domainKey(path), name: path.slice(-4), path, kind: 'domain' },
+          file(`${path}/x.ts`),
+        )
+      }
+      if (withEdges)
+        for (const from of subs('orders'))
+          for (const to of subs('billing')) map.edges.push(imports(`${from}/x.ts`, `${to}/x.ts`))
+      return map
+    }
+    const others = Array.from({ length: 198 }, (_, i) => `other_${i}`)
+    const model = baseModel({ relations: [] })
+    const elements = [
+      ...model.elements,
+      ...others.map((key) => ({
+        key,
+        kind: 'component',
+        label: key,
+        parentKey: 'api',
+        status: 'current',
+      })),
+    ]
+    const links = [
+      ...LINKS.filter((link) => link.elementKey !== 'api'),
+      ...others.map((key) => ({ elementKey: key, pattern: domainKey(`apps/other/${key}`) })),
+    ]
+    expect(links).toHaveLength(200)
+    const empty = crossed(false)
+    const full = crossed(true)
+    expect(full.edges.length).toBeGreaterThanOrEqual(490_000)
+
+    let started = performance.now()
+    const added = drift({ previous: empty, next: full, model: { ...model, elements }, links })
+    expect(performance.now() - started, 'new dependencies').toBeLessThan(2000)
+    expect(added.map((op) => op.op)).toEqual(['create_relation'])
+    expect(added[0]?.evidence.length).toBeLessThanOrEqual(DRIFT_MODEL_RULES.evidencePerOperation)
+
+    const related = {
+      ...model,
+      elements,
+      relations: [{ fromKey: 'orders', toKey: 'billing', label: 'Uses' }],
+    }
+    started = performance.now()
+    const removed = drift({ previous: full, next: empty, model: related, links })
+    expect(performance.now() - started, 'gone dependencies').toBeLessThan(2000)
+    expect(removed.map((op) => op.op)).toEqual(['remove_relation'])
+    expect(removed[0]?.evidence.length).toBeLessThanOrEqual(DRIFT_MODEL_RULES.evidencePerOperation)
+  })
+
+  it('links an unlinked element whose key is the key the name would make, whatever the case (O4)', () => {
+    for (const [folderName, key] of [
+      ['équipe', 'equipe'],
+      ['title', 'title_module'],
+      ['Ünïcode-thing', 'Unicode_thing'],
+    ] as const) {
+      const model = baseModel()
+      const withOne = {
+        ...model,
+        elements: [
+          ...model.elements,
+          { key, kind: 'component', label: 'Something else', parentKey: 'api', status: 'current' },
+        ],
+      }
+      const ops = drift({
+        previous: apiMap(['orders']),
+        next: apiMap(['orders', folderName]),
+        model: withOne,
+        links: LINKS,
+      })
+      expect(
+        ops.map((op) => [op.op, 'key' in op ? op.key : '']),
+        folderName,
+      ).toEqual([['link_code', key]])
+    }
+  })
+
+  it('links by name only an element under the application container, or one with no parent', () => {
+    const model = baseModel()
+    const elsewhere = {
+      ...model,
+      elements: [
+        ...model.elements.filter((element) => element.key !== 'pay_svc'),
+        { key: 'web', kind: 'container', label: 'Web', status: 'current' },
+        {
+          key: 'payments',
+          kind: 'component',
+          label: 'Payments',
+          parentKey: 'web',
+          status: 'current',
+        },
+      ],
+    }
+    const ops = drift({
+      previous: apiMap(['orders']),
+      next: apiMap(['orders', 'payments']),
+      model: elsewhere,
+      links: LINKS,
+    })
+    // The web's "Payments" is not the API's: a component of its own, under the API.
+    expect(ops.map((op) => [op.op, 'key' in op ? op.key : ''])).toEqual([
+      ['create_element', 'payments_2'],
+      ['link_code', 'payments_2'],
+    ])
+    const loose = {
+      ...model,
+      elements: [
+        ...model.elements.filter((element) => element.key !== 'pay_svc'),
+        { key: 'payments', kind: 'container', label: 'Payments', status: 'current' },
+      ],
+    }
+    expect(
+      drift({
+        previous: apiMap(['orders']),
+        next: apiMap(['orders', 'payments']),
+        model: loose,
+        links: LINKS,
+      }).map((op) => [op.op, 'key' in op ? op.key : '']),
+    ).toEqual([['link_code', 'payments']])
   })
 
   it('stays linear on a hostile map: 50,000 new domains of one name, or of a reserved one', () => {
@@ -390,7 +546,7 @@ describe('computeArchitectureDrift', () => {
         next.nodes.push({ key: domainKey(path), name, path, kind: 'domain' })
       }
       const started = performance.now()
-      const ops = computeArchitectureDrift({
+      const ops = drift({
         previous: apiMap(['orders']),
         next,
         model: baseModel(),
@@ -412,7 +568,7 @@ describe('computeArchitectureDrift', () => {
       next.nodes.push({ key: domainKey(path), name: 'x', path, kind: 'domain' })
     }
     const started = performance.now()
-    const ops = computeArchitectureDrift({
+    const ops = drift({
       previous: apiMap(['orders']),
       next,
       model: baseModel(),
@@ -423,7 +579,7 @@ describe('computeArchitectureDrift', () => {
   })
 
   it('names the domain each new-domain operation comes from, as the map says it', () => {
-    const ops = computeArchitectureDrift({
+    const ops = drift({
       previous: apiMap(['orders']),
       next: apiMap(['orders', 'user-accounts']),
       model: baseModel(),

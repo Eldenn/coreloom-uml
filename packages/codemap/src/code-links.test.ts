@@ -5,6 +5,7 @@ import {
   codePatternProblem,
   edgeCoverageSlice,
   matchCodePattern,
+  ownerFinder,
   parseCodePattern,
   pathOwner,
   type SuggestableElement,
@@ -269,6 +270,22 @@ describe('codeOwners', () => {
     expect(pathOwner(links, `${API}/app/lib`)?.owner).toBe('api')
     expect(pathOwner(links, 'apps/web/src')).toBeUndefined()
     expect(pathOwner([{ owner: 'root', pattern: 'app:.' }], '')?.owner).toBe('root')
+  })
+
+  it('ownerFinder answers what pathOwner answers, indexing the links once', () => {
+    const links: CodeLink<string>[] = [
+      { owner: 'api', pattern: appKey(API) },
+      { owner: 'projects', pattern: domainKey(PROJECTS) },
+      ...Array.from({ length: 200 }, (_, i) => ({ owner: `x${i}`, pattern: domainKey(`z/${i}`) })),
+    ]
+    const find = ownerFinder(links)
+    for (const path of [PROJECTS, `${API}/app/lib`, 'apps/web/src', `${PROJECTS}/a/b`]) {
+      expect(find(path), path).toEqual(pathOwner(links, path))
+      expect(find(path), path).toEqual(pathOwner(links, path))
+    }
+    const started = performance.now()
+    for (let i = 0; i < 200_000; i += 1) find(`${PROJECTS}/f${i % 5000}`)
+    expect(performance.now() - started).toBeLessThan(1000)
   })
 
   it('never lets a file pattern naming a folder take that folder from its app or domain pattern', () => {

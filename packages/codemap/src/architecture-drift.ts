@@ -1,5 +1,5 @@
 import { type DomainDependencyEvidence, domainDependencyEvidence } from './code-graph-levels.ts'
-import { type CodeLink, codeOwners, pathOwner } from './code-links.ts'
+import { type CodeLink, codeOwners, ownerFinder } from './code-links.ts'
 import { type CodeMap, type CodeNode, compare, within } from './code-map.ts'
 
 /*
@@ -239,8 +239,11 @@ function compareEvidence(a: DriftEvidence, b: DriftEvidence): number {
   )
 }
 
-/** Evidence sorted, each once, at most `DRIFT_MODEL_RULES.evidencePerOperation`. */
-function boundedEvidence(items: readonly DriftEvidence[]): DriftEvidence[] {
+/** Evidence sorted, each once, at most `max` (`DRIFT_MODEL_RULES.evidencePerOperation`). */
+function boundedEvidence(
+  items: readonly DriftEvidence[],
+  max: number = DRIFT_MODEL_RULES.evidencePerOperation,
+): DriftEvidence[] {
   const seen = new Set<string>()
   const out: DriftEvidence[] = []
   for (const item of [...items].sort(compareEvidence)) {
@@ -249,7 +252,23 @@ function boundedEvidence(items: readonly DriftEvidence[]): DriftEvidence[] {
     seen.add(id)
     out.push(item)
   }
-  return out.slice(0, DRIFT_MODEL_RULES.evidencePerOperation)
+  return out.slice(0, max)
+}
+
+/**
+ * The `max` smallest evidence of what is added, kept as it comes: trimmed whenever it holds four
+ * times `max`, so a pair of elements that a hostile map backs by hundreds of thousands of
+ * dependencies costs O(n log max), never a copy per dependency.
+ */
+function evidenceKeeper(max: number) {
+  let items: DriftEvidence[] = []
+  return {
+    add(evidence: readonly DriftEvidence[]) {
+      for (const item of evidence) items.push(item)
+      if (items.length >= max * 4) items = boundedEvidence(items, max)
+    },
+    list: () => boundedEvidence(items, max),
+  }
 }
 
 const pairId = (from: string, to: string) => JSON.stringify([from, to])
@@ -310,13 +329,66 @@ function coveringElements(map: CodeMap, links: readonly CodeLink<string>[]): Set
   return out
 }
 
+/** What the drift found: its operations, and how many it left out of one batch. */
+export type ArchitectureDrift = {
+  operations: DriftOperation[]
+  /** Operations of new domains left out past `DRIFT_MODEL_RULES.changesPerBatch`. */
+  truncated: number
+}
+
+/**
+ * The unlinked elements a new domain may be linked to by its name (O4): a container or a
+ * component, not deprecated, holding no code pattern, under the domain's container or with no
+ * parent at all (S3: a same-named element of another container is another thing). Found by the
+ * name compared without case or separators (key, then label), or by the key the name would make
+ * (`keyBase`, compared without case: `équipe` finds `equipe`, `title` finds `title_module`).
+ * Indexed once: a hostile map's thousands of new domains each cost a lookup.
+ */
+function nameMatcher(
+  model: DriftModel,
+  linked: ReadonlySet<string>,
+  ancestors: (key: string) => Set<string>,
+) {
+  const byName = new Map<string, DriftElement[]>()
+  const add = (id: string, element: DriftElement) => {
+    const list = byName.get(id)
+    if (list) list.push(element)
+    else byName.set(id, [element])
+  }
+  for (const element of model.elements) {
+    if (!NAMED_KINDS.has(element.kind) || element.status === DEPRECATED) continue
+    if (linked.has(element.key)) continue
+    add(`name:${normalizedName(element.key)}`, element)
+    add(`key:${element.key.toLowerCase()}`, element)
+    add(`label:${normalizedName(element.label)}`, element)
+  }
+  for (const list of byName.values()) list.sort((a, b) => compare(a.key, b.key))
+  return (name: string, containerKey: string, claimed: ReadonlySet<string>) => {
+    const wanted = normalizedName(name)
+    if (wanted === '') return undefined
+    for (const id of [`name:${wanted}`, `key:${keyBase(name).toLowerCase()}`, `label:${wanted}`]) {
+      const found = byName
+        .get(id)
+        ?.find(
+          (element) =>
+            !claimed.has(element.key) &&
+            (!element.parentKey || ancestors(element.key).has(containerKey)),
+        )
+      if (found) return found
+    }
+    return undefined
+  }
+}
+
 /**
  * The operations that bring the model in line with what changed in the code between `previous`
  * and `next` (see the header of this file), sorted: the creations and links of new domains by
  * domain key (each creation right before its link), then the new relations by their ends, the
- * removed relations by their ends and label, the deprecations by key.
+ * removed relations by their ends and label, the deprecations by key. Linear in the maps' size:
+ * the links are indexed once (`ownerFinder`), each pair of elements keeps only the evidence its
+ * operation shows.
  */
-export function computeArchitectureDrift(input: ArchitectureDriftInput): DriftOperation[] {
+export function computeArchitectureDrift(input: ArchitectureDriftInput): ArchitectureDrift {
   const { previous, next, model } = input
   const links: CodeLink<string>[] = input.links.map((link) => ({
     owner: link.elementKey,
@@ -324,56 +396,45 @@ export function computeArchitectureDrift(input: ArchitectureDriftInput): DriftOp
   }))
   const { byKey, ancestors } = elementIndex(model)
   const linked = new Set(links.map((link) => link.owner))
+  const ownerOf = ownerFinder(links)
   const isLive = (key: string) => {
     const element = byKey.get(key)
     return element !== undefined && element.status !== DEPRECATED
   }
 
-  // 1. New domains.
+  // 1. New domains, at most what one batch can hold, the first by key: a domain that does not
+  // fit is counted in `truncated`, and a smaller one after it may still fit.
   const previousKeys = new Set(previous.nodes.map((node) => node.key))
   const nextDomains = domainsOf(next)
   const applicationOf = applicationFinder(next)
   const allocateKey = driftKeyAllocator(model.elements.map((element) => element.key))
+  const matchByName = nameMatcher(model, linked, ancestors)
   const claimed = new Set<string>()
   const domainOps: DriftOperation[] = []
   /** The links the new domains get, for the coverage of new dependencies. */
   const added: CodeLink<string>[] = []
   const created = new Set<string>()
+  let truncated = 0
   const newDomains = [...nextDomains.values()]
     .filter((domain) => !previousKeys.has(domain.key))
     .sort((a, b) => compare(a.key, b.key))
-  // Bounded before anything is computed per domain: at most what one batch can hold, the first
-  // domains by key, a creation never apart from its link (a hostile map may add thousands).
   const limit = DRIFT_MODEL_RULES.changesPerBatch
   for (const domain of newDomains) {
-    if (domainOps.length >= limit) break
     const app = applicationOf(domain.path)
     if (!app) continue
-    const owner = pathOwner(links, domain.path)
+    const owner = ownerOf(domain.path)
     if (!owner || owner.pattern !== app.key) continue
     const container = byKey.get(owner.owner)
     if (container?.kind !== 'container' || container.status === DEPRECATED) continue
     const name = lastSegment(domain.path)
+    const byName = matchByName(name, container.key, claimed)
+    const size = byName ? 1 : 2
+    if (domainOps.length + size > limit) {
+      truncated += size
+      continue
+    }
     const source = { domainKey: domain.key, path: domain.path, name }
-    const wanted = normalizedName(name)
     const evidence = evidenceOf(domain.path, undefined, domain.key)
-    const candidates =
-      wanted === ''
-        ? []
-        : model.elements.filter(
-            (element) =>
-              NAMED_KINDS.has(element.kind) &&
-              element.status !== DEPRECATED &&
-              !linked.has(element.key) &&
-              !claimed.has(element.key),
-          )
-    const byName =
-      candidates
-        .filter((element) => normalizedName(element.key) === wanted)
-        .sort((a, b) => compare(a.key, b.key))[0] ??
-      candidates
-        .filter((element) => normalizedName(element.label) === wanted)
-        .sort((a, b) => compare(a.key, b.key))[0]
     if (byName) {
       claimed.add(byName.key)
       added.push({ owner: byName.key, pattern: domain.key })
@@ -388,7 +449,6 @@ export function computeArchitectureDrift(input: ArchitectureDriftInput): DriftOp
       })
       continue
     }
-    if (domainOps.length + 2 > limit) break
     const key = allocateKey(name)
     created.add(key)
     added.push({ owner: key, pattern: domain.key })
@@ -420,65 +480,94 @@ export function computeArchitectureDrift(input: ArchitectureDriftInput): DriftOp
   const deprecated = [...before].filter((key) => !after.has(key) && isLive(key)).sort(compare)
   const deprecating = new Set(deprecated)
 
-  // 2. New dependencies.
-  const previousPairs = new Set(domainPairs(previous).map((d) => pairId(d.from, d.to)))
+  // 2. New dependencies. Each pair of elements is judged once; its evidence puts the importing
+  // files first, then the imported ones (the drafts read both), half the evidence each at most.
+  const previousPairs = domainPairs(previous)
+  const nextPairs = domainPairs(next)
+  const previousIds = new Set(previousPairs.map((d) => pairId(d.from, d.to)))
   const drawn = new Set([
     ...model.relations.map((r) => pairId(r.fromKey, r.toKey)),
     ...model.implied.map((r) => pairId(r.fromKey, r.toKey)),
   ])
-  const withAdded = [...links, ...added]
-  const ownerIn = (path: string) => pathOwner(withAdded, path)?.owner
+  const ownerWithAdded = ownerFinder([...links, ...added])
   const usable = (key: string) => (created.has(key) || isLive(key)) && !deprecating.has(key)
-  const relations = new Map<string, { fromKey: string; toKey: string; evidence: DriftEvidence[] }>()
-  for (const dependency of domainPairs(next)) {
-    if (previousPairs.has(pairId(dependency.from, dependency.to))) continue
+  const half = DRIFT_MODEL_RULES.evidencePerOperation / 2
+  type NewRelation = {
+    fromKey: string
+    toKey: string
+    importers: ReturnType<typeof evidenceKeeper>
+    imported: ReturnType<typeof evidenceKeeper>
+  }
+  const relations = new Map<string, NewRelation>()
+  const refused = new Set<string>()
+  for (const dependency of nextPairs) {
+    if (previousIds.has(pairId(dependency.from, dependency.to))) continue
     const fromDomain = nextDomains.get(dependency.from)
     const toDomain = nextDomains.get(dependency.to)
     if (!fromDomain || !toDomain) continue
-    const fromKey = ownerIn(fromDomain.path)
-    const toKey = ownerIn(toDomain.path)
+    const fromKey = ownerWithAdded(fromDomain.path)?.owner
+    const toKey = ownerWithAdded(toDomain.path)?.owner
     if (fromKey === undefined || toKey === undefined || fromKey === toKey) continue
-    if (!usable(fromKey) || !usable(toKey)) continue
-    if (drawn.has(pairId(fromKey, toKey))) continue
-    if (ancestors(fromKey).has(toKey) || ancestors(toKey).has(fromKey)) continue
     const id = pairId(fromKey, toKey)
-    const relation = relations.get(id) ?? { fromKey, toKey, evidence: [] }
+    let relation = relations.get(id)
+    if (!relation) {
+      if (refused.has(id)) continue
+      if (
+        !usable(fromKey) ||
+        !usable(toKey) ||
+        drawn.has(id) ||
+        ancestors(fromKey).has(toKey) ||
+        ancestors(toKey).has(fromKey)
+      ) {
+        refused.add(id)
+        continue
+      }
+      relation = { fromKey, toKey, importers: evidenceKeeper(half), imported: evidenceKeeper(half) }
+      relations.set(id, relation)
+    }
     const { from, to } = dependency.evidence
-    relation.evidence.push(
-      ...evidenceOf(from.path, from.line, from.key),
-      ...evidenceOf(to.path, to.line, to.key),
-    )
-    relations.set(id, relation)
+    relation.importers.add(evidenceOf(from.path, from.line, from.key))
+    relation.imported.add(evidenceOf(to.path, to.line, to.key))
   }
   const relationOps: DriftOperation[] = [...relations.values()]
     .sort((a, b) => compare(a.fromKey, b.fromKey) || compare(a.toKey, b.toKey))
-    .map(({ fromKey, toKey, evidence }) => ({
-      op: 'create_relation',
-      fromKey,
-      toKey,
-      label: DRIFT_RELATION_LABEL,
-      evidence: boundedEvidence(evidence),
-    }))
+    .map(({ fromKey, toKey, importers, imported }) => {
+      const first = importers.list()
+      const shown = new Set(first.map((item) => JSON.stringify(item)))
+      const then = imported.list().filter((item) => !shown.has(JSON.stringify(item)))
+      return {
+        op: 'create_relation',
+        fromKey,
+        toKey,
+        label: DRIFT_RELATION_LABEL,
+        evidence: [...first, ...then].slice(0, DRIFT_MODEL_RULES.evidencePerOperation),
+      }
+    })
 
   // 3. Relations whose code dependencies are gone.
-  const pairsBy = (map: CodeMap) => {
+  const backedBy = (map: CodeMap, pairs: readonly DomainDependencyEvidence[]) => {
     const domains = domainsOf(map)
-    const out = new Map<string, DriftEvidence[]>()
-    for (const dependency of domainPairs(map)) {
+    const out = new Map<string, ReturnType<typeof evidenceKeeper>>()
+    for (const dependency of pairs) {
       const fromPath = domains.get(dependency.from)?.path
       const toPath = domains.get(dependency.to)?.path
       if (fromPath === undefined || toPath === undefined) continue
-      const fromKey = pathOwner(links, fromPath)?.owner
-      const toKey = pathOwner(links, toPath)?.owner
+      const fromKey = ownerOf(fromPath)?.owner
+      const toKey = ownerOf(toPath)?.owner
       if (fromKey === undefined || toKey === undefined || fromKey === toKey) continue
       const id = pairId(fromKey, toKey)
+      let kept = out.get(id)
+      if (!kept) {
+        kept = evidenceKeeper(DRIFT_MODEL_RULES.evidencePerOperation)
+        out.set(id, kept)
+      }
       const { from } = dependency.evidence
-      out.set(id, [...(out.get(id) ?? []), ...evidenceOf(from.path, from.line, from.key)])
+      kept.add(evidenceOf(from.path, from.line, from.key))
     }
     return out
   }
-  const backedBefore = pairsBy(previous)
-  const backedAfter = pairsBy(next)
+  const backedBefore = backedBy(previous, previousPairs)
+  const backedAfter = backedBy(next, nextPairs)
   const removeOps: DriftOperation[] = model.relations
     .filter((relation) => {
       const id = pairId(relation.fromKey, relation.toKey)
@@ -493,21 +582,25 @@ export function computeArchitectureDrift(input: ArchitectureDriftInput): DriftOp
       fromKey: relation.fromKey,
       toKey: relation.toKey,
       label: relation.label,
-      evidence: boundedEvidence(backedBefore.get(pairId(relation.fromKey, relation.toKey)) ?? []),
+      evidence: backedBefore.get(pairId(relation.fromKey, relation.toKey))?.list() ?? [],
     }))
 
+  const linksOf = new Map<string, CodeLink<string>[]>()
+  for (const link of links) {
+    const owned = linksOf.get(link.owner)
+    if (owned) owned.push(link)
+    else linksOf.set(link.owner, [link])
+  }
   const deprecateOps: DriftOperation[] = deprecated.map((key) => ({
     op: 'deprecate_element',
     key,
     evidence: boundedEvidence(
-      links
-        .filter((link) => link.owner === key)
-        .flatMap((link) => {
-          const folder = link.pattern.replace(/^(app|domain):/, '')
-          return evidenceOf(folder === '.' ? undefined : folder, undefined, link.pattern)
-        }),
+      (linksOf.get(key) ?? []).flatMap((link) => {
+        const folder = link.pattern.replace(/^(app|domain):/, '')
+        return evidenceOf(folder === '.' ? undefined : folder, undefined, link.pattern)
+      }),
     ),
   }))
 
-  return [...domainOps, ...relationOps, ...removeOps, ...deprecateOps]
+  return { operations: [...domainOps, ...relationOps, ...removeOps, ...deprecateOps], truncated }
 }

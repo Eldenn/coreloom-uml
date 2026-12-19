@@ -1,4 +1,5 @@
 export {
+  type ArchitectureDrift,
   type ArchitectureDriftInput,
   computeArchitectureDrift,
   DRIFT_MODEL_RULES,
@@ -63,6 +64,7 @@ export {
   codePatternProblem,
   edgeCoverageSlice,
   matchCodePattern,
+  ownerFinder,
   parseCodePattern,
   pathOwner,
   type SuggestableElement,
