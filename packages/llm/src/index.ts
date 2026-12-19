@@ -233,6 +233,22 @@ export {
   proposeProcessDiagram,
 } from './process-diagram.ts'
 export {
+  cleanProposalDrafts,
+  DRAFT_TEXT_FIELDS,
+  type DraftModule,
+  type DraftOperation,
+  type DraftTextField,
+  draftParagraph,
+  draftProposalTexts,
+  PROPOSAL_DRAFTS_INSTRUCTIONS,
+  PROPOSAL_DRAFTS_LISTED,
+  PROPOSAL_DRAFTS_PROMPT_CHARS,
+  type ProposalDraft,
+  type ProposalDraftsResult,
+  type ProposalDraftsSource,
+  proposalDraftsPrompt,
+} from './proposal-drafts.ts'
+export {
   cleanProposals,
   cleanProposalText,
   PROPOSAL_TEXT_MAX_LENGTH,
