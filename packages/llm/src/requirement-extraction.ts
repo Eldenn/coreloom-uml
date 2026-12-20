@@ -193,11 +193,13 @@ function comparable(text: string): string {
 }
 
 /** The key two statements share when they say the same: punctuation set aside too. */
-function statementKey(text: string): string {
+export function requirementStatementKey(text: string): string {
   return comparable(text)
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim()
 }
+
+const statementKey = requirementStatementKey
 
 /** The words of a text with at least `sharedWordLetters` letters, compared as `statementKey`. */
 function significantWords(text: string): Set<string> {
