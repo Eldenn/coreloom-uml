@@ -20,7 +20,7 @@ import {
   specVerdicts,
   WEBHOOK_SECRET,
 } from './fixtures/spec-layer'
-import type { MockApi } from './support/mock-api'
+import type { MockApi, MockReply } from './support/mock-api'
 import { openWorkspace } from './support/workspace'
 
 const CODE_TAB = `/projects/${String(PROJECT_ID)}?tab=code`
@@ -48,35 +48,39 @@ async function openLayer(page: Page, flags: readonly string[], state: State): Pr
     .on('GET', REQUIREMENTS, { body: paginated(requirements) })
     .on('GET', LINKS, () => ({ body: { codeMapId: MAP_ID, links: state.links } }))
     .on('GET', VERDICTS, () => ({ body: { verdicts: state.verdicts } }))
-    // The projects module's level, with a link between the two nodes of "Only the owner…"; any
-    // other node's level as the workspace builds it.
-    .on('GET', LEVELS, (url) => {
-      const key = url.searchParams.get('key')
-      if (key === projectsLevel.node?.key)
-        return {
-          body: {
-            ...projectsLevel,
-            edges: [
-              ...projectsLevel.edges,
-              { from: STORE_ROUTE, to: PROJECT_TABLE, kind: 'stores', count: 1 },
-            ],
-          },
-        }
-      const found = overview.nodes.find((item) => item.key === key)
-      if (!found) return { status: 404, body: { error: { message: 'Not mocked' } } }
-      return {
-        body: {
-          codeMapId: MAP_ID,
-          element: null,
-          node: found,
-          children: overview.nodes.filter((item) => item.parent === key),
-          processes: [],
-          edges: [],
-          truncated: false,
-        },
-      }
-    })
+    .on('GET', LEVELS, levelReply)
   return api
+}
+
+/**
+ * A node's level: the projects module's with a link between the two nodes of "Only the owner…",
+ * any other node's as the workspace builds it.
+ */
+function levelReply(url: URL): MockReply {
+  const key = url.searchParams.get('key')
+  if (key === projectsLevel.node?.key)
+    return {
+      body: {
+        ...projectsLevel,
+        edges: [
+          ...projectsLevel.edges,
+          { from: STORE_ROUTE, to: PROJECT_TABLE, kind: 'stores', count: 1 },
+        ],
+      },
+    }
+  const found = overview.nodes.find((item) => item.key === key)
+  if (!found) return { status: 404, body: { error: { message: 'Not mocked' } } }
+  return {
+    body: {
+      codeMapId: MAP_ID,
+      element: null,
+      node: found,
+      children: overview.nodes.filter((item) => item.parent === key),
+      processes: [],
+      edges: [],
+      truncated: false,
+    },
+  }
 }
 
 function graph(page: Page) {
@@ -229,10 +233,13 @@ test('framing keeps the focus usable and CodeGraph’s own state', async ({ page
     'true',
   )
 
-  // Chosen again, it is framed again (and the focus comes back to its heading).
+  // Chosen again, it is shown again (its nodes are in view now: selected, not drawn again), and
+  // the focus comes back to its heading.
+  const canvasBefore = await graph(page).elementHandle()
   await requirementButton(page, IMPORT_TIMEOUT.statement).focus()
   await requirementButton(page, OWNER_ONLY.statement).click()
   await expect(heading).toBeFocused()
+  expect(await canvasBefore.evaluate((element) => element.isConnected)).toBe(true)
 
   // Chosen from a node's panel, the focus was in the graph: it goes to its first node.
   await node(page, 'Projects').focus()
@@ -242,6 +249,36 @@ test('framing keeps the focus usable and CodeGraph’s own state', async ({ page
     .getByRole('button', { name: new RegExp(IMPORT_TIMEOUT.statement) })
     .click()
   await expect(node(page, 'code-maps')).toBeFocused()
+})
+
+test('focus moved elsewhere while levels are read is left there', async ({ page }) => {
+  const api = await openLayer(page, LAYER_FLAGS, { links: specLinks(), verdicts: specVerdicts() })
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  api.on('GET', LEVELS, async (url) => {
+    await gate
+    return levelReply(url)
+  })
+  await page.goto(CODE_TAB)
+  await requirementButton(page, OWNER_ONLY.statement).click()
+  // While the projects module's level is being read, the owner goes on to another control.
+  const elsewhere = requirementButton(page, WEBHOOK_SECRET.statement)
+  await elsewhere.focus()
+  release()
+  await expect(node(page, 'Create a project')).toHaveAccessibleName(/status In this requirement/)
+  await expect(elsewhere).toBeFocused()
+})
+
+test('a requirement shown by the address does not move the focus', async ({ page }) => {
+  await openLayer(page, LAYER_FLAGS, { links: specLinks(), verdicts: specVerdicts() })
+  await page.goto(`${CODE_TAB}&requirement=${String(OWNER_ONLY.id)}`)
+  await expect(node(page, 'Create a project')).toHaveAccessibleName(/status In this requirement/)
+  await expect(page.getByRole('heading', { name: /^Shown on the graph:/ })).toBeVisible()
+  // Given time to move it (the node is drawn), the focus is still where the page left it.
+  await page.waitForTimeout(300)
+  expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BODY')
 })
 
 test('evidence opens in the code panel only at the map’s commit', async ({ page }) => {

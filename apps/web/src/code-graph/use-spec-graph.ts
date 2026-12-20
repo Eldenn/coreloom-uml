@@ -30,7 +30,7 @@ import {
   specLayer,
 } from '@/lib/spec-layer'
 
-/** The heading of the requirement shown, which takes the focus after a frame when the graph had none. */
+/** The heading of the requirement shown: it takes the focus after a frame, when the graph had none. */
 export const SELECTED_HEADING_ID = 'spec-selected-title'
 
 /** Whether the layer is offered: the tab already needs `code-maps` and `code-graph`. */
@@ -104,6 +104,8 @@ export interface SpecGraph {
   layer: SpecLayer | null
   selected: SpecRequirement | undefined
   focus: RequirementFocus | null
+  /** Where another requirement sits in the graph as drawn (to choose it without a remount). */
+  focusOf: (requirementId: number) => RequirementFocus | null
   /** The nodes with their status and badge (the drawn ones as they are while not ready). */
   nodes: CodeGraphNode[]
   statuses: CodeGraphStatuses | undefined
@@ -163,6 +165,7 @@ export function useSpecGraph({
     layer,
     selected,
     focus,
+    focusOf: (id) => (layer ? requirementFocus(graphNodes, layer, id) : null),
     nodes: decorated,
     statuses: layer ? statuses : undefined,
   }

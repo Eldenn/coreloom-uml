@@ -14,10 +14,13 @@
 // coloured), held to the same budgets: measured once on that machine with the layer, first layout
 // 1,982 ms, opening the application 1,262 ms, opening the module 3,021 ms (without it, in the same
 // run: 2,070, 1,056 and 2,961 ms). That test also measures choosing a requirement once the large
-// module is open (`chooseRequirement`: its levels read, CodeGraph remounted to frame it and laid
-// out again from scratch): 4,134, 4,470 and 6,573 ms in three runs; budget 10,000 ms
-// (`E2E_BUDGET_CHOOSE_REQUIREMENT`). The remount is the cost of framing without a CodeGraph prop
-// for it, which a `frame` prop in coreloom-ui would remove.
+// module is open (`chooseRequirement`: its levels read, then opened with the remount that frames
+// it, so laid out once): 3,825 to 3,949 ms in five runs (it was 3,997 to 6,573 ms when the groups
+// were opened before the remount, laid out twice); budget 6,000 ms
+// (`E2E_BUDGET_CHOOSE_REQUIREMENT`). Its 20 nodes spread over ten applications are never all in
+// view, so it always remounts; a requirement whose nodes are is only selected (e2e/spec-layer).
+// The remount is the cost of framing without a CodeGraph prop for it, which a `frame` prop in
+// coreloom-ui would remove.
 import { expect, type Page, test } from '@playwright/test'
 
 import { MAP_ID, PROJECT_ID } from './fixtures/code-graph'
@@ -37,7 +40,7 @@ const BUDGET_MS = {
   firstLayout: Number(process.env.E2E_BUDGET_FIRST_LAYOUT ?? 2800),
   openApplication: Number(process.env.E2E_BUDGET_OPEN_APPLICATION ?? 1600),
   openModule: Number(process.env.E2E_BUDGET_OPEN_MODULE ?? 4000),
-  chooseRequirement: Number(process.env.E2E_BUDGET_CHOOSE_REQUIREMENT ?? 10_000),
+  chooseRequirement: Number(process.env.E2E_BUDGET_CHOOSE_REQUIREMENT ?? 6000),
 } as const
 
 const now = (page: Page) => page.evaluate(() => performance.now())

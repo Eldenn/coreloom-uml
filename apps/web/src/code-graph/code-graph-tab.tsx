@@ -316,9 +316,10 @@ function GraphCanvas({
     spec,
     requirementId,
     reading: levels.loading.length > 0,
-    reveal: (keys) => {
+    expanded,
+    read: open,
+    expand: (keys) => {
       setExpanded((prev) => [...new Set([...prev, ...keys])].sort())
-      open(keys)
     },
     onFramed: setSelected,
     graphBox,
@@ -544,6 +545,9 @@ function GraphNodeSheet({
 }) {
   const coreloomKinds: Partial<Record<string, string>> = useCoreloomI18n().messages.codeGraph.kinds
   const kind = drawn.nodes.find((node) => node.key === panel)?.kind ?? ''
+  // A requirement chosen here moves the focus itself (`useFramedRequirement`): Radix must not put
+  // it back on the node that opened the panel once it closes.
+  const chose = React.useRef(false)
   return (
     <CodeNodeSheet
       mapId={map.id}
@@ -553,12 +557,20 @@ function GraphNodeSheet({
       text={panel === null ? undefined : texts.get(panel)}
       kindLabel={kinds[kind]?.label ?? coreloomKinds[kind] ?? kind}
       onClose={onClose}
+      onCloseAutoFocus={(event) => {
+        if (!chose.current) return
+        chose.current = false
+        event.preventDefault()
+      }}
     >
       {spec.ready && panel !== null && (
         <NodeRequirements
           coverage={spec.layer?.nodes.get(panel)}
           requirements={spec.requirements}
-          onShow={onShowRequirement}
+          onShow={(id) => {
+            chose.current = true
+            onShowRequirement(id)
+          }}
         />
       )}
     </CodeNodeSheet>

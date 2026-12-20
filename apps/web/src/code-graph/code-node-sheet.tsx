@@ -56,6 +56,7 @@ export function CodeNodeSheet({
   text,
   kindLabel,
   onClose,
+  onCloseAutoFocus,
   children,
 }: {
   mapId: number
@@ -66,6 +67,8 @@ export function CodeNodeSheet({
   text: CodeGraphText | undefined
   kindLabel: string
   onClose: () => void
+  /** Radix's focus back on close: prevented when a choice in the panel moves the focus itself. */
+  onCloseAutoFocus?: (event: Event) => void
   /** What another layer says of the node (its requirements), under its sentence. */
   children?: React.ReactNode
 }) {
@@ -77,7 +80,11 @@ export function CodeNodeSheet({
         if (!open) onClose()
       }}
     >
-      <SheetContent className="w-full overflow-y-auto sm:max-w-2xl">
+      <SheetContent
+        data-code-node-panel=""
+        className="w-full overflow-y-auto sm:max-w-2xl"
+        {...(onCloseAutoFocus ? { onCloseAutoFocus } : {})}
+      >
         {nodeKey !== null && (
           <NodePanel
             key={nodeKey}
