@@ -1,6 +1,8 @@
 import { SKILL_FOLDERS } from '@coreloom-uml/catalog'
 import { defineCommand, runMain } from 'citty'
 import { checkConformance } from './check-conformance.ts'
+import { checkMode } from './check-mode.ts'
+import { checkRequirements } from './check-requirements.ts'
 import { doctor } from './doctor.ts'
 import { CliError, ExitCode } from './errors.ts'
 import { init } from './init.ts'
@@ -178,25 +180,30 @@ const statusCommand = defineCommand({
     ),
 })
 
-const CONFORMANCE_ONLY = ['project', 'map', 'push', 'graph', 'fail-on'] as const
-
 const checkCommand = defineCommand({
   meta: {
     name: 'check',
     description:
       'For CI: exit with 0 only when every managed block matches the latest generation ' +
-      '(or, with --conformance, when the diagrams match the code)',
+      "(or, with --requirements, when no must requirement's latest verdict fails)",
   },
   args: {
     'api-url': apiUrlArg,
     json: { type: 'boolean', description: 'Print one JSON object instead of text' },
+    requirements: {
+      type: 'boolean',
+      description:
+        "Check the latest verdicts of the project's requirements instead (exit 6 when a must one is not met)",
+    },
     conformance: {
       type: 'boolean',
-      description: "Check the project's diagrams against a map of the code instead (no model)",
+      description:
+        "Deprecated (use --requirements): check the project's diagrams against a map of the code (no model)",
     },
     project: {
       type: 'string',
-      description: "--conformance: id of the project (else the manifest's, when it names one)",
+      description:
+        "--requirements, --conformance: id of the project (else the manifest's, when it names one)",
       valueHint: 'id',
     },
     map: {
@@ -215,15 +222,35 @@ const checkCommand = defineCommand({
     },
     'fail-on': {
       type: 'string',
-      description: '--conformance: error (default) or warning, the level that fails the check',
+      description:
+        '--requirements: not_met (default) or partial; --conformance: error (default) or warning',
       valueHint: 'level',
+    },
+    'fail-on-undecidable': {
+      type: 'boolean',
+      description: '--requirements: an undecidable must requirement fails the check too',
+    },
+    'require-current': {
+      type: 'boolean',
+      description: '--requirements: a stale verdict of a must requirement fails the check too',
     },
   },
   run: ({ args }) =>
     run(async () => {
-      if (!args.conformance) {
-        const stray = CONFORMANCE_ONLY.find((name) => args[name] !== undefined)
-        if (stray) throw new CliError(`--${stray} is only read with --conformance.`)
+      const mode = checkMode(args)
+      if (mode === 'requirements') {
+        return checkRequirements({
+          cwd: process.cwd(),
+          io: terminalIo(),
+          ...(args['api-url'] ? { apiUrl: args['api-url'] } : {}),
+          ...(args.project ? { project: args.project } : {}),
+          ...(args['fail-on'] ? { failOn: args['fail-on'] } : {}),
+          failOnUndecidable: args['fail-on-undecidable'] === true,
+          requireCurrent: args['require-current'] === true,
+          json: args.json === true,
+        })
+      }
+      if (mode === 'blocks') {
         return status({
           cwd: process.cwd(),
           io: terminalIo(),

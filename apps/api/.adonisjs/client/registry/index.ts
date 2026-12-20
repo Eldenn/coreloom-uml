@@ -396,6 +396,12 @@ const routes = {
     tokens: [{"old":"/projects/:id/requirement-code-links","type":0,"val":"projects","end":""},{"old":"/projects/:id/requirement-code-links","type":1,"val":"id","end":""},{"old":"/projects/:id/requirement-code-links","type":0,"val":"requirement-code-links","end":""}],
     types: placeholder as Registry['projects.requirement_code_links.index']['types'],
   },
+  'projects.requirements.status': {
+    methods: ["GET","HEAD"],
+    pattern: '/projects/:id/requirements/status',
+    tokens: [{"old":"/projects/:id/requirements/status","type":0,"val":"projects","end":""},{"old":"/projects/:id/requirements/status","type":1,"val":"id","end":""},{"old":"/projects/:id/requirements/status","type":0,"val":"requirements","end":""},{"old":"/projects/:id/requirements/status","type":0,"val":"status","end":""}],
+    types: placeholder as Registry['projects.requirements.status']['types'],
+  },
   'requirements.code_links.proposals.store': {
     methods: ["POST"],
     pattern: '/requirements/:id/code-links/proposals',
@@ -467,6 +473,18 @@ const routes = {
     pattern: '/requirement-reviews/:id/verdicts',
     tokens: [{"old":"/requirement-reviews/:id/verdicts","type":0,"val":"requirement-reviews","end":""},{"old":"/requirement-reviews/:id/verdicts","type":1,"val":"id","end":""},{"old":"/requirement-reviews/:id/verdicts","type":0,"val":"verdicts","end":""}],
     types: placeholder as Registry['requirement_reviews.verdicts.store']['types'],
+  },
+  'projects.requirement_reviews.rule_modules': {
+    methods: ["GET","HEAD"],
+    pattern: '/projects/:id/requirement-reviews/rule-modules',
+    tokens: [{"old":"/projects/:id/requirement-reviews/rule-modules","type":0,"val":"projects","end":""},{"old":"/projects/:id/requirement-reviews/rule-modules","type":1,"val":"id","end":""},{"old":"/projects/:id/requirement-reviews/rule-modules","type":0,"val":"requirement-reviews","end":""},{"old":"/projects/:id/requirement-reviews/rule-modules","type":0,"val":"rule-modules","end":""}],
+    types: placeholder as Registry['projects.requirement_reviews.rule_modules']['types'],
+  },
+  'requirement_reviews.rule_proposals.store': {
+    methods: ["POST"],
+    pattern: '/requirement-reviews/:id/rule-proposals',
+    tokens: [{"old":"/requirement-reviews/:id/rule-proposals","type":0,"val":"requirement-reviews","end":""},{"old":"/requirement-reviews/:id/rule-proposals","type":1,"val":"id","end":""},{"old":"/requirement-reviews/:id/rule-proposals","type":0,"val":"rule-proposals","end":""}],
+    types: placeholder as Registry['requirement_reviews.rule_proposals.store']['types'],
   },
   'projects.webhooks.index': {
     methods: ["GET","HEAD"],
@@ -1631,6 +1649,12 @@ const routes = {
     pattern: '/account/avatar',
     tokens: [{"old":"/account/avatar","type":0,"val":"account","end":""},{"old":"/account/avatar","type":0,"val":"avatar","end":""}],
     types: placeholder as Registry['account.avatar_destroy']['types'],
+  },
+  'account.deprecated_calls.index': {
+    methods: ["GET","HEAD"],
+    pattern: '/account/deprecated-calls',
+    tokens: [{"old":"/account/deprecated-calls","type":0,"val":"account","end":""},{"old":"/account/deprecated-calls","type":0,"val":"deprecated-calls","end":""}],
+    types: placeholder as Registry['account.deprecated_calls.index']['types'],
   },
   'account.api_tokens.index': {
     methods: ["GET","HEAD"],

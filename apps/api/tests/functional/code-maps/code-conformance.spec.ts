@@ -8,11 +8,14 @@ import type { TestContext } from '@japa/runner/core'
 import type { CreatedApiTokenOutput } from '#app/api-tokens/validators/api-tokens-output'
 import Architecture from '#app/architectures/models/architecture'
 import { CodeMapStatus } from '#app/code-maps/constants/code-map'
+import { CONFORMANCE_DEPRECATION } from '#app/code-maps/constants/conformance-deprecation'
 import CodeMap from '#app/code-maps/models/code-map'
 import type {
   CodeConformanceOutput,
   CodeMapOutput,
 } from '#app/code-maps/validators/code-maps-output'
+import { DeprecatedSurface } from '#app/deprecated-calls/constants/deprecated-surface'
+import type { DeprecatedCallsOutput } from '#app/deprecated-calls/validators/deprecated-calls-output'
 import Diagram from '#app/diagrams/models/diagram'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
 import Project from '#app/projects/models/project'
@@ -200,5 +203,95 @@ test.group('Code maps - conformance', (group) => {
     ;(
       await client.get(`/projects/${project.id}/code-maps/conformance`).headers(json).loginAs(off)
     ).assertStatus(404)
+  })
+
+  test('answers as before, without any deprecation signal, while requirement-verdicts is off', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await setup(client)
+    const headers = await bearer(client, user, ['read'])
+
+    const response = await client
+      .get(`/projects/${project.id}/code-maps/conformance`)
+      .headers(headers)
+
+    response.assertStatus(200)
+    assert.notProperty(response.body(), 'deprecation')
+    assert.isUndefined(response.header('deprecation'))
+    assert.isUndefined(response.header('sunset'))
+    assert.isUndefined(response.header('link'))
+  })
+
+  test('adds the deprecation field and headers while requirement-verdicts is on', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project, codeMap } = await setup(client)
+    await updateFlag(FeatureFlagKey.DesignRecords, ON, user)
+    await updateFlag(FeatureFlagKey.RequirementVerdicts, ON, user)
+    const headers = await bearer(client, user, ['read'])
+
+    const response = await client
+      .get(`/projects/${project.id}/code-maps/conformance`)
+      .headers(headers)
+
+    response.assertStatus(200)
+    const body = response.body() as CodeConformanceOutput
+    // The usual body, unchanged, plus `deprecation`.
+    assert.equal(body.codeMap.id, codeMap.id)
+    assert.lengthOf(body.diagrams, 1)
+    assert.deepEqual(body.deprecation, {
+      message:
+        "check --conformance is deprecated and may be removed on or after 2027-06-30: use `coreloom-uml check --requirements`, which fails on the requirements' verdicts.",
+      replacement: CONFORMANCE_DEPRECATION.replacement,
+      sunset: CONFORMANCE_DEPRECATION.sunset,
+    })
+    assert.equal(
+      response.header('deprecation'),
+      `@${String(Date.parse(CONFORMANCE_DEPRECATION.deprecatedAt) / 1000)}`,
+    )
+    assert.equal(response.header('sunset'), 'Wed, 30 Jun 2027 00:00:00 GMT')
+    assert.equal(
+      response.header('link'),
+      `<${CONFORMANCE_DEPRECATION.link}>; rel="deprecation"; type="text/html"`,
+    )
+    // A refusal carries the headers too: the deprecation is of the route, not of one answer.
+    const empty = await Project.create({ userId: user.id, name: 'Empty', description: null })
+    const refused = await client.get(`/projects/${empty.id}/code-maps/conformance`).headers(headers)
+    refused.assertStatus(409)
+    assert.isDefined(refused.header('deprecation'))
+    assert.notProperty(refused.body(), 'deprecation')
+  })
+
+  test('counts each call per account, whatever the flags, and only the owner reads it', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await setup(client)
+    const other = await makeUser()
+    const headers = await bearer(client, user, ['read'])
+
+    const before = await client.get('/account/deprecated-calls').headers(json).loginAs(user)
+    before.assertStatus(200)
+    assert.deepEqual(before.body(), { calls: [] })
+
+    for (let call = 0; call < 2; call += 1) {
+      ;(
+        await client.get(`/projects/${project.id}/code-maps/conformance`).headers(headers)
+      ).assertStatus(200)
+    }
+
+    const after = await client.get('/account/deprecated-calls').headers(json).loginAs(user)
+    after.assertStatus(200)
+    const { calls } = after.body() as DeprecatedCallsOutput
+    assert.lengthOf(calls, 1)
+    assert.equal(calls[0]?.surface, DeprecatedSurface.ConformanceRoute)
+    assert.equal(calls[0]?.calls, 2)
+    assert.isAbove(Date.parse(calls[0]?.lastCalledAt ?? ''), Date.now() - 60_000)
+    // Another account reads its own rows only; an API token cannot read them.
+    const theirs = await client.get('/account/deprecated-calls').headers(json).loginAs(other)
+    assert.deepEqual(theirs.body(), { calls: [] })
+    ;(await client.get('/account/deprecated-calls').headers(headers)).assertStatus(401)
   })
 })

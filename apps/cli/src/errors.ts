@@ -11,6 +11,8 @@ export const ExitCode = {
   BlockMissing: 4,
   /** `check --conformance`: a diagram finding reaches the `--fail-on` level. */
   Nonconformant: 5,
+  /** `check --requirements`: a `must` requirement's latest verdict fails the gate. */
+  RequirementsNotMet: 6,
 } as const
 
 export type ExitCode = (typeof ExitCode)[keyof typeof ExitCode]

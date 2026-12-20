@@ -85,6 +85,14 @@ describe('nextStep', () => {
     expect(first(refused(422, 'nothing_read'))).toEqual({ action: 'skip', why: 'nothing_read' })
   })
 
+  it('passes over a module a rule pass cannot find, and stops once the passes are spent', () => {
+    expect(first(refused(404, 'module_not_found'))).toEqual({
+      action: 'skip',
+      why: 'module_not_found',
+    })
+    expect(first(refused(409, 'passes_full'))).toEqual({ action: 'stop', why: 'passes_full' })
+  })
+
   it('stops on a provider failure, an unknown refusal or a lost request', () => {
     expect(first(refused(502, null, 'auth'))).toEqual({ action: 'stop', why: 'provider' })
     expect(first(refused(404))).toEqual({ action: 'stop', why: 'failed' })

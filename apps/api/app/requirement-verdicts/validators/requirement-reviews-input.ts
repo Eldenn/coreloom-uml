@@ -1,3 +1,4 @@
+import { CODE_MAP_LIMITS } from '@coreloom-uml/codemap'
 import vine from '@vinejs/vine'
 import { LLM_MODEL_MAX_LENGTH, PROVIDER_KINDS } from '#app/llm/constants/llm'
 import { llmCallFields } from '#app/llm/validators/llm-input'
@@ -53,5 +54,18 @@ export const judgeRequirementInput = vine.create(
 export const updateVerdictInput = vine.create(
   vine.object({
     resolution: vine.enum(REQUIREMENT_VERDICT_RESOLUTIONS),
+  }),
+)
+
+/**
+ * `POST /requirement-reviews/:id/rule-proposals`: one business module, by its key in the code
+ * graph (a `domain`, or a folder `module` where the application declares none), the rules in
+ * `locale`, and the provider the browser keeps, which must be the session's.
+ */
+export const proposeRulesInput = vine.create(
+  vine.object({
+    ...llmCallFields(),
+    moduleKey: vine.string().minLength(1).maxLength(CODE_MAP_LIMITS.key),
+    locale: vine.enum(LOCALES).optional(),
   }),
 )

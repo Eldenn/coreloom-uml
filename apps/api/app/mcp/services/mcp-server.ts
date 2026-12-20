@@ -9,6 +9,10 @@ import {
 } from '#app/agent-configs/services/owned-agent-config'
 import Architecture from '#app/architectures/models/architecture'
 import {
+  conformanceDeprecation,
+  deprecatedDescription,
+} from '#app/code-maps/services/conformance-deprecation'
+import {
   AGENT_PROPOSALS_WAITING_MAX,
   DecisionOrigin,
   DecisionStatus,
@@ -17,6 +21,8 @@ import Decision from '#app/decisions/models/decision'
 import { serializeElements, serializeParts } from '#app/decisions/serializers/decision-serializer'
 import { reviewed, waitingProposals } from '#app/decisions/services/agent-proposals'
 import { createDecision, DECISIONS_FULL, withLinks } from '#app/decisions/services/decision-writes'
+import { DeprecatedSurface } from '#app/deprecated-calls/constants/deprecated-surface'
+import { countDeprecatedCall } from '#app/deprecated-calls/services/deprecated-calls'
 import Diagram from '#app/diagrams/models/diagram'
 import { MCP_LIST_MAX, MCP_SERVER_NAME, MCP_SERVER_VERSION, McpTool } from '#app/mcp/constants/mcp'
 import { type McpToken, registerArchitectureTools } from '#app/mcp/services/mcp-architecture'
@@ -26,6 +32,8 @@ import {
   NO_READY_MAP,
 } from '#app/mcp/services/mcp-code-conformance'
 import { elementIdsByKey, registerModelTools } from '#app/mcp/services/mcp-model'
+import { registerProcessTools } from '#app/mcp/services/mcp-processes'
+import { registerRequirementTools } from '#app/mcp/services/mcp-requirements'
 import { writeOrFail } from '#app/mcp/services/mcp-write-guard'
 import {
   getAgentConventionsInput,
@@ -66,6 +74,13 @@ const failure = (message: string) => ({ ...text(message), isError: true })
 export type McpServerOptions = {
   /** The `code-maps` flag: lists the conformance tools. */
   codeMaps: boolean
+  /**
+   * `requirement-verdicts` with its parents (`requirementVerdictsEnabled`): lists the requirement
+   * tools (`REQUIREMENT_TOOLS`) and marks the conformance tools deprecated.
+   */
+  requirementVerdicts: boolean
+  /** `code-maps` and `code-graph` (`codeGraphRoutesEnabled`): lists `list_processes`. */
+  codeGraph: boolean
   /** The `design-records` flag: lists the requirements and decisions tools. */
   designRecords: boolean
   /** The token's `write` ability: lists the tools that store a proposal for the owner. */
@@ -228,7 +243,9 @@ export function buildMcpServer(user: User, options: McpServerOptions): McpServer
     },
   )
 
-  if (options.codeMaps) registerCodeMapTools(server, user)
+  if (options.codeMaps) registerCodeMapTools(server, user, options.requirementVerdicts)
+  if (options.requirementVerdicts) registerRequirementTools(server, user)
+  if (options.codeGraph) registerProcessTools(server, user)
   if (options.designRecords) registerDesignTools(server, user)
   if (options.designRecords && options.write) registerDesignProposalTool(server, user)
   if (options.model) registerModelTools(server, user)
@@ -238,44 +255,59 @@ export function buildMcpServer(user: User, options: McpServerOptions): McpServer
   return server
 }
 
-/** Conformance of the diagrams to the code, read from stored reviews and maps: no model call. */
-function registerCodeMapTools(server: McpServer, user: User) {
+/**
+ * Conformance of the diagrams to the code, read from stored reviews and maps: no model call. Each
+ * call is counted (`deprecated_api_calls`); while `deprecated` (`requirement-verdicts` on for the
+ * account), the descriptions start with "Deprecated:" and the results carry `deprecation`.
+ */
+function registerCodeMapTools(server: McpServer, user: User, deprecated: boolean) {
+  const describe = (surface: DeprecatedSurface, description: string) =>
+    deprecated ? deprecatedDescription(surface, description) : description
+  const signal = (surface: DeprecatedSurface) =>
+    deprecated ? { deprecation: conformanceDeprecation(surface) } : {}
+
   server.registerTool(
     McpTool.GetCodeConformance,
     {
-      description:
+      description: describe(
+        DeprecatedSurface.McpGetCodeConformance,
         'How the diagrams of a project match its code. For each diagram: the open findings of the ' +
-        'newest conformance review (status, severity, comment, evidence as code keys with ' +
-        'path:line), and the findings of the deterministic match against the newest code map ' +
-        '(level error or warning). Read before changing code a diagram describes.',
+          'newest conformance review (status, severity, comment, evidence as code keys with ' +
+          'path:line), and the findings of the deterministic match against the newest code map ' +
+          '(level error or warning). Read before changing code a diagram describes.',
+      ),
       inputSchema: getCodeConformanceInput,
       annotations: READ_ONLY,
     },
     async ({ projectId, diagramId }) => {
+      await countDeprecatedCall(user, DeprecatedSurface.McpGetCodeConformance)
       const project = await findOwnedProject(projectId, user)
       if (!project) return failure('Project not found')
       const result = await getCodeConformance(project, user, diagramId)
       if (!result) return failure('Diagram not found')
-      return json(result)
+      return json({ ...result, ...signal(DeprecatedSurface.McpGetCodeConformance) })
     },
   )
 
   server.registerTool(
     McpTool.ListUndocumentedProcesses,
     {
-      description:
+      description: describe(
+        DeprecatedSurface.McpListUndocumentedProcesses,
         "Lists the processes of a project's code that no diagram documents: the calls followed " +
-        'from each entry point (route, job, command, handler) through code no diagram element ' +
-        'is linked to, largest first, from the newest code map.',
+          'from each entry point (route, job, command, handler) through code no diagram element ' +
+          'is linked to, largest first, from the newest code map.',
+      ),
       inputSchema: listUndocumentedProcessesInput,
       annotations: READ_ONLY,
     },
     async ({ projectId }) => {
+      await countDeprecatedCall(user, DeprecatedSurface.McpListUndocumentedProcesses)
       const project = await findOwnedProject(projectId, user)
       if (!project) return failure('Project not found')
       const result = await listUndocumentedProcesses(project, user)
       if (!result) return failure(NO_READY_MAP)
-      return json(result)
+      return json({ ...result, ...signal(DeprecatedSurface.McpListUndocumentedProcesses) })
     },
   )
 }

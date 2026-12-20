@@ -374,12 +374,23 @@ router
 | user's own model from the graph's structure (provider in the body, its key the account's, never
 | sent, stored or logged; throttled with the other model calls) and confirmed or dismissed by the
 | owner. The list reads with the session or an API token with `read`; every write is session only.
+| `requirements/status` is each requirement with its latest stored verdict, for
+| `coreloom-uml check --requirements` in CI: read only, no model.
 */
 const requirementCodeLinksController = () =>
   import('#app/requirement-verdicts/controllers/requirement-code-links-controller')
 router
-  .get('/projects/:id/requirement-code-links', [requirementCodeLinksController, 'index'])
-  .as('projects.requirement_code_links.index')
+  .group(() => {
+    router
+      .get('/projects/:id/requirement-code-links', [requirementCodeLinksController, 'index'])
+      .as('projects.requirement_code_links.index')
+    router
+      .get('/projects/:id/requirements/status', [
+        () => import('#app/requirement-verdicts/controllers/requirement-status-controller'),
+        'show',
+      ])
+      .as('projects.requirements.status')
+  })
   .where('id', router.matchers.number())
   .use([middleware.auth({ guards: ['web', 'api'] }), middleware.tokenAbility(), apiTokenThrottle])
 router
@@ -447,6 +458,30 @@ router
 router
   .post('/requirement-reviews/:id/verdicts', [requirementReviewsController, 'judge'])
   .as('requirement_reviews.verdicts.store')
+  .where('id', router.matchers.number())
+  .use([middleware.auth(), llmThrottle])
+
+/*
+| Rules found in the code without a requirement (same flags, and `code-graph`): one call of the
+| user's own model per business module, in a review session (its sandbox, its cap, one call at a
+| time with its verdicts), on the source of the module's validators, guards, routes and jobs. The
+| rules are answered, never stored: the owner accepts each one through `POST
+| /projects/:id/requirements`. Session only; a pass and the module list (which reads the stored
+| map and graph) are throttled with the other model calls.
+*/
+const requirementRuleProposalsController = () =>
+  import('#app/requirement-verdicts/controllers/requirement-rule-proposals-controller')
+router
+  .get('/projects/:id/requirement-reviews/rule-modules', [
+    requirementRuleProposalsController,
+    'modules',
+  ])
+  .as('projects.requirement_reviews.rule_modules')
+  .where('id', router.matchers.number())
+  .use([middleware.auth(), llmThrottle])
+router
+  .post('/requirement-reviews/:id/rule-proposals', [requirementRuleProposalsController, 'store'])
+  .as('requirement_reviews.rule_proposals.store')
   .where('id', router.matchers.number())
   .use([middleware.auth(), llmThrottle])
 
@@ -1625,6 +1660,14 @@ router
     router.get('/account/avatar', [avatarController, 'show']).as('account.avatar_show')
     router.post('/account/avatar', [avatarController, 'update']).as('account.avatar_update')
     router.delete('/account/avatar', [avatarController, 'destroy']).as('account.avatar_destroy')
+
+    // Calls this account still makes to deprecated surfaces (counts and last dates only).
+    router
+      .get('/account/deprecated-calls', [
+        () => import('#app/deprecated-calls/controllers/deprecated-calls-controller'),
+        'index',
+      ])
+      .as('account.deprecated_calls.index')
 
     // API tokens: managed with the session only (a token cannot mint tokens).
     const apiTokensController = () => import('#app/api-tokens/controllers/api-tokens-controller')

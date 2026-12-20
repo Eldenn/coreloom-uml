@@ -15,7 +15,7 @@ export {
   driftLabel,
   driftModelKey,
 } from './architecture-drift.ts'
-export { normalizeModule } from './code-graph.ts'
+export { isTestPath, normalizeModule } from './code-graph.ts'
 export {
   ARCHITECTURE_GRAPH_LIMITS,
   ARCHITECTURE_GRAPH_VERSION,

@@ -69,6 +69,7 @@ import {
 } from '@/lib/code-maps'
 import { useGithubFollow } from '@/lib/github'
 import { useLocale, useT } from '@/lib/locale'
+import { useRequirementVerdictsOn } from '@/lib/requirement-verdicts'
 
 export function CodeTab({
   projectId,
@@ -138,6 +139,7 @@ function CodeMapPanel({
   const t = useT()
   const [adding, setAdding] = React.useState(false)
   const remove = useDeleteCodeMap(projectId)
+  const requirementVerdictsOn = useRequirementVerdictsOn()
   const view = state.view ?? 'map'
   const conformance = useCodeConformance(projectId, shown.id, shown.status === 'ready')
   const deleteShown = async () => {
@@ -242,7 +244,9 @@ function CodeMapPanel({
           )}
         </ShownMap>
       </Tabs>
-      <CliCommandsCard commands={codeMapCommands(apiBaseUrl, projectId)} />
+      <CliCommandsCard
+        commands={codeMapCommands(apiBaseUrl, projectId, { requirements: requirementVerdictsOn })}
+      />
       <Dialog open={adding} onOpenChange={setAdding}>
         <DialogContent className="sm:max-w-4xl">
           <DialogHeader>
