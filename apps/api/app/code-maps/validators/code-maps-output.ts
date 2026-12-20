@@ -127,6 +127,19 @@ export type CodeConformanceOutput = {
   notChecked: number
   /** Processes no diagram documents (`GET /code-maps/:id/processes` lists them). */
   undocumentedProcesses: number
+  /**
+   * The deprecation of this answer, while `requirement-verdicts` is on for the caller
+   * (`CONFORMANCE_DEPRECATION`); absent otherwise.
+   */
+  deprecation?: ConformanceDeprecationOutput
+}
+
+/** What the deprecated conformance surfaces add to their answer: how to move, and until when. */
+export type ConformanceDeprecationOutput = {
+  message: string
+  replacement: string
+  /** The earliest date the surface may be removed (ISO 8601). */
+  sunset: string
 }
 
 /**

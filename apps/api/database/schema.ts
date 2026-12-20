@@ -951,6 +951,25 @@ export class DecisionSchema extends BaseModel {
   declare userId: number
 }
 
+export class DeprecatedApiCallSchema extends BaseModel {
+  static $columns = ['calls', 'createdAt', 'id', 'lastCalledAt', 'surface', 'updatedAt', 'userId'] as const
+  $columns = DeprecatedApiCallSchema.$columns
+  @column()
+  declare calls: bigint | number
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column({ isPrimary: true })
+  declare id: number
+  @column.dateTime()
+  declare lastCalledAt: DateTime
+  @column()
+  declare surface: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare userId: number
+}
+
 export class DesignFindingSchema extends BaseModel {
   static $columns = ['architectureId', 'comment', 'createdAt', 'decisionId', 'diagramId', 'id', 'projectId', 'requirementId', 'resolution', 'severity', 'updatedAt', 'userId'] as const
   $columns = DesignFindingSchema.$columns

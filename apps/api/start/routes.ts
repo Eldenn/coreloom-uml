@@ -374,12 +374,23 @@ router
 | user's own model from the graph's structure (provider in the body, its key the account's, never
 | sent, stored or logged; throttled with the other model calls) and confirmed or dismissed by the
 | owner. The list reads with the session or an API token with `read`; every write is session only.
+| `requirements/status` is each requirement with its latest stored verdict, for
+| `coreloom-uml check --requirements` in CI: read only, no model.
 */
 const requirementCodeLinksController = () =>
   import('#app/requirement-verdicts/controllers/requirement-code-links-controller')
 router
-  .get('/projects/:id/requirement-code-links', [requirementCodeLinksController, 'index'])
-  .as('projects.requirement_code_links.index')
+  .group(() => {
+    router
+      .get('/projects/:id/requirement-code-links', [requirementCodeLinksController, 'index'])
+      .as('projects.requirement_code_links.index')
+    router
+      .get('/projects/:id/requirements/status', [
+        () => import('#app/requirement-verdicts/controllers/requirement-status-controller'),
+        'show',
+      ])
+      .as('projects.requirements.status')
+  })
   .where('id', router.matchers.number())
   .use([middleware.auth({ guards: ['web', 'api'] }), middleware.tokenAbility(), apiTokenThrottle])
 router
@@ -1625,6 +1636,14 @@ router
     router.get('/account/avatar', [avatarController, 'show']).as('account.avatar_show')
     router.post('/account/avatar', [avatarController, 'update']).as('account.avatar_update')
     router.delete('/account/avatar', [avatarController, 'destroy']).as('account.avatar_destroy')
+
+    // Calls this account still makes to deprecated surfaces (counts and last dates only).
+    router
+      .get('/account/deprecated-calls', [
+        () => import('#app/deprecated-calls/controllers/deprecated-calls-controller'),
+        'index',
+      ])
+      .as('account.deprecated_calls.index')
 
     // API tokens: managed with the session only (a token cannot mint tokens).
     const apiTokensController = () => import('#app/api-tokens/controllers/api-tokens-controller')
