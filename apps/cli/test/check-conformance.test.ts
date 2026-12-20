@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { checkConformance } from '../src/check-conformance.ts'
-import type { ConformanceReport } from '../src/code-maps-api.ts'
+import { type ConformanceReport, fetchConformance } from '../src/code-maps-api.ts'
 import { CliError, ExitCode } from '../src/errors.ts'
 import type { CommandRunner } from '../src/run-command.ts'
 import { API_KEY, recordingIo, tempDir } from './fixtures.ts'
@@ -56,10 +56,20 @@ const WARNING = {
     "projects depends on architectures in the code (2 links), but the diagram doesn't show it",
 }
 
+/** What the API adds once requirement verdicts replace the conformance check. */
+const DEPRECATION = {
+  message:
+    "check --conformance is deprecated and may be removed on or after 2027-06-30: use `coreloom-uml check --requirements`, which fails on the requirements' verdicts.",
+  replacement: 'coreloom-uml check --requirements',
+  sunset: '2027-06-30T00:00:00Z',
+}
+
 /** A fake API: the conformance of project 7, and the upload of a map that becomes map 13. */
 class ConformanceApi {
   current: ConformanceReport = report([WARNING])
   reply: { status: number; body: unknown } | null = null
+  /** Answer as the API does once the check is deprecated: a `deprecation` field and headers. */
+  deprecated = false
   readonly requests: { method: string; url: string }[] = []
   private server: Server | null = null
   url = ''
@@ -85,9 +95,15 @@ class ConformanceApi {
         }
         if (request.method === 'GET' && url.pathname === '/projects/7/code-maps/conformance') {
           const id = url.searchParams.get('codeMapId')
+          if (this.deprecated) {
+            response.setHeader('Deprecation', '@1798416000')
+            response.setHeader('Sunset', 'Wed, 30 Jun 2027 00:00:00 GMT')
+            response.setHeader('Link', '<https://example.com/moving>; rel="deprecation"')
+          }
           return json(200, {
             ...this.current,
             codeMap: { ...this.current.codeMap, id: id ? Number(id) : 12 },
+            ...(this.deprecated ? { deprecation: DEPRECATION } : {}),
           })
         }
         return json(404, { error: { message: 'Project not found' } })
@@ -244,4 +260,53 @@ it('reads a refused key and an unexpected answer as errors', async () => {
   await expect(check().run).rejects.toThrow('The API key lacks the read ability.')
   api.reply = { status: 200, body: { hello: 'world' } }
   await expect(check().run).rejects.toThrow('Unexpected answer')
+})
+
+/** A check whose stdout (`log`) and stderr (`warn`) are kept apart. */
+function checkSplit(options: Partial<Parameters<typeof checkConformance>[0]> = {}) {
+  const stdout: string[] = []
+  const stderr: string[] = []
+  const { io } = recordingIo()
+  const run = checkConformance({
+    cwd: dir.path,
+    io: { ...io, log: (line) => stdout.push(line), warn: (line) => stderr.push(line) },
+    env,
+    apiUrl: api.url,
+    project: '7',
+    run: noTools,
+    ...options,
+  })
+  return { run, stdout, stderr }
+}
+
+it('prints the deprecation as a warning on stderr, without changing the exit code', async () => {
+  api.deprecated = true
+  const text = checkSplit()
+  expect(await text.run).toBe(ExitCode.Ok)
+  expect(text.stderr).toEqual([`Warning: ${DEPRECATION.message}`])
+  expect(text.stdout.join('\n')).not.toContain('deprecated')
+
+  api.current = report([ERROR])
+  const json = checkSplit({ json: true })
+  expect(await json.run).toBe(ExitCode.Nonconformant)
+  expect(json.stderr).toEqual([`Warning: ${DEPRECATION.message}`])
+  expect(json.stdout).toHaveLength(1)
+  expect(JSON.parse(json.stdout[0] ?? '')).toMatchObject({ exitCode: 5, deprecation: DEPRECATION })
+})
+
+it('answers the deprecated body with the exit codes it gave before (the parser of CLI 0.2.0)', async () => {
+  // `fetchConformance` and `isConformanceReport` (src/code-maps-api.ts) are unchanged since the
+  // published 0.2.0: the new body, extra field and headers included, reads as the old one did.
+  for (const findings of [[WARNING], [WARNING, ERROR]]) {
+    api.current = report(findings)
+    api.deprecated = false
+    const before = await check().run
+    const parsedBefore = await fetchConformance({ apiUrl: api.url, apiKey: API_KEY, projectId: 7 })
+    api.deprecated = true
+    const after = await check().run
+    const parsedAfter = await fetchConformance({ apiUrl: api.url, apiKey: API_KEY, projectId: 7 })
+
+    expect(after).toBe(before)
+    expect(parsedAfter).toEqual({ ...parsedBefore, deprecation: DEPRECATION })
+  }
 })

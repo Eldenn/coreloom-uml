@@ -1,6 +1,7 @@
 import { SKILL_FOLDERS } from '@coreloom-uml/catalog'
 import { defineCommand, runMain } from 'citty'
 import { checkConformance } from './check-conformance.ts'
+import { checkRequirements } from './check-requirements.ts'
 import { doctor } from './doctor.ts'
 import { CliError, ExitCode } from './errors.ts'
 import { init } from './init.ts'
@@ -179,24 +180,34 @@ const statusCommand = defineCommand({
 })
 
 const CONFORMANCE_ONLY = ['project', 'map', 'push', 'graph', 'fail-on'] as const
+const REQUIREMENTS_ONLY = ['fail-on-undecidable', 'require-current'] as const
+/** What `--requirements` reads; the others of `CONFORMANCE_ONLY` are refused with it. */
+const REQUIREMENTS_SHARED = ['project', 'fail-on'] as const
 
 const checkCommand = defineCommand({
   meta: {
     name: 'check',
     description:
       'For CI: exit with 0 only when every managed block matches the latest generation ' +
-      '(or, with --conformance, when the diagrams match the code)',
+      "(or, with --requirements, when no must requirement's latest verdict fails)",
   },
   args: {
     'api-url': apiUrlArg,
     json: { type: 'boolean', description: 'Print one JSON object instead of text' },
+    requirements: {
+      type: 'boolean',
+      description:
+        "Check the latest verdicts of the project's requirements instead (exit 6 when a must one is not met)",
+    },
     conformance: {
       type: 'boolean',
-      description: "Check the project's diagrams against a map of the code instead (no model)",
+      description:
+        "Deprecated (use --requirements): check the project's diagrams against a map of the code (no model)",
     },
     project: {
       type: 'string',
-      description: "--conformance: id of the project (else the manifest's, when it names one)",
+      description:
+        "--requirements, --conformance: id of the project (else the manifest's, when it names one)",
       valueHint: 'id',
     },
     map: {
@@ -215,15 +226,50 @@ const checkCommand = defineCommand({
     },
     'fail-on': {
       type: 'string',
-      description: '--conformance: error (default) or warning, the level that fails the check',
+      description:
+        '--requirements: not_met (default) or partial; --conformance: error (default) or warning',
       valueHint: 'level',
+    },
+    'fail-on-undecidable': {
+      type: 'boolean',
+      description: '--requirements: an undecidable must requirement fails the check too',
+    },
+    'require-current': {
+      type: 'boolean',
+      description: '--requirements: a stale verdict of a must requirement fails the check too',
     },
   },
   run: ({ args }) =>
     run(async () => {
+      if (args.requirements && args.conformance) {
+        throw new CliError('Pass either --requirements or --conformance, not both.')
+      }
+      if (args.requirements) {
+        const stray = CONFORMANCE_ONLY.find(
+          (name) =>
+            !(REQUIREMENTS_SHARED as readonly string[]).includes(name) && args[name] !== undefined,
+        )
+        if (stray) throw new CliError(`--${stray} is only read with --conformance.`)
+        return checkRequirements({
+          cwd: process.cwd(),
+          io: terminalIo(),
+          ...(args['api-url'] ? { apiUrl: args['api-url'] } : {}),
+          ...(args.project ? { project: args.project } : {}),
+          ...(args['fail-on'] ? { failOn: args['fail-on'] } : {}),
+          failOnUndecidable: args['fail-on-undecidable'] === true,
+          requireCurrent: args['require-current'] === true,
+          json: args.json === true,
+        })
+      }
+      const strayRequirements = REQUIREMENTS_ONLY.find((name) => args[name] !== undefined)
+      if (strayRequirements) {
+        throw new CliError(`--${strayRequirements} is only read with --requirements.`)
+      }
       if (!args.conformance) {
         const stray = CONFORMANCE_ONLY.find((name) => args[name] !== undefined)
-        if (stray) throw new CliError(`--${stray} is only read with --conformance.`)
+        if (stray) {
+          throw new CliError(`--${stray} is only read with --requirements or --conformance.`)
+        }
         return status({
           cwd: process.cwd(),
           io: terminalIo(),
