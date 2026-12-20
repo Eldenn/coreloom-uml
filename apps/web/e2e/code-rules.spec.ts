@@ -63,6 +63,7 @@ async function openDesign(
       body: { codeMapId: 41, links: [] },
     })
     .on('GET', `/projects/${String(PROJECT_ID)}/requirement-verdicts`, { body: { verdicts: [] } })
+    .on('GET', '/account/deprecated-calls', { body: { calls: [] } })
     .on('GET', `/projects/${String(PROJECT_ID)}/requirement-reviews/estimate`, { body: estimate })
     .on('GET', RULE_MODULES, () => ({ body: ruleModules(session.open) }))
     .on('POST', REVIEWS, (_url, request) => {
