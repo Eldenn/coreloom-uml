@@ -15,6 +15,7 @@ import {
 } from '@/lib/cli-commands'
 import { apiBaseUrl } from '@/lib/client'
 import { useT } from '@/lib/locale'
+import { useRequirementVerdictsOn } from '@/lib/requirement-verdicts'
 
 export const Route = createFileRoute('/_authed/cli/')({
   staticData: { crumb: (t) => t.cli.title },
@@ -47,6 +48,7 @@ function GuideSection({
 
 function CliGuidePage() {
   const t = useT().cli
+  const requirementVerdictsOn = useRequirementVerdictsOn()
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <header className="flex flex-col gap-2">
@@ -68,7 +70,7 @@ function CliGuidePage() {
       <GuideSection
         title={t.codeTitle}
         text={t.codeText}
-        commands={codeMapCommands(apiBaseUrl, '<id>')}
+        commands={codeMapCommands(apiBaseUrl, '<id>', { requirements: requirementVerdictsOn })}
       />
       <GuideSection
         title={t.ciTitle}

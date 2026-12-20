@@ -30,6 +30,7 @@ import { toast } from '@/components/ui/sonner'
 import { AgentProposals } from '@/design/agent-proposals'
 import { CodeRules } from '@/design/code-rules'
 import { DecisionElements, DecisionParts } from '@/design/decision-parts'
+import { DeprecatedCallsNotice } from '@/design/deprecated-calls-notice'
 import { DesignBrief } from '@/design/design-brief'
 import { DecisionForm, RequirementForm } from '@/design/design-forms'
 import { DesignReview } from '@/design/design-review'
@@ -146,6 +147,7 @@ export function DesignTab({ projectId }: { projectId: number }) {
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 max-w-prose text-sm text-muted-foreground">{t.design.intro}</p>
+      <DeprecatedCallsNotice enabled={verdictsOn} />
       <DesignBrief projectId={projectId} />
       <DesignReview projectId={projectId} />
       <Section

@@ -8,6 +8,7 @@ import * as React from 'react'
 
 import { client, TuyauError } from '@/lib/client'
 import { designReviewKey } from '@/lib/design-records'
+import { useFeature } from '@/lib/feature-flags'
 import {
   MODEL_CALL,
   type ProviderCallFailure,
@@ -49,6 +50,17 @@ export type LinkProposal = Awaited<
 
 /** Same limit as the API (`CODE_MAP_LIMITS.codeKey`). */
 export const CODE_KEY_MAX_LENGTH = 1300
+
+/**
+ * Whether requirement links and verdicts are on for the signed-in user: `requirement-verdicts`
+ * with the `design-records` and `code-maps` it reads (the API answers 404 otherwise).
+ */
+export function useRequirementVerdictsOn(): boolean {
+  const verdicts = useFeature('requirement-verdicts')
+  const designRecords = useFeature('design-records')
+  const codeMaps = useFeature('code-maps')
+  return verdicts && designRecords && codeMaps
+}
 
 const keys = {
   all: (projectId: number) => ['requirement-verdicts', projectId] as const,

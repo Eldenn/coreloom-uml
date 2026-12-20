@@ -51,6 +51,7 @@ export interface ApiDefinition {
       extractions: {
         store: typeof routes['projects.requirements.extractions.store']
       }
+      status: typeof routes['projects.requirements.status']
     }
     decisions: {
       index: typeof routes['projects.decisions.index']
@@ -518,6 +519,9 @@ export interface ApiDefinition {
     avatarShow: typeof routes['account.avatar_show']
     avatarUpdate: typeof routes['account.avatar_update']
     avatarDestroy: typeof routes['account.avatar_destroy']
+    deprecatedCalls: {
+      index: typeof routes['account.deprecated_calls.index']
+    }
     apiTokens: {
       index: typeof routes['account.api_tokens.index']
       store: typeof routes['account.api_tokens.store']

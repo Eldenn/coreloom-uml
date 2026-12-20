@@ -50,6 +50,7 @@ import {
   useStopGithubFollow,
 } from '@/lib/github'
 import { useT } from '@/lib/locale'
+import { useRequirementVerdictsOn } from '@/lib/requirement-verdicts'
 
 export function CodeMapSources({
   projectId,
@@ -70,6 +71,7 @@ export function CodeMapSources({
 
 function CliCard({ projectId }: { projectId: number }) {
   const t = useT()
+  const requirementVerdictsOn = useRequirementVerdictsOn()
   return (
     <Card className="lg:col-span-3">
       <CardHeader>
@@ -80,7 +82,11 @@ function CliCard({ projectId }: { projectId: number }) {
         <CardDescription>{t.code.cliText}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <CliCommandList commands={codeMapCommands(apiBaseUrl, projectId)} />
+        <CliCommandList
+          commands={codeMapCommands(apiBaseUrl, projectId, {
+            requirements: requirementVerdictsOn,
+          })}
+        />
         <div className="flex flex-wrap items-center gap-3">
           <p className="m-0 text-[13px] text-muted-foreground">{t.code.cliKeyText}</p>
           <Button variant="outline" size="sm" asChild>

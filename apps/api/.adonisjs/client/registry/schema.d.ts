@@ -787,6 +787,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-code-links-controller').default['index']>>>
     }
   }
+  'projects.requirements.status': {
+    methods: ["GET","HEAD"]
+    pattern: '/projects/:id/requirements/status'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-status-controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-status-controller').default['show']>>>
+    }
+  }
   'requirements.code_links.proposals.store': {
     methods: ["POST"]
     pattern: '/requirements/:id/code-links/proposals'
@@ -3281,6 +3293,18 @@ export interface Registry {
       query: {}
       response: ExtractResponse<Awaited<ReturnType<import('#app/account/controllers/avatar-controller').default['destroy']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/account/controllers/avatar-controller').default['destroy']>>>
+    }
+  }
+  'account.deprecated_calls.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/account/deprecated-calls'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/deprecated-calls/controllers/deprecated-calls-controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/deprecated-calls/controllers/deprecated-calls-controller').default['index']>>>
     }
   }
   'account.api_tokens.index': {

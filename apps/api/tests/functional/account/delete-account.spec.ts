@@ -1,5 +1,8 @@
 import testUtils from '@adonisjs/core/services/test_utils'
 import { test } from '@japa/runner'
+import { DeprecatedSurface } from '#app/deprecated-calls/constants/deprecated-surface'
+import DeprecatedApiCall from '#app/deprecated-calls/models/deprecated-api-call'
+import { countDeprecatedCall } from '#app/deprecated-calls/services/deprecated-calls'
 import User from '#app/users/models/user'
 
 test.group('Account - delete account', (group) => {
@@ -10,6 +13,8 @@ test.group('Account - delete account', (group) => {
       email: 'del@example.com',
       password: 'a-very-strong-passphrase',
     })
+    await countDeprecatedCall(user, DeprecatedSurface.ConformanceRoute)
+    assert.lengthOf(await DeprecatedApiCall.query().where('userId', user.id), 1)
 
     const response = await client
       .delete('/account')
@@ -19,6 +24,8 @@ test.group('Account - delete account', (group) => {
 
     response.assertStatus(204)
     assert.isNull(await User.find(user.id))
+    // The counts of deprecated calls go with the account.
+    assert.lengthOf(await DeprecatedApiCall.query().where('userId', user.id), 0)
   })
 
   test('rejects a wrong password and keeps the account', async ({ client, assert }) => {

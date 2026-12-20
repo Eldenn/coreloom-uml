@@ -1,6 +1,7 @@
 import type { ConformanceLevel, MatchFinding } from '@coreloom-uml/codemap'
 import { errorMessage, type FetchLike, REQUEST_TIMEOUT_MS } from './api.ts'
 import { CliError } from './errors.ts'
+import { printable } from './printable.ts'
 
 /** What the CLI reads of `POST /projects/:id/code-maps`'s answer. */
 export type StoredCodeMap = {
@@ -93,7 +94,9 @@ export async function uploadCodeMap(options: {
       throw new CliError('The code map is too large for the API.')
     case 422: {
       const lead = (message ?? 'The code map was refused').replace(/\.$/, '')
-      throw new CliError([`${lead}.`, ...problemsOf(body).map((p) => `  - ${p}`)].join('\n'))
+      throw new CliError(
+        [`${lead}.`, ...problemsOf(body).map((p) => `  - ${printable(p)}`)].join('\n'),
+      )
     }
     case 429:
       throw new CliError('Too many requests: try again in a minute.')

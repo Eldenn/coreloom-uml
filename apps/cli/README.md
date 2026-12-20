@@ -214,7 +214,53 @@ that runs it, then your own checks: `.github/workflows/agent-conventions.yml`, w
 It reads the key from the `CORELOOM_UML_API_KEY` repository secret. In another CI, run
 `npx @coreloom-uml/cli@<version> check` with that variable set (pin the version you use).
 
+### `check --requirements [--api-url <url>] [--project <id>] [--fail-on not_met|partial] [--fail-on-undecidable] [--require-current] [--json]`
+
+For CI: checks where the project's **requirements** stand. It reads the latest verdict of each
+requirement (`met`, `partial`, `not_met` or `undecidable`), as the owner's model judged it in the
+app's Design tab, at the commit it read, and fails with 6 when a `must` requirement fails:
+
+| Verdict of a `must` requirement | Fails the check                         |
+| ------------------------------- | --------------------------------------- |
+| `not_met`                       | always                                  |
+| `partial`                       | with `--fail-on partial`                |
+| `undecidable`                   | with `--fail-on-undecidable`            |
+| any verdict marked `stale`      | with `--require-current`                |
+| no verdict yet                  | never (listed as "no verdict")          |
+| dismissed by the owner          | never (the owner judged the verdict wrong) |
+
+A `should` requirement is listed, never failed. Marking a verdict done in the app does not change
+the check: a new verdict does. No model is called and no code is sent: the check reads the stored
+verdicts, so it says where the requirements stood when they were last judged, not whether the
+commit being built breaks one (`--require-current` fails when the code a verdict read changed
+since).
+
+- `--project` can be left out when `.coreloom-uml.json` names a project. The key needs `read`.
+- `--json` prints one object: `ok`, `exitCode`, `failOn`, `failOnUndecidable`, `requireCurrent`,
+  `projectId`, `failing` (`id`, `reason`), `project` and `requirements` (each with its `verdict`:
+  `verdict`, `commit`, `stale`, `resolution`, `evidence`, `provider`), and `counts`. Everything
+  else goes to stderr.
+
+```yaml
+      - run: npx --yes @coreloom-uml/cli@<version> check --requirements --project 7
+        env:
+          CORELOOM_UML_API_URL: ${{ vars.CORELOOM_UML_API_URL }}
+          CORELOOM_UML_API_KEY: ${{ secrets.CORELOOM_UML_API_KEY }}
+```
+
+### Moving from `check --conformance`
+
+`check --conformance` is deprecated: requirement verdicts replace the matching of diagrams with
+the code. Until it is removed, the API still answers it as before, adds a `deprecation` field (in
+`--json`) and `Deprecation` and `Sunset` headers, and this CLI prints the message as a warning on
+stderr; the exit codes do not change. Replace `check --conformance` with `check --requirements` in
+your CI (the key then only needs `read`, and graphify is no longer needed), and coding agents read
+`list_requirement_status` and `requirements_for_paths` from the MCP server instead of
+`get_code_conformance` and `list_undocumented_processes`.
+
 ### `check --conformance [--api-url <url>] [--project <id>] [--map <id> | --push [--graph <path>]] [--fail-on error|warning] [--json]`
+
+Deprecated: see [Moving from `check --conformance`](#moving-from-check---conformance).
 
 For CI: checks that the project's **diagrams still match the code**. The API matches every
 diagram the map can check (package, component, class, sequence, C4) against a code map, the
@@ -405,7 +451,7 @@ mounted, the servers that need values do not start.
 | API key  | `CORELOOM_UML_API_KEY`, then the key `login` stored for that instance, then the one `config set-key` stored for any. Never an argument. |
 | Secrets key | `mcp run` only: the config file (`config set-key --secrets`), never the environment. |
 | Source   | `--config` or `--project`, then `.coreloom-uml.json`.                        |
-| Project  | `map push`, `check --conformance`: `--project`, then the manifest's project. |
+| Project  | `map push`, `check --requirements`, `check --conformance`: `--project`, then the manifest's project. |
 
 `.coreloom-uml.json` holds the API URL, the conventions' id and the project's (a manifest written by
 an older version may hold only one), the pulled generation, the hash of
@@ -421,3 +467,4 @@ each block written and the entries merged into each JSON settings file. It holds
 | 3    | `check`: a newer generation exists                                            |
 | 4    | `check`: a managed block, or its file, is missing                             |
 | 5    | `check --conformance`: a finding reaches the `--fail-on` level                |
+| 6    | `check --requirements`: a `must` requirement's latest verdict fails the check |

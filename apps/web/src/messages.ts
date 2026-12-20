@@ -73,7 +73,7 @@ export const en = {
       'The skills that agent conventions hold are installed by pull. To add one by hand, open it on the Skills page: its sheet gives the command, once the admin approved a copy.',
     codeTitle: 'Code maps',
     codeText:
-      'Sends a map of the code (names, paths and links, never the code) to a project, and checks its diagrams against it. Needs graphify on the machine (uv tool install graphifyy). The project’s Code tab gives the commands with its id.',
+      'Sends a map of the code (names, paths and links, never the code) to a project, and checks where its requirements stand. Needs graphify on the machine (uv tool install graphifyy). The project’s Code tab gives the commands with its id.',
     ciTitle: 'In CI',
     ciText:
       'No browser in CI: create a key under Settings, API keys, store it as the secret CORELOOM_UML_API_KEY, and name the instance and the conventions, as the agent conventions page shows.',
@@ -87,7 +87,8 @@ export const en = {
       ['2', 'A block edited by hand was kept, or a change was declined.'],
       ['3', 'check: a newer generation exists.'],
       ['4', 'check: a managed block or its file is missing.'],
-      ['5', 'check --conformance: a diagram contradicts the code.'],
+      ['5', 'check --conformance (deprecated): a diagram contradicts the code.'],
+      ['6', 'check --requirements: a must requirement’s latest verdict fails the check.'],
     ] as [string, string][],
     commands: {
       login: {
@@ -150,6 +151,10 @@ export const en = {
       mapPushDryRun: {
         title: 'Preview the map',
         text: 'Builds the map and prints it, sends nothing.',
+      },
+      checkRequirements: {
+        title: 'Check the requirements',
+        text: 'Fails when a must requirement’s latest verdict is not met; for CI.',
       },
       checkConformance: {
         title: 'Check the diagrams',
@@ -492,6 +497,11 @@ export const en = {
       'Your model’s reading of the code it was given; the repository’s own text may have steered it. Accepted, it becomes a requirement your coding agents read: check the evidence and accept only what you would ask of them yourself.',
   },
   design: {
+    deprecatedCallsTitle: 'Diagram conformance is going away',
+    deprecatedCallsCi: (date: string) =>
+      `Your CI still calls check --conformance (last call ${date}). Switch to coreloom-uml check --requirements.`,
+    deprecatedCallsAgents: (date: string) =>
+      `Your coding agents still call get_code_conformance or list_undocumented_processes (last call ${date}). They can read list_requirement_status and requirements_for_paths instead.`,
     briefAction: 'Design from a brief',
     briefTitle: 'Design from a brief',
     briefDescription:
@@ -4099,7 +4109,7 @@ export const fr: Messages = {
       'Les skills que tiennent des conventions d’agents sont installés par pull. Pour en ajouter un à la main, ouvrez-le sur la page Skills : sa fiche donne la commande, une fois qu’une copie a été approuvée par l’admin.',
     codeTitle: 'Cartes du code',
     codeText:
-      'Envoie une carte du code (noms, chemins et liens, jamais le code) à un projet, et compare ses diagrammes avec elle. Demande graphify sur la machine (uv tool install graphifyy). L’onglet Code du projet donne les commandes avec son identifiant.',
+      'Envoie une carte du code (noms, chemins et liens, jamais le code) à un projet, et vérifie où en sont ses exigences. Demande graphify sur la machine (uv tool install graphifyy). L’onglet Code du projet donne les commandes avec son identifiant.',
     ciTitle: 'En CI',
     ciText:
       'Pas de navigateur en CI : créez une clé dans Réglages, Clés d’API, enregistrez-la comme secret CORELOOM_UML_API_KEY, et nommez l’instance et les conventions, comme le montre la page des conventions d’agents.',
@@ -4110,7 +4120,11 @@ export const fr: Messages = {
       ['2', 'Un bloc modifié à la main a été gardé, ou un changement refusé.'],
       ['3', 'check : une génération plus récente existe.'],
       ['4', 'check : un bloc géré ou son fichier manque.'],
-      ['5', 'check --conformance : un diagramme contredit le code.'],
+      ['5', 'check --conformance (obsolète) : un diagramme contredit le code.'],
+      [
+        '6',
+        'check --requirements : le dernier verdict d’une exigence obligatoire fait échouer la vérification.',
+      ],
     ] as [string, string][],
     commands: {
       login: {
@@ -4173,6 +4187,10 @@ export const fr: Messages = {
       mapPushDryRun: {
         title: 'Prévisualiser la carte',
         text: 'Construit la carte et l’affiche, n’envoie rien.',
+      },
+      checkRequirements: {
+        title: 'Vérifier les exigences',
+        text: 'Échoue quand le dernier verdict d’une exigence obligatoire est « non satisfaite » ; pour la CI.',
       },
       checkConformance: {
         title: 'Vérifier les diagrammes',
@@ -4526,6 +4544,11 @@ export const fr: Messages = {
       'La lecture, par votre modèle, du code qui lui a été donné ; le texte du dépôt a pu l’orienter. Acceptée, elle devient une exigence que vos agents de code lisent : vérifiez les preuves et n’acceptez que ce que vous leur demanderiez vous-même.',
   },
   design: {
+    deprecatedCallsTitle: 'La conformité des diagrammes va disparaître',
+    deprecatedCallsCi: (date: string) =>
+      `Votre CI appelle encore check --conformance (dernier appel ${date}). Passez à coreloom-uml check --requirements.`,
+    deprecatedCallsAgents: (date: string) =>
+      `Vos agents de code appellent encore get_code_conformance ou list_undocumented_processes (dernier appel ${date}). Ils peuvent lire list_requirement_status et requirements_for_paths à la place.`,
     briefAction: 'Concevoir à partir d’un cahier des charges',
     briefTitle: 'Concevoir à partir d’un cahier des charges',
     briefDescription:

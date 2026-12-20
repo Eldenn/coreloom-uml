@@ -396,6 +396,12 @@ const routes = {
     tokens: [{"old":"/projects/:id/requirement-code-links","type":0,"val":"projects","end":""},{"old":"/projects/:id/requirement-code-links","type":1,"val":"id","end":""},{"old":"/projects/:id/requirement-code-links","type":0,"val":"requirement-code-links","end":""}],
     types: placeholder as Registry['projects.requirement_code_links.index']['types'],
   },
+  'projects.requirements.status': {
+    methods: ["GET","HEAD"],
+    pattern: '/projects/:id/requirements/status',
+    tokens: [{"old":"/projects/:id/requirements/status","type":0,"val":"projects","end":""},{"old":"/projects/:id/requirements/status","type":1,"val":"id","end":""},{"old":"/projects/:id/requirements/status","type":0,"val":"requirements","end":""},{"old":"/projects/:id/requirements/status","type":0,"val":"status","end":""}],
+    types: placeholder as Registry['projects.requirements.status']['types'],
+  },
   'requirements.code_links.proposals.store': {
     methods: ["POST"],
     pattern: '/requirements/:id/code-links/proposals',
@@ -1643,6 +1649,12 @@ const routes = {
     pattern: '/account/avatar',
     tokens: [{"old":"/account/avatar","type":0,"val":"account","end":""},{"old":"/account/avatar","type":0,"val":"avatar","end":""}],
     types: placeholder as Registry['account.avatar_destroy']['types'],
+  },
+  'account.deprecated_calls.index': {
+    methods: ["GET","HEAD"],
+    pattern: '/account/deprecated-calls',
+    tokens: [{"old":"/account/deprecated-calls","type":0,"val":"account","end":""},{"old":"/account/deprecated-calls","type":0,"val":"deprecated-calls","end":""}],
+    types: placeholder as Registry['account.deprecated_calls.index']['types'],
   },
   'account.api_tokens.index': {
     methods: ["GET","HEAD"],
