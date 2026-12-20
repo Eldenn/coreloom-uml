@@ -12,6 +12,7 @@ import {
   firstWindow,
   githubFileUrl,
   KEPT_POSITIONS_MAX,
+  markedLines,
   mergePositions,
   nextWindow,
   readPositions,
@@ -197,6 +198,20 @@ describe('code windows', () => {
     expect(firstWindow({ path: 'a.ts', line: 48 })).toEqual({ from: 38, to: 237 })
     expect(firstWindow({ path: 'a.ts', line: 3 })).toEqual({ from: 1, to: 200 })
     expect(firstWindow({ path: 'a.ts' })).toEqual({ from: 1, to: CODE_SOURCE_RANGE_MAX })
+  })
+
+  it('reads a range to mark whole when it fits in one read, and marks its lines', () => {
+    expect(firstWindow({ path: 'a.ts', line: 48, toLine: 60 })).toEqual({ from: 38, to: 237 })
+    expect(firstWindow({ path: 'a.ts', line: 48, toLine: 400 })).toEqual({ from: 38, to: 400 })
+    expect(firstWindow({ path: 'a.ts', line: 48, toLine: 9000 })).toEqual({
+      from: 38,
+      to: 38 + CODE_SOURCE_RANGE_MAX - 1,
+    })
+    expect(markedLines({ path: 'a.ts', line: 4, toLine: 6 })).toEqual([4, 5, 6])
+    expect(markedLines({ path: 'a.ts', line: 4 })).toEqual([4])
+    expect(markedLines({ path: 'a.ts', line: 4, toLine: 2 })).toEqual([4])
+    expect(markedLines({ path: 'a.ts' })).toEqual([])
+    expect(markedLines({ path: 'a.ts', line: 1, toLine: 9000 })).toHaveLength(CODE_SOURCE_RANGE_MAX)
   })
 
   it('reads the lines just before or after, never those already shown', () => {

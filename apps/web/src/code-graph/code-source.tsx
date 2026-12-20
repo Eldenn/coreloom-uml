@@ -21,6 +21,7 @@ import {
   type CodeTarget,
   firstWindow,
   type LineWindow,
+  markedLines,
   nextWindow,
   pathLine,
 } from '@/lib/code-graph-view'
@@ -34,6 +35,14 @@ function extensionOf(path: string): string | undefined {
   return dot > 0 ? name.slice(dot + 1) : undefined
 }
 
+/** `path:line`, or `path:from-to` for a range to mark. */
+function placeOf(target: CodeTarget): string {
+  const place = pathLine(target.path, target.line)
+  return target.line && target.toLine && target.toLine > target.line
+    ? `${place}-${String(target.toLine)}`
+    : place
+}
+
 export function CodeSource({ mapId, target }: { mapId: number; target: CodeTarget | null }) {
   const t = useT().codeGraph.code
   return (
@@ -42,7 +51,7 @@ export function CodeSource({ mapId, target }: { mapId: number; target: CodeTarge
         {t.title}
       </h3>
       {target ? (
-        <SourceWindow key={pathLine(target.path, target.line)} mapId={mapId} target={target} />
+        <SourceWindow key={placeOf(target)} mapId={mapId} target={target} />
       ) : (
         <p className="m-0 text-[13px] text-muted-foreground">{t.hint}</p>
       )}
@@ -113,9 +122,9 @@ function SourceBody({
       <SafeCode
         text={answer.text}
         path={target.path}
-        title={pathLine(target.path, target.line)}
+        title={placeOf(target)}
         startLine={answer.from}
-        line={target.line}
+        marked={markedLines(target)}
       />
     </div>
   )
@@ -213,13 +222,14 @@ function SafeCode({
   path,
   title,
   startLine,
-  line,
+  marked,
 }: {
   text: string
   path: string
   title: string
   startLine: number
-  line: number | undefined
+  /** The node's line, or the range of a verdict's evidence. */
+  marked: readonly number[]
 }) {
   const t = useT().codeGraph.code
   const colour = React.useMemo(() => canHighlight(text), [text])
@@ -238,7 +248,7 @@ function SafeCode({
         code={text}
         title={title}
         startLine={startLine}
-        {...(line ? { highlight: [line] } : {})}
+        {...(marked.length ? { highlight: [...marked] } : {})}
         renderLine={(content, number) => renderTokens(tokens?.[number - startLine], content)}
         maxHeight="28rem"
       />

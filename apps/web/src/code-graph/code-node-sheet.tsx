@@ -56,6 +56,7 @@ export function CodeNodeSheet({
   text,
   kindLabel,
   onClose,
+  children,
 }: {
   mapId: number
   origin: MapOrigin
@@ -65,6 +66,8 @@ export function CodeNodeSheet({
   text: CodeGraphText | undefined
   kindLabel: string
   onClose: () => void
+  /** What another layer says of the node (its requirements), under its sentence. */
+  children?: React.ReactNode
 }) {
   const name = text?.name ?? entry?.node?.name ?? entry?.process?.name ?? nodeKey ?? ''
   return (
@@ -85,7 +88,9 @@ export function CodeNodeSheet({
             text={text}
             name={name}
             kindLabel={kindLabel}
-          />
+          >
+            {children}
+          </NodePanel>
         )}
       </SheetContent>
     </Sheet>
@@ -100,6 +105,7 @@ function NodePanel({
   text,
   name,
   kindLabel,
+  children,
 }: {
   mapId: number
   origin: MapOrigin
@@ -108,6 +114,7 @@ function NodePanel({
   text: CodeGraphText | undefined
   name: string
   kindLabel: string
+  children?: React.ReactNode
 }) {
   const t = useT().codeGraph.panel
   const [target, setTarget] = React.useState<CodeTarget | null>(null)
@@ -130,6 +137,7 @@ function NodePanel({
       </SheetHeader>
       <div className="flex flex-col gap-6 px-4 pb-6">
         <SentenceSection mapId={mapId} text={text} />
+        {children}
         <NodeDetails
           mapId={mapId}
           origin={origin}

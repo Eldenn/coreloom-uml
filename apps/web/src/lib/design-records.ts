@@ -71,7 +71,7 @@ const keys = {
   decisions: (projectId: number) => ['decisions', projectId] as const,
 }
 
-export function useRequirements(projectId: number) {
+export function useRequirements(projectId: number, enabled = true) {
   return useQuery({
     queryKey: keys.requirements(projectId),
     queryFn: async () =>
@@ -81,6 +81,7 @@ export function useRequirements(projectId: number) {
           query: { perPage: 100 },
         })
       ).data,
+    enabled,
   })
 }
 
