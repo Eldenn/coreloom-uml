@@ -316,6 +316,7 @@ export const en = {
     stop: 'Stop',
     otherRunRunning:
       'A search for rules in the code is running in this project’s review: wait for it to end.',
+    endsSearchSession: 'Starting ends the open search session.',
     opening: 'Opening a sandbox at the map’s commit…',
     judging: (index: number, total: number, statement: string) =>
       `Judging ${enNumber(index)} of ${enNumber(total)}: ${statement}`,
@@ -397,6 +398,7 @@ export const en = {
       `Every module with something to read is picked, up to the ${enNumber(left)} ${enPlural(left, 'pass', 'passes')} this session has left.`,
     pickAll: 'Pick all',
     pickNone: 'Pick none',
+    alreadyRead: 'read in this page',
     nodes: (nodes: { validators: number; guards: number; routes: number; jobs: number }) =>
       [
         `${enNumber(nodes.validators)} ${enPlural(nodes.validators, 'validator', 'validators')}`,
@@ -452,7 +454,8 @@ export const en = {
       cap_reached:
         'The cap is reached: the search stopped before a call that could pass it. End the session and open one with a higher cap to read the other modules.',
       review_full: 'This review made as many calls as it may: start again.',
-      passes_full: 'This review read as many modules as it may: start again for the others.',
+      passes_full:
+        'This review read as many modules as it may: end the session and open a new one to read the others.',
       ended: 'The review was ended elsewhere.',
       map_gone: 'The code map this review read was deleted.',
       sandbox_gone: 'The review’s sandbox could not be reopened.',
@@ -486,7 +489,7 @@ export const en = {
     linksFailed: (count: number) =>
       `Requirement added, but ${enNumber(count)} code ${enPlural(count, 'link', 'links')} could not be added: link ${enPlural(count, 'it', 'them')} from the requirement.`,
     opinion:
-      'Your model’s reading of the code. The repository’s own text may have steered it: check the evidence before you accept.',
+      'Your model’s reading of the code it was given; the repository’s own text may have steered it. Accepted, it becomes a requirement your coding agents read: check the evidence and accept only what you would ask of them yourself.',
   },
   design: {
     briefAction: 'Design from a brief',
@@ -4341,6 +4344,7 @@ export const fr: Messages = {
     stop: 'Arrêter',
     otherRunRunning:
       'Une recherche de règles dans le code tourne dans la revue de ce projet : attendez qu’elle finisse.',
+    endsSearchSession: 'Lancer la revue termine la session de recherche ouverte.',
     opening: 'Ouverture d’un sandbox au commit de la carte…',
     judging: (index: number, total: number, statement: string) =>
       `Jugement ${frNumber(index)} sur ${frNumber(total)} : ${statement}`,
@@ -4424,6 +4428,7 @@ export const fr: Messages = {
       `Chaque module qui a quelque chose à lire est choisi, dans la limite ${frPlural(left, 'de la', 'des')} ${frNumber(left)} ${frPlural(left, 'passe', 'passes')} qui ${frPlural(left, 'reste', 'restent')} à cette session.`,
     pickAll: 'Tout choisir',
     pickNone: 'Ne rien choisir',
+    alreadyRead: 'lu dans cette page',
     nodes: (nodes: { validators: number; guards: number; routes: number; jobs: number }) =>
       [
         `${frNumber(nodes.validators)} ${frPlural(nodes.validators, 'validateur', 'validateurs')}`,
@@ -4463,7 +4468,7 @@ export const fr: Messages = {
         'Le dépôt n’a pas pu être copié dans un sandbox au commit de la carte : réessayez plus tard.',
     },
     sessionOpen: (commit: string, spent: string, made: number, max: number) =>
-      `Session de revue ouverte au commit ${commit} : ${spent}, ${frNumber(made)} passe${made > 1 ? 's' : ''} de module sur ${frNumber(max)}.`,
+      `Session de revue ouverte au commit ${commit} : ${spent}, ${frNumber(made)} ${frPlural(made, 'passe', 'passes')} de module sur ${frNumber(max)}.`,
     sessionIdle: 'Elle se termine d’elle-même dix minutes après sa dernière utilisation.',
     endSession: 'Terminer la session',
     opening: 'Ouverture d’un sandbox au commit de la carte…',
@@ -4473,7 +4478,7 @@ export const fr: Messages = {
     done: (passed: number) =>
       `${frNumber(passed)} ${frPlural(passed, 'module lu', 'modules lus')}.`,
     skipped: (count: number) =>
-      `${frNumber(count)} ${frPlural(count, 'module a été passé', 'modules ont été passés')} : rien de leur code n’a pu être lu, ou ils ne sont plus dans la carte.`,
+      `${frNumber(count)} ${frPlural(count, 'module a été passé : rien de son code n’a pu être lu, ou il n’est plus dans la carte.', 'modules ont été passés : rien de leur code n’a pu être lu, ou ils ne sont plus dans la carte.')}`,
     filesOmitted: (count: number) =>
       `${frNumber(count)} ${frPlural(count, 'fichier a été laissé', 'fichiers ont été laissés')} de côté par les limites d’une passe.`,
     stopped: {
@@ -4481,7 +4486,8 @@ export const fr: Messages = {
       cap_reached:
         'Le plafond est atteint : la recherche s’est arrêtée avant un appel qui pourrait le dépasser. Terminez la session et ouvrez-en une avec un plafond plus haut pour lire les autres modules.',
       review_full: 'Cette revue a fait autant d’appels qu’elle le peut : relancez.',
-      passes_full: 'Cette revue a lu autant de modules qu’elle le peut : relancez pour les autres.',
+      passes_full:
+        'Cette revue a lu autant de modules qu’elle le peut : terminez la session et ouvrez-en une nouvelle pour lire les autres.',
       ended: 'La revue a été terminée ailleurs.',
       map_gone: 'La carte du code lue par cette revue a été supprimée.',
       sandbox_gone: 'Le sandbox de la revue n’a pas pu être rouvert.',
@@ -4517,7 +4523,7 @@ export const fr: Messages = {
     linksFailed: (count: number) =>
       `Exigence ajoutée, mais ${frNumber(count)} ${frPlural(count, 'lien', 'liens')} vers le code n’${frPlural(count, 'a', 'ont')} pas pu être ${frPlural(count, 'ajouté', 'ajoutés')} : ${frPlural(count, 'liez-le', 'liez-les')} depuis l’exigence.`,
     opinion:
-      'La lecture du code par votre modèle. Le texte du dépôt a pu l’orienter : vérifiez les preuves avant d’accepter.',
+      'La lecture, par votre modèle, du code qui lui a été donné ; le texte du dépôt a pu l’orienter. Acceptée, elle devient une exigence que vos agents de code lisent : vérifiez les preuves et n’acceptez que ce que vous leur demanderiez vous-même.',
   },
   design: {
     briefAction: 'Concevoir à partir d’un cahier des charges',

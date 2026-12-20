@@ -80,6 +80,7 @@ function ReviewPanels({
 }) {
   const codeGraph = useFeature('code-graph')
   const [run, setRun] = React.useState<ReviewRun | null>(null)
+  const [searchSession, setSearchSession] = React.useState(false)
   const onVerdictsRunning = React.useCallback((running: boolean) => {
     setRun((old) => nextReviewRun(old, 'verdicts', running))
   }, [])
@@ -92,6 +93,7 @@ function ReviewPanels({
         projectId={projectId}
         requirements={requirements}
         blocked={run === 'rules'}
+        endsSearchSession={codeGraph && searchSession}
         onRunningChange={onVerdictsRunning}
       />
       {codeGraph && (
@@ -99,6 +101,7 @@ function ReviewPanels({
           projectId={projectId}
           blocked={run === 'verdicts'}
           onRunningChange={onRulesRunning}
+          onSessionChange={setSearchSession}
         />
       )}
     </>

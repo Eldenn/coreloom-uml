@@ -87,9 +87,56 @@ function passed(session: Session) {
     session.open = { made: session.open.made + 1, spentUsd: session.open.spentUsd + 0.3 }
 }
 
+/** A request held until the test opens it. */
+function gate() {
+  let open: () => void = () => undefined
+  const wait = new Promise<void>((resolve) => {
+    open = resolve
+  })
+  return { wait, open: () => open() }
+}
+
 async function openSession(panel: Locator) {
   await panel.getByRole('button', { name: 'Open a review session' }).click()
   await expect(panel.getByRole('checkbox', { name: 'Projects' })).toBeVisible()
+}
+
+/**
+ * Everything the page keeps in the browser's storages: `localStorage`, `sessionStorage` and every
+ * IndexedDB store's records, as one text.
+ */
+async function storedText(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    const parts: string[] = []
+    for (const storage of [window.localStorage, window.sessionStorage])
+      for (let index = 0; index < storage.length; index += 1) {
+        const key = storage.key(index) ?? ''
+        parts.push(key, storage.getItem(key) ?? '')
+      }
+    for (const { name } of await indexedDB.databases()) {
+      if (!name) continue
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open(name)
+        request.onsuccess = () => {
+          resolve(request.result)
+        }
+        request.onerror = () => {
+          reject(new Error('indexedDB'))
+        }
+      })
+      for (const store of Array.from(db.objectStoreNames)) {
+        const records = await new Promise<unknown[]>((resolve) => {
+          const request = db.transaction(store).objectStore(store).getAll()
+          request.onsuccess = () => {
+            resolve(request.result)
+          }
+        })
+        parts.push(JSON.stringify(records))
+      }
+      db.close()
+    }
+    return parts.join('\n')
+  })
 }
 
 async function expectNoSeriousViolation(page: Page) {
@@ -194,6 +241,21 @@ test('a pass per module shows its rules; accepting stores one, dismissing stores
   await expect(panel.getByRole('heading', { name: 'Projects (2)' })).toBeVisible()
   await expect(panel.getByText(nameRule.statement)).toBeVisible()
   await expect(panel.getByText(/These proposals live in this page only/)).toBeVisible()
+  // What accepting does is said beside each rule, and is part of its Accept button's description.
+  await expect(
+    panel.getByText(/Accepted, it becomes a requirement your coding agents read/).first(),
+  ).toBeVisible()
+  await expect(
+    panel.getByRole('button', { name: `Accept “${nameRule.statement}”` }),
+  ).toHaveAccessibleDescription(/Accepted, it becomes a requirement your coding agents read/)
+  // A second search starts from the modules not read yet: both read, none picked by default.
+  await expect(panel.getByRole('checkbox', { name: 'Projects' })).not.toBeChecked()
+  await expect(panel.getByRole('checkbox', { name: 'Webhooks' })).not.toBeChecked()
+  await expect(panel.getByText('read in this page')).toHaveCount(2)
+  await expect(panel.getByRole('button', { name: 'Find rules in the code' })).toBeDisabled()
+  // Nothing of a proposal is kept in the browser's storages.
+  expect(await storedText(page)).not.toContain(nameRule.statement)
+  expect(await storedText(page)).not.toContain(ownerRule.statement)
   await expect(
     panel.getByRole('link', { name: 'apps/api/app/projects/validators/projects-input.ts:8-12' }),
   ).toHaveAttribute('href', /#L8-L12$/)
@@ -312,5 +374,97 @@ test('an opening refused for the map’s state says why, and lists no module', a
   ).toBeVisible()
   await expect(panel.getByRole('checkbox')).toHaveCount(0)
   expect(api.calls.filter((call) => call.includes('rule-proposals'))).toEqual([])
+  expect(api.unhandled).toEqual([])
+})
+
+test('passes_full stops the run and says to open a new session', async ({ page }) => {
+  const { api, session } = await openDesign(
+    page,
+    ['requirement-verdicts', 'code-graph'],
+    [...requirements],
+  )
+  const asked: string[] = []
+  api.on('POST', PASSES, (_url, request) => {
+    const { moduleKey } = request.postDataJSON() as { moduleKey: string }
+    asked.push(moduleKey)
+    if (moduleKey === WEBHOOKS_MODULE)
+      return {
+        status: 409,
+        body: {
+          error: { message: 'This review made as many rule passes as it may', code: 'passes_full' },
+        },
+      }
+    passed(session)
+    return { body: passAnswer(PROJECTS_MODULE, [nameRule], 1, 0.3) }
+  })
+  await page.goto(DESIGN_TAB)
+  const panel = page.getByRole('region', { name: 'Rules found in the code' })
+  await openSession(panel)
+  await panel.getByRole('button', { name: 'Find rules in the code' }).click()
+  await expect(
+    panel.getByText(
+      'This review read as many modules as it may: end the session and open a new one to read the others.',
+    ),
+  ).toBeVisible()
+  expect(asked).toEqual([PROJECTS_MODULE, WEBHOOKS_MODULE])
+  await expect(panel.getByText(nameRule.statement)).toBeVisible()
+  expect(api.unhandled).toEqual([])
+})
+
+test('the verdicts and the search run one at a time, and the verdicts say they end a search session', async ({
+  page,
+}) => {
+  const { api, session } = await openDesign(
+    page,
+    ['requirement-verdicts', 'code-graph'],
+    [...requirements],
+  )
+  // A pass that answers only once the test lets it.
+  const pass = gate()
+  api.on('POST', PASSES, async () => {
+    await pass.wait
+    passed(session)
+    return { body: passAnswer(PROJECTS_MODULE, [], 1, 0.3) }
+  })
+  await page.goto(DESIGN_TAB)
+  const rules = page.getByRole('region', { name: 'Rules found in the code' })
+  const verdicts = page.getByRole('region', { name: 'Requirements in the code' })
+  const startReview = verdicts.getByRole('button', { name: 'Start review' })
+  await expect(startReview).toBeEnabled()
+  await expect(verdicts.getByText('Starting ends the open search session.')).toHaveCount(0)
+
+  // An open search session, idle: the verdicts may start, and say what that does.
+  await openSession(rules)
+  await expect(verdicts.getByText('Starting ends the open search session.')).toBeVisible()
+  await expect(startReview).toBeEnabled()
+
+  // A search under way: the verdicts cannot start, and say why.
+  await rules.getByRole('checkbox', { name: 'Webhooks' }).click()
+  await rules.getByRole('button', { name: 'Find rules in the code' }).click()
+  await expect(startReview).toBeDisabled()
+  await expect(verdicts.getByText(/A search for rules in the code is running/)).toBeVisible()
+  pass.open()
+  await expect(rules.getByText('1 module read.', { exact: false })).toBeVisible()
+  await expect(startReview).toBeEnabled()
+
+  // A review under way: the search cannot open a session, and says why.
+  const verdict = gate()
+  api.on('POST', '/requirement-reviews/77/verdicts', async () => {
+    await verdict.wait
+    return {
+      status: 409,
+      body: { error: { message: 'The cap is reached', code: 'cap_reached' } },
+    }
+  })
+  await startReview.click()
+  const searchButton = rules.getByRole('button', {
+    name: /^(Open a review session|Find rules in the code)$/,
+  })
+  await expect(
+    rules.getByText('A review of the requirements is running: wait for it to end.'),
+  ).toBeVisible()
+  await expect(searchButton).toBeDisabled()
+  verdict.open()
+  await expect(rules.getByRole('button', { name: 'Open a review session' })).toBeEnabled()
   expect(api.unhandled).toEqual([])
 })

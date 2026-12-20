@@ -2,15 +2,43 @@ import { describe, expect, it } from 'vitest'
 
 import {
   addRules,
+  answeredAfter,
   defaultModules,
   droppedRules,
   orderedModules,
   passesAffordable,
   passesCost,
   rulesByModule,
+  selectedModules,
   sessionRefusal,
   toggleModule,
 } from './code-rules'
+
+describe('a second search in the same page', () => {
+  const all = [
+    { key: 'a', name: 'A', readable: true },
+    { key: 'b', name: 'B', readable: true },
+    { key: 'c', name: 'C', readable: true },
+  ]
+
+  it('counts a module answered or passed over as read, never one the run stopped on', () => {
+    let read = answeredAfter(new Set(), 'a', 'next')
+    read = answeredAfter(read, 'b', 'skip')
+    read = answeredAfter(read, 'c', 'stop')
+    expect([...read]).toEqual(['a', 'b'])
+  })
+
+  it('leaves the modules read out of the default selection', () => {
+    expect(selectedModules(all, null, 60, new Set(['a']))).toEqual(['b', 'c'])
+    expect(selectedModules(all, null, 60, new Set(['a', 'b', 'c']))).toEqual([])
+  })
+
+  it('keeps an explicit choice, a module read included, within the passes left', () => {
+    expect(selectedModules(all, ['c', 'a'], 60, new Set(['a']))).toEqual(['a', 'c'])
+    expect(selectedModules(all, ['a', 'b', 'c'], 2, new Set())).toEqual(['a', 'b'])
+    expect(selectedModules(all, ['a'], 0, new Set())).toEqual([])
+  })
+})
 
 describe('passesAffordable', () => {
   const perCall = { inputTokens: 80_000, outputTokens: 4_000, usd: 0.3 }

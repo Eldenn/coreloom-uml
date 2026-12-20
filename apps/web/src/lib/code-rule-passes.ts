@@ -10,7 +10,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import * as React from 'react'
 
 import { client, TuyauError } from '@/lib/client'
-import { type SessionRefusal, sessionRefusal } from '@/lib/code-rules'
+import { answeredAfter, type SessionRefusal, sessionRefusal } from '@/lib/code-rules'
 import { useSaveRequirement } from '@/lib/design-records'
 import {
   MODEL_CALL,
@@ -282,6 +282,8 @@ function afterPass(old: PassProgress, moduleKey: string, settled: Settled<Passed
 export function useRulePasses(projectId: number, onProposals: (answer: RuleProposals) => void) {
   const refresh = useRefresh(projectId)
   const [progress, setProgress] = React.useState<PassProgress>(START)
+  // The modules this page has read, across runs: left out of the next run's default selection.
+  const [answered, setAnswered] = React.useState<ReadonlySet<string>>(() => new Set())
   const abort = React.useRef<AbortController | null>(null)
   const deliver = React.useRef(onProposals)
   React.useEffect(() => {
@@ -329,6 +331,7 @@ export function useRulePasses(projectId: number, onProposals: (answer: RulePropo
           const settled = await settleItem(loop, () => passOnce(loop, moduleKey))
           if (settled === null) break
           setProgress((old) => afterPass(old, moduleKey, settled))
+          setAnswered((old) => answeredAfter(old, moduleKey, settled.step.action))
           // Each module's rules show as soon as they come back.
           if (settled.outcome.proposals) deliver.current(settled.outcome.proposals)
           if (settled.step.action === 'stop') return
@@ -346,7 +349,7 @@ export function useRulePasses(projectId: number, onProposals: (answer: RulePropo
     abort.current?.abort()
   }, [])
 
-  return { run: mutation.mutate, running: mutation.isPending, progress, stop }
+  return { run: mutation.mutate, running: mutation.isPending, progress, answered, stop }
 }
 
 /** What accepting a proposed rule did: the requirement, and the code links that failed. */
@@ -364,6 +367,8 @@ export function useAcceptRule(projectId: number) {
   const save = useSaveRequirement(projectId)
   const addLink = useAddLink(projectId)
   return useMutation({
+    // Nothing of a proposal is kept once the mutation settles: never a cache.
+    gcTime: 0,
     mutationFn: async (proposal: RuleProposal): Promise<AcceptOutcome> => {
       let requirementId: number
       try {

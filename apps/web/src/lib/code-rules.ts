@@ -12,14 +12,47 @@ export interface RuleModuleLike {
 }
 
 /**
- * The modules a run reads unless the owner picks others: every module with something to read, in
- * the order the API lists them, at most `max` (the passes one session makes).
+ * The modules a run reads unless the owner picks others: every module with something to read
+ * that this page has not read yet (`answered`), in the order the API lists them, at most `max`
+ * (the passes the session has left).
  */
-export function defaultModules(modules: readonly RuleModuleLike[], max: number): string[] {
+export function defaultModules(
+  modules: readonly RuleModuleLike[],
+  max: number,
+  answered: ReadonlySet<string> = new Set(),
+): string[] {
   return modules
-    .filter((module) => module.readable)
+    .filter((module) => module.readable && !answered.has(module.key))
     .slice(0, Math.max(0, max))
     .map((module) => module.key)
+}
+
+/**
+ * The modules a run reads: those the owner picked (`null`: none picked yet, so the default), in
+ * the API's order and never more than the passes the session has left.
+ */
+export function selectedModules(
+  modules: readonly RuleModuleLike[],
+  picked: readonly string[] | null,
+  left: number,
+  answered: ReadonlySet<string>,
+): string[] {
+  if (picked === null) return defaultModules(modules, left, answered)
+  return orderedModules(modules, picked).slice(0, Math.max(0, left))
+}
+
+/**
+ * The modules this page has read after one settled: a pass that answered (`next`) or passed the
+ * module over (`skip`) counts it; a stop leaves it to read again.
+ */
+export function answeredAfter(
+  answered: ReadonlySet<string>,
+  moduleKey: string,
+  action: string,
+): Set<string> {
+  const next = new Set(answered)
+  if (action === 'next' || action === 'skip') next.add(moduleKey)
+  return next
 }
 
 /**

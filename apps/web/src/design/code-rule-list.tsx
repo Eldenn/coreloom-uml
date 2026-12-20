@@ -100,10 +100,15 @@ export function RuleList({
 
   const groups = rulesByModule(found.listed, modules)
   const ordered = groups.flatMap((group) => group.rules)
+  // Read when a rule leaves, which may be after an accept's await: the list as it is then.
+  const orderedRef = React.useRef<Rule[]>(ordered)
+  React.useLayoutEffect(() => {
+    orderedRef.current = ordered
+  })
   const remove = (keys: ReadonlySet<string>) => {
     focusAt.current = Math.max(
       0,
-      ordered.findIndex((rule) => keys.has(rule.key)),
+      orderedRef.current.findIndex((rule) => keys.has(rule.key)),
     )
     onRemove(keys)
   }
@@ -211,7 +216,9 @@ function RuleItem({
   const { proposal } = rule
   const risks = proposalRisks({ statement: proposal.statement, measure: null })
   const riskId = React.useId()
-  const describedBy = [full ? roomId : null, risks.length > 0 ? riskId : null]
+  const opinionId = React.useId()
+  // The consequence of accepting is always part of the button's description.
+  const describedBy = [opinionId, full ? roomId : null, risks.length > 0 ? riskId : null]
     .filter((value) => value !== null)
     .join(' ')
   return (
@@ -243,14 +250,16 @@ function RuleItem({
             {t.codeKeys(proposal.codeKeys.length)}
           </p>
         )}
-        <p className="m-0 text-[12px] text-muted-foreground">{t.opinion}</p>
+        <p id={opinionId} className="m-0 text-[12px] text-muted-foreground">
+          {t.opinion}
+        </p>
       </ItemContent>
       <ItemActions className="justify-end">
         <Button
           variant="outline"
           size="sm"
           aria-label={d.acceptItem(proposal.statement)}
-          aria-describedby={describedBy === '' ? undefined : describedBy}
+          aria-describedby={describedBy}
           disabled={full || busy}
           onClick={onAccept}
         >

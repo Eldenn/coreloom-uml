@@ -9,6 +9,7 @@ import { SquareIcon } from 'lucide-react'
 import * as React from 'react'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -32,9 +33,9 @@ import {
   addRules,
   defaultModules,
   droppedRules,
-  orderedModules,
   passesAffordable,
   passesCost,
+  selectedModules,
   toggleModule,
 } from '@/lib/code-rules'
 import { type StoredProvider, useStoredProvider } from '@/lib/llm-provider'
@@ -46,11 +47,14 @@ export function CodeRules({
   projectId,
   blocked,
   onRunningChange,
+  onSessionChange,
 }: {
   projectId: number
   /** Another run of the project's review session (the verdicts) is under way. */
   blocked: boolean
   onRunningChange: (running: boolean) => void
+  /** Whether a search session of the project is open (even idle). */
+  onSessionChange: (open: boolean) => void
 }) {
   const all = useT()
   const t = all.codeRules
@@ -68,6 +72,7 @@ export function CodeRules({
             provider={provider}
             blocked={blocked}
             onRunningChange={onRunningChange}
+            onSessionChange={onSessionChange}
           />
         ) : (
           <div className="flex flex-col gap-3">
@@ -119,16 +124,16 @@ function openSessionOf(modules: RuleModules | undefined) {
 
 /**
  * The passes the open session has left, and the modules a run reads: those the owner picked, else
- * every module with something to read, up to those passes.
+ * every module with something to read this page has not read yet, up to those passes.
  */
 function chosenModules(
   modules: RuleModules | undefined,
   open: ReturnType<typeof openSessionOf>,
   picked: string[] | null,
+  answered: ReadonlySet<string>,
 ) {
   const left = open ? Math.max(0, open.passes.max - open.passes.made) : 0
-  if (picked !== null) return { left, chosen: picked }
-  return { left, chosen: modules ? defaultModules(modules.modules, left) : [] }
+  return { left, chosen: modules ? selectedModules(modules.modules, picked, left, answered) : [] }
 }
 
 function RulesRunner({
@@ -136,11 +141,13 @@ function RulesRunner({
   provider,
   blocked,
   onRunningChange,
+  onSessionChange,
 }: {
   projectId: number
   provider: StoredProvider
   blocked: boolean
   onRunningChange: (running: boolean) => void
+  onSessionChange: (open: boolean) => void
 }) {
   const { locale } = useLocale()
   const { bounds, modules, capUsd, problem, setCap } = useRuleModulesForCap(projectId, provider)
@@ -152,13 +159,17 @@ function RulesRunner({
   const rules = useFoundRules()
   const passes = useRulePasses(projectId, rules.add)
   const [picked, setPicked] = React.useState<string[] | null>(null)
-  const { left, chosen } = chosenModules(data, open, picked)
+  const { left, chosen } = chosenModules(data, open, picked, passes.answered)
   // Opening a session ends the verdicts' one: it holds the project's session as a run does.
   const busy = passes.running || opener.isPending
 
   React.useEffect(() => {
     onRunningChange(busy)
   }, [onRunningChange, busy])
+  const hasSession = open !== null
+  React.useEffect(() => {
+    onSessionChange(hasSession)
+  }, [onSessionChange, hasSession])
 
   const openSession = () => {
     if (!bounds.data || problem || blocked) return
@@ -172,9 +183,11 @@ function RulesRunner({
     passes.run({
       provider,
       review: session.data,
-      moduleKeys: orderedModules(data.modules, chosen),
+      moduleKeys: chosen,
       locale: locale === 'fr' ? 'fr' : 'en',
     })
+    // The next run starts again from the modules not read yet.
+    setPicked(null)
   }
 
   return (
@@ -207,6 +220,7 @@ function RulesRunner({
               passes={open.passes}
               session={session.data}
               picked={chosen}
+              answered={passes.answered}
               left={left}
               running={passes.running}
               blocked={blocked}
@@ -275,6 +289,7 @@ function SearchSetup({
   passes,
   session,
   picked,
+  answered,
   left,
   running,
   blocked,
@@ -288,6 +303,7 @@ function SearchSetup({
   passes: { made: number; max: number }
   session: RequirementReview | undefined
   picked: readonly string[]
+  answered: ReadonlySet<string>
   /** Passes the session has left. */
   left: number
   running: boolean
@@ -315,6 +331,7 @@ function SearchSetup({
           <ModulePicker
             modules={modules}
             picked={picked}
+            answered={answered}
             max={left}
             disabled={running}
             onChange={onPick}
@@ -343,12 +360,15 @@ function SearchSetup({
 function ModulePicker({
   modules,
   picked,
+  answered,
   max,
   disabled,
   onChange,
 }: {
   modules: RuleModules
   picked: readonly string[]
+  /** Modules this page has read already. */
+  answered: ReadonlySet<string>
   /** Modules one run may pick at most: the passes the session has left. */
   max: number
   disabled: boolean
@@ -375,7 +395,7 @@ function ModulePicker({
             size="sm"
             disabled={disabled}
             onClick={() => {
-              onChange(defaultModules(modules.modules, max))
+              onChange(defaultModules(modules.modules, max, answered))
             }}
           >
             {t.pickAll}
@@ -402,6 +422,7 @@ function ModulePicker({
             key={module.key}
             module={module}
             checked={chosen.has(module.key)}
+            read={answered.has(module.key)}
             disabled={disabled || (!chosen.has(module.key) && chosen.size >= max)}
             onCheckedChange={(on) => {
               onChange(toggleModule(modules.modules, picked, { key: module.key, on }, max))
@@ -416,11 +437,14 @@ function ModulePicker({
 function ModuleRow({
   module,
   checked,
+  read,
   disabled,
   onCheckedChange,
 }: {
   module: RuleModule
   checked: boolean
+  /** Already read in this page: left out of the default selection. */
+  read: boolean
   disabled: boolean
   onCheckedChange: (on: boolean) => void
 }) {
@@ -444,6 +468,12 @@ function ModuleRow({
         </Label>
         <span id={`${id}-details`} className="text-[12px] break-all text-muted-foreground">
           {module.path} · {t.nodes(module.nodes)}
+          {read && (
+            <>
+              {' · '}
+              <Badge variant="secondary">{t.alreadyRead}</Badge>
+            </>
+          )}
         </span>
       </div>
     </li>
