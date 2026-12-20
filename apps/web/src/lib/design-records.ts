@@ -71,16 +71,19 @@ const keys = {
   decisions: (projectId: number) => ['decisions', projectId] as const,
 }
 
-export function useRequirements(projectId: number) {
+export function useRequirements(projectId: number, enabled = true) {
   return useQuery({
     queryKey: keys.requirements(projectId),
     queryFn: async () =>
       (
         await client.api.projects.requirements.index({
           params: { id: projectId },
-          query: { perPage: 100 },
+          // A project holds at most `REQUIREMENT_LIMITS.perProject` requirements (mirrored by
+          // `DESIGN_LIMITS.requirementsPerProject`), so one page reads them all.
+          query: { perPage: DESIGN_LIMITS.requirementsPerProject },
         })
       ).data,
+    enabled,
   })
 }
 
