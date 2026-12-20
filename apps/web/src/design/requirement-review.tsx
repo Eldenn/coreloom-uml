@@ -10,12 +10,11 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { FindingCard } from '@/components/ui/finding-card'
-import { Label } from '@/components/ui/label'
-import { MoneyInput } from '@/components/ui/money-input'
 import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/components/ui/sonner'
 import { Spinner } from '@/components/ui/spinner'
+import { CapField } from '@/design/review-cap-field'
 import { getErrorMessage } from '@/lib/client'
 import type { Requirement } from '@/lib/design-records'
 import { type StoredProvider, useStoredProvider } from '@/lib/llm-provider'
@@ -40,6 +39,7 @@ import {
   useResolveVerdict,
   useReviewEstimate,
 } from '@/lib/requirement-verdicts'
+import { useSettled } from '@/lib/use-settled'
 import { useProviderFailureText } from '@/llm/provider-failure'
 
 type Messages = ReturnType<typeof useT>['requirementVerdicts']
@@ -47,9 +47,14 @@ type Messages = ReturnType<typeof useT>['requirementVerdicts']
 export function RequirementReview({
   projectId,
   requirements,
+  blocked = false,
+  onRunningChange,
 }: {
   projectId: number
   requirements: readonly Requirement[]
+  /** Another run of the project's review session (a rule search) is under way. */
+  blocked?: boolean
+  onRunningChange?: (running: boolean) => void
 }) {
   const t = useT().requirementVerdicts
   const provider = useStoredProvider()
@@ -62,7 +67,13 @@ export function RequirementReview({
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
         {provider ? (
-          <ReviewRunner projectId={projectId} provider={provider} requirements={requirements} />
+          <ReviewRunner
+            projectId={projectId}
+            provider={provider}
+            requirements={requirements}
+            blocked={blocked}
+            onRunningChange={onRunningChange}
+          />
         ) : (
           <div className="flex flex-col gap-3">
             <p className="m-0 text-sm text-muted-foreground">{t.noProvider}</p>
@@ -74,20 +85,6 @@ export function RequirementReview({
       </CardContent>
     </Card>
   )
-}
-
-/** `value`, once it has not changed for `ms`. */
-function useSettled<T>(value: T, ms: number): T {
-  const [settled, setSettled] = React.useState(value)
-  React.useEffect(() => {
-    const timer = setTimeout(() => {
-      setSettled(value)
-    }, ms)
-    return () => {
-      clearTimeout(timer)
-    }
-  }, [value, ms])
-  return settled
 }
 
 /** How long a typed cap waits before the estimate is read again for it. */
@@ -117,18 +114,25 @@ function ReviewRunner({
   projectId,
   provider,
   requirements,
+  blocked,
+  onRunningChange,
 }: {
   projectId: number
   provider: StoredProvider
   requirements: readonly Requirement[]
+  blocked: boolean
+  onRunningChange: ((running: boolean) => void) | undefined
 }) {
   const { locale } = useLocale()
   const { estimate, capUsd, problem, setCap } = useCappedEstimate(projectId, provider)
   const review = useRequirementReview(projectId)
   const data = estimate.data
   const judgeable = new Set(data?.requirementIds ?? [])
+  React.useEffect(() => {
+    onRunningChange?.(review.running)
+  }, [onRunningChange, review.running])
   const start = (requirementIds: readonly number[]) => {
-    if (!data || problem) return
+    if (!data || problem || blocked) return
     review.run({
       provider,
       requirementIds,
@@ -150,6 +154,7 @@ function ReviewRunner({
             capUsd={capUsd}
             problem={problem}
             running={review.running}
+            blocked={blocked}
             onCapChange={setCap}
             onStart={() => {
               start(ready.requirementIds)
@@ -170,7 +175,7 @@ function ReviewRunner({
       <VerdictList
         projectId={projectId}
         requirements={requirements}
-        canRerun={(id) => !review.running && problem === null && judgeable.has(id)}
+        canRerun={(id) => !review.running && !blocked && problem === null && judgeable.has(id)}
         onRerun={(id) => {
           start([id])
         }}
@@ -217,6 +222,7 @@ function ReviewSetup({
   capUsd,
   problem,
   running,
+  blocked,
   onCapChange,
   onStart,
   onStop,
@@ -225,6 +231,7 @@ function ReviewSetup({
   capUsd: number | null
   problem: CapProblem | null
   running: boolean
+  blocked: boolean
   onCapChange: (value: number | null) => void
   onStart: () => void
   onStop: () => void
@@ -252,7 +259,7 @@ function ReviewSetup({
       )}
       <p className="m-0 max-w-prose text-[13px] text-muted-foreground">{t.whoPays(checkedOn)}</p>
       <div className="flex flex-wrap items-center gap-2">
-        <Button disabled={running || problem !== null} onClick={onStart}>
+        <Button disabled={running || blocked || problem !== null} onClick={onStart}>
           {running && <Spinner className="text-current" />}
           {t.start}
         </Button>
@@ -260,6 +267,9 @@ function ReviewSetup({
           <Button variant="outline" onClick={onStop}>
             <SquareIcon aria-hidden /> {t.stop}
           </Button>
+        )}
+        {blocked && !running && (
+          <p className="m-0 text-[13px] text-muted-foreground">{t.otherRunRunning}</p>
         )}
       </div>
     </div>
@@ -336,65 +346,6 @@ function Unreadable({
         ))}
       </ul>
     </section>
-  )
-}
-
-function capError(t: Messages, problem: CapProblem | null, min: string, max: string) {
-  switch (problem) {
-    case 'missing':
-      return t.capProblems.missing
-    case 'low':
-      return t.capProblems.low(min)
-    case 'high':
-      return t.capProblems.high(max)
-    default:
-      return null
-  }
-}
-
-function CapField({
-  estimate,
-  value,
-  problem,
-  disabled,
-  onChange,
-}: {
-  estimate: ReviewEstimate
-  value: number | null
-  problem: CapProblem | null
-  disabled: boolean
-  onChange: (value: number | null) => void
-}) {
-  const t = useT().requirementVerdicts
-  const { locale } = useLocale()
-  const id = React.useId()
-  const min = formatUsd(estimate.minCapUsd, locale)
-  const max = formatUsd(estimate.maxCapUsd, locale)
-  const error = capError(t, problem, min, max)
-  return (
-    <div className="flex max-w-xs flex-col gap-1.5">
-      <Label htmlFor={id}>{t.cap}</Label>
-      <MoneyInput
-        id={id}
-        currency="USD"
-        locale={locale}
-        value={value}
-        min={estimate.minCapUsd}
-        max={estimate.maxCapUsd}
-        disabled={disabled}
-        onValueChange={onChange}
-        aria-describedby={error ? `${id}-hint ${id}-error` : `${id}-hint`}
-        aria-invalid={error ? true : undefined}
-      />
-      <p id={`${id}-hint`} className="m-0 text-[13px] text-muted-foreground">
-        {t.capHint(min, max)}
-      </p>
-      {error && (
-        <p id={`${id}-error`} role="alert" className="m-0 text-[13px] text-destructive">
-          {error}
-        </p>
-      )}
-    </div>
   )
 }
 

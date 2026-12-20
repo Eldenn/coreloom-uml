@@ -28,6 +28,7 @@ import { Popconfirm } from '@/components/ui/popconfirm'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/components/ui/sonner'
 import { AgentProposals } from '@/design/agent-proposals'
+import { CodeRules } from '@/design/code-rules'
 import { DecisionElements, DecisionParts } from '@/design/decision-parts'
 import { DesignBrief } from '@/design/design-brief'
 import { DecisionForm, RequirementForm } from '@/design/design-forms'
@@ -57,6 +58,52 @@ const STATUS_VARIANT = {
   accepted: 'success',
   superseded: 'secondary',
 } as const
+
+type ReviewRun = 'verdicts' | 'rules'
+
+/** `run` running or ended: who holds the project's review session now. */
+function nextReviewRun(old: ReviewRun | null, run: ReviewRun, running: boolean) {
+  if (running) return run
+  return old === run ? null : old
+}
+
+/**
+ * The requirement review and, with `code-graph`, the search for rules in the code: both run in
+ * the project's one review session, and opening one ends the other, so one runs at a time.
+ */
+function ReviewPanels({
+  projectId,
+  requirements,
+}: {
+  projectId: number
+  requirements: readonly Requirement[]
+}) {
+  const codeGraph = useFeature('code-graph')
+  const [run, setRun] = React.useState<ReviewRun | null>(null)
+  const onVerdictsRunning = React.useCallback((running: boolean) => {
+    setRun((old) => nextReviewRun(old, 'verdicts', running))
+  }, [])
+  const onRulesRunning = React.useCallback((running: boolean) => {
+    setRun((old) => nextReviewRun(old, 'rules', running))
+  }, [])
+  return (
+    <>
+      <RequirementReview
+        projectId={projectId}
+        requirements={requirements}
+        blocked={run === 'rules'}
+        onRunningChange={onVerdictsRunning}
+      />
+      {codeGraph && (
+        <CodeRules
+          projectId={projectId}
+          blocked={run === 'verdicts'}
+          onRunningChange={onRulesRunning}
+        />
+      )}
+    </>
+  )
+}
 
 export function DesignTab({ projectId }: { projectId: number }) {
   const t = useT()
@@ -123,7 +170,7 @@ export function DesignTab({ projectId }: { projectId: number }) {
           />
         ))}
       </Section>
-      {verdictsOn && <RequirementReview projectId={projectId} requirements={requirements.data} />}
+      {verdictsOn && <ReviewPanels projectId={projectId} requirements={requirements.data} />}
       <AgentProposals
         projectId={projectId}
         proposals={decisions.data.filter(awaitsReview)}
