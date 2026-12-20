@@ -22,6 +22,7 @@ export type CliCommandKey =
   | 'skillsAdd'
   | 'mapPush'
   | 'mapPushDryRun'
+  | 'checkRequirements'
   | 'checkConformance'
   | 'checkConformancePush'
   | 'setSecretsKey'
@@ -86,19 +87,34 @@ export function agentConfigCommands(
 }
 
 /**
- * Sending a map of the code to a project, and checking its diagrams against it (`<id>` in the
- * guide, which names no project).
+ * Sending a map of the code to a project, and checking it (`<id>` in the guide, which names no
+ * project): where its requirements stand with `requirements` (`requirement-verdicts` and its
+ * parents on), else, as before, its diagrams against the map (`check --conformance`, deprecated
+ * once requirement verdicts replace it, so never offered beside them).
  */
-export function codeMapCommands(apiUrl: string, projectId: number | string): CliCommand[] {
+export function codeMapCommands(
+  apiUrl: string,
+  projectId: number | string,
+  options: { requirements: boolean },
+): CliCommand[] {
   const id = String(projectId)
   return [
     cmd('mapPush', `${CLI} map push --api-url ${apiUrl} --project ${id}`),
     cmd('mapPushDryRun', `${CLI} map push --api-url ${apiUrl} --project ${id} --dry-run`),
-    cmd('checkConformance', `${CLI} check --conformance --api-url ${apiUrl} --project ${id}`),
-    cmd(
-      'checkConformancePush',
-      `${CLI} check --conformance --push --api-url ${apiUrl} --project ${id}`,
-    ),
+    ...(options.requirements
+      ? [
+          cmd(
+            'checkRequirements',
+            `${CLI} check --requirements --api-url ${apiUrl} --project ${id}`,
+          ),
+        ]
+      : [
+          cmd('checkConformance', `${CLI} check --conformance --api-url ${apiUrl} --project ${id}`),
+          cmd(
+            'checkConformancePush',
+            `${CLI} check --conformance --push --api-url ${apiUrl} --project ${id}`,
+          ),
+        ]),
   ]
 }
 

@@ -30,14 +30,42 @@ export const McpTool = {
   ProposeArchitectureChange: 'propose_architecture_change',
   /** Behind the `architecture-model` and `architecture-agents` flags too. */
   ListArchitectureProposals: 'list_architecture_proposals',
+  /** Behind `requirement-verdicts` (with `design-records` and `code-maps`) too. */
+  ListRequirementStatus: 'list_requirement_status',
+  /** Behind `requirement-verdicts` (with `design-records` and `code-maps`) too. */
+  RequirementsForPaths: 'requirements_for_paths',
+  /** Behind the `code-maps` and `code-graph` flags too. */
+  ListProcesses: 'list_processes',
 } as const
 export type McpTool = (typeof McpTool)[keyof typeof McpTool]
 
-/** The tools only listed to an account with code maps turned on. */
+/**
+ * The tools only listed to an account with code maps turned on. Deprecated while
+ * `requirement-verdicts` is on for the account: their descriptions say so and name the
+ * replacement, and their results carry `deprecation` (`CONFORMANCE_DEPRECATION`).
+ */
 export const CODE_MAP_TOOLS: readonly McpTool[] = [
   McpTool.GetCodeConformance,
   McpTool.ListUndocumentedProcesses,
 ]
+
+/**
+ * The tools only listed to an account with `requirement-verdicts` on (`requirementVerdictsEnabled`:
+ * with `design-records` and `code-maps`). They read the stored verdicts, never compute one.
+ */
+export const REQUIREMENT_TOOLS: readonly McpTool[] = [
+  McpTool.ListRequirementStatus,
+  McpTool.RequirementsForPaths,
+]
+
+/** Paths `requirements_for_paths` takes in one call. */
+export const MCP_REQUIREMENT_PATHS_MAX = 50
+
+/** The tools only listed to an account with the code graph turned on (`codeGraphRoutesEnabled`). */
+export const CODE_GRAPH_TOOLS: readonly McpTool[] = [McpTool.ListProcesses]
+
+/** Processes `list_processes` answers in one call: it counts the rest. */
+export const MCP_PROCESSES_MAX = 200
 
 /** The tools only listed to an account with requirements and decisions turned on. */
 export const DESIGN_TOOLS: readonly McpTool[] = [McpTool.ListRequirements, McpTool.ListDecisions]

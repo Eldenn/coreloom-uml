@@ -1,0 +1,5 @@
+---
+'@coreloom-uml/api': minor
+---
+
+Behind `requirement-verdicts` and `code-graph`, a requirement review session proposes the rules a business module's code applies that the project may not hold yet: one call of the owner's own model per module (`POST /requirement-reviews/:id/rule-proposals`), reading the module's validators, guards, routes and jobs in the session's sandbox, within the session's cap and one call at a time with its verdicts. Each rule comes with a suggested category and priority, evidence as file and lines at the commit and the code keys it rests on; a rule that quotes the source, holds an address, a command or anything that looks like a secret, rests on no line that was read, or repeats a requirement the project holds is dropped. Nothing of a proposal is stored: a rule becomes a requirement only when the owner accepts it through the requirement creation route. `GET /projects/:id/requirement-reviews/rule-modules` lists the modules a pass can read and what one pass may cost.

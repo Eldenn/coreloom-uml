@@ -108,6 +108,8 @@ export type LinkableMap = {
   nodes: ReadonlyMap<string, LinkNode>
   /** The stored map itself (its content hashes keyed per project, as stored). */
   map: CodeMapValue
+  /** The map's code graph, as the graph routes answer it. */
+  graph: ArchitectureGraph
 }
 
 /**
@@ -120,7 +122,7 @@ export async function readLinkableMap(codeMap: CodeMap): Promise<LinkableMap | '
   const graph = await codeGraphOf(ready)
   if ('failure' in graph) return 'no_graph'
   const map = await readCodeMapFile(ready.storageKey)
-  return { codeMap: ready, nodes: linkableNodes(map, graph.graph), map }
+  return { codeMap: ready, nodes: linkableNodes(map, graph.graph), map, graph: graph.graph }
 }
 
 /**

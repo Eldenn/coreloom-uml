@@ -787,6 +787,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-code-links-controller').default['index']>>>
     }
   }
+  'projects.requirements.status': {
+    methods: ["GET","HEAD"]
+    pattern: '/projects/:id/requirements/status'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-status-controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-status-controller').default['show']>>>
+    }
+  }
   'requirements.code_links.proposals.store': {
     methods: ["POST"]
     pattern: '/requirements/:id/code-links/proposals'
@@ -929,6 +941,30 @@ export interface Registry {
       query: ExtractQuery<InferInput<(typeof import('#app/requirement-verdicts/validators/requirement-reviews-input').judgeRequirementInput)>>
       response: ExtractResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-reviews-controller').default['judge']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-reviews-controller').default['judge']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'projects.requirement_reviews.rule_modules': {
+    methods: ["GET","HEAD"]
+    pattern: '/projects/:id/requirement-reviews/rule-modules'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQueryForGet<InferInput<(typeof import('#app/requirement-verdicts/validators/requirement-reviews-input').reviewEstimateInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-rule-proposals-controller').default['modules']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-rule-proposals-controller').default['modules']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'requirement_reviews.rule_proposals.store': {
+    methods: ["POST"]
+    pattern: '/requirement-reviews/:id/rule-proposals'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/requirement-verdicts/validators/requirement-reviews-input').proposeRulesInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/requirement-verdicts/validators/requirement-reviews-input').proposeRulesInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-rule-proposals-controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-rule-proposals-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
   'projects.webhooks.index': {
@@ -3257,6 +3293,18 @@ export interface Registry {
       query: {}
       response: ExtractResponse<Awaited<ReturnType<import('#app/account/controllers/avatar-controller').default['destroy']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/account/controllers/avatar-controller').default['destroy']>>>
+    }
+  }
+  'account.deprecated_calls.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/account/deprecated-calls'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/deprecated-calls/controllers/deprecated-calls-controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/deprecated-calls/controllers/deprecated-calls-controller').default['index']>>>
     }
   }
   'account.api_tokens.index': {

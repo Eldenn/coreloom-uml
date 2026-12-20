@@ -951,6 +951,25 @@ export class DecisionSchema extends BaseModel {
   declare userId: number
 }
 
+export class DeprecatedApiCallSchema extends BaseModel {
+  static $columns = ['calls', 'createdAt', 'id', 'lastCalledAt', 'surface', 'updatedAt', 'userId'] as const
+  $columns = DeprecatedApiCallSchema.$columns
+  @column()
+  declare calls: bigint | number
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column({ isPrimary: true })
+  declare id: number
+  @column.dateTime()
+  declare lastCalledAt: DateTime
+  @column()
+  declare surface: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare userId: number
+}
+
 export class DesignFindingSchema extends BaseModel {
   static $columns = ['architectureId', 'comment', 'createdAt', 'decisionId', 'diagramId', 'id', 'projectId', 'requirementId', 'resolution', 'severity', 'updatedAt', 'userId'] as const
   $columns = DesignFindingSchema.$columns
@@ -1320,7 +1339,7 @@ export class RequirementCodeLinkSchema extends BaseModel {
 }
 
 export class RequirementReviewSchema extends BaseModel {
-  static $columns = ['cacheWriteTokens', 'cachedInputTokens', 'calls', 'capTokens', 'capUsd', 'codeMapId', 'commit', 'createdAt', 'endedAt', 'id', 'inputTokens', 'outputTokens', 'projectId', 'providerKind', 'providerModel', 'repositoryUrl', 'sandboxId', 'sandboxUsedAt', 'spentUsd', 'updatedAt', 'userId'] as const
+  static $columns = ['cacheWriteTokens', 'cachedInputTokens', 'calls', 'capTokens', 'capUsd', 'codeMapId', 'commit', 'createdAt', 'endedAt', 'id', 'inputTokens', 'outputTokens', 'projectId', 'providerKind', 'providerModel', 'repositoryUrl', 'rulePasses', 'sandboxId', 'sandboxUsedAt', 'spentUsd', 'updatedAt', 'userId'] as const
   $columns = RequirementReviewSchema.$columns
   @column()
   declare cacheWriteTokens: bigint | number
@@ -1354,6 +1373,8 @@ export class RequirementReviewSchema extends BaseModel {
   declare providerModel: string
   @column()
   declare repositoryUrl: string
+  @column()
+  declare rulePasses: number
   @column()
   declare sandboxId: string | null
   @column.dateTime()
