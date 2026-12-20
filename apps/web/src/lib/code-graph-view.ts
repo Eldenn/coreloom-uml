@@ -264,11 +264,11 @@ export function firstWindow(target: CodeTarget): LineWindow {
   return { from, to: Math.max(from + LINES_AROUND - 1, last) }
 }
 
-/** The lines a target marks: its line, or its range, cut to one read. */
+/** The lines a target marks: its line, or its range, cut to the end of the first window read. */
 export function markedLines(target: CodeTarget): number[] {
   const { line } = target
   if (!line) return []
-  const last = Math.min(Math.max(target.toLine ?? line, line), line + CODE_SOURCE_RANGE_MAX - 1)
+  const last = Math.min(Math.max(target.toLine ?? line, line), firstWindow(target).to)
   return Array.from({ length: last - line + 1 }, (_, index) => line + index)
 }
 

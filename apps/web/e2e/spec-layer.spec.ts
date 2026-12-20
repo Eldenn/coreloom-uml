@@ -201,6 +201,49 @@ test('choosing a requirement highlights its confirmed nodes and frames them', as
   await expectNoViolation(page)
 })
 
+test('framing keeps the focus usable and CodeGraph’s own state', async ({ page }) => {
+  await openLayer(page, LAYER_FLAGS, { links: specLinks(), verdicts: specVerdicts() })
+  await page.goto(CODE_TAB)
+
+  // A kind hidden and a node's neighbourhood focused before a requirement is chosen…
+  await page.getByRole('button', { name: 'Kinds' }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'Data store' }).click()
+  await page.keyboard.press('Escape')
+  await expect(node(page, 'Postgres')).toHaveCount(0)
+  await node(page, 'web').focus()
+  await page.keyboard.press('Space')
+  await page.getByRole('button', { name: 'Show its links only' }).click()
+  await expect(page.getByRole('button', { name: 'Show everything' })).toBeVisible()
+
+  // …are kept by the remount that frames it. Chosen from the list, the focus goes to its heading.
+  await requirementButton(page, OWNER_ONLY.statement).click()
+  await expect(node(page, 'Create a project')).toHaveAccessibleName(/status In this requirement/)
+  const heading = page.getByRole('heading', { name: /^Shown on the graph:/ })
+  await expect(heading).toBeFocused()
+  await expect(page.getByRole('button', { name: '1 kind hidden' })).toBeVisible()
+  await expect(node(page, 'Postgres')).toHaveCount(0)
+  // The neighbourhood of web is still the one shown (its button says so once web is selected).
+  await node(page, 'web').click()
+  await expect(page.getByRole('button', { name: 'Show everything' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+
+  // Chosen again, it is framed again (and the focus comes back to its heading).
+  await requirementButton(page, IMPORT_TIMEOUT.statement).focus()
+  await requirementButton(page, OWNER_ONLY.statement).click()
+  await expect(heading).toBeFocused()
+
+  // Chosen from a node's panel, the focus was in the graph: it goes to its first node.
+  await node(page, 'Projects').focus()
+  await page.keyboard.press('Enter')
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: new RegExp(IMPORT_TIMEOUT.statement) })
+    .click()
+  await expect(node(page, 'code-maps')).toBeFocused()
+})
+
 test('evidence opens in the code panel only at the map’s commit', async ({ page }) => {
   const api = await openLayer(page, LAYER_FLAGS, { links: specLinks(), verdicts: specVerdicts() })
   api.on('GET', SOURCE, (url) => ({
@@ -263,6 +306,11 @@ test('a node chosen in the graph is linked to the requirement, once confirmed', 
   const dialog = page.getByRole('alertdialog')
   await expect(dialog).toContainText('Postgres cannot be linked')
   await expect(dialog.getByRole('button', { name: 'Link', exact: true })).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  // Cancelled, the node is unselected: choosing it again asks again.
+  await expect(node(page, 'Postgres')).toHaveAttribute('aria-pressed', 'false')
+  await node(page, 'Postgres').click()
+  await expect(dialog).toContainText('Postgres cannot be linked')
   await dialog.getByRole('button', { name: 'Cancel' }).click()
 
   // A module can: chosen from the keyboard, confirmed, then posted by its code key.

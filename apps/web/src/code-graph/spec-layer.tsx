@@ -9,6 +9,7 @@ import * as React from 'react'
 
 import { CodeSource } from '@/code-graph/code-source'
 import type { SpecGraph, SpecRequirement } from '@/code-graph/use-spec-graph'
+import { SELECTED_HEADING_ID } from '@/code-graph/use-spec-graph'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   AlertDialog,
@@ -124,7 +125,8 @@ function AsideBody({ spec, mapCommit, pick, onSelect, onPick, onShowEvidence }: 
                 aria-pressed={pressed}
                 className="h-auto w-full flex-col items-start gap-1.5 py-2 text-left whitespace-normal"
                 onClick={() => {
-                  onSelect(pressed ? null : item.requirement.id)
+                  // The requirement already shown is framed again (the X clears it).
+                  onSelect(item.requirement.id)
                 }}
               >
                 <span className="text-[13px] font-medium text-foreground">
@@ -177,13 +179,15 @@ function SelectedRequirement({
   const unplaced = layer?.unplaced.get(id) ?? 0
   return (
     <section
-      aria-labelledby="spec-selected-title"
+      aria-labelledby={SELECTED_HEADING_ID}
       className="flex flex-col gap-3 border-t border-border pt-3"
     >
       <div className="flex items-start gap-2">
         <h3
-          id="spec-selected-title"
-          className="m-0 min-w-0 flex-1 text-[13px] font-semibold break-words text-foreground"
+          id={SELECTED_HEADING_ID}
+          // Takes the focus when the graph is framed again and the focus was not in it.
+          tabIndex={-1}
+          className="m-0 min-w-0 flex-1 text-[13px] font-semibold break-words text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
         >
           {t.showing(item.requirement.statement)}
         </h3>
@@ -477,7 +481,8 @@ export function PickConfirm({
     <AlertDialog
       open={candidate !== null}
       onOpenChange={(open) => {
-        if (!open) {
+        // The link being posted: Escape or a click outside does not drop it half way.
+        if (!open && !add.isPending) {
           setRefusal(null)
           onCancel()
         }

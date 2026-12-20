@@ -12,6 +12,7 @@ import {
   firstWindow,
   githubFileUrl,
   KEPT_POSITIONS_MAX,
+  LINES_BEFORE,
   markedLines,
   mergePositions,
   nextWindow,
@@ -212,6 +213,10 @@ describe('code windows', () => {
     expect(markedLines({ path: 'a.ts', line: 4, toLine: 2 })).toEqual([4])
     expect(markedLines({ path: 'a.ts' })).toEqual([])
     expect(markedLines({ path: 'a.ts', line: 1, toLine: 9000 })).toHaveLength(CODE_SOURCE_RANGE_MAX)
+    // Cut where the window read ends (it starts LINES_BEFORE above the line), never past it.
+    const late = { path: 'a.ts', line: 20, toLine: 9000 }
+    expect(markedLines(late).at(-1)).toBe(firstWindow(late).to)
+    expect(markedLines(late)).toHaveLength(CODE_SOURCE_RANGE_MAX - LINES_BEFORE)
   })
 
   it('reads the lines just before or after, never those already shown', () => {

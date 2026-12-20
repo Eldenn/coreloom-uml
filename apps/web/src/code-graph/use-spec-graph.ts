@@ -30,6 +30,9 @@ import {
   specLayer,
 } from '@/lib/spec-layer'
 
+/** The heading of the requirement shown, which takes the focus after a frame when the graph had none. */
+export const SELECTED_HEADING_ID = 'spec-selected-title'
+
 /** Whether the layer is offered: the tab already needs `code-maps` and `code-graph`. */
 export function useSpecLayerEnabled(): boolean {
   const verdicts = useFeature('requirement-verdicts')

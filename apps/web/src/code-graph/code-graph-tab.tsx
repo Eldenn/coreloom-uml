@@ -14,6 +14,7 @@ import {
   PickConfirm,
   RequirementsAside,
 } from '@/code-graph/spec-layer'
+import { useFramedRequirement } from '@/code-graph/use-requirement-frame'
 import { type SpecGraph, useSpecGraph, useSpecLayerEnabled } from '@/code-graph/use-spec-graph'
 import { CodeMapSources } from '@/code-maps/code-map-sources'
 import { FollowBadge } from '@/code-maps/code-tab'
@@ -23,6 +24,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/ca
 import {
   CodeGraph,
   type CodeGraphEdge,
+  type CodeGraphFilters,
   type CodeGraphKinds,
   type CodeGraphProps,
   type CodeGraphView,
@@ -266,6 +268,12 @@ function ShownGraph({
   )
 }
 
+/** A verdict's evidence opened in the code panel, with the requirement it is for. */
+interface EvidenceShown {
+  target: CodeTarget
+  statement: string
+}
+
 function GraphCanvas({
   projectId,
   map,
@@ -286,9 +294,10 @@ function GraphCanvas({
   const height = useAvailableHeight(box)
   const { previousPositions, keep } = useKeptPositions(projectId)
   const [expanded, setExpanded] = React.useState<readonly string[]>([])
-  const [view, setView] = React.useState<CodeGraphView | undefined>(undefined)
+  const controls = useGraphControls()
   const [selected, setSelected] = React.useState<string | null>(null)
   const [panel, setPanel] = React.useState<string | null>(null)
+  const graphBox = React.useRef<HTMLDivElement>(null)
   const byKey = React.useMemo(() => textsByKey(texts), [texts])
   const { levels, drawn, open } = useOpenedLevels(map.id, overview, byKey)
   const specEnabled = useSpecLayerEnabled()
@@ -302,10 +311,8 @@ function GraphCanvas({
   })
   const picking = url.pick === true && spec.selected !== undefined
   const [candidate, setCandidate] = React.useState<string | null>(null)
-  const [evidence, setEvidence] = React.useState<{ target: CodeTarget; statement: string } | null>(
-    null,
-  )
-  const frame = useRequirementFrame({
+  const [evidence, setEvidence] = React.useState<EvidenceShown | null>(null)
+  const { frame, show: showRequirement } = useFramedRequirement({
     spec,
     requirementId,
     reading: levels.loading.length > 0,
@@ -314,10 +321,10 @@ function GraphCanvas({
       open(keys)
     },
     onFramed: setSelected,
+    graphBox,
+    listView: controls.view === 'list',
+    onSpecChange,
   })
-  const showRequirement = (requirement: number | null) => {
-    onSpecChange(requirement === null ? {} : { requirement })
-  }
 
   return (
     <div ref={box} className="flex min-w-0 flex-col gap-2">
@@ -326,7 +333,7 @@ function GraphCanvas({
         <PickBanner
           statement={spec.selected.requirement.statement}
           onCancel={() => {
-            showRequirement(requirementId)
+            onSpecChange({ requirement: requirementId ?? undefined })
           }}
         />
       )}
@@ -352,37 +359,38 @@ function GraphCanvas({
             }}
           />
         )}
-        <DrawnGraph
-          // Drawn again from scratch to frame a requirement shown (`useRequirementFrame`).
-          key={frame}
-          spec={spec}
-          edges={drawn.edges}
-          kinds={kinds}
-          height={height}
-          positions={{ previousPositions, keep }}
-          selected={selected}
-          onSelect={(key) => {
-            setSelected(key)
-            // In "Link a node" mode, the node chosen is proposed for linking.
-            if (key !== null && picking) setCandidate(key)
-            else if (key !== null) open([key])
-          }}
-          expanded={expanded}
-          onExpandedChange={(next) => {
-            setExpanded(next)
-            open(next)
-          }}
-          view={view}
-          onViewChange={setView}
-          onOpen={(key) => {
-            setSelected(key)
-            if (picking) setCandidate(key)
-            else {
-              setPanel(key)
-              open([key])
-            }
-          }}
-        />
+        <div ref={graphBox} className="min-w-0">
+          <DrawnGraph
+            // Drawn again from scratch to frame a requirement shown (`useRequirementFrame`).
+            key={frame}
+            spec={spec}
+            edges={drawn.edges}
+            kinds={kinds}
+            height={height}
+            positions={{ previousPositions, keep }}
+            selected={selected}
+            onSelect={(key) => {
+              setSelected(key)
+              // In "Link a node" mode, the node chosen is proposed for linking.
+              if (key !== null && picking) setCandidate(key)
+              else if (key !== null) open([key])
+            }}
+            expanded={expanded}
+            onExpandedChange={(next) => {
+              setExpanded(next)
+              open(next)
+            }}
+            controls={controls}
+            onOpen={(key) => {
+              setSelected(key)
+              if (picking) setCandidate(key)
+              else {
+                setPanel(key)
+                open([key])
+              }
+            }}
+          />
+        </div>
       </div>
       <GraphNodeSheet
         map={map}
@@ -409,6 +417,8 @@ function GraphCanvas({
         onCandidateDone={(linked) => {
           setCandidate(null)
           if (linked) showRequirement(requirementId)
+          // Cancelled: unselected, so that choosing the same node asks again.
+          else setSelected(null)
         }}
         onEvidenceClose={() => {
           setEvidence(null)
@@ -448,6 +458,25 @@ function useOpenedLevels(
   return { levels, drawn, open }
 }
 
+/**
+ * CodeGraph's view, kind filters and neighbourhood focus, owned by the tab rather than by
+ * CodeGraph, so that the remount which frames a requirement keeps them. Its search (a dialog
+ * opened by ⌘K, closed by a pick) has no prop: it is not kept, and needs not be.
+ */
+function useGraphControls() {
+  const [view, setView] = React.useState<CodeGraphView | undefined>(undefined)
+  const [filters, setFilters] = React.useState<CodeGraphFilters>({})
+  const [focus, setFocus] = React.useState<string | null>(null)
+  return {
+    view,
+    onViewChange: setView,
+    filters,
+    onFiltersChange: setFilters,
+    focus,
+    onFocusChange: setFocus,
+  }
+}
+
 /** CodeGraph with the layer's nodes, statuses and path, and the app's kinds and kept positions. */
 function DrawnGraph({
   spec,
@@ -455,7 +484,7 @@ function DrawnGraph({
   kinds,
   height,
   positions,
-  view,
+  controls: { view, ...controls },
   ...state
 }: {
   spec: SpecGraph
@@ -463,12 +492,9 @@ function DrawnGraph({
   kinds: CodeGraphKinds
   height: number
   positions: ReturnType<typeof useKeptPositions>
-  view: CodeGraphView | undefined
+  controls: ReturnType<typeof useGraphControls>
 } & Required<
-  Pick<
-    CodeGraphProps,
-    'selected' | 'onSelect' | 'expanded' | 'onExpandedChange' | 'onViewChange' | 'onOpen'
-  >
+  Pick<CodeGraphProps, 'selected' | 'onSelect' | 'expanded' | 'onExpandedChange' | 'onOpen'>
 >) {
   const t = useT().codeGraph
   return (
@@ -490,6 +516,7 @@ function DrawnGraph({
       // the pointer again (a child with `pointer-events: auto` does, under a `none` parent).
       className="[&_button]:pointer-events-auto"
       {...(view ? { view } : {})}
+      {...controls}
       {...state}
     />
   )
@@ -563,47 +590,6 @@ function LevelStatus({
       {truncated && <p className="m-0">{t.truncated}</p>}
     </div>
   )
-}
-
-/**
- * A requirement newly shown (a click, or the address), once its links are read: the groups around
- * its nodes are drawn open (`reveal`) and the modules it sits on through a file are read; then, once
- * no level is still being read, the graph is drawn again from scratch (the key returned) so that
- * CodeGraph fits the opened level in view, and its first node is selected (`onFramed`). CodeGraph
- * takes no set of nodes to frame or to highlight: this is the closest it allows (see the report of
- * the specification layer). State is adjusted while rendering, as React documents for state that
- * follows a prop, never in an effect.
- */
-function useRequirementFrame({
-  spec,
-  requirementId,
-  reading,
-  reveal,
-  onFramed,
-}: {
-  spec: SpecGraph
-  requirementId: number | null
-  reading: boolean
-  reveal: (keys: readonly string[]) => void
-  onFramed: (key: string | null) => void
-}): number {
-  const [applied, setApplied] = React.useState<number | null>(null)
-  const [framing, setFraming] = React.useState(false)
-  const [frame, setFrame] = React.useState(0)
-  if (spec.ready && requirementId !== applied) {
-    setApplied(requirementId)
-    const focus = spec.focus
-    if (focus && focus.targets.length > 0) {
-      reveal([...focus.holders, ...focus.toOpen])
-      setFraming(true)
-    }
-  }
-  if (framing && !reading) {
-    setFraming(false)
-    setFrame((count) => count + 1)
-    onFramed(spec.focus?.targets[0] ?? null)
-  }
-  return frame
 }
 
 /** The code panel of a verdict's evidence, and the confirmation of a node chosen to link. */

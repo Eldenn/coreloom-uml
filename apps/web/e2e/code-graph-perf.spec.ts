@@ -13,7 +13,11 @@
 // runs the same with the specification layer on (100 requirements of 20 links each, every node
 // coloured), held to the same budgets: measured once on that machine with the layer, first layout
 // 1,982 ms, opening the application 1,262 ms, opening the module 3,021 ms (without it, in the same
-// run: 2,070, 1,056 and 2,961 ms).
+// run: 2,070, 1,056 and 2,961 ms). That test also measures choosing a requirement once the large
+// module is open (`chooseRequirement`: its levels read, CodeGraph remounted to frame it and laid
+// out again from scratch): 4,134, 4,470 and 6,573 ms in three runs; budget 10,000 ms
+// (`E2E_BUDGET_CHOOSE_REQUIREMENT`). The remount is the cost of framing without a CodeGraph prop
+// for it, which a `frame` prop in coreloom-ui would remove.
 import { expect, type Page, test } from '@playwright/test'
 
 import { MAP_ID, PROJECT_ID } from './fixtures/code-graph'
@@ -33,6 +37,7 @@ const BUDGET_MS = {
   firstLayout: Number(process.env.E2E_BUDGET_FIRST_LAYOUT ?? 2800),
   openApplication: Number(process.env.E2E_BUDGET_OPEN_APPLICATION ?? 1600),
   openModule: Number(process.env.E2E_BUDGET_OPEN_MODULE ?? 4000),
+  chooseRequirement: Number(process.env.E2E_BUDGET_CHOOSE_REQUIREMENT ?? 10_000),
 } as const
 
 const now = (page: Page) => page.evaluate(() => performance.now())
@@ -231,6 +236,7 @@ async function measure(page: Page, layer: boolean) {
     firstLayout: Math.round(firstLayout),
     openApplication: Math.round(openApplication),
     openModule: Math.round(openModule),
+    ...(layer ? { chooseRequirement: Math.round(await chooseRequirement(page)) } : {}),
   }
   test
     .info()
@@ -242,4 +248,28 @@ async function measure(page: Page, layer: boolean) {
   expect(measured.firstLayout).toBeLessThan(BUDGET_MS.firstLayout)
   expect(measured.openApplication).toBeLessThan(BUDGET_MS.openApplication)
   expect(measured.openModule).toBeLessThan(BUDGET_MS.openModule)
+  if (measured.chooseRequirement !== undefined)
+    expect(measured.chooseRequirement).toBeLessThan(BUDGET_MS.chooseRequirement)
+}
+
+/**
+ * From a click on a requirement (the graph as opened above, its large module included) to the
+ * graph drawn again and framed: the levels it needs read, CodeGraph remounted and laid out, its
+ * nodes marked. The remount replaces CodeGraph's element, so this waits for the new one at rest
+ * with a node of the requirement, rather than for a change of `aria-busy` on the old one.
+ */
+async function chooseRequirement(page: Page): Promise<number> {
+  const start = await now(page)
+  await page
+    .getByRole('list', { name: 'Requirements of the project' })
+    .getByRole('button', { name: /^Requirement 1 holds\./ })
+    .click()
+  await page.waitForFunction(
+    () =>
+      document.querySelector('[data-slot="code-graph"]:not([aria-busy])') !== null &&
+      document.querySelector('[data-code-graph-node][aria-label*="In this requirement"]') !== null,
+    undefined,
+    { polling: 'raf', timeout: 60_000 },
+  )
+  return (await now(page)) - start
 }
