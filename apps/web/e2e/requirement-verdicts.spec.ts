@@ -26,6 +26,7 @@ const LINKS = `/projects/${String(PROJECT_ID)}/requirement-code-links`
 const VERDICTS = `/projects/${String(PROJECT_ID)}/requirement-verdicts`
 const ESTIMATE = `/projects/${String(PROJECT_ID)}/requirement-reviews/estimate`
 const REVIEWS = `/projects/${String(PROJECT_ID)}/requirement-reviews`
+const DEPRECATED_CALLS = '/account/deprecated-calls'
 
 const paginated = <T>(data: readonly T[]) => ({
   data,
@@ -53,6 +54,7 @@ async function openDesign(page: Page, flags: readonly string[], state: State): P
     .on('GET', LINKS, () => ({ body: { codeMapId: 41, links: state.links } }))
     .on('GET', VERDICTS, () => ({ body: { verdicts: state.verdicts } }))
     .on('GET', ESTIMATE, { body: estimate })
+    .on('GET', DEPRECATED_CALLS, { body: { calls: [] } })
   return api
 }
 
@@ -79,8 +81,36 @@ test('with requirement-verdicts off, nothing of links or verdicts is shown or re
   await expect(page.getByText('Requirements in the code')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /^Code links/ })).toHaveCount(0)
   expect(
-    api.calls.filter((call) => /requirement-(code-links|verdicts|reviews)/.test(call)),
+    api.calls.filter((call) =>
+      /requirement-(code-links|verdicts|reviews)|deprecated-calls/.test(call),
+    ),
   ).toEqual([])
+})
+
+test('tells the owner their CI still calls check --conformance, only once it did', async ({
+  page,
+}) => {
+  const state: State = { links: [], verdicts: [] }
+  const quiet = await openDesign(page, ['requirement-verdicts'], state)
+  await page.goto(DESIGN_TAB)
+  await expect(page.getByText(requirements[0].statement)).toBeVisible()
+  await expect.poll(() => quiet.calls.includes(`GET ${DEPRECATED_CALLS}`)).toBe(true)
+  await expect(page.getByText('Diagram conformance is going away')).toHaveCount(0)
+
+  quiet.on('GET', DEPRECATED_CALLS, {
+    body: {
+      calls: [{ surface: 'conformance_route', calls: 3, lastCalledAt: '2026-12-19T08:30:00.000Z' }],
+    },
+  })
+  await page.reload()
+  const notice = page.getByRole('alert').filter({ hasText: 'Diagram conformance is going away' })
+  await expect(notice).toBeVisible()
+  await expect(notice).toContainText(
+    'Your CI still calls check --conformance (last call Dec 19, 2026). Switch to coreloom-uml check --requirements.',
+  )
+  await expect(notice).not.toContainText('coding agents')
+  await expectNoSeriousViolation(page)
+  expect(quiet.unhandled).toEqual([])
 })
 
 test('links proposed by the owner’s model are shown, then confirmed', async ({ page }) => {
