@@ -24,7 +24,7 @@ import {
   type ProviderOutcome,
   runReviewCall,
 } from '#app/requirement-verdicts/services/review-call'
-import { roundSpent, VERDICT_CALL_BOUND } from '#app/requirement-verdicts/services/review-cost'
+import { roundSpent, VERDICT_CALL } from '#app/requirement-verdicts/services/review-cost'
 import { settleCall } from '#app/requirement-verdicts/services/review-spend'
 import type Requirement from '#app/requirements/models/requirement'
 import type User from '#app/users/models/user'
@@ -81,7 +81,7 @@ export async function judgeInReview(input: {
       review: input.review,
       provider: input.provider,
       user: input.user,
-      bound: VERDICT_CALL_BOUND,
+      call: VERDICT_CALL,
       event: 'verdict',
       log,
     },
@@ -168,7 +168,7 @@ export async function judgeInReview(input: {
         }
       } catch (error) {
         if (!(error instanceof RequirementVerdictError)) throw error
-        const counted = await settleCall(review.id, error.usage, VERDICT_CALL_BOUND)
+        const counted = await settleCall(review.id, error.usage, VERDICT_CALL)
         logger.warn(
           {
             ...log,

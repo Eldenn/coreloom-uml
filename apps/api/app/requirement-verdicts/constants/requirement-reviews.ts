@@ -16,8 +16,7 @@ import {
  *   in the request that opens it: far under the 100 s the proxy allows one request.
  * - `bytesPerRequirement`, `filesPerRequirement`: the source one verdict reads at most (the
  *   numbered lines as sent, gap markers included).
- * - `requirementsPerReview`: verdict calls one session makes at most (with the rule passes, a
- *   session makes `REQUIREMENT_REVIEW_CALLS_MAX` calls at most).
+ * - `requirementsPerReview`: verdict calls one session makes at most.
  * - `outputTokens`: what one call may answer at most.
  * - `deadlineMs`: what one verdict request may take from its start, under the proxy's 100 s; the
  *   model's timeout is what is left of it minus `postCallMs` (the writes after the call; 70 s at
@@ -66,7 +65,8 @@ export const VERDICT_PROMPT_BOUNDS = {
  * - `nodes`: nodes of the module named in the prompt (those of a file sent) at most.
  * - `rules`: rules kept from one answer; `statementLength`: the longest the creation route takes.
  * - `outputTokens`: what one call may answer at most.
- * - `modulesPerReview`: passes one session makes at most, beside its verdicts.
+ * - `modulesPerReview`: rule passes one session makes at most, counted apart from its verdicts
+ *   (`rule_passes`, 409 `passes_full`), under the same cap.
  */
 export const RULE_PASS_LIMITS = {
   files: 8,
@@ -90,10 +90,6 @@ export const RULE_PRIORITY_MEANINGS = {
   must: 'the code enforces it: it refuses, rejects or always does it',
   should: 'the code only defaults to it, warns about it or lets it be bypassed',
 } as const satisfies Record<RequirementPriority, string>
-
-/** Calls one session makes at most, verdicts and rule passes together (409 `review_full`). */
-export const REQUIREMENT_REVIEW_CALLS_MAX =
-  REQUIREMENT_REVIEW_LIMITS.requirementsPerReview + RULE_PASS_LIMITS.modulesPerReview
 
 /**
  * What a session may spend. PENDING THE OWNER'S DECISION. A priced provider (`priceOf` of the
@@ -171,8 +167,10 @@ export const RequirementReviewRefusal = {
   CapReached: 'cap_reached',
   /** The cap asked is below what one call may cost (422). */
   CapBelowCall: 'cap_below_call',
-  /** The session made `REQUIREMENT_REVIEW_CALLS_MAX` calls. */
+  /** The session made `requirementsPerReview` calls. */
   ReviewFull: 'review_full',
+  /** The session made `RULE_PASS_LIMITS.modulesPerReview` rule passes. */
+  PassesFull: 'passes_full',
   /** The session is ended. */
   Ended: 'ended',
   /** The session is older than `maxAgeMs`: open a new one. */

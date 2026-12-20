@@ -22,7 +22,10 @@ import {
   REQUIREMENT_VERDICTS_NOT_FOUND,
 } from '#app/requirement-verdicts/services/requirement-verdicts-flag'
 import { callsEstimate, RULE_PASS_CALL_BOUND } from '#app/requirement-verdicts/services/review-cost'
-import { refuseReview } from '#app/requirement-verdicts/services/review-refusals'
+import {
+  RULE_PASS_MESSAGES,
+  refuseReview,
+} from '#app/requirement-verdicts/services/review-refusals'
 import {
   proposeRulesInput,
   reviewEstimateInput,
@@ -124,13 +127,14 @@ export default class RequirementRuleProposalsController {
             codeKeys: proposal.codeKeys,
           })),
           review: serializeReview(reviewed),
+          passes: { made: reviewed.rulePasses, max: RULE_PASS_LIMITS.modulesPerReview },
           dropped: outcome.dropped,
           files: outcome.files,
         }
         return response.ok(answer)
       }
       case 'refused':
-        return refuseReview(response, outcome.refusal)
+        return refuseReview(response, outcome.refusal, RULE_PASS_MESSAGES)
       case 'provider_problem':
         return response.unprocessableEntity({ error: { message: outcome.problem } })
       case 'provider_not_found':

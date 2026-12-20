@@ -26,7 +26,13 @@ import {
   acquireReview,
   releaseReview,
 } from '#app/requirement-verdicts/services/requirement-review-lock'
-import { callBoundUsd, RULE_PASS_CALL_BOUND } from '#app/requirement-verdicts/services/review-cost'
+import {
+  callBoundUsd,
+  RULE_PASS_CALL_BOUND,
+  VERDICT_CALL,
+} from '#app/requirement-verdicts/services/review-cost'
+import { reviewRefusal } from '#app/requirement-verdicts/services/review-refusals'
+import { reserveCall } from '#app/requirement-verdicts/services/review-spend'
 import type {
   RequirementReviewOutput,
   RuleModulesOutput,
@@ -347,8 +353,9 @@ test.group('Rules found in the code', (group) => {
     assert.notInclude(JSON.stringify(body), SENTINEL)
     assert.notInclude(JSON.stringify(body), 'compute7(input)')
 
-    // The reservation was settled with what was measured, priced; one call counted.
-    assert.equal(body.review.calls, 1)
+    // The reservation was settled with what was measured, priced; one pass counted, no verdict.
+    assert.equal(body.review.calls, 0)
+    assert.deepEqual(body.passes, { made: 1, max: RULE_PASS_LIMITS.modulesPerReview })
     assert.deepEqual(body.review.tokens, {
       input: 1000,
       cachedInput: 0,
@@ -444,7 +451,7 @@ test.group('Rules found in the code', (group) => {
     assert.equal(sandboxes.runs.length, runs, 'nothing read')
     assert.equal(sandboxes.events.length, events, 'the sandbox was not even resumed')
     const row = await RequirementReview.findOrFail(review.id)
-    assert.equal(row.calls, 0)
+    assert.equal(row.rulePasses, 0)
   })
 
   test('one call at a time per session: a pass and a verdict share the slot', async ({
@@ -467,7 +474,7 @@ test.group('Rules found in the code', (group) => {
     }
     assert.equal(calls.length, 0)
     assert.equal(readsOf(sandboxes), 0)
-    assert.equal((await RequirementReview.findOrFail(review.id)).calls, 0)
+    assert.equal((await RequirementReview.findOrFail(review.id)).rulePasses, 0)
     ;(await propose(client, user, review.id)).assertStatus(200)
   })
 
@@ -487,7 +494,7 @@ test.group('Rules found in the code', (group) => {
     assert.equal(calls.length, 0)
     const row = await RequirementReview.findOrFail(review.id)
     assert.isNull(row.sandboxId)
-    assert.equal(row.calls, 0)
+    assert.equal(row.rulePasses, 0)
     assert.equal(row.spentUsd, 0)
   })
 
@@ -523,7 +530,8 @@ test.group('Rules found in the code', (group) => {
     down.assertStatus(502)
     assert.properties(down.body() as object, ['reason'])
     const row = await RequirementReview.findOrFail(review.id)
-    assert.equal(row.calls, 1)
+    assert.equal(row.rulePasses, 1)
+    assert.equal(row.calls, 0)
     assert.isAbove(row.inputTokens, 0)
     assert.isBelow(row.inputTokens, RULE_PASS_CALL_BOUND.input)
     assert.equal(row.outputTokens, RULE_PASS_LIMITS.outputTokens)
@@ -554,7 +562,7 @@ test.group('Rules found in the code', (group) => {
     assert.equal(calls.length, 0)
     assert.equal(readsOf(sandboxes), 0)
     const row = await RequirementReview.findOrFail(review.id)
-    assert.equal(row.calls, 0)
+    assert.equal(row.rulePasses, 0)
     assert.equal(row.spentUsd, 0)
   })
 
@@ -585,6 +593,91 @@ test.group('Rules found in the code', (group) => {
     assert.equal(body.passesAllowed, Math.floor(1 / bound))
     assert.equal(body.passesPerReview, RULE_PASS_LIMITS.modulesPerReview)
     assert.lengthOf(sandboxes.created, 0, 'no sandbox')
+  })
+
+  test('verdicts keep PR 7’s bound: passes never count against it', async ({ client, assert }) => {
+    useSandboxes()
+    useModel(echoingModel().model)
+    const { user, project } = await owner(client)
+    const review = await openReview(client, user, project.id)
+    const max = REQUIREMENT_REVIEW_LIMITS.requirementsPerReview
+    // Every pass the session may make, and one verdict short of the verdicts' bound.
+    await RequirementReview.query()
+      .where('id', review.id)
+      .update({ calls: max - 1, rulePasses: RULE_PASS_LIMITS.modulesPerReview })
+    const reserved = await reserveCall(review.id, VERDICT_CALL)
+    assert.notProperty(reserved, 'refused', 'a verdict still fits')
+    // That one is the last: the next verdict is refused as on main, with main's message.
+    const full = await reserveCall(review.id, VERDICT_CALL)
+    assert.deepEqual(full, { refused: 'review_full' })
+    assert.deepEqual(reviewRefusal('review_full'), {
+      error: {
+        message: 'This review made as many verdicts as it may: start another one',
+        code: 'review_full',
+      },
+    })
+    for (const [code, message] of [
+      ['busy', 'Another verdict or opening of this review is running'],
+      ['cap_reached', 'The next verdict could pass the cap of this review'],
+      [
+        'nothing_read',
+        'No file of the code linked to this requirement could be read at the commit',
+      ],
+    ] as const) {
+      assert.equal(reviewRefusal(code).error.message, message)
+    }
+    const row = await RequirementReview.findOrFail(review.id)
+    assert.equal(row.calls, max)
+    assert.equal(row.rulePasses, RULE_PASS_LIMITS.modulesPerReview)
+  })
+
+  test('passes have their own bound: passes_full, whatever the verdicts made', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    const { model, calls } = echoingModel()
+    useModel(model)
+    const { user, project } = await owner(client)
+    const review = await openReview(client, user, project.id)
+    // The verdicts' bound reached: a pass still runs, and counts as a pass only.
+    await RequirementReview.query()
+      .where('id', review.id)
+      .update({ calls: REQUIREMENT_REVIEW_LIMITS.requirementsPerReview })
+    const passed = await propose(client, user, review.id)
+    passed.assertStatus(200)
+    assert.deepEqual((passed.body() as RuleProposalsOutput).passes, {
+      made: 1,
+      max: RULE_PASS_LIMITS.modulesPerReview,
+    })
+    await RequirementReview.query()
+      .where('id', review.id)
+      .update({ calls: 0, rulePasses: RULE_PASS_LIMITS.modulesPerReview })
+    const reads = readsOf(sandboxes)
+    const full = await propose(client, user, review.id)
+    full.assertStatus(409)
+    assert.deepEqual(full.body(), {
+      error: {
+        message: 'This review made as many rule passes as it may: start another one',
+        code: 'passes_full',
+      },
+    })
+    assert.equal(calls.length, 1, 'no second model call')
+    assert.equal(readsOf(sandboxes), reads, 'nothing read')
+    const row = await RequirementReview.findOrFail(review.id)
+    assert.equal(row.rulePasses, RULE_PASS_LIMITS.modulesPerReview)
+    assert.equal(row.calls, 0)
+    // On the pass route, a refusal about a pass names a pass.
+    const slot = await acquireReview(review.id)
+    try {
+      const busy = await propose(client, user, review.id)
+      assert.equal(
+        (busy.body() as { error: { message: string } }).error.message,
+        'Another verdict, rule pass or opening of this review is running',
+      )
+    } finally {
+      if (slot) await releaseReview(review.id, slot)
+    }
   })
 
   test('each flag off answers 404 on both routes; another account, flags on, reads 404', async ({

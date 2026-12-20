@@ -29,7 +29,7 @@ import RequirementVerdict, {
   type ReadNode,
 } from '#app/requirement-verdicts/models/requirement-verdict'
 import type { LinkNode } from '#app/requirement-verdicts/services/linkable-nodes'
-import { VERDICT_CALL_BOUND } from '#app/requirement-verdicts/services/review-cost'
+import { VERDICT_CALL } from '#app/requirement-verdicts/services/review-cost'
 import { settleCall } from '#app/requirement-verdicts/services/review-spend'
 import type { RequirementVerdictOutput } from '#app/requirement-verdicts/validators/requirement-reviews-output'
 import type User from '#app/users/models/user'
@@ -224,7 +224,7 @@ export async function storeVerdict(
         : newest.map === null
           ? false
           : verdictStale({ commit: review.commit, readNodes }, newest.map)
-    const settled = await settleCall(review.id, result.usage, VERDICT_CALL_BOUND, trx)
+    const settled = await settleCall(review.id, result.usage, VERDICT_CALL, trx)
     const fields = {
       projectId: requirement.projectId,
       userId: requirement.userId,

@@ -24,7 +24,7 @@ import {
   runReviewCall,
 } from '#app/requirement-verdicts/services/review-call'
 import {
-  RULE_PASS_CALL_BOUND,
+  RULE_PASS_CALL,
   RULE_PASS_MEANINGS,
   roundSpent,
 } from '#app/requirement-verdicts/services/review-cost'
@@ -93,7 +93,7 @@ export async function proposeRulesInReview(input: {
       review: input.review,
       provider: input.provider,
       user: input.user,
-      bound: RULE_PASS_CALL_BOUND,
+      call: RULE_PASS_CALL,
       event: 'rule pass',
       log,
     },
@@ -146,7 +146,7 @@ export async function proposeRulesInReview(input: {
           },
           { timeoutMs: callMs, maxOutputTokens: RULE_PASS_LIMITS.outputTokens },
         )
-        const settled = await settleCall(review.id, result.usage, RULE_PASS_CALL_BOUND)
+        const settled = await settleCall(review.id, result.usage, RULE_PASS_CALL)
         logger.info(
           {
             ...log,
@@ -174,7 +174,7 @@ export async function proposeRulesInReview(input: {
         }
       } catch (error) {
         if (!(error instanceof CodeRulesError)) throw error
-        const settled = await settleCall(review.id, error.usage, RULE_PASS_CALL_BOUND)
+        const settled = await settleCall(review.id, error.usage, RULE_PASS_CALL)
         logger.warn(
           {
             ...log,

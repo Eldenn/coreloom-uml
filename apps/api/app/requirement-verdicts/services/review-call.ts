@@ -1,5 +1,5 @@
 import logger from '@adonisjs/core/services/logger'
-import type { CodingTrialUsage, LlmFailureReason } from '@coreloom-uml/llm'
+import type { LlmFailureReason } from '@coreloom-uml/llm'
 import { PROVIDER_KINDS, type ProviderKind } from '#app/llm/constants/llm'
 import { userLanguageModel } from '#app/llm/services/language-models'
 import {
@@ -11,7 +11,9 @@ import {
   acquireReview,
   releaseReview,
 } from '#app/requirement-verdicts/services/requirement-review-lock'
+import type { ReviewCallKind } from '#app/requirement-verdicts/services/review-cost'
 import {
+  type ReservationRefusal,
   releaseCall,
   reserveCall,
   reviewExpired,
@@ -31,12 +33,9 @@ import type User from '#app/users/models/user'
 
 /** Why a call was refused before `run`: the session's state, the provider, the slot, the cap. */
 export type CallRefusal =
-  | typeof RequirementReviewRefusal.Ended
-  | typeof RequirementReviewRefusal.Expired
   | typeof RequirementReviewRefusal.ProviderChanged
   | typeof RequirementReviewRefusal.Busy
-  | typeof RequirementReviewRefusal.CapReached
-  | typeof RequirementReviewRefusal.ReviewFull
+  | ReservationRefusal
 
 export type Refused<R> = { kind: 'refused'; refusal: R }
 
@@ -69,21 +68,22 @@ function sessionProvider(review: RequirementReview): { kind: ProviderKind; model
 
 /**
  * Runs one call of `review`'s provider for `user`, with `provider` as the browser sent it (it must
- * be the session's) and `bound` the most this kind of call may use. `event` names the log lines
- * (`<event> refused`, `<event> failed`); `log` holds ids only.
+ * be the session's) and `call` the kind of call (`VERDICT_CALL`, `RULE_PASS_CALL`: its bound,
+ * its count). `event` names the log lines (`<event> refused`, `<event> failed`); `log` holds ids
+ * only.
  */
 export async function runReviewCall<T, R extends RequirementReviewRefusal>(
   input: {
     review: RequirementReview
     provider: { kind: string; model: string }
     user: User
-    bound: CodingTrialUsage
+    call: ReviewCallKind
     event: string
     log: Record<string, number>
   },
   run: (context: ReviewCallContext<R>) => Promise<T | Refused<R> | ProviderOutcome>,
 ): Promise<T | Refused<R | CallRefusal> | ProviderOutcome> {
-  const { review: found, user, bound, event, log } = input
+  const { review: found, user, call, event, log } = input
   const refuse = <Q extends R | CallRefusal>(refusal: Q): Refused<Q> => {
     logger.info({ ...log, reason: refusal }, `${event} refused`)
     return { kind: 'refused', refusal }
@@ -102,7 +102,7 @@ export async function runReviewCall<T, R extends RequirementReviewRefusal>(
   const slot = await acquireReview(found.id)
   if (!slot) return refuse(RequirementReviewRefusal.Busy)
   try {
-    const reserved = await reserveCall(found.id, bound)
+    const reserved = await reserveCall(found.id, call)
     if ('refused' in reserved) return refuse(reserved.refused)
     let called = false
     try {
@@ -123,7 +123,7 @@ export async function runReviewCall<T, R extends RequirementReviewRefusal>(
         },
       })
     } finally {
-      if (!called) await releaseCall(found.id, bound)
+      if (!called) await releaseCall(found.id, call)
     }
   } finally {
     await releaseReview(found.id, slot)

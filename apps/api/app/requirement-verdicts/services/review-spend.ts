@@ -3,23 +3,27 @@ import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import type { CodingTrialUsage } from '@coreloom-uml/llm'
 import { DateTime } from 'luxon'
 import {
-  REQUIREMENT_REVIEW_CALLS_MAX,
   REQUIREMENT_REVIEW_LIMITS,
   RequirementReviewRefusal,
 } from '#app/requirement-verdicts/constants/requirement-reviews'
 import RequirementReview from '#app/requirement-verdicts/models/requirement-review'
-import { callBoundUsd, capReached, usageCost } from '#app/requirement-verdicts/services/review-cost'
+import {
+  callBoundUsd,
+  capReached,
+  type ReviewCallKind,
+  usageCost,
+} from '#app/requirement-verdicts/services/review-cost'
 
 /*
- * What a session spends, in its row, for every kind of call it makes (a verdict, a module's rule
- * pass), each with its own bound: before a call, its bound is reserved (`reserveCall`, under a
- * lock on the row: ended, expired, full and the cap checked, then the bound and one call added);
- * after it, the reservation is settled with what was measured (`settleCall`: real minus bound) in
- * the transaction that stores what the call produced (a verdict), or in one of its own (a rule
- * pass, which stores nothing, or what a failure may have been billed); a refusal before any call
- * gives the reservation back (`releaseCall`). A process that dies between leaves the bound
- * counted: it fails closed. Two requests at once cannot both pass the cap, whatever the Redis slot
- * says.
+ * What a session spends, in its row, for every kind of call it makes (`ReviewCallKind`: a
+ * verdict, a module's rule pass, each with its own bound and its own count, under the one cap):
+ * before a call, its bound is reserved (`reserveCall`, under a lock on the row: ended, expired,
+ * that kind's count and the cap checked, then the bound and one call of that kind added); after
+ * it, the reservation is settled with what was measured (`settleCall`: real minus bound) in the
+ * transaction that stores what the call produced (a verdict), or in one of its own (a rule pass,
+ * which stores nothing, or what a failure may have been billed); a refusal before any call gives
+ * the reservation back (`releaseCall`). A process that dies between leaves the bound counted: it
+ * fails closed. Two requests at once cannot both pass the cap, whatever the Redis slot says.
  */
 
 /** Whether a session is older than `maxAgeMs`. */
@@ -32,15 +36,21 @@ function reservedUsd(review: RequirementReview, bound: CodingTrialUsage): number
   return callBoundUsd(review.providerKind, review.providerModel, bound) ?? 0
 }
 
-/** Adds `usage` (each part may be negative) and `usd` to the row, and `calls`. */
-function add(review: RequirementReview, usage: CodingTrialUsage, usd: number, calls: number) {
+/** Adds `usage` (each part may be negative) and `usd` to the row, and `calls` to `kind`'s count. */
+function add(
+  review: RequirementReview,
+  kind: ReviewCallKind,
+  usage: CodingTrialUsage,
+  usd: number,
+  calls: number,
+) {
   review.merge({
     inputTokens: review.inputTokens + usage.input,
     cachedInputTokens: review.cachedInputTokens + usage.cachedInput,
     cacheWriteTokens: review.cacheWriteTokens + usage.cacheWrite,
     outputTokens: review.outputTokens + usage.output,
     spentUsd: Math.max(0, review.spentUsd + usd),
-    calls: review.calls + calls,
+    [kind.counter]: review[kind.counter] + calls,
   })
 }
 
@@ -58,16 +68,17 @@ export type ReservationRefusal =
   | typeof RequirementReviewRefusal.Ended
   | typeof RequirementReviewRefusal.Expired
   | typeof RequirementReviewRefusal.ReviewFull
+  | typeof RequirementReviewRefusal.PassesFull
   | typeof RequirementReviewRefusal.CapReached
 
 /**
- * Reserves the bound of one call (`bound`: `VERDICT_CALL_BOUND` or `RULE_PASS_CALL_BOUND`) in the
- * session's row: the session, or why no call may start (`ended`, `expired`, `review_full`,
+ * Reserves the bound of one call of `kind` (`VERDICT_CALL`, `RULE_PASS_CALL`) in the session's
+ * row: the session, or why no call may start (`ended`, `expired`, that kind's `full` refusal,
  * `cap_reached`).
  */
 export async function reserveCall(
   reviewId: number,
-  bound: CodingTrialUsage,
+  kind: ReviewCallKind,
 ): Promise<{ review: RequirementReview } | { refused: ReservationRefusal }> {
   return db.transaction(async (trx) => {
     const review = await RequirementReview.query({ client: trx })
@@ -76,11 +87,9 @@ export async function reserveCall(
       .firstOrFail()
     if (review.endedAt) return { refused: RequirementReviewRefusal.Ended }
     if (reviewExpired(review)) return { refused: RequirementReviewRefusal.Expired }
-    if (review.calls >= REQUIREMENT_REVIEW_CALLS_MAX) {
-      return { refused: RequirementReviewRefusal.ReviewFull }
-    }
-    if (capReached(review, bound)) return { refused: RequirementReviewRefusal.CapReached }
-    add(review, bound, reservedUsd(review, bound), 1)
+    if (review[kind.counter] >= kind.max) return { refused: kind.full }
+    if (capReached(review, kind.bound)) return { refused: RequirementReviewRefusal.CapReached }
+    add(review, kind, kind.bound, reservedUsd(review, kind.bound), 1)
     review.useTransaction(trx)
     await review.save()
     return { review }
@@ -88,30 +97,30 @@ export async function reserveCall(
 }
 
 /**
- * Gives back a reservation of `bound`: no call was made. A session deleted meanwhile has nothing
+ * Gives back a reservation of `kind`: no call was made. A session deleted meanwhile has nothing
  * to give.
  */
-export async function releaseCall(reviewId: number, bound: CodingTrialUsage): Promise<void> {
+export async function releaseCall(reviewId: number, kind: ReviewCallKind): Promise<void> {
   await db.transaction(async (trx) => {
     const review = await RequirementReview.query({ client: trx })
       .where('id', reviewId)
       .forUpdate()
       .first()
     if (!review) return
-    add(review, minus(NONE, bound), -reservedUsd(review, bound), -1)
+    add(review, kind, minus(NONE, kind.bound), -reservedUsd(review, kind.bound), -1)
     review.useTransaction(trx)
     await review.save()
   })
 }
 
 /**
- * Settles a reservation of `bound` with what the call used (`usage`, measured, or what a failure
+ * Settles a reservation of `kind` with what the call used (`usage`, measured, or what a failure
  * may have been billed), in `trx` when given (the verdict's transaction), else in one of its own.
  */
 export async function settleCall(
   reviewId: number,
   usage: CodingTrialUsage,
-  bound: CodingTrialUsage,
+  kind: ReviewCallKind,
   trx?: TransactionClientContract,
 ): Promise<RequirementReview> {
   const settle = async (client: TransactionClientContract) => {
@@ -119,7 +128,8 @@ export async function settleCall(
       .where('id', reviewId)
       .forUpdate()
       .firstOrFail()
-    add(review, minus(usage, bound), usageCost(review, usage) - reservedUsd(review, bound), 0)
+    const usd = usageCost(review, usage) - reservedUsd(review, kind.bound)
+    add(review, kind, minus(usage, kind.bound), usd, 0)
     review.useTransaction(client)
     await review.save()
     return review

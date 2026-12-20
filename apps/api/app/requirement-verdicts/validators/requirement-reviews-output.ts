@@ -159,6 +159,8 @@ export type RuleProposalsOutput = {
   commit: string
   proposals: RuleProposalOutput[]
   review: RequirementReviewOutput
+  /** Rule passes the session made (this one included) and may make: apart from its verdicts. */
+  passes: { made: number; max: number }
   /** Rules dropped by the checks, and pieces of evidence dropped, counted. */
   dropped: {
     invalid: number

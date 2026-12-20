@@ -5,6 +5,7 @@ import type { ProviderKind } from '#app/llm-connections/constants/llm-connection
 import {
   REQUIREMENT_REVIEW_CAP,
   REQUIREMENT_REVIEW_LIMITS,
+  RequirementReviewRefusal,
   RULE_PASS_LIMITS,
   RULE_PASS_PROMPT_BOUNDS,
   RULE_PRIORITY_MEANINGS,
@@ -41,6 +42,34 @@ export const RULE_PASS_CALL_BOUND: CodingTrialUsage = codeRulesCallBound(
   RULE_PASS_PROMPT_BOUNDS,
   RULE_PASS_LIMITS.outputTokens,
 )
+
+/**
+ * A kind of call a session makes: its bound, the column of the session that counts it, how many
+ * a session makes at most, and the refusal past that. Each kind is counted on its own; the cap is
+ * the session's, shared.
+ */
+export type ReviewCallKind = {
+  bound: CodingTrialUsage
+  counter: 'calls' | 'rulePasses'
+  max: number
+  full: typeof RequirementReviewRefusal.ReviewFull | typeof RequirementReviewRefusal.PassesFull
+}
+
+/** A verdict: `requirementsPerReview` at most, counted in `calls`, as PR 7 decided. */
+export const VERDICT_CALL: ReviewCallKind = {
+  bound: VERDICT_CALL_BOUND,
+  counter: 'calls',
+  max: REQUIREMENT_REVIEW_LIMITS.requirementsPerReview,
+  full: RequirementReviewRefusal.ReviewFull,
+}
+
+/** A module's rule pass: `modulesPerReview` at most, counted in `rule_passes`. */
+export const RULE_PASS_CALL: ReviewCallKind = {
+  bound: RULE_PASS_CALL_BOUND,
+  counter: 'rulePasses',
+  max: RULE_PASS_LIMITS.modulesPerReview,
+  full: RequirementReviewRefusal.PassesFull,
+}
 
 /** The price of the provider, or null for a kind with no price table (capped in tokens). */
 export function reviewPrice(kind: string, model: string): EvalPrice | null {
