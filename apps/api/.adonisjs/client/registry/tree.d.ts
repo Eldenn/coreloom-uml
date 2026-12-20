@@ -66,6 +66,7 @@ export interface ApiDefinition {
       estimate: typeof routes['projects.requirement_reviews.estimate']
       store: typeof routes['projects.requirement_reviews.store']
       sandbox: typeof routes['projects.requirement_reviews.sandbox']
+      ruleModules: typeof routes['projects.requirement_reviews.rule_modules']
     }
     requirementVerdicts: {
       index: typeof routes['projects.requirement_verdicts.index']
@@ -275,6 +276,9 @@ export interface ApiDefinition {
     destroy: typeof routes['requirement_reviews.destroy']
     verdicts: {
       store: typeof routes['requirement_reviews.verdicts.store']
+    }
+    ruleProposals: {
+      store: typeof routes['requirement_reviews.rule_proposals.store']
     }
   }
   requirementVerdicts: {

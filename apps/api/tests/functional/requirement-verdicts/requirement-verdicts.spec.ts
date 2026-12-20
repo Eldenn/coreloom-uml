@@ -32,7 +32,7 @@ import {
   releaseReview,
 } from '#app/requirement-verdicts/services/requirement-review-lock'
 import { reviewSandboxMetadata } from '#app/requirement-verdicts/services/requirement-review-session'
-import { callBoundUsd } from '#app/requirement-verdicts/services/review-cost'
+import { callBoundUsd, VERDICT_CALL_BOUND } from '#app/requirement-verdicts/services/review-cost'
 import { reserveCall } from '#app/requirement-verdicts/services/review-spend'
 import type {
   RequirementReviewEstimateOutput,
@@ -505,7 +505,10 @@ test.group('Requirement verdicts', (group) => {
     await RequirementReview.query()
       .where('id', review.id)
       .update({ spentUsd: Math.round((1 - bound * 1.5) * 1e6) / 1e6 })
-    const answers = await Promise.all([reserveCall(review.id), reserveCall(review.id)])
+    const answers = await Promise.all([
+      reserveCall(review.id, VERDICT_CALL_BOUND),
+      reserveCall(review.id, VERDICT_CALL_BOUND),
+    ])
     assert.sameMembers(
       answers.map((answer) => ('refused' in answer ? answer.refused : 'reserved')),
       ['reserved', 'cap_reached'],

@@ -1,4 +1,5 @@
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
+import { codeGraphEnabled } from '#app/code-graphs/services/code-graph-flag'
 import { codeMapsEnabled } from '#app/code-maps/services/code-maps-flag'
 import { isFeatureEnabled } from '#app/feature-flags/services/feature-flags'
 import { designRecordsEnabled } from '#app/requirements/services/design-records-flag'
@@ -18,4 +19,12 @@ export async function requirementVerdictsEnabled(user: User): Promise<boolean> {
     (await designRecordsEnabled(user)) &&
     (await codeMapsEnabled(user))
   )
+}
+
+/**
+ * Rule passes (the rules a business module's code applies, proposed as requirements): the
+ * requirement verdicts' flags and `code-graph`, whose modules a pass runs on. 404 otherwise.
+ */
+export async function codeRulesEnabled(user: User): Promise<boolean> {
+  return (await requirementVerdictsEnabled(user)) && (await codeGraphEnabled(user))
 }

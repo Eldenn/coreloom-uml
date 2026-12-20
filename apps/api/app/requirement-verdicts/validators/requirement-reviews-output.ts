@@ -1,5 +1,9 @@
 import type { RequirementVerdictValue } from '@coreloom-uml/llm'
 import type { RequirementVerdictResolution } from '#app/requirement-verdicts/constants/requirement-reviews'
+import type {
+  RequirementCategory,
+  RequirementPriority,
+} from '#app/requirements/constants/requirement'
 
 /** `GET /projects/:id/requirement-reviews/estimate?kind=&model=&capUsd=` */
 export type RequirementReviewEstimateOutput = {
@@ -93,4 +97,77 @@ export type RequirementVerdictJudgedOutput = {
 /** `GET /projects/:id/requirement-verdicts` */
 export type RequirementVerdictsOutput = {
   verdicts: RequirementVerdictOutput[]
+}
+
+/** A business module a rule pass can run on, and what it would read. */
+export type RuleModuleOutput = {
+  /** Its key in the code graph: what `POST /requirement-reviews/:id/rule-proposals` takes. */
+  key: string
+  /** `domain` (a business module the map declares) or `module` (a folder, where it has none). */
+  kind: 'domain' | 'module'
+  name: string
+  path: string
+  /** Its validators, guards, routes and jobs: the nodes a pass reads (files within the bounds). */
+  nodes: { validators: number; guards: number; routes: number; jobs: number }
+  /** Whether it has any node to read: a module with none is never sent. */
+  readable: boolean
+}
+
+/** `GET /projects/:id/requirement-reviews/rule-modules?kind=&model=&capUsd=` */
+export type RuleModulesOutput = {
+  /** The newest ready map a session would read, or null when the project has none. */
+  codeMapId: number | null
+  /** Every business module of that map's code graph, by key. */
+  modules: RuleModuleOutput[]
+  /** Whether the provider has a price table: if not, the cap is in tokens. */
+  priced: boolean
+  /** The bound of one rule pass: the most it may use (not an estimate). */
+  perCall: { inputTokens: number; outputTokens: number; usd: number | null }
+  /** The most a pass on every readable module may use. */
+  totalTokens: number
+  totalUsd: number | null
+  /** The cap this estimate is computed for (the one asked, else the default); null if unpriced. */
+  capUsd: number | null
+  /** How many passes that cap (or the token cap) allows at worst, verdicts aside. */
+  passesAllowed: number
+  /** Passes one session makes at most. */
+  passesPerReview: number
+  pricesCheckedOn: string
+}
+
+/** One piece of evidence of a proposed rule: a pointer at the session's commit, never source. */
+export type RuleEvidenceOutput = VerdictEvidenceOutput
+
+/**
+ * One rule the module's code applies, proposed as a requirement: stored nowhere. The owner accepts
+ * it through `POST /projects/:id/requirements` (statement, category, priority), then may link
+ * `codeKeys` through `POST /requirements/:id/code-links`.
+ */
+export type RuleProposalOutput = {
+  statement: string
+  category: RequirementCategory
+  priority: RequirementPriority
+  evidence: RuleEvidenceOutput[]
+  /** Code keys of the nodes it rests on: nodes of the session's map a requirement may link. */
+  codeKeys: string[]
+}
+
+/** `POST /requirement-reviews/:id/rule-proposals` */
+export type RuleProposalsOutput = {
+  moduleKey: string
+  /** The session's commit, the one the evidence points at. */
+  commit: string
+  proposals: RuleProposalOutput[]
+  review: RequirementReviewOutput
+  /** Rules dropped by the checks, and pieces of evidence dropped, counted. */
+  dropped: {
+    invalid: number
+    filtered: number
+    unanchored: number
+    duplicate: number
+    extra: number
+    evidence: number
+  }
+  /** Files read and files left out by the bounds. */
+  files: { read: number; omitted: number }
 }

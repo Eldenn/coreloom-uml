@@ -4,6 +4,7 @@ import type { CodeMap as CodeMapValue } from '@coreloom-uml/codemap'
 import {
   type RequirementVerdictResult,
   type VerdictExcerpt,
+  type VerdictFile,
   type VerdictNode,
   verdictExcerpts,
 } from '@coreloom-uml/llm'
@@ -28,6 +29,7 @@ import RequirementVerdict, {
   type ReadNode,
 } from '#app/requirement-verdicts/models/requirement-verdict'
 import type { LinkNode } from '#app/requirement-verdicts/services/linkable-nodes'
+import { VERDICT_CALL_BOUND } from '#app/requirement-verdicts/services/review-cost'
 import { settleCall } from '#app/requirement-verdicts/services/review-spend'
 import type { RequirementVerdictOutput } from '#app/requirement-verdicts/validators/requirement-reviews-output'
 import type User from '#app/users/models/user'
@@ -100,19 +102,14 @@ export function readNodesOf(
 }
 
 /**
- * Reads the files of `readable` in the session's sandbox, one `READ_FILE` each within
- * `readTimeoutMs`, at most `filesPerRequirement`, and builds the excerpts sent
- * (`verdictExcerpts`, within `bytesPerRequirement`). `gone` when the sandbox answers for none.
+ * Reads `paths` in the session's sandbox, one `READ_FILE` each within `readTimeoutMs`: the text
+ * files that answered (within `GITHUB_SOURCE_LIMITS.fileBytes`, no NUL byte), or `gone` when the
+ * sandbox answers for none. The only way a review reads the repository.
  */
-export async function readForVerdict(
+export async function readReviewFiles(
   sandbox: OpenRepositorySandbox,
-  readable: readonly ReadableNode[],
-  map: CodeMapValue,
-): Promise<VerdictReading | 'gone'> {
-  const paths = [...new Set(readable.map(({ node }) => node.path))].slice(
-    0,
-    REQUIREMENT_REVIEW_LIMITS.filesPerRequirement,
-  )
+  paths: readonly string[],
+): Promise<VerdictFile[] | 'gone'> {
   const answers = await Promise.all(
     paths.map((path) =>
       sandbox.run(
@@ -123,13 +120,31 @@ export async function readForVerdict(
     ),
   )
   if (answers.every((answer) => answer.exitCode === REPOSITORY_SANDBOX.goneExitCode)) return 'gone'
-  const files = answers.flatMap((answer, index) =>
+  return answers.flatMap((answer, index) =>
     answer.exitCode === 0 &&
     Buffer.byteLength(answer.output) <= GITHUB_SOURCE_LIMITS.fileBytes &&
     !answer.output.includes('\u0000')
       ? [{ path: paths[index] as string, text: answer.output }]
       : [],
   )
+}
+
+/**
+ * Reads the files of `readable` in the session's sandbox (`readReviewFiles`), at most
+ * `filesPerRequirement`, and builds the excerpts sent (`verdictExcerpts`, within
+ * `bytesPerRequirement`). `gone` when the sandbox answers for none.
+ */
+export async function readForVerdict(
+  sandbox: OpenRepositorySandbox,
+  readable: readonly ReadableNode[],
+  map: CodeMapValue,
+): Promise<VerdictReading | 'gone'> {
+  const paths = [...new Set(readable.map(({ node }) => node.path))].slice(
+    0,
+    REQUIREMENT_REVIEW_LIMITS.filesPerRequirement,
+  )
+  const files = await readReviewFiles(sandbox, paths)
+  if (files === 'gone') return 'gone'
   const nodes: VerdictNode[] = readable.map(({ node }) => ({
     path: node.path,
     ...(node.line !== undefined ? { line: node.line } : {}),
@@ -209,7 +224,7 @@ export async function storeVerdict(
         : newest.map === null
           ? false
           : verdictStale({ commit: review.commit, readNodes }, newest.map)
-    const settled = await settleCall(review.id, result.usage, trx)
+    const settled = await settleCall(review.id, result.usage, VERDICT_CALL_BOUND, trx)
     const fields = {
       projectId: requirement.projectId,
       userId: requirement.userId,
