@@ -28,6 +28,7 @@ import {
   authorLine,
   cardOperation,
   decisionShown,
+  draftable,
   EDIT_LIMITS,
   editableTexts,
   editBody,
@@ -38,29 +39,34 @@ import {
   type Proposal,
   type ProposalItem,
   useAcceptProposalItem,
+  useDraftProposalTexts,
   useEditProposalItem,
   useRejectProposalItem,
   useRejectRest,
 } from '@/lib/architecture-proposals'
+import { useFeature } from '@/lib/feature-flags'
 import { useT } from '@/lib/locale'
 import { useElementSheet } from '@/lib/model'
 import type { ProjectDiagram } from '@/lib/project-diagrams'
 import { type Decision, decisionPlan, refusalDecides } from '@/lib/proposal-decisions'
+import { ProposalDrafts } from '@/model/proposal-drafts'
 import type { ReviewReads } from '@/model/use-review-reads'
 import { useWhenRendered } from '@/model/use-when-rendered'
 
 /**
  * One proposal to review: Accept, Refuse and Edit on each pending operation, one at a time;
  * "Refuse the rest" with `refuseRest`; only the operations `only` keeps when given (an element's
- * sheet). `onDecide` is told before each decision is sent, with the operations it decides, so the
- * screen keeps them (and the card) shown once decided: the card then moves focus and says what
- * happened itself.
+ * sheet). With `drafts`, "Draft the texts" above a code map's proposal that has texts to fill (the
+ * API drafts them only while `code-maps` is on). `onDecide` is told before each decision is sent,
+ * with the operations it decides, so the screen keeps them (and the card) shown once decided: the
+ * card then moves focus and says what happened itself.
  */
 export function ReviewCard({
   projectId,
   proposal,
   reads,
   refuseRest = false,
+  drafts = false,
   only,
   onDecide,
 }: {
@@ -68,6 +74,7 @@ export function ReviewCard({
   proposal: Proposal
   reads: ReviewReads
   refuseRest?: boolean
+  drafts?: boolean
   only?: (item: ProposalItem) => boolean
   onDecide?: (proposalId: number, itemIds: readonly number[]) => void
 }) {
@@ -76,6 +83,9 @@ export function ReviewCard({
   const accept = useAcceptProposalItem(projectId)
   const reject = useRejectProposalItem(projectId)
   const rejectRest = useRejectRest(projectId)
+  const draft = useDraftProposalTexts(projectId)
+  const codeMaps = useFeature('code-maps')
+  const deciding = accept.isPending || reject.isPending || rejectRest.isPending
   const [editing, setEditing] = React.useState<ProposalItem | null>(null)
   const shown = useWhenRendered(proposal)
   const context = reads.context(proposal)
@@ -118,11 +128,16 @@ export function ReviewCard({
 
   return (
     <>
+      {drafts && codeMaps && draftable(proposal) && (
+        <ProposalDrafts proposal={proposal} draft={draft} locked={deciding} />
+      )}
       <ChangeProposalCard
         author={authorLine(proposal, t)}
         date={proposal.createdAt}
         summary={proposal.summary}
         operations={operations}
+        // The drafted texts are about to replace what the operations show: no decision meanwhile.
+        disabled={draft.isPending}
         onAccept={(operation) =>
           run({ kind: 'accept', itemId: Number(operation.id) }, () =>
             accept.mutateAsync(Number(operation.id)),

@@ -1,6 +1,7 @@
 // What a proposal's card reads besides the proposal itself: the project's model (to name the
 // elements by their label), its views (their titles, the preview of a view operation) and the
-// repository the project follows (the evidence's links, built from it alone).
+// repository the project follows (where a coding agent's evidence opens; a code map's proposal
+// names its own map's repository).
 import type { ArchitectureModel } from '@coreloom-uml/uml'
 import { type QueryClient, useQueryClient } from '@tanstack/react-query'
 import * as React from 'react'
@@ -99,7 +100,7 @@ export function useReviewReads(projectId: number, withViews: boolean): ReviewRea
       },
       viewTitle,
       follow: follow.data ?? null,
-      commitSha: proposal.commitSha,
+      source: proposal,
       t: messages.proposals,
       tm: messages.model,
     }),

@@ -225,12 +225,17 @@ function PendingCards({
       )}
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
         {proposals.map((proposal) => (
-          <li key={proposal.id} onBlur={releaseOnLeave(proposal, release)}>
+          <li
+            key={proposal.id}
+            className="flex flex-col gap-2"
+            onBlur={releaseOnLeave(proposal, release)}
+          >
             <ReviewCard
               projectId={projectId}
               proposal={proposal}
               reads={reads}
               refuseRest
+              drafts
               onDecide={onDecide}
             />
           </li>

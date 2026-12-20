@@ -763,9 +763,37 @@ function linkMapEdges(
  */
 export type DomainDependency = { from: string; to: string; count: number }
 
-/** `domainDependencies` on a map already indexed and placed (the graph's own pass). */
-function unitDependencies(map: CodeMap, index: Index, places: Places): DomainDependency[] {
-  const counts = new Map<string, DomainDependency>()
+/** Where a node of the map is written: its key, its path and its line when known. */
+export type DependencyEnd = { key: string; path: string; line?: number }
+
+/**
+ * A dependency with the edge that shows it (`domainDependencyEvidence`): the importing or calling
+ * node and the node it reaches, the first by path, line and key, so that the same map always
+ * names the same edge.
+ */
+export type DomainDependencyEvidence = DomainDependency & {
+  evidence: { from: DependencyEnd; to: DependencyEnd }
+}
+
+function endOf(node: CodeNode): DependencyEnd {
+  return {
+    key: node.key,
+    path: node.path as string,
+    ...(node.line !== undefined ? { line: node.line } : {}),
+  }
+}
+
+function compareEnds(a: DependencyEnd, b: DependencyEnd): number {
+  return compare(a.path, b.path) || (a.line ?? 0) - (b.line ?? 0) || compare(a.key, b.key)
+}
+
+/** `domainDependencies` on a map already indexed and placed, each with its first edge. */
+function unitDependencyEvidence(
+  map: CodeMap,
+  index: Index,
+  places: Places,
+): DomainDependencyEvidence[] {
+  const counts = new Map<string, DomainDependencyEvidence>()
   for (const edge of map.edges) {
     if (edge.kind !== 'imports' && edge.kind !== 'calls') continue
     const from = index.byKey.get(edge.from)
@@ -776,11 +804,27 @@ function unitDependencies(map: CodeMap, index: Index, places: Places): DomainDep
     const toUnit = places.unitOf(to.path)
     if (!fromUnit || !toUnit || fromUnit === toUnit || fromUnit.app !== toUnit.app) continue
     const id = `${fromUnit.key}\u0000${toUnit.key}`
+    const evidence = { from: endOf(from), to: endOf(to) }
     const found = counts.get(id)
-    if (found) found.count += 1
-    else counts.set(id, { from: fromUnit.key, to: toUnit.key, count: 1 })
+    if (!found) {
+      counts.set(id, { from: fromUnit.key, to: toUnit.key, count: 1, evidence })
+      continue
+    }
+    found.count += 1
+    const order =
+      compareEnds(evidence.from, found.evidence.from) || compareEnds(evidence.to, found.evidence.to)
+    if (order < 0) found.evidence = evidence
   }
   return [...counts.values()].sort((a, b) => compare(a.from, b.from) || compare(a.to, b.to))
+}
+
+/** `domainDependencies` on a map already indexed and placed (the graph's own pass). */
+function unitDependencies(map: CodeMap, index: Index, places: Places): DomainDependency[] {
+  return unitDependencyEvidence(map, index, places).map(({ from, to, count }) => ({
+    from,
+    to,
+    count,
+  }))
 }
 
 /**
@@ -794,6 +838,14 @@ function unitDependencies(map: CodeMap, index: Index, places: Places): DomainDep
  */
 export function domainDependencies(map: CodeMap): DomainDependency[] {
   return unitDependencies(map, indexMap(map), placeAll(map))
+}
+
+/**
+ * `domainDependencies`, the same pairs in the same order, each with the first edge that shows it
+ * (by the importing node's path, line and key): the evidence the architecture drift cites.
+ */
+export function domainDependencyEvidence(map: CodeMap): DomainDependencyEvidence[] {
+  return unitDependencyEvidence(map, indexMap(map), placeAll(map))
 }
 
 /** The tables as entities: their columns, the models that reference them, their module. */
