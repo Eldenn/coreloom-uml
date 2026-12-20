@@ -323,10 +323,11 @@ function ruleCodeKeys(
  * rawFactor` first (the rest counted `extra`). Dropped: a rule whose category or priority was not
  * given, without a statement or with one past `limits.statementLength` (`invalid`); one whose
  * statement loses anything to `withoutQuotes` (a run of the source, a secret, an address, a
- * command: `filtered`); one left without evidence naming lines that were sent (`unanchored`); then,
- * over the statements kept read together, every one a run of the source overlaps (`filtered`);
- * one that repeats another or a requirement the project holds (`duplicate`); past `limits.rules`
- * (`extra`). Invisible characters are removed and spacing collapsed first.
+ * command: `filtered`); one left without evidence naming lines that were sent (`unanchored`); one
+ * that repeats another or a requirement the project holds (`duplicate`); past `limits.rules`
+ * (`extra`); then, over that final list read in the order answered, every rule a run of the source
+ * overlaps (`filtered`), so that no quote is rebuilt once a duplicate between its parts is gone.
+ * Invisible characters are removed and spacing collapsed first.
  */
 export function cleanCodeRules<C extends string, P extends string>(
   raw: readonly RawCodeRule<C, P>[],
@@ -380,30 +381,33 @@ export function cleanCodeRules<C extends string, P extends string>(
       codeKeys: ruleCodeKeys(item.nodes, kept.evidence, named),
     })
   }
-  // The statements as a screen lists them, one after the other: a quote split across rules goes.
-  const unquoted = new Set(
-    unitsWithoutQuotes(
-      candidates.map((rule) => rule.statement),
-      runs,
-    ),
-  )
-  dropped.filtered += candidates.length - unquoted.size
+  // Duplicates go first (between rules, then against the project's requirements), then what is past
+  // `limits.rules`: the list left is exactly what the screen lists, in the order answered.
   const seen = new Set(source.existing.map(requirementStatementKey))
-  const rules: ProposedCodeRule<C, P>[] = []
-  for (const [index, rule] of candidates.entries()) {
-    if (!unquoted.has(index)) continue
+  const listed: ProposedCodeRule<C, P>[] = []
+  for (const rule of candidates) {
     const key = requirementStatementKey(rule.statement)
     if (seen.has(key)) {
       dropped.duplicate += 1
       continue
     }
     seen.add(key)
-    if (rules.length >= source.limits.rules) {
+    if (listed.length >= source.limits.rules) {
       dropped.extra += 1
       continue
     }
-    rules.push(rule)
+    listed.push(rule)
   }
+  // Read one after the other on that final list, no run of the source may be rebuilt across
+  // rules: every rule a run overlaps goes.
+  const unquoted = new Set(
+    unitsWithoutQuotes(
+      listed.map((rule) => rule.statement),
+      runs,
+    ),
+  )
+  dropped.filtered += listed.length - unquoted.size
+  const rules = listed.filter((_, index) => unquoted.has(index))
   return { rules, dropped }
 }
 

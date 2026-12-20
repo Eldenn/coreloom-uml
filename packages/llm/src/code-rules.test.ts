@@ -229,6 +229,19 @@ describe('cleanCodeRules', () => {
     expect(result.dropped.filtered).toBe(3)
   })
 
+  it('drops a quote rebuilt across rules once a duplicate between its parts is gone', () => {
+    // B, A, B, C: A and C each hold less than a run of the source, A|C holds 40 characters of it.
+    const result = clean([
+      rule('A project has a name.'),
+      rule('Its name vine string'),
+      rule('A project has a name.'),
+      rule('trim minLength 1 maxLength 120 applies'),
+    ])
+    expect(result.rules.map((kept) => kept.statement)).toEqual(['A project has a name.'])
+    expect(result.dropped.duplicate).toBe(1)
+    expect(result.dropped.filtered).toBeGreaterThanOrEqual(2)
+  })
+
   it('drops a rule that holds a secret, an address or a command, whole', () => {
     const result = clean([
       rule(`The key ${FAKE_KEY} opens the bucket.`),
