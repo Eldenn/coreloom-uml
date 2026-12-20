@@ -43,6 +43,7 @@ export const FRESH_ATTEMPT: Attempt = { reopened: false, retried: false, timedOu
 export type StopReason =
   | 'cap_reached'
   | 'review_full'
+  | 'passes_full'
   | 'ended'
   | 'expired'
   | 'provider_changed'
@@ -58,8 +59,11 @@ export type StopReason =
 export type OpenStop =
   'cap_below_call' | 'opening_busy' | 'rate_limited' | 'too_many_reviews' | 'not_opened'
 
-/** Why a requirement was passed over, the loop going on with the next one. */
-export type SkipReason = 'no_links' | 'nothing_read'
+/**
+ * Why an item was passed over, the loop going on with the next one: a requirement with nothing to
+ * read, or (a rule pass) a module with nothing to read or no longer in the session's map.
+ */
+export type SkipReason = 'no_links' | 'nothing_read' | 'module_not_found'
 
 export type LoopStep =
   | { action: 'next' }
@@ -77,10 +81,17 @@ export type LoopStep =
 const STOP_CODES = new Set<string>([
   'cap_reached',
   'review_full',
+  'passes_full',
   'ended',
   'map_gone',
   'provider_changed',
 ])
+
+const SKIP_CODES = new Set<string>([
+  'no_links',
+  'nothing_read',
+  'module_not_found',
+] satisfies SkipReason[])
 
 /** The answer of a failed call, read from its status and its body. */
 export function refusedAnswer(status: number, body: unknown): VerdictAnswer {
@@ -117,7 +128,7 @@ export function nextStep(answer: VerdictAnswer, attempt: Attempt, renewed: boole
   if (code === 'busy' || status === 429) return busyStep(attempt)
   if (code === 'out_of_time')
     return attempt.timedOut ? { action: 'stop', why: 'out_of_time' } : { action: 'again' }
-  if (code === 'no_links' || code === 'nothing_read') return { action: 'skip', why: code }
+  if (code !== null && SKIP_CODES.has(code)) return { action: 'skip', why: code as SkipReason }
   if (code !== null && STOP_CODES.has(code)) return { action: 'stop', why: code as StopReason }
   if (status === 502) return { action: 'stop', why: 'provider' }
   return { action: 'stop', why: 'failed' }

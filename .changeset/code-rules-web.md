@@ -1,0 +1,5 @@
+---
+'@coreloom-uml/web': minor
+---
+
+Behind `requirement-verdicts`, `design-records`, `code-maps` and `code-graph`, the Design tab has a "Rules found in the code" panel. The owner opens the project's review session (with its cap, as for the verdicts), picks the business modules of its map to read (every module with something to read by default) and sees the most the passes may cost and how many the cap still covers; the browser then runs one pass of the owner's own model per module, one request each, reopening a lost sandbox, waiting once on a busy session and stopping at the cap, a full session or a provider failure. The rules come back grouped by module, each with its category, its priority and its evidence linked on GitHub at the session's commit. Accepting one creates the requirement through the usual route, then links it to the nodes it rests on (a link that fails is said, and the requirement stays); dismissing one asks nothing of the API. Nothing of a proposal is kept anywhere until it is accepted, and the panel says that leaving the page loses them. The verdicts' review and the search run one at a time, since they share the project's session.

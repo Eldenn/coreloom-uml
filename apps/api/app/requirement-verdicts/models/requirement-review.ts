@@ -61,8 +61,13 @@ export default class RequirementReview extends BaseModel {
   @column(count)
   declare outputTokens: number
 
+  /** Verdict calls: settled ones, plus one under way. */
   @column()
   declare calls: number
+
+  /** Rule passes (`RULE_PASS_LIMITS.modulesPerReview` at most): settled, plus one under way. */
+  @column()
+  declare rulePasses: number
 
   @column()
   declare sandboxId: string | null

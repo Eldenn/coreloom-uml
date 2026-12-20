@@ -462,6 +462,30 @@ router
   .use([middleware.auth(), llmThrottle])
 
 /*
+| Rules found in the code without a requirement (same flags, and `code-graph`): one call of the
+| user's own model per business module, in a review session (its sandbox, its cap, one call at a
+| time with its verdicts), on the source of the module's validators, guards, routes and jobs. The
+| rules are answered, never stored: the owner accepts each one through `POST
+| /projects/:id/requirements`. Session only; a pass and the module list (which reads the stored
+| map and graph) are throttled with the other model calls.
+*/
+const requirementRuleProposalsController = () =>
+  import('#app/requirement-verdicts/controllers/requirement-rule-proposals-controller')
+router
+  .get('/projects/:id/requirement-reviews/rule-modules', [
+    requirementRuleProposalsController,
+    'modules',
+  ])
+  .as('projects.requirement_reviews.rule_modules')
+  .where('id', router.matchers.number())
+  .use([middleware.auth(), llmThrottle])
+router
+  .post('/requirement-reviews/:id/rule-proposals', [requirementRuleProposalsController, 'store'])
+  .as('requirement_reviews.rule_proposals.store')
+  .where('id', router.matchers.number())
+  .use([middleware.auth(), llmThrottle])
+
+/*
 |--------------------------------------------------------------------------
 | Outbound webhooks of a project (behind `architecture-agents`)
 |--------------------------------------------------------------------------

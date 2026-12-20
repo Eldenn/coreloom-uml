@@ -35,6 +35,7 @@ import {
   requirementVerdictsEnabled,
 } from '#app/requirement-verdicts/services/requirement-verdicts-flag'
 import { minCapUsd, reviewEstimate } from '#app/requirement-verdicts/services/review-cost'
+import { refuseReview } from '#app/requirement-verdicts/services/review-refusals'
 import {
   createReviewInput,
   judgeRequirementInput,
@@ -48,47 +49,6 @@ import type {
 } from '#app/requirement-verdicts/validators/requirement-reviews-output'
 import Requirement from '#app/requirements/models/requirement'
 import { REQUIREMENT_NOT_FOUND } from '#app/requirements/services/requirement-writes'
-
-const MESSAGES: Record<RequirementReviewRefusal, string> = {
-  no_map: 'The project has no ready code map',
-  no_repository: 'The map names no GitHub repository',
-  no_commit: 'The map has no commit',
-  sandbox_unavailable: 'The repository could not be read in a sandbox at the map’s commit',
-  sandbox_gone: 'The sandbox of this review is gone: reopen it',
-  busy: 'Another verdict or opening of this review is running',
-  too_many_reviews:
-    'This account holds as many open reviews with a sandbox as it may: end one first',
-  cap_reached: 'The next verdict could pass the cap of this review',
-  cap_below_call: 'The cap is below what one verdict may cost',
-  review_full: 'This review made as many verdicts as it may: start another one',
-  ended: 'This review is ended',
-  expired: 'This review is too old: start another one',
-  provider_changed: 'The provider is not the one this review was opened with: start another one',
-  out_of_time: 'Too little time was left to ask the model: try again',
-  map_gone: 'The map this review reads was deleted',
-  no_links: 'This requirement has no confirmed link to the code of this review’s map',
-  nothing_read: 'No file of the code linked to this requirement could be read at the commit',
-}
-
-const refusal = (code: RequirementReviewRefusal) => ({
-  error: { message: MESSAGES[code], code },
-})
-
-/** The status of each refusal: a state to resolve (409), a limit (503), a request (422). */
-const UNAVAILABLE: ReadonlySet<RequirementReviewRefusal> = new Set([
-  RequirementReviewRefusal.Unavailable,
-  RequirementReviewRefusal.OutOfTime,
-])
-const UNPROCESSABLE: ReadonlySet<RequirementReviewRefusal> = new Set([
-  RequirementReviewRefusal.NothingRead,
-  RequirementReviewRefusal.CapBelowCall,
-])
-
-function refuse(response: HttpContext['response'], code: RequirementReviewRefusal) {
-  if (UNAVAILABLE.has(code)) return response.serviceUnavailable(refusal(code))
-  if (UNPROCESSABLE.has(code)) return response.unprocessableEntity(refusal(code))
-  return response.conflict(refusal(code))
-}
 
 /**
  * Requirement review sessions and verdicts: one sandbox per session holding the map's commit, cut
@@ -152,12 +112,12 @@ export default class RequirementReviewsController {
     if (!project) return response.notFound(PROJECT_NOT_FOUND)
     const { provider, capUsd } = await request.validateUsing(createReviewInput)
     if (capUsd !== undefined && capUsd < minCapUsd(provider.kind, provider.model)) {
-      return refuse(response, RequirementReviewRefusal.CapBelowCall)
+      return refuseReview(response, RequirementReviewRefusal.CapBelowCall)
     }
     const latest = await latestReadyCodeMap(project.id)
-    if (!latest) return refuse(response, RequirementReviewRefusal.NoMap)
+    if (!latest) return refuseReview(response, RequirementReviewRefusal.NoMap)
     const target = sourceCommit(latest)
-    if (typeof target === 'string') return refuse(response, target)
+    if (typeof target === 'string') return refuseReview(response, target)
     // The provider must be usable before anything is cloned; no model is called here.
     const built = await userLanguageModel(provider, user)
     if ('problem' in built)
@@ -177,7 +137,7 @@ export default class RequirementReviewsController {
         },
         'requirement review not opened',
       )
-      return refuse(response, opened.refused)
+      return refuseReview(response, opened.refused)
     }
     logger.info(
       {
@@ -205,12 +165,13 @@ export default class RequirementReviewsController {
     if (!review || review.projectId !== Number(params.id)) {
       return response.notFound(REQUIREMENT_REVIEW_NOT_FOUND)
     }
-    if (review.endedAt) return refuse(response, RequirementReviewRefusal.Ended)
+    if (review.endedAt) return refuseReview(response, RequirementReviewRefusal.Ended)
     const codeMap = review.codeMapId ? await CodeMap.find(review.codeMapId) : null
     const target = codeMap ? sourceCommit(codeMap) : RequirementReviewRefusal.MapGone
-    if (typeof target === 'string') return refuse(response, RequirementReviewRefusal.MapGone)
+    if (typeof target === 'string') return refuseReview(response, RequirementReviewRefusal.MapGone)
     const reopened = await reopenReview(review, target, user)
-    if ('refused' in reopened) return refuse(response, reopened.refused satisfies OpeningRefusal)
+    if ('refused' in reopened)
+      return refuseReview(response, reopened.refused satisfies OpeningRefusal)
     logger.info({ reviewId: review.id }, 'requirement review reopened')
     return response.ok({ review: serializeReview(reopened.review) })
   }
@@ -273,7 +234,7 @@ export default class RequirementReviewsController {
         return response.ok(answer)
       }
       case 'refused':
-        return refuse(response, outcome.refusal)
+        return refuseReview(response, outcome.refusal)
       case 'provider_problem':
         return response.unprocessableEntity({ error: { message: outcome.problem } })
       case 'provider_not_found':
