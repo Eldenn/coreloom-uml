@@ -2188,6 +2188,78 @@ export const en = {
       },
     },
   },
+  specLayer: {
+    title: 'Requirements',
+    intro: 'Each requirement with its verdict. Choose one to see where it lives in the graph.',
+    listLabel: 'Requirements of the project',
+    loadFailed: 'The requirements and their verdicts could not be loaded.',
+    retry: 'Retry',
+    none: 'This project has no requirement yet: write them in the Design tab.',
+    states: {
+      not_met: 'Not met',
+      partial: 'Partly met',
+      stale: 'Stale verdict',
+      undecidable: 'Cannot tell',
+      unjudged: 'Not judged',
+      met: 'Met',
+      uncovered: 'Not covered',
+    },
+    /** What each state means, for the requirement list and the node panel. */
+    stateHints: {
+      not_met: 'Its last verdict says the code does not hold it.',
+      partial: 'Its last verdict says the code holds part of it.',
+      stale: 'The code its verdict read changed since: judge it again.',
+      undecidable: 'Its last verdict could not tell from the code.',
+      unjudged: 'Linked to the code, not judged yet (or its verdict was dismissed).',
+      met: 'Its last verdict says the code holds it.',
+      uncovered: 'No confirmed link to the code.',
+    },
+    focusIn: 'In this requirement',
+    focusHolds: 'Holds its code',
+    showing: (statement: string) => `Shown on the graph: “${statement}”`,
+    clear: 'Show every requirement',
+    placed: (count: number) =>
+      count === 1 ? '1 node of the graph.' : `${enNumber(count)} nodes of the graph.`,
+    pathNote:
+      'With two nodes, the path between them lights up. With more, the nodes are marked, not the paths.',
+    notPlaced: (count: number) =>
+      count === 1
+        ? '1 linked node is not drawn in this graph.'
+        : `${enNumber(count)} linked nodes are not drawn in this graph.`,
+    noLink:
+      'No confirmed link to the code: link a node here, or confirm a proposed link in the Design tab.',
+    verdict: 'Verdict',
+    noVerdict: 'Not judged yet: start a review from the Design tab.',
+    evidence: 'Evidence',
+    noEvidence: 'The verdict names no lines.',
+    showEvidence: (place: string) => `Show ${place} in the code panel`,
+    evidenceOnGithub: (place: string) => `${place} on GitHub, at the verdict’s commit`,
+    otherCommit: (verdictCommit: string, mapCommit: string) =>
+      `This verdict read commit ${verdictCommit}; the graph shows commit ${mapCommit}, the only one the code panel reads. Open the evidence on GitHub, at the verdict’s commit.`,
+    noMapCommit:
+      'The map holds no commit, so the code panel cannot read it: open the evidence on GitHub.',
+    evidenceTitle: 'Evidence of the verdict',
+    evidenceDescription: (statement: string) => `For “${statement}”`,
+    linkNode: 'Link a node',
+    pickTitle: 'Link a node',
+    pickText: (statement: string) =>
+      `Choose the node where “${statement}” lives: click it, or move to it with the arrow keys and press Space. The list view works too.`,
+    cancelPick: 'Cancel',
+    confirmTitle: 'Link this node?',
+    confirmText: (node: string, statement: string) =>
+      `Link ${node} to “${statement}”. The link is confirmed at once: a review reads its code.`,
+    notLinkable: (node: string) =>
+      `${node} cannot be linked: choose a module, an entity or a process.`,
+    confirm: 'Link',
+    cancel: 'Cancel',
+    linked: 'Node linked.',
+    linkFailed: 'This node could not be linked.',
+    pickInGraph: 'Choose in the code graph',
+    nodeTitle: 'Requirements',
+    nodeNone: 'No requirement is linked to this node or to what it holds.',
+    linkedHere: 'Linked here',
+    linkedInside: 'Linked to what it holds',
+  },
   github: {
     callbackTitle: 'GitHub',
     connecting: 'Connecting GitHub…',
@@ -6169,6 +6241,80 @@ export const fr: Messages = {
         out_of_range: 'Ces lignes sont après la fin du fichier au commit de la carte.',
       },
     },
+  },
+  specLayer: {
+    title: 'Exigences',
+    intro:
+      'Chaque exigence avec son verdict. Choisissez-en une pour voir où elle vit dans le graphe.',
+    listLabel: 'Exigences du projet',
+    loadFailed: 'Les exigences et leurs verdicts n’ont pas pu être chargés.',
+    retry: 'Réessayer',
+    none: 'Ce projet n’a pas encore d’exigence : rédigez-les dans l’onglet Conception.',
+    states: {
+      not_met: 'Non satisfaite',
+      partial: 'En partie satisfaite',
+      stale: 'Verdict périmé',
+      undecidable: 'Impossible à dire',
+      unjudged: 'Non jugée',
+      met: 'Satisfaite',
+      uncovered: 'Non couvert',
+    },
+    stateHints: {
+      not_met: 'Son dernier verdict dit que le code ne la respecte pas.',
+      partial: 'Son dernier verdict dit que le code la respecte en partie.',
+      stale: 'Le code lu par son verdict a changé depuis : jugez-la à nouveau.',
+      undecidable: 'Son dernier verdict n’a pas pu trancher d’après le code.',
+      unjudged: 'Liée au code, pas encore jugée (ou son verdict a été écarté).',
+      met: 'Son dernier verdict dit que le code la respecte.',
+      uncovered: 'Aucun lien confirmé vers le code.',
+    },
+    focusIn: 'Dans cette exigence',
+    focusHolds: 'Contient son code',
+    showing: (statement: string) => `Affichée sur le graphe : « ${statement} »`,
+    clear: 'Afficher toutes les exigences',
+    placed: (count: number) =>
+      frPlural(count, `${frNumber(count)} nœud du graphe.`, `${frNumber(count)} nœuds du graphe.`),
+    pathNote:
+      'Avec deux nœuds, le chemin entre eux s’allume. Avec plus, les nœuds sont marqués, pas les chemins.',
+    notPlaced: (count: number) =>
+      frPlural(
+        count,
+        `${frNumber(count)} nœud lié n’est pas dessiné dans ce graphe.`,
+        `${frNumber(count)} nœuds liés ne sont pas dessinés dans ce graphe.`,
+      ),
+    noLink:
+      'Aucun lien confirmé vers le code : liez un nœud ici, ou confirmez un lien proposé dans l’onglet Conception.',
+    verdict: 'Verdict',
+    noVerdict: 'Pas encore jugée : lancez une revue depuis l’onglet Conception.',
+    evidence: 'Preuves',
+    noEvidence: 'Le verdict ne cite aucune ligne.',
+    showEvidence: (place: string) => `Afficher ${place} dans le panneau de code`,
+    evidenceOnGithub: (place: string) => `${place} sur GitHub, au commit du verdict`,
+    otherCommit: (verdictCommit: string, mapCommit: string) =>
+      `Ce verdict a lu le commit ${verdictCommit} ; le graphe montre le commit ${mapCommit}, le seul que lit le panneau de code. Ouvrez la preuve sur GitHub, au commit du verdict.`,
+    noMapCommit:
+      'La carte ne contient aucun commit : le panneau de code ne peut pas la lire. Ouvrez la preuve sur GitHub.',
+    evidenceTitle: 'Preuve du verdict',
+    evidenceDescription: (statement: string) => `Pour « ${statement} »`,
+    linkNode: 'Lier un nœud',
+    pickTitle: 'Lier un nœud',
+    pickText: (statement: string) =>
+      `Choisissez le nœud où vit « ${statement} » : cliquez dessus, ou atteignez-le avec les flèches et appuyez sur Espace. La vue en liste fonctionne aussi.`,
+    cancelPick: 'Annuler',
+    confirmTitle: 'Lier ce nœud ?',
+    confirmText: (node: string, statement: string) =>
+      `Lier ${node} à « ${statement} ». Le lien est confirmé tout de suite : une revue lit son code.`,
+    notLinkable: (node: string) =>
+      `${node} ne peut pas être lié : choisissez un module, une entité ou un processus.`,
+    confirm: 'Lier',
+    cancel: 'Annuler',
+    linked: 'Nœud lié.',
+    linkFailed: 'Ce nœud n’a pas pu être lié.',
+    pickInGraph: 'Choisir dans le graphe du code',
+    nodeTitle: 'Exigences',
+    nodeNone: 'Aucune exigence n’est liée à ce nœud ni à ce qu’il contient.',
+    linkedHere: 'Liée ici',
+    linkedInside: 'Liée à ce qu’il contient',
   },
   github: {
     callbackTitle: 'GitHub',

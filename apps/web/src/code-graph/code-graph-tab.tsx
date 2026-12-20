@@ -7,12 +7,26 @@ import * as React from 'react'
 
 import { CodeNodeSheet } from '@/code-graph/code-node-sheet'
 import { CodeTextsPass } from '@/code-graph/code-texts-pass'
+import {
+  EvidenceSheet,
+  NodeRequirements,
+  PickBanner,
+  PickConfirm,
+  RequirementsAside,
+} from '@/code-graph/spec-layer'
+import { type SpecGraph, useSpecGraph, useSpecLayerEnabled } from '@/code-graph/use-spec-graph'
 import { CodeMapSources } from '@/code-maps/code-map-sources'
 import { FollowBadge } from '@/code-maps/code-tab'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { CodeGraph, type CodeGraphKinds } from '@/components/ui/code-graph'
+import {
+  CodeGraph,
+  type CodeGraphEdge,
+  type CodeGraphKinds,
+  type CodeGraphProps,
+  type CodeGraphView,
+} from '@/components/ui/code-graph'
 import {
   Dialog,
   DialogContent,
@@ -27,6 +41,7 @@ import { useCodeGraph, useCodeGraphLevels, useCodeGraphTexts } from '@/lib/code-
 import { useKeptPositions } from '@/lib/code-graph-positions'
 import {
   type CodeGraphOverview,
+  type CodeTarget,
   drawnCodeGraph,
   opensALevel,
   textsByKey,
@@ -40,7 +55,22 @@ const MIN_GRAPH_HEIGHT = 420
 /** Room left under the graph (px). */
 const BOTTOM_GAP = 24
 
-export function CodeGraphTab({ projectId }: { projectId: number }) {
+export interface SpecUrlState {
+  /** The requirement shown on the graph (`?requirement=<id>`). */
+  requirement?: number | undefined
+  /** "Link a node" mode for that requirement (`?pick=true`). */
+  pick?: boolean | undefined
+}
+
+export function CodeGraphTab({
+  projectId,
+  spec = {},
+  onSpecChange = () => undefined,
+}: {
+  projectId: number
+  spec?: SpecUrlState
+  onSpecChange?: (state: SpecUrlState) => void
+}) {
   const t = useT().codeGraph
   const maps = useCodeMaps(projectId)
   const [adding, setAdding] = React.useState(false)
@@ -93,6 +123,8 @@ export function CodeGraphTab({ projectId }: { projectId: number }) {
           key={`${String(projectId)}:${String(shown.id)}`}
           projectId={projectId}
           map={shown}
+          spec={spec}
+          onSpecChange={onSpecChange}
         />
       )}
       <Dialog open={adding} onOpenChange={setAdding}>
@@ -184,7 +216,17 @@ function useAvailableHeight(target: React.RefObject<HTMLElement | null>): number
   return height
 }
 
-function ShownGraph({ projectId, map }: { projectId: number; map: CodeMapSummary }) {
+function ShownGraph({
+  projectId,
+  map,
+  spec,
+  onSpecChange,
+}: {
+  projectId: number
+  map: CodeMapSummary
+  spec: SpecUrlState
+  onSpecChange: (state: SpecUrlState) => void
+}) {
   const t = useT().codeGraph
   const graph = useCodeGraph(map.id)
   const texts = useCodeGraphTexts(map.id)
@@ -217,6 +259,8 @@ function ShownGraph({ projectId, map }: { projectId: number; map: CodeMapSummary
         map={map}
         overview={graph.data}
         texts={texts.data?.texts}
+        spec={spec}
+        onSpecChange={onSpecChange}
       />
     </>
   )
@@ -227,33 +271,169 @@ function GraphCanvas({
   map,
   overview,
   texts,
+  spec: url,
+  onSpecChange,
 }: {
   projectId: number
   map: CodeMapSummary
   overview: CodeGraphOverview
   texts: Parameters<typeof textsByKey>[0]
+  spec: SpecUrlState
+  onSpecChange: (state: SpecUrlState) => void
 }) {
-  const t = useT().codeGraph
-  const coreloomKinds = useCoreloomI18n().messages.codeGraph.kinds
   const kinds = useGraphKinds()
   const box = React.useRef<HTMLDivElement>(null)
   const height = useAvailableHeight(box)
   const { previousPositions, keep } = useKeptPositions(projectId)
-  const [opened, setOpened] = React.useState<readonly string[]>([])
+  const [expanded, setExpanded] = React.useState<readonly string[]>([])
+  const [view, setView] = React.useState<CodeGraphView | undefined>(undefined)
   const [selected, setSelected] = React.useState<string | null>(null)
   const [panel, setPanel] = React.useState<string | null>(null)
-  const levels = useCodeGraphLevels(map.id, opened)
   const byKey = React.useMemo(() => textsByKey(texts), [texts])
-  const drawn = React.useMemo(
-    () => drawnCodeGraph(overview, levels.levels, byKey),
-    [overview, levels.levels, byKey],
+  const { levels, drawn, open } = useOpenedLevels(map.id, overview, byKey)
+  const specEnabled = useSpecLayerEnabled()
+  const requirementId = specEnabled ? (url.requirement ?? null) : null
+  const spec = useSpecGraph({
+    projectId,
+    enabled: specEnabled,
+    nodes: drawn.nodes,
+    entries: drawn.entries,
+    requirementId,
+  })
+  const picking = url.pick === true && spec.selected !== undefined
+  const [candidate, setCandidate] = React.useState<string | null>(null)
+  const [evidence, setEvidence] = React.useState<{ target: CodeTarget; statement: string } | null>(
+    null,
   )
+  const frame = useRequirementFrame({
+    spec,
+    requirementId,
+    reading: levels.loading.length > 0,
+    reveal: (keys) => {
+      setExpanded((prev) => [...new Set([...prev, ...keys])].sort())
+      open(keys)
+    },
+    onFramed: setSelected,
+  })
+  const showRequirement = (requirement: number | null) => {
+    onSpecChange(requirement === null ? {} : { requirement })
+  }
 
-  /**
-   * Reads the level of the nodes that hold one (applications, modules), once each. A functional
-   * update: a search pick opens the groups around a node and selects it in one handler, and
-   * neither call may overwrite the other.
-   */
+  return (
+    <div ref={box} className="flex min-w-0 flex-col gap-2">
+      <LevelStatus levels={levels} truncated={drawn.truncated} />
+      {picking && spec.selected && (
+        <PickBanner
+          statement={spec.selected.requirement.statement}
+          onCancel={() => {
+            showRequirement(requirementId)
+          }}
+        />
+      )}
+      <div
+        className={
+          specEnabled
+            ? 'grid min-w-0 items-start gap-3 lg:grid-cols-[minmax(15rem,20rem)_minmax(0,1fr)]'
+            : 'min-w-0'
+        }
+      >
+        {specEnabled && (
+          <RequirementsAside
+            spec={spec}
+            mapCommit={map.commitSha}
+            pick={picking}
+            maxHeight={height}
+            onSelect={showRequirement}
+            onPick={() => {
+              if (requirementId !== null) onSpecChange({ requirement: requirementId, pick: true })
+            }}
+            onShowEvidence={(target, statement) => {
+              setEvidence({ target, statement })
+            }}
+          />
+        )}
+        <DrawnGraph
+          // Drawn again from scratch to frame a requirement shown (`useRequirementFrame`).
+          key={frame}
+          spec={spec}
+          edges={drawn.edges}
+          kinds={kinds}
+          height={height}
+          positions={{ previousPositions, keep }}
+          selected={selected}
+          onSelect={(key) => {
+            setSelected(key)
+            // In "Link a node" mode, the node chosen is proposed for linking.
+            if (key !== null && picking) setCandidate(key)
+            else if (key !== null) open([key])
+          }}
+          expanded={expanded}
+          onExpandedChange={(next) => {
+            setExpanded(next)
+            open(next)
+          }}
+          view={view}
+          onViewChange={setView}
+          onOpen={(key) => {
+            setSelected(key)
+            if (picking) setCandidate(key)
+            else {
+              setPanel(key)
+              open([key])
+            }
+          }}
+        />
+      </div>
+      <GraphNodeSheet
+        map={map}
+        panel={panel}
+        drawn={drawn}
+        texts={byKey}
+        kinds={kinds}
+        spec={spec}
+        onClose={() => {
+          setPanel(null)
+        }}
+        onShowRequirement={(id) => {
+          setPanel(null)
+          showRequirement(id)
+        }}
+      />
+      <SpecDialogs
+        projectId={projectId}
+        mapId={map.id}
+        spec={spec}
+        nodes={spec.nodes}
+        candidate={candidate}
+        evidence={evidence}
+        onCandidateDone={(linked) => {
+          setCandidate(null)
+          if (linked) showRequirement(requirementId)
+        }}
+        onEvidenceClose={() => {
+          setEvidence(null)
+        }}
+      />
+    </div>
+  )
+}
+
+/**
+ * The levels opened so far and the graph they draw, and `open`: reads the level of the nodes that
+ * hold one (applications, modules), once each. A functional update: a search pick opens the
+ * groups around a node and selects it in one handler, and neither call may overwrite the other.
+ */
+function useOpenedLevels(
+  mapId: number,
+  overview: CodeGraphOverview,
+  texts: ReturnType<typeof textsByKey>,
+) {
+  const [opened, setOpened] = React.useState<readonly string[]>([])
+  const levels = useCodeGraphLevels(mapId, opened)
+  const drawn = React.useMemo(
+    () => drawnCodeGraph(overview, levels.levels, texts),
+    [overview, levels.levels, texts],
+  )
   const open = (keys: readonly string[]) => {
     const levelled = keys.filter((key) => {
       const node = drawn.entries.get(key)?.node
@@ -265,65 +445,208 @@ function GraphCanvas({
       return fresh.length ? [...prev, ...fresh] : prev
     })
   }
-  const kindLabelOf = (kind: string) =>
-    kinds[kind]?.label ?? (coreloomKinds as Partial<Record<string, string>>)[kind] ?? kind
-  const panelEntry = panel === null ? undefined : drawn.entries.get(panel)
-  const panelKind = drawn.nodes.find((node) => node.key === panel)?.kind ?? ''
+  return { levels, drawn, open }
+}
 
+/** CodeGraph with the layer's nodes, statuses and path, and the app's kinds and kept positions. */
+function DrawnGraph({
+  spec,
+  edges,
+  kinds,
+  height,
+  positions,
+  view,
+  ...state
+}: {
+  spec: SpecGraph
+  edges: CodeGraphEdge[]
+  kinds: CodeGraphKinds
+  height: number
+  positions: ReturnType<typeof useKeptPositions>
+  view: CodeGraphView | undefined
+} & Required<
+  Pick<
+    CodeGraphProps,
+    'selected' | 'onSelect' | 'expanded' | 'onExpandedChange' | 'onViewChange' | 'onOpen'
+  >
+>) {
+  const t = useT().codeGraph
   return (
-    <div ref={box} className="flex min-w-0 flex-col gap-2">
-      <div className="flex min-h-5 flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
-        <p role="status" className="m-0">
-          {levels.loading.length > 0 ? t.levelLoading : ''}
+    <CodeGraph
+      nodes={spec.nodes}
+      edges={edges}
+      kinds={kinds}
+      {...(spec.statuses ? { statuses: spec.statuses } : {})}
+      path={spec.focus?.path ?? null}
+      label={t.graphLabel}
+      height={height}
+      previousPositions={positions.previousPositions}
+      onLayout={positions.keep}
+      // TODO(coreloom-ui#115, https://github.com/Eldenn/coreloom-ui/issues/115): React Flow
+      // draws each node with an inline `pointer-events: none`
+      // (CodeGraph's nodes are neither selectable nor draggable and it passes no node handler),
+      // so a pointer could not reach a node's buttons. Until CodeGraph sets
+      // `style.pointerEvents: 'all'` on its nodes, this public `className` lets its buttons take
+      // the pointer again (a child with `pointer-events: auto` does, under a `none` parent).
+      className="[&_button]:pointer-events-auto"
+      {...(view ? { view } : {})}
+      {...state}
+    />
+  )
+}
+
+/** A node's side panel, with the requirements that touch it while the layer is on. */
+function GraphNodeSheet({
+  map,
+  panel,
+  drawn,
+  texts,
+  kinds,
+  spec,
+  onClose,
+  onShowRequirement,
+}: {
+  map: CodeMapSummary
+  panel: string | null
+  drawn: ReturnType<typeof drawnCodeGraph>
+  texts: ReturnType<typeof textsByKey>
+  kinds: CodeGraphKinds
+  spec: SpecGraph
+  onClose: () => void
+  onShowRequirement: (requirementId: number) => void
+}) {
+  const coreloomKinds: Partial<Record<string, string>> = useCoreloomI18n().messages.codeGraph.kinds
+  const kind = drawn.nodes.find((node) => node.key === panel)?.kind ?? ''
+  return (
+    <CodeNodeSheet
+      mapId={map.id}
+      origin={{ repositoryUrl: map.repositoryUrl, commitSha: map.commitSha }}
+      nodeKey={panel}
+      entry={panel === null ? undefined : drawn.entries.get(panel)}
+      text={panel === null ? undefined : texts.get(panel)}
+      kindLabel={kinds[kind]?.label ?? coreloomKinds[kind] ?? kind}
+      onClose={onClose}
+    >
+      {spec.ready && panel !== null && (
+        <NodeRequirements
+          coverage={spec.layer?.nodes.get(panel)}
+          requirements={spec.requirements}
+          onShow={onShowRequirement}
+        />
+      )}
+    </CodeNodeSheet>
+  )
+}
+
+/** What is being read of the graph, what failed (with a retry) and what was left out. */
+function LevelStatus({
+  levels,
+  truncated,
+}: {
+  levels: ReturnType<typeof useCodeGraphLevels>
+  truncated: boolean
+}) {
+  const t = useT().codeGraph
+  return (
+    <div className="flex min-h-5 flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
+      <p role="status" className="m-0">
+        {levels.loading.length > 0 ? t.levelLoading : ''}
+      </p>
+      {levels.failed.length > 0 && (
+        <p role="alert" className="m-0 flex items-center gap-2 text-destructive">
+          {t.levelFailed}
+          <Button variant="outline" size="sm" onClick={levels.retry}>
+            {t.retry}
+          </Button>
         </p>
-        {levels.failed.length > 0 && (
-          <p role="alert" className="m-0 flex items-center gap-2 text-destructive">
-            {t.levelFailed}
-            <Button variant="outline" size="sm" onClick={levels.retry}>
-              {t.retry}
-            </Button>
-          </p>
-        )}
-        {drawn.truncated && <p className="m-0">{t.truncated}</p>}
-      </div>
-      <CodeGraph
-        nodes={drawn.nodes}
-        edges={drawn.edges}
-        kinds={kinds}
-        label={t.graphLabel}
-        height={height}
-        previousPositions={previousPositions}
-        onLayout={keep}
-        // TODO(coreloom-ui#115, https://github.com/Eldenn/coreloom-ui/issues/115): React Flow
-        // draws each node with an inline `pointer-events: none`
-        // (CodeGraph's nodes are neither selectable nor draggable and it passes no node handler),
-        // so a pointer could not reach a node's buttons. Until CodeGraph sets
-        // `style.pointerEvents: 'all'` on its nodes, this public `className` lets its buttons take
-        // the pointer again (a child with `pointer-events: auto` does, under a `none` parent).
-        className="[&_button]:pointer-events-auto"
-        selected={selected}
-        onSelect={(key) => {
-          setSelected(key)
-          if (key !== null) open([key])
-        }}
-        onExpandedChange={open}
-        onOpen={(key) => {
-          setSelected(key)
-          setPanel(key)
-          open([key])
-        }}
-      />
-      <CodeNodeSheet
-        mapId={map.id}
-        origin={{ repositoryUrl: map.repositoryUrl, commitSha: map.commitSha }}
-        nodeKey={panel}
-        entry={panelEntry}
-        text={panel === null ? undefined : byKey.get(panel)}
-        kindLabel={kindLabelOf(panelKind)}
-        onClose={() => {
-          setPanel(null)
-        }}
-      />
+      )}
+      {truncated && <p className="m-0">{t.truncated}</p>}
     </div>
+  )
+}
+
+/**
+ * A requirement newly shown (a click, or the address), once its links are read: the groups around
+ * its nodes are drawn open (`reveal`) and the modules it sits on through a file are read; then, once
+ * no level is still being read, the graph is drawn again from scratch (the key returned) so that
+ * CodeGraph fits the opened level in view, and its first node is selected (`onFramed`). CodeGraph
+ * takes no set of nodes to frame or to highlight: this is the closest it allows (see the report of
+ * the specification layer). State is adjusted while rendering, as React documents for state that
+ * follows a prop, never in an effect.
+ */
+function useRequirementFrame({
+  spec,
+  requirementId,
+  reading,
+  reveal,
+  onFramed,
+}: {
+  spec: SpecGraph
+  requirementId: number | null
+  reading: boolean
+  reveal: (keys: readonly string[]) => void
+  onFramed: (key: string | null) => void
+}): number {
+  const [applied, setApplied] = React.useState<number | null>(null)
+  const [framing, setFraming] = React.useState(false)
+  const [frame, setFrame] = React.useState(0)
+  if (spec.ready && requirementId !== applied) {
+    setApplied(requirementId)
+    const focus = spec.focus
+    if (focus && focus.targets.length > 0) {
+      reveal([...focus.holders, ...focus.toOpen])
+      setFraming(true)
+    }
+  }
+  if (framing && !reading) {
+    setFraming(false)
+    setFrame((count) => count + 1)
+    onFramed(spec.focus?.targets[0] ?? null)
+  }
+  return frame
+}
+
+/** The code panel of a verdict's evidence, and the confirmation of a node chosen to link. */
+function SpecDialogs({
+  projectId,
+  mapId,
+  spec,
+  nodes,
+  candidate,
+  evidence,
+  onCandidateDone,
+  onEvidenceClose,
+}: {
+  projectId: number
+  mapId: number
+  spec: SpecGraph
+  nodes: readonly { key: string; label: string; kind: string }[]
+  candidate: string | null
+  evidence: { target: CodeTarget; statement: string } | null
+  onCandidateDone: (linked: boolean) => void
+  onEvidenceClose: () => void
+}) {
+  const node = candidate === null ? undefined : nodes.find((item) => item.key === candidate)
+  return (
+    <>
+      <EvidenceSheet mapId={mapId} evidence={evidence} onClose={onEvidenceClose} />
+      {spec.selected && (
+        <PickConfirm
+          projectId={projectId}
+          requirement={spec.selected.requirement}
+          candidate={
+            candidate === null
+              ? null
+              : { key: candidate, label: node?.label ?? candidate, kind: node?.kind ?? '' }
+          }
+          onCancel={() => {
+            onCandidateDone(false)
+          }}
+          onLinked={() => {
+            onCandidateDone(true)
+          }}
+        />
+      )}
+    </>
   )
 }
