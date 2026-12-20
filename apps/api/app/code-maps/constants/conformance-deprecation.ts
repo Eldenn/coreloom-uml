@@ -3,7 +3,7 @@
  * /projects/:id/code-maps/conformance` (`coreloom-uml check --conformance`), and the MCP tools
  * `get_code_conformance` and `list_undocumented_processes`. They keep answering as before, plus
  * this signal while `requirement-verdicts` is on for the caller (the replacement answers 404
- * otherwise). PENDING THE OWNER'S DECISION: both dates are a first proposal, kept here only.
+ * otherwise). The dates are kept here only; `deprecatedAt` is set to the day this ships.
  * - `deprecatedAt`: when the signal starts (the `Deprecation` header, RFC 9745).
  * - `sunset`: the earliest date the old surfaces may go (the `Sunset` header, RFC 8594).
  * - `minimumDays`, `quietDays`: removal is allowed once `minimumDays` have passed since
