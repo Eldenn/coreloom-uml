@@ -115,7 +115,13 @@ export type RuleModuleOutput = {
 
 /** `GET /projects/:id/requirement-reviews/rule-modules?kind=&model=&capUsd=` */
 export type RuleModulesOutput = {
-  /** The newest ready map a session would read, or null when the project has none. */
+  /**
+   * The project's open review session (not ended), whose map is listed: null when it has none,
+   * and then no module is listed and the screen asks the owner to open a session. `expired`: the
+   * session is past its age, a pass would answer 409 `expired`. `passes`: those it made, and at most.
+   */
+  review: { id: number; expired: boolean; passes: { made: number; max: number } } | null
+  /** The map the session reads, or null without a session or when its map was deleted. */
   codeMapId: number | null
   /** Every business module of that map's code graph, by key. */
   modules: RuleModuleOutput[]

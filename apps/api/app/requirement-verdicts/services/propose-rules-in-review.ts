@@ -14,7 +14,10 @@ import {
 } from '#app/requirement-verdicts/constants/requirement-reviews'
 import type RequirementReview from '#app/requirement-verdicts/models/requirement-review'
 import { readLinkableMap } from '#app/requirement-verdicts/services/linkable-nodes'
-import { ruleNodesByModule } from '#app/requirement-verdicts/services/module-rule-nodes'
+import {
+  roundRobinByKind,
+  ruleNodesByModule,
+} from '#app/requirement-verdicts/services/module-rule-nodes'
 import { readInReviewSandbox } from '#app/requirement-verdicts/services/requirement-review-session'
 import { readReviewFiles } from '#app/requirement-verdicts/services/requirement-verdicts'
 import {
@@ -108,8 +111,11 @@ export async function proposeRulesInReview(input: {
           node.path !== undefined,
       )
       if (!module) return refuse(RequirementReviewRefusal.ModuleNotFound)
-      const nodes = ruleNodesByModule(read.map, read.graph).get(module.key) ?? []
+      const nodes = roundRobinByKind(
+        ruleNodesByModule(read.map, read.graph, module.key).get(module.key) ?? [],
+      )
       if (nodes.length === 0) return refuse(RequirementReviewRefusal.NothingRead)
+      // The files of the nodes taken one kind after the other: the first ones read cover them all.
       const paths = [...new Set(nodes.map((node) => node.path))]
       const asked = paths.slice(0, RULE_PASS_LIMITS.files)
 

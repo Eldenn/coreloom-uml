@@ -50,8 +50,6 @@ import type {
 import Requirement from '#app/requirements/models/requirement'
 import { REQUIREMENT_NOT_FOUND } from '#app/requirements/services/requirement-writes'
 
-const refuse = refuseReview
-
 /**
  * Requirement review sessions and verdicts: one sandbox per session holding the map's commit, cut
  * off every network, and one call of the owner's model per requirement, from the browser so that
@@ -114,12 +112,12 @@ export default class RequirementReviewsController {
     if (!project) return response.notFound(PROJECT_NOT_FOUND)
     const { provider, capUsd } = await request.validateUsing(createReviewInput)
     if (capUsd !== undefined && capUsd < minCapUsd(provider.kind, provider.model)) {
-      return refuse(response, RequirementReviewRefusal.CapBelowCall)
+      return refuseReview(response, RequirementReviewRefusal.CapBelowCall)
     }
     const latest = await latestReadyCodeMap(project.id)
-    if (!latest) return refuse(response, RequirementReviewRefusal.NoMap)
+    if (!latest) return refuseReview(response, RequirementReviewRefusal.NoMap)
     const target = sourceCommit(latest)
-    if (typeof target === 'string') return refuse(response, target)
+    if (typeof target === 'string') return refuseReview(response, target)
     // The provider must be usable before anything is cloned; no model is called here.
     const built = await userLanguageModel(provider, user)
     if ('problem' in built)
@@ -139,7 +137,7 @@ export default class RequirementReviewsController {
         },
         'requirement review not opened',
       )
-      return refuse(response, opened.refused)
+      return refuseReview(response, opened.refused)
     }
     logger.info(
       {
@@ -167,12 +165,13 @@ export default class RequirementReviewsController {
     if (!review || review.projectId !== Number(params.id)) {
       return response.notFound(REQUIREMENT_REVIEW_NOT_FOUND)
     }
-    if (review.endedAt) return refuse(response, RequirementReviewRefusal.Ended)
+    if (review.endedAt) return refuseReview(response, RequirementReviewRefusal.Ended)
     const codeMap = review.codeMapId ? await CodeMap.find(review.codeMapId) : null
     const target = codeMap ? sourceCommit(codeMap) : RequirementReviewRefusal.MapGone
-    if (typeof target === 'string') return refuse(response, RequirementReviewRefusal.MapGone)
+    if (typeof target === 'string') return refuseReview(response, RequirementReviewRefusal.MapGone)
     const reopened = await reopenReview(review, target, user)
-    if ('refused' in reopened) return refuse(response, reopened.refused satisfies OpeningRefusal)
+    if ('refused' in reopened)
+      return refuseReview(response, reopened.refused satisfies OpeningRefusal)
     logger.info({ reviewId: review.id }, 'requirement review reopened')
     return response.ok({ review: serializeReview(reopened.review) })
   }
@@ -235,7 +234,7 @@ export default class RequirementReviewsController {
         return response.ok(answer)
       }
       case 'refused':
-        return refuse(response, outcome.refusal)
+        return refuseReview(response, outcome.refusal)
       case 'provider_problem':
         return response.unprocessableEntity({ error: { message: outcome.problem } })
       case 'provider_not_found':

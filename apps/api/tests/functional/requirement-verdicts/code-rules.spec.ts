@@ -28,6 +28,7 @@ import {
 } from '#app/requirement-verdicts/services/requirement-review-lock'
 import {
   callBoundUsd,
+  RULE_PASS_CALL,
   RULE_PASS_CALL_BOUND,
   VERDICT_CALL,
 } from '#app/requirement-verdicts/services/review-cost'
@@ -572,13 +573,32 @@ test.group('Rules found in the code', (group) => {
   }) => {
     const sandboxes = useSandboxes()
     const { user, project } = await owner(client)
-    const response = await client
-      .get(`/projects/${project.id}/requirement-reviews/rule-modules`)
-      .qs({ ...PROVIDER, capUsd: 1 })
-      .headers(json)
-      .loginAs(user)
+    const list = () =>
+      client
+        .get(`/projects/${project.id}/requirement-reviews/rule-modules`)
+        .qs({ ...PROVIDER, capUsd: 1 })
+        .headers(json)
+        .loginAs(user)
+    // No open session: nothing listed, the screen asks the owner to open one.
+    const none = await list()
+    none.assertStatus(200)
+    const empty = none.body() as RuleModulesOutput
+    assert.isNull(empty.review)
+    assert.isNull(empty.codeMapId)
+    assert.deepEqual(empty.modules, [])
+    assert.lengthOf(sandboxes.created, 0, 'listing opens no sandbox')
+
+    const review = await openReview(client, user, project.id)
+    const response = await list()
     response.assertStatus(200)
     const body = response.body() as RuleModulesOutput
+    // The session's map, the one a pass reads.
+    assert.deepEqual(body.review, {
+      id: review.id,
+      expired: false,
+      passes: { made: 0, max: RULE_PASS_LIMITS.modulesPerReview },
+    })
+    assert.equal(body.codeMapId, review.codeMapId)
     const module = body.modules.find((listed) => listed.key === MODULE.key)
     assert.isTrue(module?.readable)
     assert.equal(
@@ -592,7 +612,30 @@ test.group('Rules found in the code', (group) => {
     assert.equal(body.perCall.inputTokens, RULE_PASS_CALL_BOUND.input)
     assert.equal(body.passesAllowed, Math.floor(1 / bound))
     assert.equal(body.passesPerReview, RULE_PASS_LIMITS.modulesPerReview)
-    assert.lengthOf(sandboxes.created, 0, 'no sandbox')
+    assert.lengthOf(sandboxes.created, 1, 'only the session’s own sandbox')
+  })
+
+  test('the pass bound is reserved in the database: two passes at once at max - 1, one passes', async ({
+    client,
+    assert,
+  }) => {
+    useSandboxes()
+    const { user, project } = await owner(client)
+    const review = await openReview(client, user, project.id)
+    await RequirementReview.query()
+      .where('id', review.id)
+      .update({ rulePasses: RULE_PASS_LIMITS.modulesPerReview - 1 })
+    const answers = await Promise.all([
+      reserveCall(review.id, RULE_PASS_CALL),
+      reserveCall(review.id, RULE_PASS_CALL),
+    ])
+    assert.sameMembers(
+      answers.map((answer) => ('refused' in answer ? answer.refused : 'reserved')),
+      ['reserved', 'passes_full'],
+    )
+    const row = await RequirementReview.findOrFail(review.id)
+    assert.equal(row.rulePasses, RULE_PASS_LIMITS.modulesPerReview)
+    assert.equal(row.calls, 0)
   })
 
   test('verdicts keep PR 7’s bound: passes never count against it', async ({ client, assert }) => {

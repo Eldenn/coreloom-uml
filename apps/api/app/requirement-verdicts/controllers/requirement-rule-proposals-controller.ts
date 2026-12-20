@@ -1,10 +1,11 @@
 import type { HttpContext } from '@adonisjs/core/http'
-import { latestReadyCodeMap } from '#app/code-maps/services/code-conformance'
+import CodeMap from '#app/code-maps/models/code-map'
 import { EVAL_PRICES_CHECKED_ON } from '#app/convention-evals/constants/eval-prices'
 import { llmFailure } from '#app/llm/services/language-models'
 import { SUBSCRIPTION_NOT_FOUND } from '#app/llm-connections/constants/llm-connections'
 import { findOwnedProject, PROJECT_NOT_FOUND } from '#app/projects/services/owned-project'
 import { RULE_PASS_LIMITS } from '#app/requirement-verdicts/constants/requirement-reviews'
+import RequirementReview from '#app/requirement-verdicts/models/requirement-review'
 import { readLinkableMap } from '#app/requirement-verdicts/services/linkable-nodes'
 import {
   ruleModules,
@@ -26,6 +27,7 @@ import {
   RULE_PASS_MESSAGES,
   refuseReview,
 } from '#app/requirement-verdicts/services/review-refusals'
+import { reviewExpired } from '#app/requirement-verdicts/services/review-spend'
 import {
   proposeRulesInput,
   reviewEstimateInput,
@@ -47,8 +49,10 @@ import type {
 export default class RequirementRuleProposalsController {
   /**
    * `GET /projects/:id/requirement-reviews/rule-modules?kind=&model=&capUsd=`: the business
-   * modules of the newest ready map a pass can run on, what each would read, and the most a pass
-   * may cost. No model call, nothing read in a sandbox.
+   * modules of the map the project's open review session reads (the map a pass reads: never
+   * another), what each would read, and the most a pass may cost. Without an open session,
+   * `review` is null and no module is listed: the screen asks the owner to open one. No model
+   * call, nothing read in a sandbox; throttled with the model calls (`llmThrottle`).
    */
   async modules({ params, request, auth, response }: HttpContext) {
     const user = auth.getUserOrFail()
@@ -56,8 +60,12 @@ export default class RequirementRuleProposalsController {
     const project = await findOwnedProject(params.id, user)
     if (!project) return response.notFound(PROJECT_NOT_FOUND)
     const { kind, model, capUsd } = await request.validateUsing(reviewEstimateInput)
-    const latest = await latestReadyCodeMap(project.id)
-    const read = latest ? await readLinkableMap(latest) : 'no_graph'
+    const review = await RequirementReview.query()
+      .where('projectId', project.id)
+      .whereNull('endedAt')
+      .first()
+    const codeMap = review?.codeMapId ? await CodeMap.find(review.codeMapId) : null
+    const read = codeMap ? await readLinkableMap(codeMap) : 'no_graph'
     const modules =
       read === 'no_graph' ? [] : ruleModules(read.graph, ruleNodesByModule(read.map, read.graph))
     const listed = modules.map((module) => ({
@@ -76,7 +84,14 @@ export default class RequirementRuleProposalsController {
       RULE_PASS_CALL_BOUND,
     )
     const answer: RuleModulesOutput = {
-      codeMapId: latest?.id ?? null,
+      review: review
+        ? {
+            id: review.id,
+            expired: reviewExpired(review),
+            passes: { made: review.rulePasses, max: RULE_PASS_LIMITS.modulesPerReview },
+          }
+        : null,
+      codeMapId: codeMap?.id ?? null,
       modules: listed,
       ...estimate,
       passesAllowed: callsAllowed,
