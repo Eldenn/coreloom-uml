@@ -6,6 +6,7 @@ import { test } from '@japa/runner'
 import type { TestContext } from '@japa/runner/core'
 import { DateTime } from 'luxon'
 import type { CreatedApiTokenOutput } from '#app/api-tokens/validators/api-tokens-output'
+import { CodeGraphFailure } from '#app/code-graphs/constants/code-graph'
 import CodeMap from '#app/code-maps/models/code-map'
 import type { CodeMapOutput } from '#app/code-maps/validators/code-maps-output'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
@@ -267,6 +268,56 @@ test.group('MCP server - requirement status', (group) => {
       onModule.id,
     )
     assert.deepEqual((await ids(['nowhere/at-all.ts'])).requirements, [])
+  })
+
+  test('answers an empty list with no confirmed link, without reading any map', async ({
+    client,
+    assert,
+  }) => {
+    const { secret, project } = await setup(client)
+    const held = await requirement(project, 'Only proposed.')
+    await link(held.id, project, 'src/a.ts#a', { state: 'proposed', origin: 'model' })
+
+    // No ready map at all: still an empty answer, since no confirmed link could point anywhere.
+    const result = await callTool(client, secret, McpTool.RequirementsForPaths, {
+      projectId: project.id,
+      paths: ['src'],
+    })
+
+    assert.isUndefined(result.isError)
+    assert.deepEqual(parsed<RequirementsForPathsOutput>(result), {
+      project: { id: project.id },
+      codeMapId: null,
+      requirements: [],
+    })
+  })
+
+  test('says the paths could not be resolved when there is no map or its graph fails', async ({
+    client,
+    assert,
+  }) => {
+    const { user, secret, project } = await setup(client)
+    const held = await requirement(project, 'Inputs are checked.')
+    await link(held.id, project, 'src/a.ts#a')
+    const call = () =>
+      callTool(client, secret, McpTool.RequirementsForPaths, {
+        projectId: project.id,
+        paths: ['src'],
+      })
+
+    const noMap = await call()
+    assert.isTrue(noMap.isError)
+    assert.include(noMap.content[0]?.text, 'No code map is ready')
+
+    const codeMap = await uploadMap(client, user, project.id)
+    // The new map marks the link above orphaned (its node is not in it): link again after it.
+    await link((await requirement(project, 'Owners only.')).id, project, 'src/b.ts#b')
+    await CodeMap.query()
+      .where('id', codeMap.id)
+      .update({ graphFailure: CodeGraphFailure.TooLarge })
+    const noGraph = await call()
+    assert.isTrue(noGraph.isError)
+    assert.equal(noGraph.content[0]?.text, 'The code graph of the newest map could not be built.')
   })
 
   test('refuses paths out of the repository and more paths than it takes', async ({

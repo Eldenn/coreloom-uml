@@ -28,7 +28,8 @@ const FOLDER_KINDS: ReadonlySet<string> = new Set(['domain', 'module'])
 
 /** Each requirement of the project (those that must hold first), with its latest verdict. */
 async function statusItems(projectId: number): Promise<RequirementStatusItemOutput[]> {
-  // A project holds at most `REQUIREMENT_LIMITS.perProject`: the list is whole.
+  // A project holds at most `REQUIREMENT_LIMITS.perProject`: the list is whole. `must` sorts before
+  // `should` alphabetically, so `priority asc` puts the requirements that must hold first.
   const [requirements, verdicts] = await Promise.all([
     Requirement.query().where('projectId', projectId).orderBy('priority', 'asc').orderBy('id'),
     RequirementVerdict.query().where('projectId', projectId),
@@ -100,21 +101,27 @@ export function nodeUnder(node: { kind: string; path?: string }, paths: readonly
  * The requirements whose confirmed, non-orphaned code links resolve, in the project's newest
  * ready map, to a node that lives where one of `paths` points (`nodeUnder`), each with its latest
  * verdict and the nodes matched. Nodes are resolved as the links' list resolves them
- * (`readLinkableMap`), from structure only.
+ * (`readLinkableMap`), from structure only. A project with no such link answers an empty list
+ * without reading any map. With links, `no_map` (no ready map) and `no_graph` (its graph cannot be
+ * built) say the paths could not be resolved: never an empty list, which would read as "no
+ * requirement here".
  */
 export async function requirementsForPaths(
   projectId: number,
   paths: readonly string[],
-): Promise<RequirementsForPathsOutput> {
-  const asked = [...new Set(paths.map(normalizedPath))]
-  const latest = await latestReadyCodeMap(projectId)
-  const read = latest ? await readLinkableMap(latest) : 'no_graph'
-  const nodes: ReadonlyMap<string, LinkNode> = read === 'no_graph' ? new Map() : read.nodes
+): Promise<RequirementsForPathsOutput | 'no_map' | 'no_graph'> {
   const links = await RequirementCodeLink.query()
     .where('projectId', projectId)
     .where('state', RequirementLinkState.Confirmed)
     .whereNull('orphanedAt')
     .orderBy('id')
+  if (links.length === 0) return { project: { id: projectId }, codeMapId: null, requirements: [] }
+  const latest = await latestReadyCodeMap(projectId)
+  if (!latest) return 'no_map'
+  const read = await readLinkableMap(latest)
+  if (read === 'no_graph') return 'no_graph'
+  const nodes: ReadonlyMap<string, LinkNode> = read.nodes
+  const asked = [...new Set(paths.map(normalizedPath))]
   const matched = new Map<number, MatchedNodeOutput[]>()
   for (const link of links) {
     const node = nodes.get(link.codeKey)
@@ -129,5 +136,5 @@ export async function requirementsForPaths(
         return found ? [{ ...item, nodes: found }] : []
       })
     : []
-  return { project: { id: projectId }, codeMapId: latest?.id ?? null, requirements }
+  return { project: { id: projectId }, codeMapId: latest.id, requirements }
 }

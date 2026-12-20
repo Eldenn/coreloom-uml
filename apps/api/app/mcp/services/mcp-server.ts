@@ -32,7 +32,8 @@ import {
   NO_READY_MAP,
 } from '#app/mcp/services/mcp-code-conformance'
 import { elementIdsByKey, registerModelTools } from '#app/mcp/services/mcp-model'
-import { registerProcessTools, registerRequirementTools } from '#app/mcp/services/mcp-requirements'
+import { registerProcessTools } from '#app/mcp/services/mcp-processes'
+import { registerRequirementTools } from '#app/mcp/services/mcp-requirements'
 import { writeOrFail } from '#app/mcp/services/mcp-write-guard'
 import {
   getAgentConventionsInput,

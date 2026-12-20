@@ -42,7 +42,7 @@ export type MatchedNodeOutput = {
 /** The MCP tool `requirements_for_paths`. */
 export type RequirementsForPathsOutput = {
   project: { id: number }
-  /** The newest ready map the links were resolved against; null when the project has none. */
+  /** The newest ready map the links were resolved against; null when no map was read (no link). */
   codeMapId: number | null
   requirements: (RequirementStatusItemOutput & { nodes: MatchedNodeOutput[] })[]
 }
