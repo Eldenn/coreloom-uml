@@ -294,9 +294,30 @@ it('prints the deprecation as a warning on stderr, without changing the exit cod
   expect(JSON.parse(json.stdout[0] ?? '')).toMatchObject({ exitCode: 5, deprecation: DEPRECATION })
 })
 
+it('keeps its own fields in --json, in the order 0.2.0 printed them, whatever the API sends', async () => {
+  api.current = {
+    ...report([ERROR]),
+    ok: true,
+    exitCode: 0,
+    failOn: 'warning',
+  } as ConformanceReport
+  const json = checkSplit({ json: true })
+  expect(await json.run).toBe(ExitCode.Nonconformant)
+  const printed = JSON.parse(json.stdout[0] ?? '')
+  expect(printed).toMatchObject({ ok: false, exitCode: 5, failOn: 'error', projectId: 7 })
+  expect(Object.keys(printed).slice(0, 5)).toEqual([
+    'ok',
+    'exitCode',
+    'failOn',
+    'projectId',
+    'codeMap',
+  ])
+})
+
 it('answers the deprecated body with the exit codes it gave before (the parser of CLI 0.2.0)', async () => {
-  // `fetchConformance` and `isConformanceReport` (src/code-maps-api.ts) are unchanged since the
-  // published 0.2.0: the new body, extra field and headers included, reads as the old one did.
+  // `fetchConformance` and `isConformanceReport` (src/code-maps-api.ts) read a 200 as the published
+  // 0.2.0 did (only error messages now go through `printable`): the new body, extra field and
+  // headers included, reads as the old one did.
   for (const findings of [[WARNING], [WARNING, ERROR]]) {
     api.current = report(findings)
     api.deprecated = false

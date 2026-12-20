@@ -171,7 +171,9 @@ export async function checkConformance(options: CheckConformanceOptions): Promis
   if (deprecation) options.io.warn(`Warning: ${printable(deprecation.message)}`)
 
   if (options.json) {
-    options.io.log(JSON.stringify({ ok: failed === 0, exitCode, failOn, projectId, ...report }))
+    // Same keys in the same order as 0.2.0 printed; spread again last so the API overrides none.
+    const own = { ok: failed === 0, exitCode, failOn, projectId }
+    options.io.log(JSON.stringify({ ...own, ...report, ...own }))
     return exitCode
   }
   printReport(options.io, projectId, report, failOn)

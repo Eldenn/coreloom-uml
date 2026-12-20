@@ -1,6 +1,7 @@
 import { SKILL_FOLDERS } from '@coreloom-uml/catalog'
 import { defineCommand, runMain } from 'citty'
 import { checkConformance } from './check-conformance.ts'
+import { checkMode } from './check-mode.ts'
 import { checkRequirements } from './check-requirements.ts'
 import { doctor } from './doctor.ts'
 import { CliError, ExitCode } from './errors.ts'
@@ -179,11 +180,6 @@ const statusCommand = defineCommand({
     ),
 })
 
-const CONFORMANCE_ONLY = ['project', 'map', 'push', 'graph', 'fail-on'] as const
-const REQUIREMENTS_ONLY = ['fail-on-undecidable', 'require-current'] as const
-/** What `--requirements` reads; the others of `CONFORMANCE_ONLY` are refused with it. */
-const REQUIREMENTS_SHARED = ['project', 'fail-on'] as const
-
 const checkCommand = defineCommand({
   meta: {
     name: 'check',
@@ -241,15 +237,8 @@ const checkCommand = defineCommand({
   },
   run: ({ args }) =>
     run(async () => {
-      if (args.requirements && args.conformance) {
-        throw new CliError('Pass either --requirements or --conformance, not both.')
-      }
-      if (args.requirements) {
-        const stray = CONFORMANCE_ONLY.find(
-          (name) =>
-            !(REQUIREMENTS_SHARED as readonly string[]).includes(name) && args[name] !== undefined,
-        )
-        if (stray) throw new CliError(`--${stray} is only read with --conformance.`)
+      const mode = checkMode(args)
+      if (mode === 'requirements') {
         return checkRequirements({
           cwd: process.cwd(),
           io: terminalIo(),
@@ -261,15 +250,7 @@ const checkCommand = defineCommand({
           json: args.json === true,
         })
       }
-      const strayRequirements = REQUIREMENTS_ONLY.find((name) => args[name] !== undefined)
-      if (strayRequirements) {
-        throw new CliError(`--${strayRequirements} is only read with --requirements.`)
-      }
-      if (!args.conformance) {
-        const stray = CONFORMANCE_ONLY.find((name) => args[name] !== undefined)
-        if (stray) {
-          throw new CliError(`--${stray} is only read with --requirements or --conformance.`)
-        }
+      if (mode === 'blocks') {
         return status({
           cwd: process.cwd(),
           io: terminalIo(),

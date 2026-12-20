@@ -142,16 +142,15 @@ export async function checkRequirements(options: CheckRequirementsOptions): Prom
   const exitCode = failures.size > 0 ? ExitCode.RequirementsNotMet : ExitCode.Ok
 
   if (options.json) {
-    options.io.log(
-      JSON.stringify({
-        ok: failures.size === 0,
-        exitCode,
-        ...gate,
-        projectId,
-        failing: [...failures].map(([id, reason]) => ({ id, reason })),
-        ...report,
-      }),
-    )
+    // Ours first for the order, the report next, ours again so the API can override none of them.
+    const own = {
+      ok: failures.size === 0,
+      exitCode,
+      ...gate,
+      projectId,
+      failing: [...failures].map(([id, reason]) => ({ id, reason })),
+    }
+    options.io.log(JSON.stringify({ ...own, ...report, ...own }))
     return exitCode
   }
   printReport(options.io, report, failures)

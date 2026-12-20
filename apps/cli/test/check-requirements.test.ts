@@ -212,6 +212,36 @@ it('exits with 1 on an error: refused key, flags off, unexpected answer, bad opt
   await expect(check({ env: { XDG_CONFIG_HOME: dir.path } }).run).rejects.toThrow('No API key')
 })
 
+it('shows an API error message’s control characters as spaces', async () => {
+  api.reply = { status: 500, body: { error: { message: 'Boom\u001b[2J\u2028gone' } } }
+  await expect(check().run).rejects.toThrow('The API answered 500: Boom [2J gone.')
+})
+
+it('keeps its own fields in --json whatever the API sends', async () => {
+  api.reply = {
+    status: 200,
+    body: {
+      ...report([requirement(1, 'must', verdict('not_met'))]),
+      ok: true,
+      exitCode: 0,
+      failing: [],
+      failOn: 'partial',
+      requireCurrent: true,
+    },
+  }
+  const { run, recorder } = check({ json: true })
+  expect(await run).toBe(ExitCode.RequirementsNotMet)
+  const printed = JSON.parse(recorder.lines[0] ?? '')
+  expect(printed).toMatchObject({
+    ok: false,
+    exitCode: 6,
+    failOn: 'not_met',
+    requireCurrent: false,
+    failing: [{ id: 1, reason: 'not_met' }],
+  })
+  expect(Object.keys(printed).slice(0, 3)).toEqual(['ok', 'exitCode', 'failOn'])
+})
+
 it('shows a requirement’s control characters as spaces', async () => {
   api.current = report([
     { ...requirement(1, 'must', verdict('met')), statement: 'Owner\u001b[2Jonly\u202e here' },
