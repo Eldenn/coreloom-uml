@@ -45,14 +45,16 @@ function branchProblem(branch: string): string | null {
 
 /**
  * The problems of a source's branch and commit: a value that looks like a secret first (the
- * message names the field, never the value), then their shape.
+ * message names the field, never the value; the repository of a code proposal's map is read
+ * too), then their shape.
  */
 export function sourceProblems(source: {
   branch?: string | null
   commitSha?: string | null
+  repositoryUrl?: string | null
 }): SourceProblem[] {
   const fields = { branch: source.branch ?? null, commitSha: source.commitSha ?? null }
-  const secret = secretLikeInput(fields)
+  const secret = secretLikeInput({ ...fields, repositoryUrl: source.repositoryUrl ?? null })
   if (secret) return [{ code: 'invalid_source', message: secret.message }]
   const problems: SourceProblem[] = []
   const branch = fields.branch === null ? null : branchProblem(fields.branch)

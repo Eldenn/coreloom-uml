@@ -8,6 +8,8 @@ import {
   codeSourceViewHourlyThrottle,
   codeSourceViewThrottle,
   llmThrottle,
+  requirementReviewOpenHourlyThrottle,
+  requirementReviewOpenThrottle,
   terminalThrottle,
   webhookTestsThrottle,
   webhookWritesThrottle,
@@ -401,6 +403,54 @@ router
   .use(middleware.auth())
 
 /*
+| Requirement verdicts (same flags): a review session holds one sandbox with the map's commit,
+| cloned once by the request that opens (or reopens) it and cut off every network; each verdict
+| is one call of the user's own model (provider kept in the session, its key the account's) on
+| the source of one requirement's confirmed nodes, within the session's cap. The source is never
+| stored, logged, traced or answered: a verdict keeps evidence as paths and lines. Session only;
+| a verdict is throttled with the other model calls.
+*/
+const requirementReviewsController = () =>
+  import('#app/requirement-verdicts/controllers/requirement-reviews-controller')
+router
+  .group(() => {
+    router
+      .get('/projects/:id/requirement-reviews/estimate', [requirementReviewsController, 'estimate'])
+      .as('projects.requirement_reviews.estimate')
+    router
+      .post('/projects/:id/requirement-reviews', [requirementReviewsController, 'store'])
+      .as('projects.requirement_reviews.store')
+      .use([requirementReviewOpenThrottle, requirementReviewOpenHourlyThrottle])
+    router
+      .post('/projects/:id/requirement-reviews/:reviewId/sandbox', [
+        requirementReviewsController,
+        'reopen',
+      ])
+      .as('projects.requirement_reviews.sandbox')
+      .where('reviewId', router.matchers.number())
+      .use([requirementReviewOpenThrottle, requirementReviewOpenHourlyThrottle])
+    router
+      .get('/requirement-reviews/:id', [requirementReviewsController, 'show'])
+      .as('requirement_reviews.show')
+    router
+      .delete('/requirement-reviews/:id', [requirementReviewsController, 'destroy'])
+      .as('requirement_reviews.destroy')
+    router
+      .get('/projects/:id/requirement-verdicts', [requirementReviewsController, 'verdicts'])
+      .as('projects.requirement_verdicts.index')
+    router
+      .patch('/requirement-verdicts/:id', [requirementReviewsController, 'resolve'])
+      .as('requirement_verdicts.update')
+  })
+  .where('id', router.matchers.number())
+  .use(middleware.auth())
+router
+  .post('/requirement-reviews/:id/verdicts', [requirementReviewsController, 'judge'])
+  .as('requirement_reviews.verdicts.store')
+  .where('id', router.matchers.number())
+  .use([middleware.auth(), llmThrottle])
+
+/*
 |--------------------------------------------------------------------------
 | Outbound webhooks of a project (behind `architecture-agents`)
 |--------------------------------------------------------------------------
@@ -479,6 +529,12 @@ router
     router
       .post('/proposals/:id/reject-rest', [proposalsController, 'rejectRest'])
       .as('proposals.reject_rest')
+    // "Draft the texts" of a code proposal: one call of the owner's own model (behind `code-maps`
+    // too), the provider in the body, its key the account's (never sent, stored or logged).
+    router
+      .post('/proposals/:id/drafts', [proposalsController, 'drafts'])
+      .as('proposals.drafts')
+      .use(llmThrottle)
     router
       .post('/proposal-items/:id/accept', [proposalItemsController, 'accept'])
       .as('proposal_items.accept')

@@ -275,7 +275,7 @@ export class ArchitectureMilestoneSchema extends BaseModel {
 }
 
 export class ArchitectureProposalItemSchema extends BaseModel {
-  static $columns = ['architectureProposalId', 'base', 'before', 'blocksResend', 'change', 'createdAt', 'decidedAt', 'dependsOn', 'diagramId', 'elementId', 'failure', 'fingerprintHash', 'id', 'keyRefs', 'op', 'position', 'problems', 'projectId', 'relationId', 'status', 'updatedAt', 'writtenViews'] as const
+  static $columns = ['architectureProposalId', 'base', 'before', 'blocksResend', 'change', 'createdAt', 'decidedAt', 'dependsOn', 'diagramId', 'elementId', 'failure', 'fingerprintHash', 'id', 'keyRefs', 'op', 'position', 'problems', 'projectId', 'relationId', 'sentTexts', 'status', 'updatedAt', 'writtenViews'] as const
   $columns = ArchitectureProposalItemSchema.$columns
   @column()
   declare architectureProposalId: number
@@ -316,6 +316,8 @@ export class ArchitectureProposalItemSchema extends BaseModel {
   @column()
   declare relationId: number | null
   @column()
+  declare sentTexts: any | null
+  @column()
   declare status: string
   @column.dateTime({ autoCreate: true, autoUpdate: true })
   declare updatedAt: DateTime
@@ -347,7 +349,7 @@ export class ArchitectureProposalRefusalSchema extends BaseModel {
 }
 
 export class ArchitectureProposalSchema extends BaseModel {
-  static $columns = ['agentLabel', 'apiTokenId', 'baseCodeMapId', 'branch', 'codeMapId', 'commitSha', 'createdAt', 'id', 'modelRevision', 'origin', 'projectId', 'settledAt', 'status', 'summary', 'updatedAt', 'userId'] as const
+  static $columns = ['agentLabel', 'apiTokenId', 'baseCodeMapId', 'branch', 'codeMapId', 'commitSha', 'createdAt', 'id', 'modelRevision', 'origin', 'projectId', 'repositoryUrl', 'settledAt', 'status', 'summary', 'truncated', 'updatedAt', 'userId'] as const
   $columns = ArchitectureProposalSchema.$columns
   @column()
   declare agentLabel: string | null
@@ -371,12 +373,16 @@ export class ArchitectureProposalSchema extends BaseModel {
   declare origin: string
   @column()
   declare projectId: number
+  @column()
+  declare repositoryUrl: string | null
   @column.dateTime()
   declare settledAt: DateTime | null
   @column()
   declare status: string
   @column()
   declare summary: string
+  @column()
+  declare truncated: number
   @column.dateTime({ autoCreate: true, autoUpdate: true })
   declare updatedAt: DateTime
   @column()
@@ -1311,6 +1317,96 @@ export class RequirementCodeLinkSchema extends BaseModel {
   declare updatedAt: DateTime
   @column()
   declare userId: number
+}
+
+export class RequirementReviewSchema extends BaseModel {
+  static $columns = ['cacheWriteTokens', 'cachedInputTokens', 'calls', 'capTokens', 'capUsd', 'codeMapId', 'commit', 'createdAt', 'endedAt', 'id', 'inputTokens', 'outputTokens', 'projectId', 'providerKind', 'providerModel', 'repositoryUrl', 'sandboxId', 'sandboxUsedAt', 'spentUsd', 'updatedAt', 'userId'] as const
+  $columns = RequirementReviewSchema.$columns
+  @column()
+  declare cacheWriteTokens: bigint | number
+  @column()
+  declare cachedInputTokens: bigint | number
+  @column()
+  declare calls: number
+  @column()
+  declare capTokens: bigint | number | null
+  @column()
+  declare capUsd: string | null
+  @column()
+  declare codeMapId: number | null
+  @column()
+  declare commit: string
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column.dateTime()
+  declare endedAt: DateTime | null
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare inputTokens: bigint | number
+  @column()
+  declare outputTokens: bigint | number
+  @column()
+  declare projectId: number
+  @column()
+  declare providerKind: string
+  @column()
+  declare providerModel: string
+  @column()
+  declare repositoryUrl: string
+  @column()
+  declare sandboxId: string | null
+  @column.dateTime()
+  declare sandboxUsedAt: DateTime | null
+  @column()
+  declare spentUsd: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare userId: number
+}
+
+export class RequirementVerdictSchema extends BaseModel {
+  static $columns = ['codeMapId', 'comment', 'commit', 'createdAt', 'evidence', 'id', 'missing', 'projectId', 'providerKind', 'providerModel', 'readNodes', 'repositoryUrl', 'requirementId', 'resolution', 'reviewId', 'staleAt', 'updatedAt', 'userId', 'verdict'] as const
+  $columns = RequirementVerdictSchema.$columns
+  @column()
+  declare codeMapId: number | null
+  @column()
+  declare comment: string
+  @column()
+  declare commit: string
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare evidence: any
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare missing: any
+  @column()
+  declare projectId: number
+  @column()
+  declare providerKind: string
+  @column()
+  declare providerModel: string
+  @column()
+  declare readNodes: any
+  @column()
+  declare repositoryUrl: string
+  @column()
+  declare requirementId: number
+  @column()
+  declare resolution: string
+  @column()
+  declare reviewId: number | null
+  @column.dateTime()
+  declare staleAt: DateTime | null
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare userId: number
+  @column()
+  declare verdict: string
 }
 
 export class RequirementSchema extends BaseModel {

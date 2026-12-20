@@ -108,6 +108,7 @@ export {
   type CodingTrialUsage,
   NO_USAGE,
   runCodingTrial,
+  stepUsage,
 } from './coding-trial.ts'
 export {
   CONFORMANCE_COMMENT_MAX_LENGTH,
@@ -233,6 +234,22 @@ export {
   proposeProcessDiagram,
 } from './process-diagram.ts'
 export {
+  cleanProposalDrafts,
+  DRAFT_TEXT_FIELDS,
+  type DraftModule,
+  type DraftOperation,
+  type DraftTextField,
+  draftParagraph,
+  draftProposalTexts,
+  PROPOSAL_DRAFTS_INSTRUCTIONS,
+  PROPOSAL_DRAFTS_LISTED,
+  PROPOSAL_DRAFTS_PROMPT_CHARS,
+  type ProposalDraft,
+  type ProposalDraftsResult,
+  type ProposalDraftsSource,
+  proposalDraftsPrompt,
+} from './proposal-drafts.ts'
+export {
   cleanProposals,
   cleanProposalText,
   PROPOSAL_TEXT_MAX_LENGTH,
@@ -279,6 +296,31 @@ export {
   proposeRequirementLinks,
   rankLinkCandidates,
 } from './requirement-links.ts'
+export {
+  actionableText,
+  breakSourceTags,
+  cleanRequirementVerdict,
+  judgeRequirement,
+  quotesSource,
+  REQUIREMENT_VERDICT_INSTRUCTIONS,
+  REQUIREMENT_VERDICT_LIMITS,
+  REQUIREMENT_VERDICT_TIMEOUT_MS,
+  REQUIREMENT_VERDICTS,
+  RequirementVerdictError,
+  type RequirementVerdictResult,
+  type RequirementVerdictValue,
+  requirementVerdictPrompt,
+  sourceRuns,
+  type VerdictEvidence,
+  type VerdictExcerpt,
+  type VerdictFile,
+  type VerdictNode,
+  type VerdictPromptBounds,
+  type VerdictSource,
+  verdictCallBound,
+  verdictExcerpts,
+  withoutQuotes,
+} from './requirement-verdict.ts'
 export {
   RESEARCH_FINDINGS_MAX_LENGTH,
   RESEARCH_INSTRUCTIONS,

@@ -200,6 +200,9 @@ async function propose(project: Project, batch: ProposedBatch, token: McpToken) 
         return failure('Project not found')
       case 'full':
         return failure(PROPOSALS_FULL)
+      // Only a code proposal is ever outdated; an agent's never is.
+      case 'outdated':
+        return failure('Nothing was stored.')
       case 'invalid':
         return failure(refusedText(result.problems))
       case 'empty':

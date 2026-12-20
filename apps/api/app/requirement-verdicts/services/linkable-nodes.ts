@@ -24,6 +24,11 @@ export type LinkNode = {
   line?: number
   /** Offered to the owner's model as a candidate (the others are linked by hand only). */
   candidate: boolean
+  /**
+   * The key of the map's node whose text a verdict reads for it, when it is not its own: a
+   * process is read at its entry (the route's handler, the job's class), an entity at its model.
+   */
+  readKey?: string
   /** A route's verb and path. */
   route?: string
   /** The business module it belongs to, by name. */
@@ -46,14 +51,21 @@ export function linkableNodes(
 ): ReadonlyMap<string, LinkNode> {
   const nodes = new Map<string, LinkNode>()
   const nameOf = new Map(graph.nodes.map((node) => [node.key, node.name]))
+  const pathOf = new Map(map.nodes.map((node) => [node.key, node.path]))
   for (const node of graph.nodes) {
     if (!GRAPH_KINDS.has(node.kind)) continue
+    // An entity is drawn where its model is declared: that class is what a verdict reads.
+    const model =
+      node.kind === 'entity' && node.path !== undefined
+        ? node.codeKeys?.find((key) => key !== node.key && pathOf.get(key) === node.path)
+        : undefined
     nodes.set(node.key, {
       kind: node.kind,
       name: node.name,
       ...(node.path !== undefined ? { path: node.path } : {}),
       ...(node.line !== undefined ? { line: node.line } : {}),
       candidate: true,
+      ...(model !== undefined ? { readKey: model } : {}),
       ...(node.parent && node.kind === 'entity' && nameOf.has(node.parent)
         ? { module: nameOf.get(node.parent) as string }
         : {}),
@@ -69,6 +81,7 @@ export function linkableNodes(
       ...(entry?.path !== undefined ? { path: entry.path } : {}),
       ...(entry?.line !== undefined ? { line: entry.line } : {}),
       candidate: true,
+      ...(entry && entry.key !== process.key ? { readKey: entry.key } : {}),
       ...(process.route ? { route: `${process.route.method} ${process.route.path}` } : {}),
       ...(process.parent && nameOf.has(process.parent)
         ? { module: nameOf.get(process.parent) as string }
@@ -93,6 +106,8 @@ export function linkableNodes(
 export type LinkableMap = {
   codeMap: CodeMap & { storageKey: string }
   nodes: ReadonlyMap<string, LinkNode>
+  /** The stored map itself (its content hashes keyed per project, as stored). */
+  map: CodeMapValue
 }
 
 /**
@@ -105,7 +120,7 @@ export async function readLinkableMap(codeMap: CodeMap): Promise<LinkableMap | '
   const graph = await codeGraphOf(ready)
   if ('failure' in graph) return 'no_graph'
   const map = await readCodeMapFile(ready.storageKey)
-  return { codeMap: ready, nodes: linkableNodes(map, graph.graph) }
+  return { codeMap: ready, nodes: linkableNodes(map, graph.graph), map }
 }
 
 /**

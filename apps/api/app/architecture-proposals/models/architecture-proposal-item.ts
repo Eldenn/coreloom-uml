@@ -34,6 +34,9 @@ export type ProposalItemProblem =
   | ModelChangeProblem
   | { code: string; message: string }
 
+/** The free texts of an operation, as its source sent them. */
+export type ProposalItemTexts = { label?: string; description?: string; technology?: string }
+
 /**
  * One operation of a proposal. `change` is the operation as sent (its free texts edited by the
  * owner, never its structure); `key_refs` names, for each key it sent that was an element then,
@@ -58,6 +61,15 @@ export default class ArchitectureProposalItem extends BaseModel {
 
   @column(json)
   declare change: ModelChange
+
+  /**
+   * The free texts of `change` as the source sent them, kept apart from the owner's edits: "Draft
+   * the texts" writes only a text still as sent, or empty, and records what it writes here (a
+   * drafted text is the source's); an owner's edit removes its field. Null for the operations
+   * stored before it was kept: only their empty texts are drafted.
+   */
+  @column(nullableJson)
+  declare sentTexts: ProposalItemTexts | null
 
   /**
    * sha256 (hex) of `changeFingerprint`, existing elements named by id: at the sending, and again

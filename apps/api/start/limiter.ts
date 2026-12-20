@@ -6,6 +6,8 @@ import { CLI_LOGIN_REQUESTS_PER_MINUTE } from '#app/cli-logins/constants/cli-log
 import { CODE_SOURCE_VIEW_LIMITS } from '#app/code-maps/constants/code-map'
 import { isCodePanelRequest } from '#app/code-maps/services/code-panel-request'
 import { LLM_REQUESTS_PER_MINUTE } from '#app/llm/constants/llm'
+import { REQUIREMENT_REVIEW_LIMITS } from '#app/requirement-verdicts/constants/requirement-reviews'
+import { requirementVerdictsEnabled } from '#app/requirement-verdicts/services/requirement-verdicts-flag'
 import {
   WEBHOOK_TESTS_PER_MINUTE,
   WEBHOOK_WRITES_PER_MINUTE,
@@ -120,3 +122,31 @@ export const codeSourceViewHourlyThrottle = limiter.define('code_source_view_hou
     .every('1 hour')
     .usingKey(codeSourceViewHourKey(ctx.auth.getUserOrFail().id))
 })
+
+/**
+ * Per-account throttles on opening and reopening a requirement review session, a minute's and
+ * an hour's: each makes a GitHub installation token for a private repository, starts a sandbox
+ * and clones a commit. One at a time per account besides (`acquireOpening`). Only a request the
+ * controller would answer counts: while the feature is off for the account it reads 404 without
+ * spending anything.
+ */
+function requirementReviewOpenLimit(name: string, requests: number, every: '1 minute' | '1 hour') {
+  return limiter.define(name, async (ctx) => {
+    const user = ctx.auth.getUserOrFail()
+    // `define` types an async builder as `Promise<HttpLimiter> | Promise<null>`, never both.
+    if (!(await requirementVerdictsEnabled(user))) return limiter.noLimit() as never
+    return limiter.allowRequests(requests).every(every).usingKey(`${name}_${user.id}`)
+  })
+}
+
+export const requirementReviewOpenThrottle = requirementReviewOpenLimit(
+  'requirement_review_open',
+  REQUIREMENT_REVIEW_LIMITS.opensPerMinute,
+  '1 minute',
+)
+
+export const requirementReviewOpenHourlyThrottle = requirementReviewOpenLimit(
+  'requirement_review_open_hourly',
+  REQUIREMENT_REVIEW_LIMITS.opensPerHour,
+  '1 hour',
+)

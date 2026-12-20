@@ -438,9 +438,13 @@ test.group('Architecture proposals - creation', (group) => {
     assert,
   }) => {
     const { project } = await proposalSetup(client, 'proposals-supersede@example.com')
-    const code = await codeSource(project, 'main')
-    const first = await propose(project, [element('worker')], code)
-    const second = await propose(project, [element('worker'), element('queue')], code)
+    const first = await propose(project, [element('worker')], await codeSource(project, 'main'))
+    // The next map of the same lane (`codeSource` makes a new map each time).
+    const second = await propose(
+      project,
+      [element('worker'), element('queue')],
+      await codeSource(project, 'main'),
+    )
     const other = await propose(project, [element('cron')], await codeSource(project, 'feature'))
 
     const old = await proposalRow(first.proposal.id)

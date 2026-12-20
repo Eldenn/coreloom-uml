@@ -195,6 +195,29 @@ export function pathOwner<Owner extends string | number>(
 }
 
 /**
+ * `pathOwner` for many paths of one set of links: the links are indexed once and each path's
+ * answer is kept, so N paths cost O(N × depth) in all, never O(N × links) (`pathOwner` indexes the
+ * links on each call). For what reads a map path by path: the architecture drift.
+ */
+export function ownerFinder<Owner extends string | number>(
+  links: readonly CodeLink<Owner>[],
+): (path: string) => CodeOwnership<Owner> | undefined {
+  const index = indexPatterns(links)
+  const answers = new Map<string, CodeOwnership<Owner> | undefined>()
+  return (path) => {
+    if (answers.has(path)) return answers.get(path)
+    const link = deepestLink(index, path, true)
+    const owner: CodeOwnership<Owner> | undefined = link && {
+      owner: link.owner,
+      pattern: link.pattern,
+      through: 'path',
+    }
+    answers.set(path, owner)
+    return owner
+  }
+}
+
+/**
  * The owner of every node of the map the links cover, at most one each:
  * - a node with a path (code, a domain, an application) belongs to the deepest pattern covering
  *   it (`matchCodePattern`): for a file or a symbol, its file pattern before any folder; then the

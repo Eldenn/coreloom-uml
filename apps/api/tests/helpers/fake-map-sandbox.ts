@@ -113,12 +113,13 @@ export class FakeMapSandboxes extends RepositorySandbox {
         this.isolatedAfter.push(this.runs.map((run) => run.command))
         return !this.isolateFails
       },
-      rest: async () => {},
+      rest: async () => 'resting' as const,
     }
   }
 
   async kill(sandboxId: string) {
     this.killed.push(sandboxId)
+    return true
   }
 }
 

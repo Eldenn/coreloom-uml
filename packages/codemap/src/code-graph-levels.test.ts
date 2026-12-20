@@ -6,6 +6,7 @@ import {
   appRole,
   buildArchitectureGraph,
   domainDependencies,
+  domainDependencyEvidence,
   type GraphProcess,
   PROCESS_HELPER_RULE,
   parseArchitectureGraph,
@@ -498,5 +499,22 @@ describe('domainDependencies', () => {
       ],
     }
     expect(domainDependencies(map)).toEqual([{ from: 'src/orders/', to: 'src/billing/', count: 2 }])
+    expect(domainDependencyEvidence(map)).toEqual([
+      {
+        from: 'src/orders/',
+        to: 'src/billing/',
+        count: 2,
+        evidence: {
+          from: { key: 'src/orders/a.ts', path: 'src/orders/a.ts' },
+          to: { key: 'src/billing/b.ts', path: 'src/billing/b.ts' },
+        },
+      },
+    ])
+  })
+
+  it('gives the same pairs with their evidence', () => {
+    expect(
+      domainDependencyEvidence(coreloomMap()).map(({ from, to, count }) => ({ from, to, count })),
+    ).toEqual(dependencies)
   })
 })

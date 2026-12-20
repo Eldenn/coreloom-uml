@@ -1,8 +1,9 @@
 // Query and mutation hooks for a project's architecture proposals (behind `architecture-agents`
 // and `architecture-model`): the changes to its model that coding agents and the code maps
 // propose, reviewed by the owner one operation at a time. And the pure functions the review reads
-// them through: which operations an operation waits for, who sent a proposal, where an evidence
-// opens on GitHub, what each operation changes, and why the API refused a gesture.
+// them through: which operations an operation waits for, who sent a proposal, what each operation
+// changes, and why the API refused a gesture (where an evidence opens on GitHub is
+// `proposal-evidence.ts`).
 //
 // Everything a source sent (a summary, a label, a rationale, an evidence path) is a stranger's
 // text: it is handed to the components as plain strings, never as HTML or Markdown.
@@ -13,7 +14,6 @@ import {
   MODEL_LIMITS,
   MODEL_PROBLEM_CODES,
   type ModelChange,
-  type ModelChangeEvidence,
   type ModelChangeOp,
   type ModelElement as ModelElementSpec,
   type ModelProblemCode,
@@ -27,15 +27,23 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 
-import type { ChangeEvidence, ChangeOperation } from '@/components/ui/change-proposal-card'
+import type { ChangeOperation } from '@/components/ui/change-proposal-card'
 import type { FieldChange } from '@/components/ui/field-diff'
 import { architectureKeys } from '@/lib/architectures'
 import { client } from '@/lib/client'
 import { invalidateGraphNodes } from '@/lib/code-graph-keys'
 import { useFeature } from '@/lib/feature-flags'
+import { MODEL_CALL, type StoredProvider } from '@/lib/llm-provider'
+import { callBody } from '@/lib/llm-provider-body'
 import { modelKeys } from '@/lib/model-keys'
 import { projectKeys } from '@/lib/projects'
 import { refusalDecides } from '@/lib/proposal-decisions'
+import {
+  evidenceOf,
+  type EvidenceSource,
+  type FollowedRepository,
+  shortSha,
+} from '@/lib/proposal-evidence'
 import type { Messages } from '@/messages'
 
 export type ProposalsPage = Awaited<ReturnType<typeof client.api.projects.proposals.index>>
@@ -299,6 +307,36 @@ export function useProposeAgain(projectId: number) {
   })
 }
 
+/** The languages the drafted texts can be written in (the API's `DRAFT_LOCALES`). */
+export type DraftLocale = 'en' | 'fr'
+
+/**
+ * `POST /proposals/:id/drafts` ("Draft the texts"): the owner's own model, the provider this
+ * browser keeps, writes the free texts of a code proposal's pending operations from the map's
+ * structure only. The proposal it answers is written into what the cards read, like a decision's,
+ * so the card shows the texts at once; every proposal query is then read again.
+ */
+export function useDraftProposalTexts(projectId: number) {
+  const after = useAfterDecision(projectId, false)
+  return useMutation({
+    mutationFn: ({
+      proposalId,
+      provider,
+      locale,
+    }: {
+      proposalId: number
+      provider: StoredProvider
+      locale: DraftLocale
+    }) =>
+      client.api.proposals.drafts({
+        params: { id: proposalId },
+        body: { ...callBody(provider), locale },
+        ...MODEL_CALL,
+      }),
+    ...after,
+  })
+}
+
 // ── Pure functions ──────────────────────────────────────────────────────────────────────────────
 
 type ProposalText = Messages['proposals']
@@ -349,13 +387,6 @@ export function deadDependencies<T extends Pick<ItemRead, 'id' | 'status' | 'dep
   )
 }
 
-/** The first seven characters of a commit, as Git shows it short; null for one not a commit. */
-export function shortSha(sha: string | null): string | null {
-  return sha !== null && COMMIT.test(sha) ? sha.slice(0, 7) : null
-}
-
-const COMMIT = /^[0-9a-f]{7,64}$/
-
 /**
  * Who sent a proposal, as one line: "<token name> via MCP" for a coding agent, "Code map · commit
  * <short sha> on <branch>" for the code maps (with what of the two it has).
@@ -371,51 +402,6 @@ export function authorLine(
   if (sha) return t.fromCodeCommit(sha)
   if (branch) return t.fromCodeBranch(branch)
   return t.fromCode
-}
-
-/** What a link to GitHub reads of the repository the project follows. */
-export interface FollowedRepository {
-  repositoryUrl: string
-}
-
-/** `https://github.com/<owner>/<name>`, the shape the API stores a followed repository in. */
-const GITHUB_REPOSITORY =
-  /^https:\/\/github\.com\/[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/
-
-/**
- * Where an evidence opens on GitHub: the file at the proposal's commit, in the repository the
- * project follows. Built only from that repository's address (never from a URL a source sent),
- * the commit when it is one, and the path encoded segment by segment; null without a followed
- * GitHub repository, without a commit, or for a path that is not a plain relative one.
- */
-export function evidenceHref(
-  evidence: Pick<ModelChangeEvidence, 'path' | 'line'>,
-  follow: FollowedRepository | null | undefined,
-  commitSha: string | null,
-): string | null {
-  if (!follow || !GITHUB_REPOSITORY.test(follow.repositoryUrl)) return null
-  if (commitSha === null || !COMMIT.test(commitSha)) return null
-  const segments = evidence.path.split('/')
-  if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) return null
-  const path = segments.map(encodeURIComponent).join('/')
-  const line = evidence.line === undefined ? '' : `#L${String(evidence.line)}`
-  return `${follow.repositoryUrl}/blob/${commitSha}/${path}${line}`
-}
-
-/** The evidence of an operation, as the card shows it: a place, and a link when there is one. */
-export function evidenceOf(
-  change: ModelChange,
-  follow: FollowedRepository | null | undefined,
-  commitSha: string | null,
-): ChangeEvidence[] {
-  return (change.evidence ?? []).map((evidence) => {
-    const href = evidenceHref(evidence, follow, commitSha)
-    return {
-      path: evidence.path,
-      ...(evidence.line === undefined ? {} : { line: evidence.line }),
-      ...(href ? { href } : {}),
-    }
-  })
 }
 
 /** The keys of the model elements an operation names. */
@@ -439,6 +425,23 @@ export function concernsElement(
   element: { id: number; key: string },
 ): boolean {
   return item.elementId === element.id || changeKeys(item.change).includes(element.key)
+}
+
+/**
+ * Whether "Draft the texts" is offered on a proposal: a code map's proposal still pending with a
+ * pending creation (an element's or a relation's), the only operations whose texts the API drafts
+ * (`draftableItems`). A coding agent's proposal never: it wrote its own texts.
+ */
+export function draftable(
+  proposal: Pick<Proposal, 'origin' | 'status'> & {
+    items: readonly Pick<ItemRead, 'status' | 'op'>[]
+  },
+): boolean {
+  if (proposal.origin !== 'code' || proposal.status !== 'pending') return false
+  return proposal.items.some(
+    (item) =>
+      item.status === 'pending' && (item.op === 'create_element' || item.op === 'create_relation'),
+  )
 }
 
 /** The free texts of an operation the owner may edit (the API's own list, `editableFields`). */
@@ -729,8 +732,9 @@ export interface OperationContext {
   proposalStatus: Proposal['status']
   name: ElementName
   viewTitle: (viewId: number) => string
+  /** The repository the project follows: where a coding agent's evidence opens. */
   follow: FollowedRepository | null | undefined
-  commitSha: string | null
+  source: EvidenceSource
   t: ProposalText
   tm: ModelText
 }
@@ -752,7 +756,7 @@ export function cardOperation(item: ItemRead, context: OperationContext): Change
     t.operationRef(t.position(other.position + 1), operationName(other, context)),
   )
   const reason = operationReason(item, context)
-  const evidence = evidenceOf(item.change, context.follow, context.commitSha)
+  const evidence = evidenceOf(item.change, context.source, context.follow)
   return {
     id: String(item.id),
     type: t.ops[item.op],
