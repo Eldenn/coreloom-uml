@@ -16,6 +16,7 @@ import {
   markedLines,
   mergePositions,
   nextWindow,
+  nodeFolder,
   readPositions,
   stepTree,
   textBatches,
@@ -259,5 +260,18 @@ describe('positions', () => {
     expect(merged.k0).toEqual({ x: -1, y: -1 })
     expect(merged.fresh).toEqual({ x: 5, y: 5 })
     expect(merged.k1).toBeUndefined()
+  })
+})
+
+describe('nodeFolder', () => {
+  it('reads the folder of an application, a library, a domain or a module, written without a slash', () => {
+    for (const kind of ['application', 'library', 'domain', 'module'])
+      expect(nodeFolder({ kind, path: 'apps/api/app/account' })).toBe('apps/api/app/account')
+  })
+
+  it('leaves the file of an entity to the code panel, and reads a path ending in a slash as a folder', () => {
+    expect(nodeFolder({ kind: 'entity', path: 'apps/api/app/users/models/user.ts' })).toBeNull()
+    expect(nodeFolder({ kind: 'entity', path: 'apps/api/app/users/' })).toBe('apps/api/app/users/')
+    expect(nodeFolder({ kind: 'store' })).toBeNull()
   })
 })
