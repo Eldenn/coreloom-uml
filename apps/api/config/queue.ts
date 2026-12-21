@@ -1,5 +1,6 @@
 import { RedisCheck, RedisMemoryUsageCheck } from '@adonisjs/redis'
 import { defineConfig } from '@nemoventures/adonis-jobs'
+import { AI_QUEUE } from '#app/ai-runs/constants/ai-runs'
 import { CODE_MAPS_QUEUE } from '#app/code-maps/constants/code-map'
 import { CONVENTION_EVALS_QUEUE } from '#app/convention-evals/constants/queue'
 import { SKILL_SCANS_QUEUE } from '#app/skills/constants/skill-scan'
@@ -107,6 +108,14 @@ const queueConfig = defineConfig({
      * endpoint (10 s a call) never delays a mail or a prune.
      */
     [WEBHOOKS_QUEUE]: { globalConcurrency: 5 },
+
+    /**
+     * The owner's-model runs of the Code and Design tabs (one job class per `AiRunKind`, tracked
+     * in `ai_runs`): listened to by the default `queue-worker`, which has the API's LLM settings,
+     * the `claude` binary and a tmpfs `CLAUDE_CODE_HOME`. Each run holds a review sandbox of its
+     * project, so a few at a time across the instance.
+     */
+    [AI_QUEUE]: { globalConcurrency: 3 },
 
     /**
      * Example of a queue with specific connection and options

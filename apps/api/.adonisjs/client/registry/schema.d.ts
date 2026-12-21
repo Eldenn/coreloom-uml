@@ -967,6 +967,30 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-rule-proposals-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'projects.ai_runs.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/projects/:id/ai-runs'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQueryForGet<InferInput<(typeof import('#app/ai-runs/validators/ai-runs-input').listAiRunsInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/ai-runs/controllers/ai-runs-controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/ai-runs/controllers/ai-runs-controller').default['index']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'ai_runs.cancel': {
+    methods: ["POST"]
+    pattern: '/ai-runs/:id/cancel'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/ai-runs/controllers/ai-runs-controller').default['cancel']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/ai-runs/controllers/ai-runs-controller').default['cancel']>>>
+    }
+  }
   'projects.webhooks.index': {
     methods: ["GET","HEAD"]
     pattern: '/projects/:id/webhooks'

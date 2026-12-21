@@ -72,6 +72,9 @@ export interface ApiDefinition {
     requirementVerdicts: {
       index: typeof routes['projects.requirement_verdicts.index']
     }
+    aiRuns: {
+      index: typeof routes['projects.ai_runs.index']
+    }
     webhooks: {
       index: typeof routes['projects.webhooks.index']
       store: typeof routes['projects.webhooks.store']
@@ -284,6 +287,9 @@ export interface ApiDefinition {
   }
   requirementVerdicts: {
     update: typeof routes['requirement_verdicts.update']
+  }
+  aiRuns: {
+    cancel: typeof routes['ai_runs.cancel']
   }
   proposals: {
     show: typeof routes['proposals.show']

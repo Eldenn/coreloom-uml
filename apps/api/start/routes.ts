@@ -486,6 +486,19 @@ router
   .use([middleware.auth(), llmThrottle])
 
 /*
+| Runs of the owner's model as jobs (queue `ai`), behind the flags of their kind: read and
+| cancelled here, each kind started by a route of its own. Session only, owner-scoped (404).
+*/
+const aiRunsController = () => import('#app/ai-runs/controllers/ai-runs-controller')
+router
+  .group(() => {
+    router.get('/projects/:id/ai-runs', [aiRunsController, 'index']).as('projects.ai_runs.index')
+    router.post('/ai-runs/:id/cancel', [aiRunsController, 'cancel']).as('ai_runs.cancel')
+  })
+  .where('id', router.matchers.number())
+  .use(middleware.auth())
+
+/*
 |--------------------------------------------------------------------------
 | Outbound webhooks of a project (behind `architecture-agents`)
 |--------------------------------------------------------------------------

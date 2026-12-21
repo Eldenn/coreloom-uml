@@ -253,6 +253,45 @@ export class AgentConfigSchema extends BaseModel {
   declare userId: number
 }
 
+export class AiRunSchema extends BaseModel {
+  static $columns = ['cancelRequestedAt', 'capUsd', 'createdAt', 'endedAt', 'id', 'kind', 'outcome', 'params', 'progressDone', 'progressTotal', 'projectId', 'providerKind', 'providerModel', 'startedAt', 'status', 'updatedAt', 'userId'] as const
+  $columns = AiRunSchema.$columns
+  @column.dateTime()
+  declare cancelRequestedAt: DateTime | null
+  @column()
+  declare capUsd: string | null
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column.dateTime()
+  declare endedAt: DateTime | null
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare kind: string
+  @column()
+  declare outcome: string | null
+  @column()
+  declare params: any
+  @column()
+  declare progressDone: number
+  @column()
+  declare progressTotal: number
+  @column()
+  declare projectId: number
+  @column()
+  declare providerKind: string
+  @column()
+  declare providerModel: string
+  @column.dateTime()
+  declare startedAt: DateTime | null
+  @column()
+  declare status: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare userId: number
+}
+
 export class ArchitectureMilestoneSchema extends BaseModel {
   static $columns = ['architectureId', 'createdAt', 'diagramCount', 'diagrams', 'id', 'model', 'name', 'userId'] as const
   $columns = ArchitectureMilestoneSchema.$columns

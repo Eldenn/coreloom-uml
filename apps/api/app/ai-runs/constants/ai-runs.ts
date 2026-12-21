@@ -1,0 +1,57 @@
+/**
+ * The queue of the owner's-model runs of the Code and Design tabs (one job class per kind):
+ * listened to by the default `queue-worker`, which has what the API has for model calls
+ * (`LLM_KEYS_ENCRYPTION_KEYS`, the `claude` binary, a tmpfs `CLAUDE_CODE_HOME`). Kept apart from
+ * `default` so that a long run never delays a mail or a prune.
+ */
+export const AI_QUEUE = 'ai' as const
+
+/** What a run does: one job class each. */
+export const AiRunKind = {
+  CodeRules: 'code_rules',
+  RequirementVerdicts: 'requirement_verdicts',
+} as const
+export type AiRunKind = (typeof AiRunKind)[keyof typeof AiRunKind]
+export const AI_RUN_KINDS = Object.values(AiRunKind)
+
+export const AiRunStatus = {
+  Queued: 'queued',
+  Running: 'running',
+  Done: 'done',
+  Failed: 'failed',
+  Cancelled: 'cancelled',
+} as const
+export type AiRunStatus = (typeof AiRunStatus)[keyof typeof AiRunStatus]
+
+/** A run in one of these is active: at most one per project (`ai_runs_one_active_per_project`). */
+export const ACTIVE_RUN_STATUSES = [AiRunStatus.Queued, AiRunStatus.Running] as const
+
+/** Why a run ended as it did: a reason code, never a message or a value of the run. */
+export const AiRunOutcome = {
+  Interrupted: 'interrupted',
+  TimeLimit: 'time_limit',
+  ProposalsFull: 'proposals_full',
+  CapReached: 'cap_reached',
+  ProviderFailed: 'provider_failed',
+  ProviderProblem: 'provider_problem',
+  SandboxUnavailable: 'sandbox_unavailable',
+  NoMap: 'no_map',
+  NoRepository: 'no_repository',
+  NoCommit: 'no_commit',
+  TooManyReviews: 'too_many_reviews',
+  Busy: 'busy',
+  Error: 'error',
+} as const
+export type AiRunOutcome = (typeof AiRunOutcome)[keyof typeof AiRunOutcome]
+
+export const AI_RUN_LIMITS = {
+  /** Past it a run stops (`time_limit`), and the sweep ends one left `running` (`interrupted`). */
+  hardLimitMs: 7_200_000,
+  /** Runs `GET /projects/:id/ai-runs` answers, newest first. */
+  listed: 10,
+} as const
+
+/** `ai_runs_one_active_per_project`: the partial unique index a second active run hits. */
+export const ONE_ACTIVE_RUN_INDEX = 'ai_runs_one_active_per_project' as const
+
+export const AI_RUN_NOT_FOUND = { error: { message: 'Run not found' } } as const

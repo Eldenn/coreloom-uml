@@ -486,6 +486,18 @@ const routes = {
     tokens: [{"old":"/requirement-reviews/:id/rule-proposals","type":0,"val":"requirement-reviews","end":""},{"old":"/requirement-reviews/:id/rule-proposals","type":1,"val":"id","end":""},{"old":"/requirement-reviews/:id/rule-proposals","type":0,"val":"rule-proposals","end":""}],
     types: placeholder as Registry['requirement_reviews.rule_proposals.store']['types'],
   },
+  'projects.ai_runs.index': {
+    methods: ["GET","HEAD"],
+    pattern: '/projects/:id/ai-runs',
+    tokens: [{"old":"/projects/:id/ai-runs","type":0,"val":"projects","end":""},{"old":"/projects/:id/ai-runs","type":1,"val":"id","end":""},{"old":"/projects/:id/ai-runs","type":0,"val":"ai-runs","end":""}],
+    types: placeholder as Registry['projects.ai_runs.index']['types'],
+  },
+  'ai_runs.cancel': {
+    methods: ["POST"],
+    pattern: '/ai-runs/:id/cancel',
+    tokens: [{"old":"/ai-runs/:id/cancel","type":0,"val":"ai-runs","end":""},{"old":"/ai-runs/:id/cancel","type":1,"val":"id","end":""},{"old":"/ai-runs/:id/cancel","type":0,"val":"cancel","end":""}],
+    types: placeholder as Registry['ai_runs.cancel']['types'],
+  },
   'projects.webhooks.index': {
     methods: ["GET","HEAD"],
     pattern: '/projects/:id/webhooks',
