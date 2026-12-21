@@ -64,8 +64,8 @@ interface ClassState {
 function parseMember(input: string): ClassMember {
   let text = input.trim()
   const member: ClassMember = { text }
-  const sign = text.charAt(0)
-  const visibility = VISIBILITY[sign]
+  // The `#` of an entity code (`#37;`, `#35;`) is not the protected sign.
+  const visibility = /^#3[57];/.test(text) ? undefined : VISIBILITY[text.charAt(0)]
   if (visibility) {
     member.visibility = visibility
     text = text.slice(1).trim()
