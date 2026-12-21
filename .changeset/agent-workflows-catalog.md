@@ -1,4 +1,0 @@
----
----
-
-The catalog (0.28.0) knows agent workflows: the steps coding agents follow for one kind of work, drawn as a graph of a start, steps (each with an instruction and, when wanted, a role and tools), checks (a command, a file or the owner's approval, with a way back when they fail) and ends. `workflowSchema` takes any draft within the limits and `workflowProblems` says what keeps one from being written; a finished one is rendered as an Agent Skill (`workflow-<slug>/SKILL.md`, once per skills folder of the targets), with a line of AGENTS.md saying when to follow it. Nine ready-made workflows come with it: a feature, a bug fix and a test-first change, and six inspired by the BMad Method, Spec Kit, OpenSpec, Superpowers, GSD Core and Compound Engineering, in our own words with a link to each. No screen or route uses them yet, and a configuration without a workflow renders the bytes it did.
