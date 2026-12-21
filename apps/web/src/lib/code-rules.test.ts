@@ -1,74 +1,46 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  addRules,
-  answeredAfter,
   defaultModules,
-  droppedRules,
   orderedModules,
-  passesAffordable,
   passesCost,
   rulesByModule,
   selectedModules,
-  sessionRefusal,
+  startRefusal,
   toggleModule,
 } from './code-rules'
 
-describe('a second search in the same page', () => {
+describe('selectedModules', () => {
   const all = [
     { key: 'a', name: 'A', readable: true },
     { key: 'b', name: 'B', readable: true },
     { key: 'c', name: 'C', readable: true },
   ]
 
-  it('counts a module answered or passed over as read, never one the run stopped on', () => {
-    let read = answeredAfter(new Set(), 'a', 'next')
-    read = answeredAfter(read, 'b', 'skip')
-    read = answeredAfter(read, 'c', 'stop')
-    expect([...read]).toEqual(['a', 'b'])
+  it('picks every readable module until the owner picks', () => {
+    expect(selectedModules(all, null, 60)).toEqual(['a', 'b', 'c'])
+    expect(selectedModules(all, null, 2)).toEqual(['a', 'b'])
   })
 
-  it('leaves the modules read out of the default selection', () => {
-    expect(selectedModules(all, null, 60, new Set(['a']))).toEqual(['b', 'c'])
-    expect(selectedModules(all, null, 60, new Set(['a', 'b', 'c']))).toEqual([])
-  })
-
-  it('keeps an explicit choice, a module read included, within the passes left', () => {
-    expect(selectedModules(all, ['c', 'a'], 60, new Set(['a']))).toEqual(['a', 'c'])
-    expect(selectedModules(all, ['a', 'b', 'c'], 2, new Set())).toEqual(['a', 'b'])
-    expect(selectedModules(all, ['a'], 0, new Set())).toEqual([])
+  it('keeps an explicit choice in the API’s order, within what one run reads', () => {
+    expect(selectedModules(all, ['c', 'a'], 60)).toEqual(['a', 'c'])
+    expect(selectedModules(all, ['a', 'b', 'c'], 2)).toEqual(['a', 'b'])
+    expect(selectedModules(all, [], 60)).toEqual([])
   })
 })
 
-describe('passesAffordable', () => {
-  const perCall = { inputTokens: 80_000, outputTokens: 4_000, usd: 0.3 }
-  const tokens = { input: 0, cacheWrite: 0, output: 0 }
-
-  it('counts the passes what is left of a priced cap allows at worst', () => {
-    expect(passesAffordable({ capUsd: 5, capTokens: null, spentUsd: 0, tokens }, perCall)).toBe(16)
-    expect(passesAffordable({ capUsd: 5, capTokens: null, spentUsd: 4.5, tokens }, perCall)).toBe(1)
-    // An exact multiple is not lost to rounding.
-    expect(passesAffordable({ capUsd: 0.9, capTokens: null, spentUsd: 0, tokens }, perCall)).toBe(3)
-    expect(passesAffordable({ capUsd: 5, capTokens: null, spentUsd: 5.2, tokens }, perCall)).toBe(0)
-  })
-
-  it('counts in tokens for a provider with no price table', () => {
-    const spent = { input: 100_000, cacheWrite: 0, output: 4_000 }
-    expect(
-      passesAffordable(
-        { capUsd: null, capTokens: 2_000_000, spentUsd: 0, tokens: spent },
-        { ...perCall, usd: null },
-      ),
-    ).toBe(22)
-  })
-})
-
-describe('sessionRefusal', () => {
-  it('names the map’s state, and nothing else', () => {
-    for (const code of ['no_map', 'no_repository', 'no_commit', 'sandbox_unavailable'])
-      expect(sessionRefusal(code)).toBe(code)
-    expect(sessionRefusal('too_many_reviews')).toBeNull()
-    expect(sessionRefusal(null)).toBeNull()
+describe('startRefusal', () => {
+  it('names the refusals the screen has a sentence for, and nothing else', () => {
+    for (const code of [
+      'run_in_progress',
+      'cap_below_call',
+      'no_map',
+      'no_repository',
+      'no_commit',
+    ])
+      expect(startRefusal(code)).toBe(code)
+    expect(startRefusal('too_many_reviews')).toBeNull()
+    expect(startRefusal(undefined)).toBeNull()
   })
 })
 
@@ -79,8 +51,6 @@ const modules = [
   { key: 'domain:apps/api/app/users', name: 'Users', readable: true },
 ]
 
-const rule = (statement: string) => ({ statement })
-
 describe('defaultModules', () => {
   it('picks every module with something to read, in the API’s order', () => {
     expect(defaultModules(modules, 60)).toEqual([
@@ -90,7 +60,7 @@ describe('defaultModules', () => {
     ])
   })
 
-  it('picks no more than the passes one session makes', () => {
+  it('picks no more than the modules one run reads', () => {
     expect(defaultModules(modules, 2)).toEqual([
       'domain:apps/api/app/projects',
       'domain:apps/api/app/webhooks',
@@ -147,62 +117,23 @@ describe('passesCost', () => {
   })
 })
 
-describe('addRules', () => {
-  it('lists each rule once across modules, and counts the repeats', () => {
-    const first = addRules([], new Set(), 'a', [rule('A project name is at most 120 characters.')])
-    const second = addRules(first.listed, first.seen, 'b', [
-      rule('A project name is at most 120 characters!'),
-      rule('Only the owner can delete a webhook.'),
-    ])
-    expect(second.listed.map((item) => [item.moduleKey, item.proposal.statement])).toEqual([
-      ['a', 'A project name is at most 120 characters.'],
-      ['b', 'Only the owner can delete a webhook.'],
-    ])
-    expect(second.repeated).toBe(1)
-  })
-
-  it('does not list again a rule seen then dismissed or accepted', () => {
-    const first = addRules([], new Set(), 'a', [rule('Only the owner can delete a webhook.')])
-    // The owner dismissed it: it left the list, its statement stays seen.
-    const again = addRules([], first.seen, 'b', [rule('only the owner can delete a webhook')])
-    expect(again.listed).toEqual([])
-    expect(again.repeated).toBe(1)
-  })
-
-  it('does not change the lists it was given', () => {
-    const listed = addRules([], new Set(), 'a', [rule('One rule.')]).listed
-    const seen = new Set(['one rule'])
-    addRules(listed, seen, 'b', [rule('Another rule.')])
-    expect(listed).toHaveLength(1)
-    expect([...seen]).toEqual(['one rule'])
-  })
-})
-
 describe('rulesByModule', () => {
   it('groups the rules in the order the modules are listed, a module gone since last', () => {
     const listed = [
-      { key: 'x', moduleKey: 'domain:gone', proposal: rule('X.') },
-      { key: 'u', moduleKey: 'domain:apps/api/app/users', proposal: rule('U.') },
-      { key: 'p', moduleKey: 'domain:apps/api/app/projects', proposal: rule('P.') },
-      { key: 'q', moduleKey: 'domain:apps/api/app/projects', proposal: rule('Q.') },
+      { id: 'x', moduleKey: 'domain:gone' },
+      { id: 'u', moduleKey: 'domain:apps/api/app/users' },
+      { id: 'p', moduleKey: 'domain:apps/api/app/projects' },
+      { id: 'q', moduleKey: 'domain:apps/api/app/projects' },
     ]
     expect(
       rulesByModule(listed, modules).map((group) => [
         group.name,
-        group.rules.map((item) => item.key),
+        group.rules.map((item) => item.id),
       ]),
     ).toEqual([
       ['Projects', ['p', 'q']],
       ['Users', ['u']],
       ['domain:gone', ['x']],
     ])
-  })
-})
-
-describe('droppedRules', () => {
-  it('adds every reason a rule was left out, evidence apart', () => {
-    expect(droppedRules({ invalid: 1, filtered: 2, unanchored: 3, duplicate: 4, extra: 5 })).toBe(
-      15,
-    )
   })
 })

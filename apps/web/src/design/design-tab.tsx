@@ -60,17 +60,9 @@ const STATUS_VARIANT = {
   superseded: 'secondary',
 } as const
 
-type ReviewRun = 'verdicts' | 'rules'
-
-/** `run` running or ended: who holds the project's review session now. */
-function nextReviewRun(old: ReviewRun | null, run: ReviewRun, running: boolean) {
-  if (running) return run
-  return old === run ? null : old
-}
-
 /**
- * The requirement review and, with `code-graph`, the search for rules in the code: both run in
- * the project's one review session, and opening one ends the other, so one runs at a time.
+ * The requirement review and, with `code-graph`, the search for rules in the code: both read in
+ * the project's one review sandbox, so one runs at a time.
  */
 function ReviewPanels({
   projectId,
@@ -80,29 +72,21 @@ function ReviewPanels({
   requirements: readonly Requirement[]
 }) {
   const codeGraph = useFeature('code-graph')
-  const [run, setRun] = React.useState<ReviewRun | null>(null)
-  const [searchSession, setSearchSession] = React.useState(false)
-  const onVerdictsRunning = React.useCallback((running: boolean) => {
-    setRun((old) => nextReviewRun(old, 'verdicts', running))
-  }, [])
-  const onRulesRunning = React.useCallback((running: boolean) => {
-    setRun((old) => nextReviewRun(old, 'rules', running))
-  }, [])
+  const [verdictsRunning, setVerdictsRunning] = React.useState(false)
+  const [rulesRunning, setRulesRunning] = React.useState(false)
   return (
     <>
       <RequirementReview
         projectId={projectId}
         requirements={requirements}
-        blocked={run === 'rules'}
-        endsSearchSession={codeGraph && searchSession}
-        onRunningChange={onVerdictsRunning}
+        blocked={codeGraph && rulesRunning}
+        onRunningChange={setVerdictsRunning}
       />
       {codeGraph && (
         <CodeRules
           projectId={projectId}
-          blocked={run === 'verdicts'}
-          onRunningChange={onRulesRunning}
-          onSessionChange={setSearchSession}
+          blocked={verdictsRunning}
+          onRunningChange={setRulesRunning}
         />
       )}
     </>

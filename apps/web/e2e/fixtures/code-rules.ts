@@ -1,8 +1,9 @@
 // The Design tab's rules found in the code (behind `requirement-verdicts` and `code-graph`): their
 // fixtures, as the API answers them (`apps/api/app/requirement-verdicts/validators/*-output.ts`).
-import type { RuleModules, RuleProposal, RuleProposals } from '../../src/lib/code-rule-passes'
-import { COMMIT, MAP_ID } from './code-graph'
-import { review } from './requirement-verdicts'
+import type { AiRun } from '../../src/lib/ai-runs'
+import type { RuleModules, RuleProposal } from '../../src/lib/code-rule-passes'
+import { COMMIT, MAP_ID, PROJECT_ID } from './code-graph'
+import { PROVIDER } from './requirement-verdicts'
 
 export const PROJECTS_MODULE = 'domain:apps/api/app/projects'
 export const WEBHOOKS_MODULE = 'domain:apps/api/app/webhooks'
@@ -35,27 +36,55 @@ const MODULES: RuleModules['modules'] = [
   },
 ]
 
-/**
- * The modules route's answer: with no open session (`null`), no module and no map; with the
- * open session 77, the modules of its map and the passes it made.
- */
-export function ruleModules(session: { made: number } | null): RuleModules {
+/** The modules route's answer: the modules of the newest ready map and what a pass may cost. */
+export const ruleModules: RuleModules = {
+  codeMapId: MAP_ID,
+  modules: MODULES,
+  priced: true,
+  perCall: { inputTokens: 80_000, outputTokens: 4_000, usd: 0.3 },
+  totalTokens: 168_000,
+  totalUsd: 0.6,
+  capUsd: 5,
+  passesAllowed: 16,
+  passesPerRun: 60,
+  defaultCapUsd: 5,
+  capTokens: null,
+  minCapUsd: 1,
+  maxCapUsd: 50,
+  pricesCheckedOn: '2026-11-30',
+}
+
+const AT = '2026-12-20T09:00:00.000Z'
+
+/** A run of the rules search, as `GET /projects/:id/ai-runs?kind=code_rules` lists it. */
+export function run(
+  status: AiRun['status'],
+  done: number,
+  total: number,
+  outcome: AiRun['outcome'] = null,
+): AiRun {
+  const ended = status !== 'queued' && status !== 'running'
   return {
-    review: session ? { id: 77, expired: false, passes: { made: session.made, max: 60 } } : null,
-    codeMapId: session ? MAP_ID : null,
-    modules: session ? MODULES : [],
-    priced: true,
-    perCall: { inputTokens: 80_000, outputTokens: 4_000, usd: 0.3 },
-    totalTokens: session ? 168_000 : 0,
-    totalUsd: session ? 0.6 : 0,
+    id: 91,
+    projectId: PROJECT_ID,
+    kind: 'code_rules',
+    status,
+    provider: PROVIDER,
     capUsd: 5,
-    passesAllowed: 16,
-    passesPerReview: 60,
-    pricesCheckedOn: '2026-11-30',
+    params: {},
+    progress: { done, total },
+    outcome,
+    cancelRequested: false,
+    createdAt: AT,
+    startedAt: status === 'queued' ? null : AT,
+    endedAt: ended ? AT : null,
   }
 }
 
 export const nameRule: RuleProposal = {
+  id: 501,
+  aiRunId: 91,
+  moduleKey: PROJECTS_MODULE,
   statement: 'A project name is at most 120 characters long.',
   category: 'functional',
   priority: 'must',
@@ -68,9 +97,14 @@ export const nameRule: RuleProposal = {
     },
   ],
   codeKeys: ['apps/api/app/projects/validators/projects-input.ts#createProjectInput'],
+  commit: COMMIT,
+  createdAt: AT,
 }
 
 export const ownerRule: RuleProposal = {
+  id: 502,
+  aiRunId: 91,
+  moduleKey: PROJECTS_MODULE,
   statement: 'Only the owner of a project can delete it.',
   category: 'security',
   priority: 'must',
@@ -83,22 +117,20 @@ export const ownerRule: RuleProposal = {
     },
   ],
   codeKeys: [],
+  commit: COMMIT,
+  createdAt: AT,
 }
 
-/** One pass's answer on `moduleKey`, after `passes` passes of the session spending `spentUsd`. */
-export function passAnswer(
-  moduleKey: string,
-  proposals: RuleProposal[],
-  passes: number,
-  spentUsd: number,
-): RuleProposals {
-  return {
-    moduleKey,
-    commit: COMMIT,
-    proposals,
-    review: review(0, spentUsd),
-    passes: { made: passes, max: 60 },
-    dropped: { invalid: 0, filtered: 0, unanchored: 0, duplicate: 1, extra: 0, evidence: 0 },
-    files: { read: 4, omitted: 0 },
-  }
+/** A rule a run read at an older commit than the newest map's. */
+export const olderRule: RuleProposal = {
+  id: 503,
+  aiRunId: null,
+  moduleKey: WEBHOOKS_MODULE,
+  statement: 'A webhook URL uses https.',
+  category: 'security',
+  priority: 'should',
+  evidence: [],
+  codeKeys: [],
+  commit: '0123456789abcdef0123456789abcdef01234567',
+  createdAt: AT,
 }

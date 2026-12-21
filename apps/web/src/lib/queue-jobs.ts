@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query'
 import * as React from 'react'
 
 import { toolKeys } from '@/lib/agent-tools'
+import { aiRunKeys, codeRuleProposalKeys } from '@/lib/ai-runs'
 import { proposalKeys } from '@/lib/architecture-proposals'
 import { assistantKeys } from '@/lib/assistant'
 import { client } from '@/lib/client'
@@ -53,6 +54,9 @@ function refreshedBy(name: string): readonly (readonly unknown[])[] {
     // A drift stores a code proposal, or supersedes the older one of its branch.
     case 'ComputeArchitectureDriftJob':
       return [proposalKeys.all]
+    // A run stores proposed rules module after module, and its own state.
+    case 'ProposeCodeRulesJob':
+      return [aiRunKeys.all, codeRuleProposalKeys.all]
     default:
       return []
   }

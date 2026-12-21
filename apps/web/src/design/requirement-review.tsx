@@ -48,15 +48,12 @@ export function RequirementReview({
   projectId,
   requirements,
   blocked = false,
-  endsSearchSession = false,
   onRunningChange,
 }: {
   projectId: number
   requirements: readonly Requirement[]
-  /** Another run of the project's review session (a rule search) is under way. */
+  /** A run for rules in the code waits or runs: both read in the project's one sandbox. */
   blocked?: boolean
-  /** A search session of the project is open: starting a review ends it. */
-  endsSearchSession?: boolean
   onRunningChange?: (running: boolean) => void
 }) {
   const t = useT().requirementVerdicts
@@ -75,7 +72,6 @@ export function RequirementReview({
             provider={provider}
             requirements={requirements}
             blocked={blocked}
-            endsSearchSession={endsSearchSession}
             onRunningChange={onRunningChange}
           />
         ) : (
@@ -119,14 +115,12 @@ function ReviewRunner({
   provider,
   requirements,
   blocked,
-  endsSearchSession,
   onRunningChange,
 }: {
   projectId: number
   provider: StoredProvider
   requirements: readonly Requirement[]
   blocked: boolean
-  endsSearchSession: boolean
   onRunningChange: ((running: boolean) => void) | undefined
 }) {
   const { locale } = useLocale()
@@ -161,7 +155,6 @@ function ReviewRunner({
             problem={problem}
             running={review.running}
             blocked={blocked}
-            endsSearchSession={endsSearchSession}
             onCapChange={setCap}
             onStart={() => {
               start(ready.requirementIds)
@@ -230,7 +223,6 @@ function ReviewSetup({
   problem,
   running,
   blocked,
-  endsSearchSession,
   onCapChange,
   onStart,
   onStop,
@@ -240,7 +232,6 @@ function ReviewSetup({
   problem: CapProblem | null
   running: boolean
   blocked: boolean
-  endsSearchSession: boolean
   onCapChange: (value: number | null) => void
   onStart: () => void
   onStop: () => void
@@ -279,9 +270,6 @@ function ReviewSetup({
         )}
         {blocked && !running && (
           <p className="m-0 text-[13px] text-muted-foreground">{t.otherRunRunning}</p>
-        )}
-        {endsSearchSession && !blocked && !running && (
-          <p className="m-0 text-[13px] text-foreground">{t.endsSearchSession}</p>
         )}
       </div>
     </div>
