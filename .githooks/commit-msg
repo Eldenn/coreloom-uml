@@ -1,0 +1,22 @@
+#!/bin/sh
+# coreloom-uml:begin · managed block, edits inside it are replaced on the next pull
+# From the agent conventions (Coreloom UML). It applies to every commit, whoever writes it.
+# Git runs it once the hooks are turned on: git config core.hooksPath .githooks
+# The file must start with #!/bin/sh and be executable; the CLI sees to both.
+# Comment lines, and the diff of `git commit -v`, are not part of the message.
+coreloom_message=$(sed -e '/^# -* >8 -*$/,$d' -e '/^#/d' "$1")
+coreloom_subject=$(printf '%s\n' "$coreloom_message" | sed -n '/./{p;q;}')
+case "$coreloom_subject" in
+  "Merge "* | "Revert "* | "fixup! "* | "squash! "* | "amend! "*) ;;
+  *)
+    if ! printf '%s\n' "$coreloom_subject" | grep -Eq '^[a-z]+(\([^()]+\))?!?: .+'; then
+      echo 'commit-msg: the subject must follow Conventional Commits, "type(scope): summary".' >&2
+      exit 1
+    fi
+    ;;
+esac
+if printf '%s\n' "$coreloom_message" | grep -Eiq '^co-authored-by:.*(claude code|anthropic|copilot|cursor|codex|chatgpt|openai|gemini|aider|devin-ai|windsurf|codeium|amazon q|google-labs-jules|opencode)|generated (with|by) .*(claude code|anthropic|copilot|cursor|codex|chatgpt|openai|gemini|aider|devin-ai|windsurf|codeium|amazon q|google-labs-jules|opencode)'; then
+  echo 'commit-msg: the message must not credit a coding assistant (co-author trailer, "generated with" line).' >&2
+  exit 1
+fi
+# coreloom-uml:end

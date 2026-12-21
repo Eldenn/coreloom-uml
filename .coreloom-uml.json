@@ -1,0 +1,104 @@
+{
+  "apiUrl": "http://localhost:3333",
+  "configId": 18016,
+  "projectId": 21508,
+  "generationId": 10573,
+  "revision": 437,
+  "files": [
+    {
+      "path": ".claude/agents/backend-architect.md",
+      "blockHash": "sha256:6907317bcf2f32b4dc4ece73efa7287ead47020161e2aa8290ee6240b7b253d4",
+      "kind": "role"
+    },
+    {
+      "path": ".claude/agents/ceo.md",
+      "blockHash": "sha256:f20a044780b80cc120d8da50d43e46e478ed71aa77e93c18085b2010060a93c0",
+      "kind": "role"
+    },
+    {
+      "path": ".claude/agents/code-reviewer.md",
+      "blockHash": "sha256:9a8d3ba61583889318091cddf67d78ce3774886c178b1662101933c7efedd049",
+      "kind": "role"
+    },
+    {
+      "path": ".claude/agents/cto.md",
+      "blockHash": "sha256:de5de533fd3ecffdce27e50fe49f8df66376142b5f923de477b5f02c5f734286",
+      "kind": "role"
+    },
+    {
+      "path": ".claude/agents/design-ui-designer.md",
+      "blockHash": "sha256:1667f177f93a6983ac6456695d2d6b9ad9f09cdb00457d2b05c3a79f8af1f1d2",
+      "kind": "role"
+    },
+    {
+      "path": ".claude/agents/design-ux-architect.md",
+      "blockHash": "sha256:9ef7636d28dd44a24ebafbc4cce8b5134abc6bf33b31834acdb2276a2864cf3c",
+      "kind": "role"
+    },
+    {
+      "path": ".claude/agents/design-ux-researcher.md",
+      "blockHash": "sha256:b50c7c271f6239f195c4dd869c6fc475dc93724adc86dcf6a93b956fa458fb9a",
+      "kind": "role"
+    },
+    {
+      "path": ".claude/agents/developer-tooling-engineer.md",
+      "blockHash": "sha256:5bc003d76838dd9742f14714f2ca1abde42062b5a39a3887b3815429dafcce28",
+      "kind": "role"
+    },
+    {
+      "path": ".claude/agents/frontend-developer.md",
+      "blockHash": "sha256:c9ff187475f5af438d1a3c22ca9330a895359195b4cc31479e1ce6c1d2d84ce0",
+      "kind": "role"
+    },
+    {
+      "path": ".claude/agents/senior-developer.md",
+      "blockHash": "sha256:519422a5a2378e7d3814b28693cf52f32eecc0130d0e6a6d54470c6d7034d940",
+      "kind": "role"
+    },
+    {
+      "path": ".claude/settings.json",
+      "blockHash": "sha256:3c647f4bb0aa37060288d923bfa5bbc4c33b12c69473078ea58bdd1984536bc8",
+      "content": "{\n  \"permissions\": {\n    \"deny\": [\n      \"Read(./.env)\",\n      \"Read(./.env.*)\",\n      \"Read(./secrets/**)\",\n      \"Bash(git push *--force*)\",\n      \"Bash(git push -f *)\",\n      \"Bash(git push * -f)\",\n      \"Bash(git push * -f *)\",\n      \"Bash(rm -rf *)\",\n      \"Bash(rm -fr *)\",\n      \"Bash(npm *)\",\n      \"Bash(yarn *)\",\n      \"Bash(bun *)\"\n    ]\n  }\n}"
+    },
+    {
+      "path": ".claude/skills/workflow-bug-fix/SKILL.md",
+      "blockHash": "sha256:b0589fefeb30f452721fcf3aa73aec8bcbef0d2e4994c3f4fc2afe78a1056bd9",
+      "kind": "role"
+    },
+    {
+      "path": ".claude/skills/workflow-superpowers/SKILL.md",
+      "blockHash": "sha256:dba7c4ba1691d9a2a43d77f7ac7349c4b3b9d95078679f6d599a2216742b817b",
+      "kind": "role"
+    },
+    {
+      "path": ".devcontainer/devcontainer.json",
+      "blockHash": "sha256:53a421e6dbca3f24c2ffe5ef73122b3c9159b4c215a9290035e835c467266afa",
+      "content": "{\n  \"image\": \"mcr.microsoft.com/devcontainers/javascript-node:5.2.5-24-bookworm@sha256:1bc82e3350b0da52ca1a1b1b2e7527300bc6fdfd778287e0eed564203d66a68c\",\n  \"remoteUser\": \"node\",\n  \"runArgs\": [\n    \"--cap-add=NET_ADMIN\",\n    \"--cap-add=NET_RAW\"\n  ],\n  \"workspaceMount\": \"source=${localWorkspaceFolder},target=/workspace,type=bind\",\n  \"workspaceFolder\": \"/workspace\",\n  \"mounts\": [\n    \"source=${localWorkspaceFolder}/.devcontainer,target=/workspace/.devcontainer,type=bind,readonly\"\n  ],\n  \"containerEnv\": {\n    \"DISABLE_AUTOUPDATER\": \"1\",\n    \"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC\": \"1\"\n  },\n  \"postCreateCommand\": \"sudo apt-get update && sudo apt-get install -y --no-install-recommends iptables ipset && sudo install -o root -g root -m 0644 .devcontainer/init-firewall.sh /usr/local/sbin/init-firewall.sh && npm install -g @anthropic-ai/claude-code@2.1.322\",\n  \"postStartCommand\": \"sudo /usr/bin/bash /usr/local/sbin/init-firewall.sh\",\n  \"waitFor\": \"postStartCommand\",\n  \"customizations\": {\n    \"vscode\": {\n      \"settings\": {\n        \"dev.containers.copyGitConfig\": false,\n        \"dev.containers.gitCredentialHelperConfigLocation\": \"none\",\n        \"dev.containers.dockerCredentialHelper\": false\n      }\n    }\n  }\n}"
+    },
+    {
+      "path": ".devcontainer/init-firewall.sh",
+      "blockHash": "sha256:94047f09b1e3dbe4bcdab1672b70ae95c3dc54bc7d90b4a3abba11f19a1ee704"
+    },
+    {
+      "path": ".githooks/commit-msg",
+      "blockHash": "sha256:af1215aa0dbdfd62accf97eede1d4e6b352de6e82e353be85a6bd44e2a091c0d"
+    },
+    {
+      "path": ".github/workflows/agent-conventions.yml",
+      "blockHash": "sha256:9b0f04507baaf8bd16bd4244ca5d2d44d5af3eed4ca6a2540d6c2e51953fe097"
+    },
+    {
+      "path": ".mcp.json",
+      "blockHash": "sha256:678c26e2849b4204b33098ac88adceb3b424a20c83186b75c01141a5320e173f",
+      "content": "{\n  \"mcpServers\": {\n    \"context7\": {\n      \"type\": \"stdio\",\n      \"command\": \"coreloom-uml\",\n      \"args\": [\n        \"mcp\",\n        \"run\",\n        \"context7\"\n      ]\n    },\n    \"coreloom-uml\": {\n      \"type\": \"stdio\",\n      \"command\": \"coreloom-uml\",\n      \"args\": [\n        \"mcp\",\n        \"run\",\n        \"coreloom-uml\"\n      ]\n    }\n  }\n}"
+    },
+    {
+      "path": "AGENTS.md",
+      "blockHash": "sha256:5061987b510fe0484dda06088a3d8b99817bba0c91a14688e3129b46a6cc3b3a"
+    },
+    {
+      "path": "CLAUDE.md",
+      "blockHash": "sha256:19495d9d3a01c639947b592f412a30086746529fed15c07a9514f8e5a5ef56d7"
+    }
+  ]
+}
