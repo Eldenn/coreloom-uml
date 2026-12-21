@@ -16,7 +16,8 @@ import { test } from '@japa/runner'
 import type { TestContext } from '@japa/runner/core'
 import { AI_RUN_LIMITS, AiRunKind } from '#app/ai-runs/constants/ai-runs'
 import AiRun from '#app/ai-runs/models/ai-run'
-import { requestCancel } from '#app/ai-runs/services/ai-runs'
+import { finishRun, markRunning, requestCancel } from '#app/ai-runs/services/ai-runs'
+import { type ReviewLoop, runReviewLoop } from '#app/ai-runs/services/review-run'
 import type { AiRunOutput } from '#app/ai-runs/validators/ai-runs-output'
 import RepositorySandbox from '#app/assistant/services/repository-sandbox'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
@@ -25,6 +26,7 @@ import LanguageModels from '#app/llm/services/language-models'
 import Project from '#app/projects/models/project'
 import {
   CODE_RULE_PROPOSAL_LIMITS,
+  REQUIREMENT_REVIEW_CAP,
   REQUIREMENT_REVIEW_LIMITS,
   RULE_PASS_LIMITS,
 } from '#app/requirement-verdicts/constants/requirement-reviews'
@@ -36,6 +38,7 @@ import {
   acquireReview,
   releaseReview,
 } from '#app/requirement-verdicts/services/requirement-review-lock'
+import { endReview } from '#app/requirement-verdicts/services/requirement-reviews'
 import {
   callBoundUsd,
   RULE_PASS_CALL,
@@ -550,26 +553,167 @@ test.group('Rules found in the code', (group) => {
     const { model, calls } = echoingModel()
     useModel(model)
     const { user, project } = await owner(client)
-    await CodeRuleProposal.createMany(
-      Array.from({ length: CODE_RULE_PROPOSAL_LIMITS.perProject }, (_, i) => ({
-        projectId: project.id,
-        userId: user.id,
-        aiRunId: null,
-        moduleKey: MODULE.key,
-        statement: `Rule number ${String(i)} waits for the owner.`,
-        category: 'functional' as const,
-        priority: 'must' as const,
-        evidence: [],
-        codeKeys: [],
-        commit: COMMIT,
-        repositoryUrl: REPOSITORY,
-      })),
+    const waiting = (i: number) => ({
+      projectId: project.id,
+      userId: user.id,
+      aiRunId: null,
+      moduleKey: MODULE.key,
+      statement: `Rule number ${String(i)} waits for the owner.`,
+      category: 'functional' as const,
+      priority: 'must' as const,
+      evidence: [],
+      codeKeys: [],
+      commit: COMMIT,
+      repositoryUrl: REPOSITORY,
+    })
+    const held = await CodeRuleProposal.createMany(
+      Array.from({ length: CODE_RULE_PROPOSAL_LIMITS.perProject }, (_, i) => waiting(i)),
     )
-    const ended = await run(client, user, project.id, [MODULE.key, MODULE.second])
+    // Full already: refused before anything is queued.
+    const refused = await start(client, user, project.id)
+    refused.assertStatus(409)
+    assert.equal(codeOf(refused), 'proposals_full')
+    assert.deepEqual(queued.sent, [])
+    assert.isNull(await AiRun.query().where('projectId', project.id).first())
+
+    // Filled while the run waited: it stops at the module that could not be stored.
+    await held[0]?.delete()
+    const started = await start(client, user, project.id, [MODULE.key, MODULE.second])
+    started.assertStatus(201)
+    await CodeRuleProposal.create(waiting(CODE_RULE_PROPOSAL_LIMITS.perProject))
+    const { id } = started.body() as AiRunOutput
+    await runJob(id)
+    const ended = await AiRun.findOrFail(id)
     assert.equal(ended.status, 'done')
     assert.equal(ended.outcome, 'proposals_full')
     assert.equal(calls.length, 1, 'the run stops at the module that could not be stored')
     assert.lengthOf(await statements(project.id), CODE_RULE_PROPOSAL_LIMITS.perProject)
+  })
+
+  test('a run ended meanwhile (the sweep) stops its job before the next module', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    const { user, project } = await owner(client)
+    const { model, calls } = echoingModel({
+      onCall: async () => {
+        const active = await AiRun.query().where('projectId', project.id).firstOrFail()
+        await finishRun(active.id, 'failed', 'interrupted')
+      },
+    })
+    useModel(model)
+    const ended = await run(client, user, project.id, [MODULE.key, MODULE.second])
+    assert.equal(calls.length, 1, 'the second module never started')
+    assert.equal(ended.status, 'failed')
+    assert.equal(ended.outcome, 'interrupted')
+    assert.equal(ended.progressDone, 0, 'an ended run is not written again')
+    assert.isNotNull((await reviewOf(ended.id)).endedAt)
+    assert.deepEqual(sandboxes.killedIds, ['sbx-source'])
+  })
+
+  test('delivered again while its run is under way: the run and its session end, nothing is read', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    const { model, calls } = echoingModel()
+    useModel(model)
+    const { user, project } = await owner(client)
+    const started = await start(client, user, project.id)
+    started.assertStatus(201)
+    const { id } = started.body() as AiRunOutput
+    // The worker died after it opened the session.
+    await markRunning(id, 1)
+    const left = await openSession(project, user, PROVIDER)
+    await RequirementReview.query().where('id', left.id).update({ aiRunId: id })
+    await runJob(id)
+    const ended = await AiRun.findOrFail(id)
+    assert.equal(ended.status, 'failed')
+    assert.equal(ended.outcome, 'interrupted')
+    assert.isNotNull((await RequirementReview.findOrFail(left.id)).endedAt)
+    assert.deepEqual(sandboxes.killedIds, ['sbx-source'])
+    assert.lengthOf(sandboxes.created, 1, 'no second sandbox')
+    assert.equal(calls.length, 0)
+    // The project is free again.
+    ;(await start(client, user, project.id)).assertStatus(201)
+  })
+
+  test('the loop: the two-hour limit stops the run, and a session ended by another reads interrupted', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    useModel(echoingModel().model)
+    const { user, project } = await owner(client)
+    const loop = (runId: number, item: ReviewLoop<number>['item'], now?: () => number) =>
+      runReviewLoop<number>({
+        runId,
+        kind: AiRunKind.CodeRules,
+        logger: logger as unknown as Logger,
+        label: 'test run',
+        items: () => [1, 2, 3],
+        item,
+        counts: (items) => ({ items }),
+        now,
+      })
+    const queuedId = async () => {
+      const started = await start(client, user, project.id)
+      started.assertStatus(201)
+      return (started.body() as AiRunOutput).id
+    }
+
+    let clock = 0
+    let items = 0
+    const late = await queuedId()
+    await loop(
+      late,
+      async () => {
+        items += 1
+        clock += AI_RUN_LIMITS.hardLimitMs + 1
+        return null
+      },
+      () => clock,
+    )
+    const timedOut = await AiRun.findOrFail(late)
+    assert.equal(timedOut.status, 'failed')
+    assert.equal(timedOut.outcome, 'time_limit')
+    assert.equal(items, 1, 'no item starts past the limit')
+    assert.equal(timedOut.progressDone, 1)
+    assert.isNotNull((await reviewOf(late)).endedAt)
+    assert.deepEqual(sandboxes.killedIds, ['sbx-source'])
+
+    // Its sandbox is gone and its session was ended by something else: no new sandbox.
+    const taken = await queuedId()
+    await loop(taken, async ({ review }) => {
+      await endReview(review)
+      return 'sandbox_gone'
+    })
+    const interrupted = await AiRun.findOrFail(taken)
+    assert.equal(interrupted.status, 'failed')
+    assert.equal(interrupted.outcome, 'interrupted')
+    assert.lengthOf(sandboxes.created, 2)
+  })
+
+  test('flags turned off since the run was queued end it failed, with no sandbox', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    const { model, calls } = echoingModel()
+    useModel(model)
+    const { user, project } = await owner(client)
+    const started = await start(client, user, project.id)
+    started.assertStatus(201)
+    const { id, capUsd } = started.body() as AiRunOutput
+    assert.equal(capUsd, REQUIREMENT_REVIEW_CAP.defaultUsd, 'the default cap is the run’s')
+    await updateFlag(FeatureFlagKey.CodeGraph, OFF, user)
+    await runJob(id)
+    const ended = await AiRun.findOrFail(id)
+    assert.equal(ended.status, 'failed')
+    assert.equal(ended.outcome, 'error')
+    assert.lengthOf(sandboxes.created, 0)
+    assert.equal(calls.length, 0)
   })
 
   test('a second run while one is active answers 409', async ({ client, assert }) => {

@@ -14,6 +14,7 @@ import type Project from '#app/projects/models/project'
 import RequirementReview from '#app/requirement-verdicts/models/requirement-review'
 import { roundSpent } from '#app/requirement-verdicts/services/review-cost'
 import { PgErrorCode } from '#app/shared/database/pg-error'
+import { TIMED_OUT, within } from '#app/shared/timing/within'
 
 export type StartRunInput = {
   kind: AiRunKind
@@ -37,13 +38,15 @@ function isActiveRunConflict(error: unknown): boolean {
  * Records a queued run of the project's owner, then hands its id to `job` (the kind's dispatch).
  * `'run_in_progress'` when the project already has an active run, whatever its kind: the partial
  * unique index decides, so two starts at once never both get through. A dispatch that throws ends
- * the run `failed` (`error`) before rethrowing, so it never blocks the project.
+ * the run `failed` (`error`) before rethrowing, so it never blocks the project; so does one that
+ * takes more than `AI_RUN_LIMITS.queueTimeoutMs` (the shared Redis connection holds commands while
+ * it retries), answered `'unavailable'`: a job that reaches the queue later finds its run ended.
  */
 export async function startRun(
   project: Project,
   input: StartRunInput,
   job: (runId: number) => Promise<void>,
-): Promise<AiRun | 'run_in_progress'> {
+): Promise<AiRun | 'run_in_progress' | 'unavailable'> {
   let run: AiRun
   try {
     // In a transaction of its own, so that a refused insert leaves the caller's usable.
@@ -69,11 +72,16 @@ export async function startRun(
     if (isActiveRunConflict(error)) return 'run_in_progress'
     throw error
   }
+  let queued: unknown
   try {
-    await job(run.id)
+    queued = await within(job(run.id), AI_RUN_LIMITS.queueTimeoutMs)
   } catch (error) {
     await finishRun(run.id, AiRunStatus.Failed, AiRunOutcome.Error)
     throw error
+  }
+  if (queued === TIMED_OUT) {
+    await finishRun(run.id, AiRunStatus.Failed, AiRunOutcome.Error)
+    return 'unavailable'
   }
   return run
 }
@@ -92,22 +100,34 @@ export function runEnded(run: AiRun): boolean {
   return !(ACTIVE_RUN_STATUSES as readonly string[]).includes(run.status)
 }
 
-/** Asks an active run to stop: its job reads it between two calls. The first request is kept. */
+/**
+ * Stops an active run. One still `queued` ends `cancelled` at once (no job holds it: its job, if
+ * it ever comes, finds it ended); a `running` one is asked to stop, which its job reads between
+ * two calls, the first request kept (the sweep ends it when no job answers within
+ * `AI_RUN_LIMITS.staleMs`).
+ */
 export async function requestCancel(run: AiRun): Promise<void> {
+  const now = new Date()
   await AiRun.query()
     .where('id', run.id)
-    .whereIn('status', [...ACTIVE_RUN_STATUSES])
+    .where('status', AiRunStatus.Queued)
+    .update({ status: AiRunStatus.Cancelled, cancelRequestedAt: now, endedAt: now, updatedAt: now })
+  await AiRun.query()
+    .where('id', run.id)
+    .where('status', AiRunStatus.Running)
     .whereNull('cancel_requested_at')
-    .update({ cancelRequestedAt: new Date(), updatedAt: new Date() })
+    .update({ cancelRequestedAt: now })
 }
 
-export async function cancelRequested(runId: number): Promise<boolean> {
-  const run = await AiRun.query()
-    .where('id', runId)
-    .whereNotNull('cancel_requested_at')
-    .select('id')
-    .first()
-  return run !== null
+/**
+ * What a job reads of its run between two calls: `cancel` when the owner asked it to stop, `gone`
+ * when it is no longer `running` (the sweep ended it, or another delivery of its job did), else
+ * `running`.
+ */
+export async function runSignal(runId: number): Promise<'running' | 'cancel' | 'gone'> {
+  const run = await AiRun.query().where('id', runId).select('status', 'cancelRequestedAt').first()
+  if (!run || run.status !== AiRunStatus.Running) return 'gone'
+  return run.cancelRequestedAt ? 'cancel' : 'running'
 }
 
 /** A queued run starts, with how many items it will go through. */
@@ -119,7 +139,7 @@ export async function markRunning(runId: number, total: number): Promise<void> {
     .update({ status: AiRunStatus.Running, startedAt: now, progressTotal: total, updatedAt: now })
 }
 
-/** How many items a running run has gone through. */
+/** How many items a running run has gone through; the write is also its job's sign of life. */
 export async function advance(runId: number, done: number): Promise<void> {
   await AiRun.query()
     .where('id', runId)

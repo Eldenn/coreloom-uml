@@ -15,6 +15,7 @@ export type RunStartRefusal =
   | typeof RequirementReviewRefusal.CapBelowCall
   | typeof RequirementReviewRefusal.NothingToJudge
   | typeof RequirementReviewRefusal.RunInProgress
+  | typeof RequirementReviewRefusal.ProposalsFull
 
 const MESSAGES: Record<RunStartRefusal, string> = {
   no_map: 'The project has no ready code map',
@@ -24,6 +25,7 @@ const MESSAGES: Record<RunStartRefusal, string> = {
   nothing_to_judge:
     'No requirement of this project is linked to code a verdict can read: confirm a link first',
   run_in_progress: 'A run of this project is queued or running: wait for it, or cancel it',
+  proposals_full: 'The project holds as many rule proposals as it may: accept or delete some first',
 }
 
 /** What the route that starts a rules run says instead, where a refusal is about a pass. */

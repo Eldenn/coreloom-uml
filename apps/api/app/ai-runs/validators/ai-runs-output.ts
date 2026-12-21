@@ -6,7 +6,7 @@ export type AiRunOutput = {
   kind: AiRunKind
   status: AiRunStatus
   provider: { kind: string; model: string }
-  /** The cap of the run's session once it has one, else the cap asked (null: the default). */
+  /** The cap of the run's session once it has one, else the cap the run takes (null: capped in tokens). */
   capUsd: number | null
   /** The session's cap in tokens, for a provider with no price table; null otherwise. */
   capTokens: number | null

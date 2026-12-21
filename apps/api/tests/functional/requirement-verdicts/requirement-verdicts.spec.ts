@@ -42,7 +42,11 @@ import {
 } from '#app/requirement-verdicts/services/requirement-review-lock'
 import { reviewSandboxMetadata } from '#app/requirement-verdicts/services/requirement-review-session'
 import { endReview } from '#app/requirement-verdicts/services/requirement-reviews'
-import { callBoundUsd, VERDICT_CALL } from '#app/requirement-verdicts/services/review-cost'
+import {
+  callBoundUsd,
+  runCapUsd,
+  VERDICT_CALL,
+} from '#app/requirement-verdicts/services/review-cost'
 import { reserveCall } from '#app/requirement-verdicts/services/review-spend'
 import type {
   RequirementReviewEstimateOutput,
@@ -324,6 +328,8 @@ async function runningRun(userId: number, projectId: number) {
     outcome: null,
   })
 }
+
+const ago = (ms: number) => DateTime.now().minus({ milliseconds: ms }).toJSDate()
 
 async function sweep() {
   const job = new PruneRequirementReviewSandboxesJob()
@@ -1073,6 +1079,11 @@ test.group('Requirement verdicts', (group) => {
       .loginAs(user)
     estimate.assertStatus(200)
     assert.equal((estimate.body() as RequirementReviewEstimateOutput).minCapUsd, bound)
+    // The cap checked is the one the run takes: the default when none is asked, none in dollars
+    // for a provider with no price table.
+    assert.equal(runCapUsd(expensive.kind, expensive.model), REQUIREMENT_REVIEW_CAP.defaultUsd)
+    assert.equal(runCapUsd(expensive.kind, expensive.model, 7), 7)
+    assert.isUndefined(runCapUsd('ollama', 'llama3'))
 
     // No key saved for this kind.
     const unusable = await start(client, user, project.id, {
@@ -1184,17 +1195,130 @@ test.group('Requirement verdicts', (group) => {
     await RequirementReview.query().where('id', review.id).update({ aiRunId: run.id })
     await AiRun.query()
       .where('id', run.id)
-      .update({
-        createdAt: DateTime.now()
-          .minus({ milliseconds: AI_RUN_LIMITS.hardLimitMs + 1000 })
-          .toJSDate(),
-      })
+      .update({ startedAt: ago(AI_RUN_LIMITS.hardLimitMs + AI_RUN_LIMITS.sweepMarginMs + 1000) })
     await sweep()
     const ended = await AiRun.findOrFail(run.id)
     assert.equal(ended.status, AiRunStatus.Failed)
     assert.equal(ended.outcome, AiRunOutcome.Interrupted)
     assert.include(sandboxes.killedIds, 'sbx-source')
+    const session = await RequirementReview.findOrFail(review.id)
+    assert.isNull(session.sandboxId)
+    assert.isNotNull(session.endedAt)
+  })
+
+  test('a run that waited long in the queue and started 20 minutes ago is not interrupted', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    const { user, project } = await owner(client)
+    const review = await openSession(project, user, PROVIDER)
+    const run = await runningRun(user.id, project.id)
+    await RequirementReview.query().where('id', review.id).update({ aiRunId: run.id })
+    await AiRun.query()
+      .where('id', run.id)
+      .update({
+        createdAt: ago(AI_RUN_LIMITS.hardLimitMs + 3_600_000),
+        startedAt: ago(20 * 60_000),
+      })
+    await sweep()
+    assert.equal((await AiRun.findOrFail(run.id)).status, AiRunStatus.Running)
+    assert.notInclude(sandboxes.killedIds, 'sbx-source')
+    assert.isNull((await RequirementReview.findOrFail(review.id)).endedAt)
+
+    // One that never started is aged from when it was asked for.
+    await AiRun.query().where('id', run.id).update({ status: AiRunStatus.Queued, startedAt: null })
+    await sweep()
+    const ended = await AiRun.findOrFail(run.id)
+    assert.equal(ended.status, AiRunStatus.Failed)
+    assert.equal(ended.outcome, AiRunOutcome.Interrupted)
+  })
+
+  test('a run’s session past the hard limit loses its sandbox while its run is still active', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    const { user, project } = await owner(client)
+    const review = await openSession(project, user, PROVIDER)
+    const run = await runningRun(user.id, project.id)
+    // Past the limit, within the sweep's margin: the run is its job's to end.
+    await AiRun.query()
+      .where('id', run.id)
+      .update({ startedAt: ago(AI_RUN_LIMITS.hardLimitMs + 2000) })
+    await RequirementReview.query()
+      .where('id', review.id)
+      .update({ aiRunId: run.id, createdAt: ago(AI_RUN_LIMITS.hardLimitMs + 1000) })
+    await sweep()
+    assert.equal((await AiRun.findOrFail(run.id)).status, AiRunStatus.Running)
+    assert.include(sandboxes.killedIds, 'sbx-source')
     assert.isNull((await RequirementReview.findOrFail(review.id)).sandboxId)
+  })
+
+  test('a dead worker’s run: silent for 15 minutes it is interrupted, asked to stop it is cancelled', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    const { user, project } = await owner(client)
+    const review = await openSession(project, user, PROVIDER)
+    const run = await runningRun(user.id, project.id)
+    await RequirementReview.query().where('id', review.id).update({ aiRunId: run.id })
+
+    // Its job wrote the row five minutes ago: alive.
+    await AiRun.query()
+      .where('id', run.id)
+      .update({ updatedAt: ago(5 * 60_000) })
+    await sweep()
+    assert.equal((await AiRun.findOrFail(run.id)).status, AiRunStatus.Running)
+    assert.notInclude(sandboxes.killedIds, 'sbx-source')
+
+    await AiRun.query()
+      .where('id', run.id)
+      .update({ updatedAt: ago(AI_RUN_LIMITS.staleMs + 1000) })
+    await sweep()
+    const silent = await AiRun.findOrFail(run.id)
+    assert.equal(silent.status, AiRunStatus.Failed)
+    assert.equal(silent.outcome, AiRunOutcome.Interrupted)
+    assert.isNotNull(silent.endedAt)
+    const session = await RequirementReview.findOrFail(review.id)
+    assert.isNotNull(session.endedAt)
+    assert.isNull(session.sandboxId)
+    assert.include(sandboxes.killedIds, 'sbx-source')
+
+    // The owner pressed Stop and no job answered: cancelled, the project free again.
+    const stopped = await runningRun(user.id, project.id)
+    await AiRun.query()
+      .where('id', stopped.id)
+      .update({ cancelRequestedAt: ago(AI_RUN_LIMITS.staleMs + 1000) })
+    const asked = await runningRun(user.id, (await owner(client)).project.id)
+    await AiRun.query()
+      .where('id', asked.id)
+      .update({ cancelRequestedAt: ago(60_000) })
+    await sweep()
+    const cancelled = await AiRun.findOrFail(stopped.id)
+    assert.equal(cancelled.status, AiRunStatus.Cancelled)
+    assert.isNull(cancelled.outcome)
+    assert.equal((await AiRun.findOrFail(asked.id)).status, AiRunStatus.Running)
+  })
+
+  test('flags turned off since the run was queued end it failed, with no sandbox', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    const { user, project } = await owner(client)
+    const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    const started = await start(client, user, project.id, { requirementIds: [requirementId] })
+    started.assertStatus(201)
+    const { id, capUsd } = started.body() as AiRunOutput
+    assert.equal(capUsd, REQUIREMENT_REVIEW_CAP.defaultUsd, 'the default cap is the run’s')
+    await updateFlag(FeatureFlagKey.RequirementVerdicts, OFF, user)
+    await runJob(id)
+    const ended = await AiRun.findOrFail(id)
+    assert.equal(ended.status, AiRunStatus.Failed)
+    assert.equal(ended.outcome, AiRunOutcome.Error)
+    assert.lengthOf(sandboxes.created, 0)
   })
 
   test('deleting the project or the account kills the sessions’ sandboxes', async ({

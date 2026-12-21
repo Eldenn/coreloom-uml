@@ -33,11 +33,12 @@ import type User from '#app/users/models/user'
  * One verdict, from the call's start to the stored row, as a discriminated union the run's
  * job (`JudgeRequirementsJob`) turns into what the run does next. The order is the contract
  * (`runReviewCall`): the provider and the session's state, the session's slot, then the cap
- * reserved in the database before anything costly; the map and the links, the sandbox (resumed, cut off again) and the files read with
- * `READ_FILE` only (`readInReviewSandbox`); then the call, within what is left of the request's
- * deadline, and the reservation settled with the verdict in one transaction. A refusal after the
- * reservation and before the call gives it back. Logs hold ids, counts, the verdict, tokens, cost,
- * durations and reasons only: never a path, a code key, a comment, a requirement or source.
+ * reserved in the database before anything costly; the map and the links, the sandbox (resumed,
+ * cut off again) and the files read with `READ_FILE` only (`readInReviewSandbox`); then the call,
+ * within what is left of the request's deadline, and the reservation settled with the verdict in
+ * one transaction. A refusal after the reservation and before the call gives it back. Logs hold
+ * ids, counts, the verdict, tokens, cost, durations and reasons only: never a path, a code key, a
+ * comment, a requirement or source.
  */
 
 /** Why a verdict was not judged, before any call, besides the reservation's own refusals. */

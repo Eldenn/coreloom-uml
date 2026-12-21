@@ -33,6 +33,7 @@ describe('startRefusal', () => {
   it('names the refusals the screen has a sentence for, and nothing else', () => {
     for (const code of [
       'run_in_progress',
+      'proposals_full',
       'cap_below_call',
       'no_map',
       'no_repository',

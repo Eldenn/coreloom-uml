@@ -102,6 +102,7 @@ export type StartRefusal =
   | 'no_repository'
   | 'no_commit'
   | 'nothing_to_judge'
+  | 'proposals_full'
 
 const START_REFUSALS = new Set<string>([
   'run_in_progress',
@@ -110,6 +111,7 @@ const START_REFUSALS = new Set<string>([
   'no_repository',
   'no_commit',
   'nothing_to_judge',
+  'proposals_full',
 ] satisfies StartRefusal[])
 
 export function startRefusal(code: unknown): StartRefusal | null {

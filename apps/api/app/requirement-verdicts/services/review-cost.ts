@@ -142,6 +142,15 @@ export function minCapUsd(
 }
 
 /**
+ * The cap in dollars a run of this provider takes: the one asked, else the default for a priced
+ * provider (one with no price table is capped in tokens by its session).
+ */
+export function runCapUsd(kind: string, model: string, capUsd?: number): number | undefined {
+  if (capUsd !== undefined) return capUsd
+  return reviewPrice(kind, model) === null ? undefined : REQUIREMENT_REVIEW_CAP.defaultUsd
+}
+
+/**
  * The worst case of `count` calls of bound `bound` (verdicts unless given), for the estimate
  * routes: one call's bound, the total, and how many calls `capUsd` (the default when absent; the
  * token cap for a provider with no price table) allows at worst.

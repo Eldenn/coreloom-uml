@@ -1,7 +1,7 @@
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import { test } from '@japa/runner'
 import { DateTime } from 'luxon'
-import { AiRunKind, AiRunOutcome, AiRunStatus } from '#app/ai-runs/constants/ai-runs'
+import { AI_RUN_LIMITS, AiRunKind, AiRunOutcome, AiRunStatus } from '#app/ai-runs/constants/ai-runs'
 import AiRun from '#app/ai-runs/models/ai-run'
 import { advance, finishRun, markRunning, startRun } from '#app/ai-runs/services/ai-runs'
 import type { AiRunsOutput } from '#app/ai-runs/validators/ai-runs-output'
@@ -167,6 +167,7 @@ test.group('AI runs', (group) => {
     cancelled.assertStatus(204)
     await running.refresh()
     assert.isNotNull(running.cancelRequestedAt)
+    assert.equal(running.status, AiRunStatus.Running, 'its job stops it between two calls')
 
     const stranger = await owner()
     const hidden = await client
@@ -180,6 +181,37 @@ test.group('AI runs', (group) => {
     const refused = await client.post(`/ai-runs/${ended.id}/cancel`).headers(json).loginAs(user)
     refused.assertStatus(409)
   })
+
+  test('cancel ends a queued run at once: no job holds it', async ({ client, assert }) => {
+    const { user, project } = await owner()
+    const waiting = await insertRun(project, AiRunStatus.Queued)
+    const cancelled = await client.post(`/ai-runs/${waiting.id}/cancel`).headers(json).loginAs(user)
+    cancelled.assertStatus(204)
+    await waiting.refresh()
+    assert.equal(waiting.status, AiRunStatus.Cancelled)
+    assert.isNotNull(waiting.endedAt)
+    assert.isNotNull(waiting.cancelRequestedAt)
+    // The project is free for another run.
+    const next = await startRun(
+      project,
+      { kind: AiRunKind.CodeRules, params: {}, provider: PROVIDER },
+      async () => {},
+    )
+    assert.instanceOf(next, AiRun)
+  })
+
+  test('a job that cannot be queued in time ends the run failed and frees the project', async ({
+    assert,
+  }) => {
+    const { project } = await owner()
+    const input = { kind: AiRunKind.CodeRules, params: {}, provider: PROVIDER }
+    const hung = await startRun(project, input, () => new Promise(() => {}))
+    assert.equal(hung, 'unavailable')
+    const run = await AiRun.query().where('projectId', project.id).firstOrFail()
+    assert.equal(run.status, AiRunStatus.Failed)
+    assert.equal(run.outcome, AiRunOutcome.Error)
+    assert.instanceOf(await startRun(project, input, async () => {}), AiRun)
+  }).timeout(AI_RUN_LIMITS.queueTimeoutMs + 5000)
 
   test('startRun refuses a second active run in a project', async ({ assert }) => {
     const { project } = await owner()

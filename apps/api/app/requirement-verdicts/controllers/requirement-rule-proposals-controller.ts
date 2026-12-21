@@ -1,6 +1,6 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import logger from '@adonisjs/core/services/logger'
-import { AiRunKind } from '#app/ai-runs/constants/ai-runs'
+import { AiRunKind, RUN_NOT_QUEUED } from '#app/ai-runs/constants/ai-runs'
 import { serializeRun, startRun } from '#app/ai-runs/services/ai-runs'
 import { latestReadyCodeMap } from '#app/code-maps/services/code-conformance'
 import { sourceCommit } from '#app/code-maps/services/code-source'
@@ -10,10 +10,12 @@ import { llmFailure, userLanguageModel } from '#app/llm/services/language-models
 import { SUBSCRIPTION_NOT_FOUND } from '#app/llm-connections/constants/llm-connections'
 import { findOwnedProject, PROJECT_NOT_FOUND } from '#app/projects/services/owned-project'
 import {
+  CODE_RULE_PROPOSAL_LIMITS,
   REQUIREMENT_REVIEW_CAP,
   RequirementReviewRefusal,
   RULE_PASS_LIMITS,
 } from '#app/requirement-verdicts/constants/requirement-reviews'
+import { ruleProposalCount } from '#app/requirement-verdicts/services/code-rule-proposals'
 import { readLinkableMap } from '#app/requirement-verdicts/services/linkable-nodes'
 import {
   ruleModules,
@@ -27,6 +29,7 @@ import {
   callsEstimate,
   minCapUsd,
   RULE_PASS_CALL_BOUND,
+  runCapUsd,
 } from '#app/requirement-verdicts/services/review-cost'
 import { RULE_RUN_MESSAGES, refuseReview } from '#app/requirement-verdicts/services/review-refusals'
 import {
@@ -94,8 +97,9 @@ export default class RequirementRuleProposalsController {
    * `POST /projects/:id/code-rule-runs`: queues a run on the modules named, with the provider the
    * browser keeps and the run's cap. Nothing is cloned and no model is called here: the job does
    * both. 422 for a cap below one pass or a provider that cannot be used; 409 without a ready map,
-   * a GitHub repository or a commit, and while a run of the project is queued or running
-   * (`run_in_progress`).
+   * a GitHub repository or a commit, while the project holds as many proposals as it may
+   * (`proposals_full`) and while a run of the project is queued or running (`run_in_progress`);
+   * 503 when the job could not be queued.
    */
   async start({ params, request, auth, response }: HttpContext) {
     const user = auth.getUserOrFail()
@@ -104,10 +108,9 @@ export default class RequirementRuleProposalsController {
     if (!project) return response.notFound(PROJECT_NOT_FOUND)
     const { moduleKeys, provider, capUsd, locale } =
       await request.validateUsing(startCodeRulesInput)
-    if (
-      capUsd !== undefined &&
-      capUsd < minCapUsd(provider.kind, provider.model, RULE_PASS_CALL_BOUND)
-    ) {
+    // The cap the run takes: the one asked, else the default, which may be below one pass too.
+    const cap = runCapUsd(provider.kind, provider.model, capUsd)
+    if (cap !== undefined && cap < minCapUsd(provider.kind, provider.model, RULE_PASS_CALL_BOUND)) {
       return refuseReview(response, RequirementReviewRefusal.CapBelowCall, RULE_RUN_MESSAGES)
     }
     const latest = await latestReadyCodeMap(project.id)
@@ -120,6 +123,10 @@ export default class RequirementRuleProposalsController {
       return response.unprocessableEntity({ error: { message: built.problem } })
     if ('notFound' in built) return response.notFound(SUBSCRIPTION_NOT_FOUND)
     if ('reason' in built) return response.badGateway(llmFailure(built.reason))
+    // Nothing a run found could be kept: refused before anything is queued or spent.
+    if ((await ruleProposalCount(project.id)) >= CODE_RULE_PROPOSAL_LIMITS.perProject) {
+      return refuseReview(response, RequirementReviewRefusal.ProposalsFull)
+    }
 
     const run = await startRun(
       project,
@@ -127,7 +134,7 @@ export default class RequirementRuleProposalsController {
         kind: AiRunKind.CodeRules,
         params: { moduleKeys, locale: locale ?? 'en' },
         provider,
-        capUsd,
+        capUsd: cap,
       },
       async (runId) => {
         await ProposeCodeRulesJob.dispatch({ runId })
@@ -136,6 +143,7 @@ export default class RequirementRuleProposalsController {
     if (run === 'run_in_progress') {
       return refuseReview(response, RequirementReviewRefusal.RunInProgress)
     }
+    if (run === 'unavailable') return response.serviceUnavailable(RUN_NOT_QUEUED)
     logger.info(
       { runId: run.id, codeMapId: latest.id, kind: provider.kind, modules: moduleKeys.length },
       'code rules run queued',

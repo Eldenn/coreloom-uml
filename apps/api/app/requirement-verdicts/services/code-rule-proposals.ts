@@ -21,6 +21,15 @@ import type User from '#app/users/models/user'
  * links) or deletes it. The only writer of `code_rule_proposals`. Never source code.
  */
 
+/** How many proposals wait in a project. */
+export async function ruleProposalCount(projectId: number): Promise<number> {
+  const [row] = await db
+    .from('code_rule_proposals')
+    .where('project_id', projectId)
+    .count('* as total')
+  return Number(row?.total ?? 0)
+}
+
 /**
  * Stores a pass's proposals for the run's project, at the review's commit, up to
  * `CODE_RULE_PROPOSAL_LIMITS.perProject` (counted under the project's row lock); `full` when some

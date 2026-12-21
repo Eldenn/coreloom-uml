@@ -1,6 +1,6 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import logger from '@adonisjs/core/services/logger'
-import { AiRunKind } from '#app/ai-runs/constants/ai-runs'
+import { AiRunKind, RUN_NOT_QUEUED } from '#app/ai-runs/constants/ai-runs'
 import { serializeRun, startRun } from '#app/ai-runs/services/ai-runs'
 import type CodeMap from '#app/code-maps/models/code-map'
 import { latestReadyCodeMap } from '#app/code-maps/services/code-conformance'
@@ -27,7 +27,11 @@ import {
   REQUIREMENT_VERDICTS_NOT_FOUND,
   requirementVerdictsEnabled,
 } from '#app/requirement-verdicts/services/requirement-verdicts-flag'
-import { minCapUsd, reviewEstimate } from '#app/requirement-verdicts/services/review-cost'
+import {
+  minCapUsd,
+  reviewEstimate,
+  runCapUsd,
+} from '#app/requirement-verdicts/services/review-cost'
 import { refuseReview } from '#app/requirement-verdicts/services/review-refusals'
 import {
   reviewEstimateInput,
@@ -84,7 +88,7 @@ export default class RequirementReviewsController {
    * and no model is called here: the job does both. 422 for an id that is not a requirement of the
    * project, a cap below one call or a provider that cannot be used; 409 without a ready map, a
    * GitHub repository or a commit, with nothing to judge (`nothing_to_judge`), and while a run of
-   * the project is queued or running (`run_in_progress`).
+   * the project is queued or running (`run_in_progress`); 503 when the job could not be queued.
    */
   async start({ params, request, auth, response }: HttpContext) {
     const user = auth.getUserOrFail()
@@ -94,7 +98,9 @@ export default class RequirementReviewsController {
     if (!project) return response.notFound(PROJECT_NOT_FOUND)
     const { requirementIds, provider, capUsd, locale } =
       await request.validateUsing(startVerdictsInput)
-    if (capUsd !== undefined && capUsd < minCapUsd(provider.kind, provider.model)) {
+    // The cap the run takes: the one asked, else the default, which may be below one call too.
+    const cap = runCapUsd(provider.kind, provider.model, capUsd)
+    if (cap !== undefined && cap < minCapUsd(provider.kind, provider.model)) {
       return refuseReview(response, RequirementReviewRefusal.CapBelowCall)
     }
     const latest = await latestReadyCodeMap(project.id)
@@ -125,7 +131,7 @@ export default class RequirementReviewsController {
         kind: AiRunKind.RequirementVerdicts,
         params: { requirementIds: ids, locale: locale ?? 'en' },
         provider,
-        capUsd,
+        capUsd: cap,
       },
       async (runId) => {
         await JudgeRequirementsJob.dispatch({ runId })
@@ -134,6 +140,7 @@ export default class RequirementReviewsController {
     if (run === 'run_in_progress') {
       return refuseReview(response, RequirementReviewRefusal.RunInProgress)
     }
+    if (run === 'unavailable') return response.serviceUnavailable(RUN_NOT_QUEUED)
     logger.info(
       { runId: run.id, codeMapId: latest.id, kind: provider.kind, requirements: ids.length },
       'requirement verdicts run queued',

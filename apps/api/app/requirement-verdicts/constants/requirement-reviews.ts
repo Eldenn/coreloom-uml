@@ -66,7 +66,8 @@ export const VERDICT_PROMPT_BOUNDS = {
  * - `rules`: rules kept from one answer; `statementLength`: the longest the creation route takes.
  * - `outputTokens`: what one call may answer at most.
  * - `modulesPerReview`: rule passes one session makes at most, counted apart from its verdicts
- *   (`rule_passes`, 409 `passes_full`), under the same cap.
+ *   (`rule_passes`; past it a pass is refused `passes_full`, which ends its run `failed`,
+ *   `error`: a run names at most that many modules), under the same cap.
  */
 export const RULE_PASS_LIMITS = {
   files: 8,
@@ -200,6 +201,8 @@ export const RequirementReviewRefusal = {
   NothingToJudge: 'nothing_to_judge',
   /** A run of the project (`ai_runs`) is queued or running: it holds the project's session. */
   RunInProgress: 'run_in_progress',
+  /** The project holds `CODE_RULE_PROPOSAL_LIMITS.perProject` rule proposals: a run could keep none. */
+  ProposalsFull: 'proposals_full',
 } as const
 export type RequirementReviewRefusal =
   (typeof RequirementReviewRefusal)[keyof typeof RequirementReviewRefusal]

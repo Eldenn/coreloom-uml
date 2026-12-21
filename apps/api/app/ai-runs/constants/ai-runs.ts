@@ -45,8 +45,21 @@ export const AiRunOutcome = {
 export type AiRunOutcome = (typeof AiRunOutcome)[keyof typeof AiRunOutcome]
 
 export const AI_RUN_LIMITS = {
-  /** Past it a run stops (`time_limit`), and the sweep ends one left `running` (`interrupted`). */
+  /** Past it, counted from its start, a run stops by itself (`time_limit`). */
   hardLimitMs: 7_200_000,
+  /**
+   * The sweep ends (`interrupted`) a run still active this long past `hardLimitMs`, counted from
+   * its start (from its creation while it never started).
+   */
+  sweepMarginMs: 300_000,
+  /**
+   * The sweep ends a run whose job gives no sign of life this long: a `running` one whose row
+   * was last written then (`interrupted`; the job writes it at its start and after each item, and
+   * one item takes a few minutes at most), and one whose cancel was asked then (`cancelled`).
+   */
+  staleMs: 900_000,
+  /** What queuing a run's job may take; past it the run ends `failed` (`error`), 503. */
+  queueTimeoutMs: 2_000,
   /** Runs `GET /projects/:id/ai-runs` answers, newest first. */
   listed: 10,
 } as const
@@ -55,3 +68,8 @@ export const AI_RUN_LIMITS = {
 export const ONE_ACTIVE_RUN_INDEX = 'ai_runs_one_active_per_project' as const
 
 export const AI_RUN_NOT_FOUND = { error: { message: 'Run not found' } } as const
+
+/** 503: the run's job could not be queued in time; the run was ended and nothing runs. */
+export const RUN_NOT_QUEUED = {
+  error: { message: 'The run could not be queued: try again', code: 'unavailable' },
+} as const
