@@ -116,7 +116,7 @@ const STYLING = /^(classDef|style|cssClass|linkStyle|click|callback|link|accTitl
 
 /** A front-matter title: YAML refuses one that starts with `%`, so `titleBlock` quotes `%%…`. */
 function readTitle(value: string): string {
-  const quoted = match(/^"(\s*%%.*)"$/, value.trim())
+  const quoted = match(/^"(\s*%%.*)"$/s, value.trim())
   return quoted?.[1]?.replace(/\\(["\\])/g, '$1') ?? unquote(value)
 }
 
