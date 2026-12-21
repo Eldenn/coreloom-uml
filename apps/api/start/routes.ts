@@ -414,12 +414,12 @@ router
   .use(middleware.auth())
 
 /*
-| Requirement verdicts (same flags): a review session holds one sandbox with the map's commit,
-| cloned once by the request that opens (or reopens) it and cut off every network; each verdict
-| is one call of the user's own model (provider kept in the session, its key the account's) on
-| the source of one requirement's confirmed nodes, within the session's cap. The source is never
-| stored, logged, traced or answered: a verdict keeps evidence as paths and lines. Session only;
-| a verdict is throttled with the other model calls.
+| Requirement verdicts (same flags): a run queued here (`JudgeRequirementsJob`, queue `ai`) makes
+| one call of the user's own model per requirement, in a review session of its own (one sandbox
+| with the map's commit, cloned once by the job and cut off every network; its cap), on the source
+| of the requirement's confirmed nodes. The source is never stored, logged, traced or answered: a
+| verdict keeps evidence as paths and lines. Session only; starting a run is throttled with the
+| model calls.
 */
 const requirementReviewsController = () =>
   import('#app/requirement-verdicts/controllers/requirement-reviews-controller')
@@ -428,24 +428,6 @@ router
     router
       .get('/projects/:id/requirement-reviews/estimate', [requirementReviewsController, 'estimate'])
       .as('projects.requirement_reviews.estimate')
-    router
-      .post('/projects/:id/requirement-reviews', [requirementReviewsController, 'store'])
-      .as('projects.requirement_reviews.store')
-      .use([requirementReviewOpenThrottle, requirementReviewOpenHourlyThrottle])
-    router
-      .post('/projects/:id/requirement-reviews/:reviewId/sandbox', [
-        requirementReviewsController,
-        'reopen',
-      ])
-      .as('projects.requirement_reviews.sandbox')
-      .where('reviewId', router.matchers.number())
-      .use([requirementReviewOpenThrottle, requirementReviewOpenHourlyThrottle])
-    router
-      .get('/requirement-reviews/:id', [requirementReviewsController, 'show'])
-      .as('requirement_reviews.show')
-    router
-      .delete('/requirement-reviews/:id', [requirementReviewsController, 'destroy'])
-      .as('requirement_reviews.destroy')
     router
       .get('/projects/:id/requirement-verdicts', [requirementReviewsController, 'verdicts'])
       .as('projects.requirement_verdicts.index')
@@ -456,10 +438,15 @@ router
   .where('id', router.matchers.number())
   .use(middleware.auth())
 router
-  .post('/requirement-reviews/:id/verdicts', [requirementReviewsController, 'judge'])
-  .as('requirement_reviews.verdicts.store')
+  .post('/projects/:id/verdict-runs', [requirementReviewsController, 'start'])
+  .as('projects.verdict_runs.store')
   .where('id', router.matchers.number())
-  .use([middleware.auth(), llmThrottle])
+  .use([
+    middleware.auth(),
+    llmThrottle,
+    requirementReviewOpenThrottle,
+    requirementReviewOpenHourlyThrottle,
+  ])
 
 /*
 | Rules found in the code without a requirement (same flags, and `code-graph`): a run queued here
@@ -482,7 +469,12 @@ router
   .post('/projects/:id/code-rule-runs', [requirementRuleProposalsController, 'start'])
   .as('projects.code_rule_runs.store')
   .where('id', router.matchers.number())
-  .use([middleware.auth(), llmThrottle])
+  .use([
+    middleware.auth(),
+    llmThrottle,
+    requirementReviewOpenThrottle,
+    requirementReviewOpenHourlyThrottle,
+  ])
 
 /*
 | The rules found in the code, stored until the owner accepts one (it becomes a requirement, its

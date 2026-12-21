@@ -76,14 +76,6 @@ export async function startRun(
   return run
 }
 
-/** The project's queued or running run, whatever its kind, or null. */
-export async function activeReviewRun(projectId: number): Promise<AiRun | null> {
-  return AiRun.query()
-    .where('project_id', projectId)
-    .whereIn('status', [...ACTIVE_RUN_STATUSES])
-    .first()
-}
-
 /** The latest runs of a kind in a project, newest first. */
 export async function latestRuns(projectId: number, kind: AiRunKind): Promise<AiRun[]> {
   return AiRun.query()

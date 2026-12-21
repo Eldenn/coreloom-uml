@@ -30,8 +30,8 @@ import type Requirement from '#app/requirements/models/requirement'
 import type User from '#app/users/models/user'
 
 /*
- * One verdict, from the request's start to the stored row, as a discriminated union the
- * controller turns into a response. The order is the contract (`runReviewCall`): the provider and
+ * One verdict, from the call's start to the stored row, as a discriminated union the run's
+ * job (`JudgeRequirementsJob`) turns into what the run does next. The order is the contract (`runReviewCall`): the provider and
  * the session's state, the session's slot, then the cap reserved in the database before anything
  * costly; the map and the links, the sandbox (resumed, cut off again) and the files read with
  * `READ_FILE` only (`readInReviewSandbox`); then the call, within what is left of the request's
@@ -63,8 +63,8 @@ export type VerdictOutcome =
 const elapsed = (since: number) => Math.round(performance.now() - since)
 
 /**
- * Judges `requirement` in `review` for `user`, with `provider` as the browser sent it (it must be
- * the session's), started at `startedAt` (`performance.now()` at the request's start).
+ * Judges `requirement` in `review` for `user`, with the run's `provider` (it must be the
+ * session's), started at `startedAt` (`performance.now()` when the job asks for it).
  */
 export async function judgeInReview(input: {
   review: RequirementReview

@@ -4,6 +4,7 @@ import { LLM_MODEL_MAX_LENGTH, PROVIDER_KINDS } from '#app/llm/constants/llm'
 import { llmCallFields } from '#app/llm/validators/llm-input'
 import {
   REQUIREMENT_REVIEW_CAP,
+  REQUIREMENT_REVIEW_LIMITS,
   REQUIREMENT_VERDICT_RESOLUTIONS,
   RULE_PASS_LIMITS,
 } from '#app/requirement-verdicts/constants/requirement-reviews'
@@ -24,29 +25,24 @@ export const reviewEstimateInput = vine.create(
 )
 
 /**
- * `POST /projects/:id/requirement-reviews`: the provider the browser keeps (its key is the
- * account's, never sent) and the cap in US dollars (`REQUIREMENT_REVIEW_CAP`; below one call's
- * bound, 422), ignored for a provider with no price table, which is capped in tokens.
+ * `POST /projects/:id/verdict-runs`: the requirements to judge, by id (left out: those the
+ * estimate counts), the comments in `locale`, the provider the browser keeps (its key is the
+ * account's, never sent) and the run's cap in US dollars (`REQUIREMENT_REVIEW_CAP`; below one
+ * call's bound, 422), ignored for a provider with no price table, which is capped in tokens.
  */
-export const createReviewInput = vine.create(
+export const startVerdictsInput = vine.create(
   vine.object({
     ...llmCallFields(),
+    requirementIds: vine
+      .array(vine.number().withoutDecimals().min(1))
+      .maxLength(REQUIREMENT_REVIEW_LIMITS.requirementsPerReview)
+      .distinct()
+      .optional(),
     capUsd: vine
       .number()
       .min(REQUIREMENT_REVIEW_CAP.minUsd)
       .max(REQUIREMENT_REVIEW_CAP.maxUsd)
       .optional(),
-  }),
-)
-
-/**
- * `POST /requirement-reviews/:id/verdicts`: one requirement, the comment in `locale`, and the
- * provider the browser keeps, which must be the session's (409 `provider_changed` otherwise).
- */
-export const judgeRequirementInput = vine.create(
-  vine.object({
-    ...llmCallFields(),
-    requirementId: vine.number().withoutDecimals().min(1),
     locale: vine.enum(LOCALES).optional(),
   }),
 )

@@ -42,18 +42,15 @@ import {
   RULE_PASS_CALL_BOUND,
   VERDICT_CALL,
 } from '#app/requirement-verdicts/services/review-cost'
-import { reviewRefusal } from '#app/requirement-verdicts/services/review-refusals'
 import { reserveCall, reviewExpired } from '#app/requirement-verdicts/services/review-spend'
 import type { CodeRuleProposalsOutput } from '#app/requirement-verdicts/validators/code-rule-proposals-output'
-import type {
-  RequirementReviewOutput,
-  RuleModulesOutput,
-} from '#app/requirement-verdicts/validators/requirement-reviews-output'
+import type { RuleModulesOutput } from '#app/requirement-verdicts/validators/requirement-reviews-output'
 import User from '#app/users/models/user'
 import { type FakeSourceSandboxes, useFakeSourceSandbox } from '#tests/helpers/fake-source-sandbox'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
 import { captureLogs, dumpDatabase } from '#tests/helpers/leaks'
 import { saveTestLlmKey } from '#tests/helpers/llm-key'
+import { openSession } from '#tests/helpers/requirement-reviews'
 import { stubDispatch } from '#tests/helpers/webhooks'
 
 /*
@@ -252,16 +249,6 @@ async function owner(client: Client) {
     .json({ category: 'functional', priority: 'must', statement: HELD })
   held.assertStatus(201)
   return { user, project }
-}
-
-async function openReview(client: Client, user: User, projectId: number, capUsd?: number) {
-  const response = await client
-    .post(`/projects/${projectId}/requirement-reviews`)
-    .headers(json)
-    .loginAs(user)
-    .json({ provider: PROVIDER, ...(capUsd !== undefined ? { capUsd } : {}) })
-  response.assertStatus(201)
-  return (response.body() as { review: RequirementReviewOutput }).review
 }
 
 function start(
@@ -585,24 +572,6 @@ test.group('Rules found in the code', (group) => {
     assert.lengthOf(await statements(project.id), CODE_RULE_PROPOSAL_LIMITS.perProject)
   })
 
-  test('opening a browser review session while a run is active answers 409 run_in_progress', async ({
-    client,
-    assert,
-  }) => {
-    const sandboxes = useSandboxes()
-    useModel(echoingModel().model)
-    const { user, project } = await owner(client)
-    ;(await start(client, user, project.id)).assertStatus(201)
-    const refused = await client
-      .post(`/projects/${project.id}/requirement-reviews`)
-      .headers(json)
-      .loginAs(user)
-      .json({ provider: PROVIDER })
-    refused.assertStatus(409)
-    assert.equal(codeOf(refused), 'run_in_progress')
-    assert.lengthOf(sandboxes.created, 0, 'nothing cloned')
-  })
-
   test('a second run while one is active answers 409', async ({ client, assert }) => {
     useSandboxes()
     useModel(echoingModel().model)
@@ -618,17 +587,17 @@ test.group('Rules found in the code', (group) => {
     ;(await start(client, user, project.id)).assertStatus(201)
   })
 
-  test('a run ends the browser session still open, and a project without a map answers 409', async ({
+  test('a run ends the session still open, and a project without a map answers 409', async ({
     client,
     assert,
   }) => {
     const sandboxes = useSandboxes()
     useModel(echoingModel().model)
     const { user, project } = await owner(client)
-    const browser = await openReview(client, user, project.id)
+    const open = await openSession(project, user, PROVIDER)
     const ended = await run(client, user, project.id)
     assert.equal(ended.status, 'done')
-    assert.isNotNull((await RequirementReview.findOrFail(browser.id)).endedAt)
+    assert.isNotNull((await RequirementReview.findOrFail(open.id)).endedAt)
     assert.sameMembers(sandboxes.killedIds, ['sbx-source', 'sbx-source-2'])
 
     const bare = await Project.create({ userId: user.id, name: 'Bare', description: null })
@@ -767,8 +736,7 @@ test.group('Rules found in the code', (group) => {
     const { model, calls } = echoingModel()
     useModel(model)
     const { user, project } = await owner(client)
-    const opened = await openReview(client, user, project.id)
-    const review = await RequirementReview.findOrFail(opened.id)
+    const review = await openSession(project, user, PROVIDER)
     const pass = () =>
       proposeRulesInReview({
         review,
@@ -791,7 +759,7 @@ test.group('Rules found in the code', (group) => {
     assert.equal((await pass()).kind, 'proposed')
   })
 
-  test('a run’s session lives as long as a run may, a browser’s an hour', async ({
+  test('a run’s session lives as long as a run may, another an hour', async ({
     client,
     assert,
   }) => {
@@ -800,16 +768,14 @@ test.group('Rules found in the code', (group) => {
     const { user, project } = await owner(client)
     const ended = await run(client, user, project.id)
     const ofRun = await reviewOf(ended.id)
-    const browser = await RequirementReview.findOrFail(
-      (await openReview(client, user, project.id)).id,
-    )
+    const other = await openSession(project, user, PROVIDER)
     const later = (ms: number) => ofRun.createdAt.plus({ milliseconds: ms })
     assert.isFalse(reviewExpired(ofRun, later(REQUIREMENT_REVIEW_LIMITS.maxAgeMs + 60_000)))
     assert.isTrue(reviewExpired(ofRun, later(AI_RUN_LIMITS.hardLimitMs + 60_000)))
     assert.isTrue(
       reviewExpired(
-        browser,
-        browser.createdAt.plus({ milliseconds: REQUIREMENT_REVIEW_LIMITS.maxAgeMs + 60_000 }),
+        other,
+        other.createdAt.plus({ milliseconds: REQUIREMENT_REVIEW_LIMITS.maxAgeMs + 60_000 }),
       ),
     )
   })
@@ -862,7 +828,7 @@ test.group('Rules found in the code', (group) => {
   }) => {
     useSandboxes()
     const { user, project } = await owner(client)
-    const review = await openReview(client, user, project.id)
+    const review = await openSession(project, user, PROVIDER)
     await RequirementReview.query()
       .where('id', review.id)
       .update({ rulePasses: RULE_PASS_LIMITS.modulesPerReview - 1 })
@@ -883,7 +849,7 @@ test.group('Rules found in the code', (group) => {
     useSandboxes()
     useModel(echoingModel().model)
     const { user, project } = await owner(client)
-    const review = await openReview(client, user, project.id)
+    const review = await openSession(project, user, PROVIDER)
     const max = REQUIREMENT_REVIEW_LIMITS.requirementsPerReview
     // Every pass the session may make, and one verdict short of the verdicts' bound.
     await RequirementReview.query()
@@ -891,25 +857,9 @@ test.group('Rules found in the code', (group) => {
       .update({ calls: max - 1, rulePasses: RULE_PASS_LIMITS.modulesPerReview })
     const reserved = await reserveCall(review.id, VERDICT_CALL)
     assert.notProperty(reserved, 'refused', 'a verdict still fits')
-    // That one is the last: the next verdict is refused as on main, with main's message.
+    // That one is the last: the next verdict is refused.
     const full = await reserveCall(review.id, VERDICT_CALL)
     assert.deepEqual(full, { refused: 'review_full' })
-    assert.deepEqual(reviewRefusal('review_full'), {
-      error: {
-        message: 'This review made as many verdicts as it may: start another one',
-        code: 'review_full',
-      },
-    })
-    for (const [code, message] of [
-      ['busy', 'Another verdict or opening of this review is running'],
-      ['cap_reached', 'The next verdict could pass the cap of this review'],
-      [
-        'nothing_read',
-        'No file of the code linked to this requirement could be read at the commit',
-      ],
-    ] as const) {
-      assert.equal(reviewRefusal(code).error.message, message)
-    }
     const row = await RequirementReview.findOrFail(review.id)
     assert.equal(row.calls, max)
     assert.equal(row.rulePasses, RULE_PASS_LIMITS.modulesPerReview)

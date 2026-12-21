@@ -33,26 +33,6 @@ export type RequirementReviewEstimateOutput = {
   pricesCheckedOn: string
 }
 
-export type RequirementReviewOutput = {
-  id: number
-  projectId: number
-  codeMapId: number | null
-  commit: string
-  provider: { kind: string; model: string }
-  capUsd: number | null
-  capTokens: number | null
-  /** What the session counted: settled calls, plus the bound of a call under way. */
-  spentUsd: number
-  tokens: { input: number; cachedInput: number; cacheWrite: number; output: number }
-  calls: number
-  /** Whether the session holds a sandbox (it may still have ended on E2B's side). */
-  sandboxHeld: boolean
-  ended: boolean
-  /** Older than its maximum age: no verdict any more, open a new session. */
-  expired: boolean
-  createdAt: string
-}
-
 /** One piece of evidence: a pointer, never source. */
 export type VerdictEvidenceOutput = {
   path: string
@@ -78,16 +58,6 @@ export type RequirementVerdictOutput = {
   stale: boolean
   createdAt: string
   updatedAt: string
-}
-
-/** `POST /requirement-reviews/:id/verdicts` */
-export type RequirementVerdictJudgedOutput = {
-  verdict: RequirementVerdictOutput
-  review: RequirementReviewOutput
-  /** Evidence dropped (lines not read) and sentences removed (quotes of the source and such). */
-  dropped: { evidence: number; sentences: number }
-  /** Files read and files left out by the bounds. */
-  files: { read: number; omitted: number }
 }
 
 /** `GET /projects/:id/requirement-verdicts` */

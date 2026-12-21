@@ -20,12 +20,12 @@ import {
  * - `outputTokens`: what one call may answer at most.
  * - `deadlineMs`: what one verdict request may take from its start, under the proxy's 100 s; the
  *   model's timeout is what is left of it minus `postCallMs` (the writes after the call; 70 s at
- *   most), and no call starts with less than `minCallMs` for it (503 `out_of_time`).
+ *   most), and no call starts with less than `minCallMs` for it (`out_of_time`).
  *   `resumeTimeoutMs` and `readTimeoutMs` bound the sandbox's steps on that path.
- * - `opensPerMinute`, `opensPerHour`: sessions an account opens or reopens (each a GitHub token,
- *   a sandbox and a clone), one at a time.
+ * - `opensPerMinute`, `opensPerHour`: runs an account starts, each opening a session (a GitHub
+ *   token, a sandbox and a clone), one opening at a time.
  * - `sandboxesPerAccount`: sessions of one account holding a live sandbox (used within `idleMs`)
- *   at once; opening or reopening one more answers 409 `too_many_reviews`.
+ *   at once; opening or reopening one more is refused (`too_many_reviews`).
  */
 export const REQUIREMENT_REVIEW_LIMITS = {
   idleMs: 600_000,
@@ -153,7 +153,10 @@ export type RequirementVerdictResolution =
   (typeof RequirementVerdictResolution)[keyof typeof RequirementVerdictResolution]
 export const REQUIREMENT_VERDICT_RESOLUTIONS = Object.values(RequirementVerdictResolution)
 
-/** Why a review route refuses (the `code` of the error). */
+/**
+ * Why a review session, or a route that starts a run, refuses. A route answers its own as the
+ * `code` of the error (`RunStartRefusal`); a job turns a session's into the run's outcome.
+ */
 export const RequirementReviewRefusal = {
   /** The project has no ready code map. */
   NoMap: 'no_map',
@@ -193,6 +196,8 @@ export const RequirementReviewRefusal = {
   NothingRead: 'nothing_read',
   /** The module asked for is not a business module of the session's map (404). */
   ModuleNotFound: 'module_not_found',
+  /** No requirement of the project has a confirmed link a verdict can read. */
+  NothingToJudge: 'nothing_to_judge',
   /** A run of the project (`ai_runs`) is queued or running: it holds the project's session. */
   RunInProgress: 'run_in_progress',
 } as const
