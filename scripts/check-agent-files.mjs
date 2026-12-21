@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /**
  * Fail when a coding-agent instruction or settings file is tracked by git.
- * AGENTS.md (Authorship) keeps them out of this repository: project rules live
- * in AGENTS.md only, which the root CLAUDE.md imports. `packages/catalog` is
- * exempt because it holds the templates the product generates for its users
- * (product data, not files this repository uses).
+ * AGENTS.md (Authorship) keeps them out of this repository, but for the files
+ * Coreloom UML generates for it, which `.coreloom-uml.json` lists.
+ * `packages/catalog` is exempt because it holds the templates the product
+ * generates for its users (product data, not files this repository uses).
  */
 
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 
 /** File names that a coding agent reads as its own instructions or settings. */
 const FORBIDDEN_FILE_NAMES = new Set([
@@ -33,8 +34,9 @@ const FORBIDDEN_DIRECTORIES = new Set([
 /** Paths where these names are product data. */
 const EXEMPT_PREFIXES = ['packages/catalog/']
 
-/** The generated root file that only imports AGENTS.md. */
-const EXEMPT_FILES = new Set(['CLAUDE.md'])
+/** The generated files, listed by the manifest the Coreloom UML CLI writes. */
+const manifest = JSON.parse(readFileSync(new URL('../.coreloom-uml.json', import.meta.url), 'utf8'))
+const GENERATED_FILES = new Set(manifest.files.map((file) => file.path))
 
 const tracked = execFileSync('git', ['ls-files', '-z'], { stdio: ['ignore', 'pipe', 'inherit'] })
   .toString('utf8')
@@ -43,7 +45,7 @@ const tracked = execFileSync('git', ['ls-files', '-z'], { stdio: ['ignore', 'pip
 
 const offending = tracked.filter((path) => {
   if (EXEMPT_PREFIXES.some((prefix) => path.startsWith(prefix))) return false
-  if (EXEMPT_FILES.has(path)) return false
+  if (GENERATED_FILES.has(path)) return false
   const segments = path.split('/')
   const name = segments.at(-1)
   return (
@@ -53,9 +55,9 @@ const offending = tracked.filter((path) => {
 })
 
 if (offending.length > 0) {
-  console.error('Coding-agent files must not be committed (see AGENTS.md, Authorship):')
+  console.error('Coding-agent files must not be committed unless .coreloom-uml.json lists them (see AGENTS.md, Authorship):')
   for (const path of offending) console.error(`  ${path}`)
   process.exit(1)
 }
 
-console.log(`No coding-agent files tracked (${tracked.length} files checked).`)
+console.log(`No unlisted coding-agent files tracked (${tracked.length} files checked).`)
