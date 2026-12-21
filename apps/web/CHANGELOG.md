@@ -1,5 +1,88 @@
 # @coreloom-uml/web
 
+## 0.4.0
+
+### Minor Changes
+
+- 6288c2c: Agent conventions show one section at a time (rules, roles, tools, skills, tests, settings) beside a section list, with the files' state and "Generate" always in view, and the three ways to add rules share one "Add" menu.
+- 86426c3: Agent conventions have a Teams section, behind the `agent-teams` flag: an organisation chart of your agents, each team with its lead, its members and its way of working, and the role the main session takes. In the workflow editor, a step can be given to a team, made on the spot if needed.
+- f5d40f3: Workflow templates of your own, behind `agent-workflows`: keep a workflow as a template with its agents, duplicate a ready-made one to change it, or draw one from nothing, then start workflows from it in any agent conventions. A template is copied, so changing it never changes what was started from it.
+- a96b2df: Agent conventions have a Workflows section, behind the `agent-workflows` flag: draw in a node editor the steps your coding agents follow for each kind of work (who does what, the checks, the loops), from a ready-made method or from nothing.
+- e5a6791: A code map's pending proposal in "To review" offers "Draft the texts": the owner's own model writes the names, descriptions and technologies of its new elements and relations from the map's structure only, never the code, and the card shows them, still editable, with what was drafted, set aside or left out. A code proposal's evidence opens in its own map's GitHub repository at its commit, and the admin's jobs panel names the architecture drift.
+- 1290e72: Add a "Bring existing views in" panel to the Model tab, shown while the project has architectures not linked to its model: the elements their views propose (each with the views it comes from), the ids drawn as different things with every reading and its views, the ids that cannot be keys, the attributes drawn more than one way, the sequence participants that will link and the views that do not read. Each item is settled on its own (create the element, from the view of the owner's choice for an id drawn two ways; link a view to the model's element; rename an id in one view), and each architecture has a "Link this architecture" button, disabled with its blocking keys listed while a collision remains. The link is confirmed in a dialog that lists, for that architecture, the elements it creates, the attributes where the model's value wins and the views that do not read, then shows each warning of the link with the element and the view it is about. The elements to create are not counted as items to settle (the link creates them), show the frame they are drawn in, and can only be created once that frame is in the model. Refusals are said in the owner's language. Nothing is decided for the owner.
+- 7c5a230: With `design-records` on, an element's sheet on the Model tab (and over the architecture editor) lists the decisions that name it, each with its status, the requirements it serves and a link to the project's Design tab, and the design review's signals about it; neither section shows when it is empty. On the Design tab, the model elements a decision names show their key beside their label, in the list and in the form that takes one off, so two elements of the same name are told apart, and the design review keeps one row per element when two of the model's findings name elements of the same label.
+- c77a42e: Add generated views and the drill-down to the shared architecture model. A system's sheet in the Model tab opens its "Context of …" and "Containers of …" views, generated in the browser from the project's model, laid out automatically, read only and never stored; "Save as a view" makes one a view of a linked architecture of the project. In the editor of a linked architecture, opening a system or a container (double click or Open detailed view) opens the project's view of the level below that draws it, else a system's generated containers, and a breadcrumb in the editor climbs back.
+- 1d76a09: Add the project's Model tab, behind the `architecture-model` flag (`?tab=model`, falling back to the architectures while it is off): the elements of the project's architecture model as a tree (people and systems with their containers and components nested, then containers without a system, components without a container and external elements apart), searched and filtered by kind and status in the browser, and the sheet of the element picked (`?element=<id>`): its attributes to edit, its relations in and out, its parent and children, and the views that draw it, each opening the architecture on that view. Elements and relations are created there without drawing; deleting an element or a relation, and changing an element's key, are confirmed in a dialog that first lists the views they rewrite, the relations, children and code links they take. In the editor of a linked architecture, a linked element's menu opens its sheet over the editor, and saving a linked view sends back the model revision its text was read at, so a name changed in the model since is no longer written back over. In a linked architecture, a C4 or sequence view with no content yet opens empty rather than with the editor's example, whose boxes would otherwise enter the shared model at the first save.
+- fbafd73: Add the review of architecture proposals to the project's Model tab, behind the `architecture-agents` and `architecture-model` flags: a "To review" part with one card per pending proposal (who sent it, each operation's before and after, a small preview of the view an operation adds an element to or removes one from, the views a deprecation leaves as they are, the source's rationale and evidence shown as plain text, with links to GitHub at the commit when the project follows a repository), where the owner accepts, refuses or edits the texts of one operation at a time, or refuses the rest; the coding agents' decisions waiting, counted and linked to the Design tab; a history of settled and replaced proposals filtered by origin, with "Propose again" on a refused operation; the pending operations about an element on its sheet; and the count of what waits next to the Model tab's name.
+- cd11e64: A Chat page for the assistant: the conversations listed beside the open one, a search of their titles and messages, and several deleted at once.
+- ff0dbcc: Behind `requirement-verdicts`, `design-records`, `code-maps` and `code-graph`, the Design tab has a "Rules found in the code" panel. The owner opens the project's review session (with its cap, as for the verdicts), picks the business modules of its map to read (every module with something to read by default) and sees the most the passes may cost and how many the cap still covers; the browser then runs one pass of the owner's own model per module, one request each, reopening a lost sandbox, waiting once on a busy session and stopping at the cap, a full session or a provider failure. The rules come back grouped by module, each with its category, its priority and its evidence linked on GitHub at the session's commit. Accepting one creates the requirement through the usual route, then links it to the nodes it rests on (a link that fails is said, and the requirement stays); dismissing one asks nothing of the API. Nothing of a proposal is kept anywhere until it is accepted, and the panel says that leaving the page loses them. The verdicts' review and the search run one at a time, since they share the project's session.
+- 5d11885: Behind the `code-graph` flag, a project's Code tab shows the code graph of its newest map full screen, with a side panel for the node opened and the code of that node, read at the map's commit through `GET /code-maps/:id/source` within `CODE_SOURCE_VIEW_LIMITS`. While the flag is on, the old code views and their link and review actions are withdrawn.
+- 5adb9e7: The rules of agent conventions fit on a screen: rule packs that open one by one with their number of rules, one compact row per ready-made rule that opens on what it writes, and a search over the ready-made rules held and your own.
+- 1b21a0e: Convention tests are judged by the owner. The assistant plans every test (the Tests tab no longer starts one: its button opens the assistant with a message ready), each task runs once without the conventions and once with them, and every provider runs on the harness. A task no longer carries scripts and is no longer proven before it is proposed. After each trial the agent's final repository is read in its sandbox and your model gives its opinion; you read both on the run's page and give the verdict, which alone counts. The Tests tab shows your verdicts over time as a chart, with the runs and the kept tasks.
+- be30cc7: Requirements take a "Functional" category, and the Design tab can extract a project's requirements from a specification in Markdown, plain text or PDF: your own model reads it part by part and proposes each requirement with the passage it comes from, for you to accept or dismiss.
+- 322a153: An element's sheet links it to code (patterns, their coverage in the newest map, a search and suggestions by name), the Model tab lists the suggested links, and an opened code graph node shows its linked element as a badge.
+- 4f915f0: Add the project's Settings tab, behind the `architecture-agents` flag (`?tab=settings`, falling back to the architectures while it is off), with its Webhooks section: up to five URLs per project, each told about the events it subscribes to (a coding agent proposed a decision, the owner kept or dismissed one, an architecture proposal is waiting or was settled). The signing secret is shown once, when a webhook is added or its secret regenerated, and never kept by the browser. Each webhook can be edited, enabled or disabled (enabling it again resets its count of failed deliveries), tested with a ping and deleted, and shows whether its last deliveries failed or the API disabled it after 20 failures in a row. Its delivery log lists each delivery's event, id, status and reason of failure, attempts, HTTP status, duration and date, read again while one is on its way, and offers Resend for a settled delivery, or for one that has not moved for 30 minutes. A URL the API refuses is explained in the owner's language, without telling a host name that does not resolve from one that resolves to a private address. The project's architecture search now keeps what was typed when another tab is opened and closed.
+- 84462ed: Behind `requirement-verdicts`, the Design tab shows each requirement's code links (proposed by the owner's model, confirmed, dismissed or added by hand) and a review panel: the estimate and the cap before launch, then one verdict per requirement, each shown with its comment, what is missing, its evidence as links at the commit, and whether it is stale.
+- 341e508: Several projects can follow the same agent conventions: pick existing ones from a project's tab, or add projects from the conventions' page. The rules, notes and tools are shared, and each project keeps its own generated files, with its own architecture.
+- dde1bcb: The specification layer on the code graph (behind `requirement-verdicts` and `code-graph`): the project's requirements beside the graph with their verdicts, the whole graph coloured by the worst verdict of what touches each node, with the nodes no requirement covers in their own state (said in words in the graph, its legend and the list view), a requirement shown on the graph (its nodes marked, the level opened and the graph fitted again, the path between two nodes lit), its verdict, comment, missing items and evidence beside the graph (in the code panel at the map's commit, else on GitHub at the verdict's commit, with why), the requirements of a node in its side panel, and a node linked to a requirement by choosing it in the graph, also from the Design tab ("Choose in the code graph").
+
+### Patch Changes
+
+- ef32b2d: Agent conventions list their sections like the Settings page does, with the count of each. Their settings use the same sections as the Settings page, and deleting them asks for their name. The CLI block of the Settings page is a section like the others, and the empty lists inside a card share one frame.
+- 04c6544: The import screen says when the architecture model of the file was left out (`skipped.model`): the model is not enabled on this account.
+- 27871b9: The Chat page fills the screen: a flat list of conversations, the open one in a centred column, a greeting in an empty one, and the page behind no longer scrolls.
+- df96267: The Code tab no longer offers to show the code of an application, a library or a module: their path is a folder, which the code panel cannot read.
+- f5d40f3: When the API is away for a moment, the page you work on stays open with what you have not saved yet: only an expired session signs you out.
+- a7174da: PlantUML text written from a diagram no longer lets PlantUML's preprocessor act on a title, a label, a note, a member or an id. Without the escape, PlantUML would run the builtin functions (`%getenv(…)`, `%load_json(…)`, `%date()`), the directives (`!include`, `!define`…) and the Python interpolation of PlantUML's development versions (`!{…}`).
+  
+  Every `%`, every `!` and every `&#` in those texts is now written as `&#37;`, `&#33;` and `&#38;#`. PlantUML shows these as the original characters, and reading the text back as PlantUML gives the original text, except that line ends come back as `\n`.
+  
+  What users see:
+  - The PlantUML text shown in the editor's text panel, served by the API's text source and given to agents by MCP `get_diagram`, now holds `&#37;`, `&#33;` and `&#38;#` wherever the diagram's texts hold `%`, `!` or `&#`. For example, a title "100% done!" is written `title 100&#37; done&#33;`.
+  - `\r` and `\r\n` in a text are written as `\n`, and a lone `\r` no longer starts a new line in the written file.
+  - A label stored with a literal `&#37;` (for example from a PlantUML file imported before this change) is now written as `&#38;#37;`, so PlantUML shows `&#37;`. Such labels are rare and are not migrated.
+- ace1ebb: The Model tab's history shows Propose again only on an operation whose refusal still keeps it out of new proposals.
+- Updated dependencies [c999728]
+- Updated dependencies [6d4dfa4]
+- Updated dependencies [f5d40f3]
+- Updated dependencies [1064759]
+- Updated dependencies [a279011]
+- Updated dependencies [d8d7de5]
+- Updated dependencies [e5a6791]
+- Updated dependencies [c4287b3]
+- Updated dependencies [1290e72]
+- Updated dependencies [04c6544]
+- Updated dependencies [d147760]
+- Updated dependencies [c77a42e]
+- Updated dependencies [7c5a230]
+- Updated dependencies [1d76a09]
+- Updated dependencies [1ecafe2]
+- Updated dependencies [7471421]
+- Updated dependencies [987e465]
+- Updated dependencies [cd11e64]
+- Updated dependencies [4215952]
+- Updated dependencies [001459c]
+- Updated dependencies [ff0dbcc]
+- Updated dependencies [5d11885]
+- Updated dependencies [e0d393a]
+- Updated dependencies [eb0fa1c]
+- Updated dependencies [1b21a0e]
+- Updated dependencies [0d53122]
+- Updated dependencies [be30cc7]
+- Updated dependencies [322a153]
+- Updated dependencies [4f915f0]
+- Updated dependencies [a7174da]
+- Updated dependencies [97ff27d]
+- Updated dependencies [3084ebe]
+- Updated dependencies [9009122]
+- Updated dependencies [8428dcf]
+- Updated dependencies [b6a5c22]
+- Updated dependencies [f87a415]
+- Updated dependencies [d7faf3f]
+- Updated dependencies [3fb68c2]
+- Updated dependencies [341e508]
+  - @coreloom-uml/api@0.4.0
+
 ## 0.3.0
 
 ### Minor Changes

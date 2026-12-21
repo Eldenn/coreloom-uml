@@ -1,5 +1,16 @@
 # @coreloom-uml/cli
 
+## 0.3.0
+
+### Minor Changes
+
+- d7faf3f: `check --requirements` reads the latest verdict of each requirement of a project and exits with 6 when a `must` requirement is `not_met` (`--fail-on partial` adds `partial`; an `undecidable` one fails only with `--fail-on-undecidable`, a `stale` one only with `--require-current`; one with no verdict or a verdict the owner dismissed never fails). `--json` prints one object, as `check --conformance` does. `check --conformance` is deprecated: it still works and exits as before, and prints the API's deprecation message as a warning on stderr.
+- 341e508: `pull`, `status` and `check` follow the project named in `.coreloom-uml.json`, whichever agent conventions it follows. When several projects share the same conventions, `init` lists each one and `pull --config` asks which project the repository is. Upgrade the CLI before sharing conventions: an older one only knows the conventions, so once its project leaves them it writes the files of the one project left.
+
+### Patch Changes
+
+- 9009122: Code maps now hold `reads` and `writes` edges: a function or method that reads or writes a table through Lucid, TypeORM or Prisma is linked to that table, in maps imported from GitHub (behind the `code-graph` flag) and in maps sent by `map push`.
+
 ## 0.2.0
 
 ### Minor Changes
