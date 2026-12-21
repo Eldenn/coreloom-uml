@@ -750,6 +750,37 @@ export class CodeReviewSchema extends BaseModel {
   declare userId: number
 }
 
+export class CodeRuleProposalSchema extends BaseModel {
+  static $columns = ['aiRunId', 'category', 'codeKeys', 'commit', 'createdAt', 'evidence', 'id', 'moduleKey', 'priority', 'projectId', 'repositoryUrl', 'statement', 'userId'] as const
+  $columns = CodeRuleProposalSchema.$columns
+  @column()
+  declare aiRunId: number | null
+  @column()
+  declare category: string
+  @column()
+  declare codeKeys: any
+  @column()
+  declare commit: string
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare evidence: any
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare moduleKey: string
+  @column()
+  declare priority: string
+  @column()
+  declare projectId: number
+  @column()
+  declare repositoryUrl: string
+  @column()
+  declare statement: string
+  @column()
+  declare userId: number
+}
+
 export class ConventionEvalRunTaskSchema extends BaseModel {
   static $columns = ['runId', 'taskId'] as const
   $columns = ConventionEvalRunTaskSchema.$columns

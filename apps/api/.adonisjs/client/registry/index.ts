@@ -486,6 +486,30 @@ const routes = {
     tokens: [{"old":"/requirement-reviews/:id/rule-proposals","type":0,"val":"requirement-reviews","end":""},{"old":"/requirement-reviews/:id/rule-proposals","type":1,"val":"id","end":""},{"old":"/requirement-reviews/:id/rule-proposals","type":0,"val":"rule-proposals","end":""}],
     types: placeholder as Registry['requirement_reviews.rule_proposals.store']['types'],
   },
+  'projects.code_rule_proposals.index': {
+    methods: ["GET","HEAD"],
+    pattern: '/projects/:id/code-rule-proposals',
+    tokens: [{"old":"/projects/:id/code-rule-proposals","type":0,"val":"projects","end":""},{"old":"/projects/:id/code-rule-proposals","type":1,"val":"id","end":""},{"old":"/projects/:id/code-rule-proposals","type":0,"val":"code-rule-proposals","end":""}],
+    types: placeholder as Registry['projects.code_rule_proposals.index']['types'],
+  },
+  'projects.code_rule_proposals.destroy_all': {
+    methods: ["DELETE"],
+    pattern: '/projects/:id/code-rule-proposals',
+    tokens: [{"old":"/projects/:id/code-rule-proposals","type":0,"val":"projects","end":""},{"old":"/projects/:id/code-rule-proposals","type":1,"val":"id","end":""},{"old":"/projects/:id/code-rule-proposals","type":0,"val":"code-rule-proposals","end":""}],
+    types: placeholder as Registry['projects.code_rule_proposals.destroy_all']['types'],
+  },
+  'code_rule_proposals.destroy': {
+    methods: ["DELETE"],
+    pattern: '/code-rule-proposals/:id',
+    tokens: [{"old":"/code-rule-proposals/:id","type":0,"val":"code-rule-proposals","end":""},{"old":"/code-rule-proposals/:id","type":1,"val":"id","end":""}],
+    types: placeholder as Registry['code_rule_proposals.destroy']['types'],
+  },
+  'code_rule_proposals.accept': {
+    methods: ["POST"],
+    pattern: '/code-rule-proposals/:id/accept',
+    tokens: [{"old":"/code-rule-proposals/:id/accept","type":0,"val":"code-rule-proposals","end":""},{"old":"/code-rule-proposals/:id/accept","type":1,"val":"id","end":""},{"old":"/code-rule-proposals/:id/accept","type":0,"val":"accept","end":""}],
+    types: placeholder as Registry['code_rule_proposals.accept']['types'],
+  },
   'projects.ai_runs.index': {
     methods: ["GET","HEAD"],
     pattern: '/projects/:id/ai-runs',

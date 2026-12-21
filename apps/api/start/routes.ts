@@ -486,6 +486,31 @@ router
   .use([middleware.auth(), llmThrottle])
 
 /*
+| The rules found in the code, stored until the owner accepts one (it becomes a requirement, its
+| code keys still in the newest ready map linked) or deletes it. Same flags as the passes; session
+| only, owner-scoped (404). No model call.
+*/
+const codeRuleProposalsController = () =>
+  import('#app/requirement-verdicts/controllers/code-rule-proposals-controller')
+router
+  .group(() => {
+    router
+      .get('/projects/:id/code-rule-proposals', [codeRuleProposalsController, 'index'])
+      .as('projects.code_rule_proposals.index')
+    router
+      .delete('/projects/:id/code-rule-proposals', [codeRuleProposalsController, 'destroyAll'])
+      .as('projects.code_rule_proposals.destroy_all')
+    router
+      .delete('/code-rule-proposals/:id', [codeRuleProposalsController, 'destroy'])
+      .as('code_rule_proposals.destroy')
+    router
+      .post('/code-rule-proposals/:id/accept', [codeRuleProposalsController, 'accept'])
+      .as('code_rule_proposals.accept')
+  })
+  .where('id', router.matchers.number())
+  .use(middleware.auth())
+
+/*
 | Runs of the owner's model as jobs (queue `ai`), behind the flags of their kind: read and
 | cancelled here, each kind started by a route of its own. Session only, owner-scoped (404).
 */

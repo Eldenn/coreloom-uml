@@ -78,6 +78,12 @@ export const RULE_PASS_LIMITS = {
   modulesPerReview: 60,
 } as const
 
+/**
+ * The rules found in the code that wait for the owner (`code_rule_proposals`): a project keeps
+ * at most `perProject`; a run stops storing past it.
+ */
+export const CODE_RULE_PROPOSAL_LIMITS = { perProject: 500 } as const
+
 /** What one pass may send, from which its bound is derived (`RULE_PASS_CALL_BOUND`). */
 export const RULE_PASS_PROMPT_BOUNDS = {
   sourceBytes: RULE_PASS_LIMITS.bytes,

@@ -1,0 +1,277 @@
+import { readFileSync } from 'node:fs'
+import app from '@adonisjs/core/services/app'
+import drive from '@adonisjs/drive/services/main'
+import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
+import { test } from '@japa/runner'
+import { AiRunKind, AiRunStatus } from '#app/ai-runs/constants/ai-runs'
+import AiRun from '#app/ai-runs/models/ai-run'
+import { latestReadyCodeMap } from '#app/code-maps/services/code-conformance'
+import { updateFlag } from '#app/feature-flags/services/feature-flags'
+import Project from '#app/projects/models/project'
+import { CODE_RULE_PROPOSAL_LIMITS } from '#app/requirement-verdicts/constants/requirement-reviews'
+import CodeRuleProposal from '#app/requirement-verdicts/models/code-rule-proposal'
+import RequirementCodeLink from '#app/requirement-verdicts/models/requirement-code-link'
+import RequirementReview from '#app/requirement-verdicts/models/requirement-review'
+import {
+  storedStatements,
+  storeRuleProposals,
+} from '#app/requirement-verdicts/services/code-rule-proposals'
+import { readLinkableMap } from '#app/requirement-verdicts/services/linkable-nodes'
+import type {
+  AcceptedCodeRuleOutput,
+  CodeRuleProposalsOutput,
+} from '#app/requirement-verdicts/validators/code-rule-proposals-output'
+import { REQUIREMENT_LIMITS } from '#app/requirements/constants/requirement'
+import Requirement from '#app/requirements/models/requirement'
+import User from '#app/users/models/user'
+import { withDefaultFlags } from '#tests/helpers/feature-flags'
+
+/* The rules found in the code, stored until the owner accepts one or deletes it. */
+
+const json = { accept: 'application/json' }
+const ON = { enabled: true, rollout: 100, rules: [] }
+const REPOSITORY = 'https://github.com/acme/shop'
+const COMMIT = 'a'.repeat(40)
+const FLAGS = [
+  FeatureFlagKey.CodeMaps,
+  FeatureFlagKey.DesignRecords,
+  FeatureFlagKey.RequirementVerdicts,
+  FeatureFlagKey.CodeGraph,
+] as const
+const COMMITTED_MAP = readFileSync(
+  app.makePath('../../packages/codemap/fixtures/coreloom-uml-map.json.gz'),
+)
+
+const unique = () => Math.random().toString(36).slice(2)
+
+async function account() {
+  const user = await User.create({
+    email: `code-rule-proposals-${unique()}@example.com`,
+    password: 'a-very-strong-passphrase',
+  })
+  for (const flag of FLAGS) await updateFlag(flag, ON, user)
+  return user
+}
+
+async function owner() {
+  const user = await account()
+  const project = await Project.create({ userId: user.id, name: 'Shop', description: null })
+  return { user, project }
+}
+
+function proposal(project: Project, overrides: Partial<CodeRuleProposal> = {}) {
+  return CodeRuleProposal.create({
+    projectId: project.id,
+    userId: project.userId,
+    aiRunId: null,
+    moduleKey: 'domain:apps/api/app/projects',
+    statement: 'A project keeps its name between 1 and 120 characters.',
+    category: 'functional',
+    priority: 'must',
+    evidence: [
+      { path: 'apps/api/app/projects/validators/projects-input.ts', fromLine: 3, toLine: 5 },
+    ],
+    codeKeys: [],
+    commit: COMMIT,
+    repositoryUrl: REPOSITORY,
+    ...overrides,
+  })
+}
+
+test.group('Rule proposals', (group) => {
+  group.each.setup(() => withDefaultFlags())
+  group.each.setup(() => {
+    drive.fake()
+    return () => drive.restore()
+  })
+
+  test('lists stored proposals with evidence links; another account reads 404', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await owner()
+    const second = await proposal(project, { moduleKey: 'domain:b' })
+    const first = await proposal(project, { moduleKey: 'domain:a' })
+
+    const response = await client
+      .get(`/projects/${project.id}/code-rule-proposals`)
+      .headers(json)
+      .loginAs(user)
+    response.assertStatus(200)
+    const { data } = response.body() as CodeRuleProposalsOutput
+    assert.deepEqual(
+      data.map((row) => row.id),
+      [first.id, second.id],
+    )
+    assert.equal(
+      data[0]?.evidence[0]?.url,
+      `${REPOSITORY}/blob/${COMMIT}/apps/api/app/projects/validators/projects-input.ts#L3-L5`,
+    )
+
+    const stranger = await account()
+    const other = await client
+      .get(`/projects/${project.id}/code-rule-proposals`)
+      .headers(json)
+      .loginAs(stranger)
+    other.assertStatus(404)
+    const deleted = await client
+      .delete(`/code-rule-proposals/${first.id}`)
+      .headers(json)
+      .loginAs(stranger)
+    deleted.assertStatus(404)
+  })
+
+  test('delete one and delete all', async ({ client, assert }) => {
+    const { user, project } = await owner()
+    const one = await proposal(project)
+    await proposal(project)
+    await proposal(project)
+
+    const single = await client.delete(`/code-rule-proposals/${one.id}`).headers(json).loginAs(user)
+    single.assertStatus(204)
+    assert.isNull(await CodeRuleProposal.find(one.id))
+    assert.lengthOf(await CodeRuleProposal.query().where('projectId', project.id), 2)
+
+    const all = await client
+      .delete(`/projects/${project.id}/code-rule-proposals`)
+      .headers(json)
+      .loginAs(user)
+    all.assertStatus(204)
+    assert.lengthOf(await CodeRuleProposal.query().where('projectId', project.id), 0)
+  })
+
+  test('accept creates the requirement, links the keys still in the newest map, deletes the proposal', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await owner()
+    const upload = await client
+      .post(`/projects/${project.id}/code-maps`)
+      .headers(json)
+      .loginAs(user)
+      .file('file', COMMITTED_MAP, { filename: 'map.json.gz' })
+    upload.assertStatus(201)
+    const codeMap = await latestReadyCodeMap(project.id)
+    const read = codeMap ? await readLinkableMap(codeMap) : 'no_graph'
+    if (read === 'no_graph') throw new Error('the map has no graph')
+    const [present] = read.nodes.keys()
+    if (!present) throw new Error('the map has no linkable node')
+    const row = await proposal(project, { codeKeys: [present, 'domain:gone/from/the/map'] })
+
+    const response = await client
+      .post(`/code-rule-proposals/${row.id}/accept`)
+      .headers(json)
+      .loginAs(user)
+    response.assertStatus(201)
+    const body = response.body() as AcceptedCodeRuleOutput
+    assert.equal(body.linked, 1)
+    assert.equal(body.leftOut, 1)
+    const requirement = await Requirement.findOrFail(body.requirementId)
+    assert.equal(requirement.statement, row.statement)
+    assert.equal(requirement.projectId, project.id)
+    const links = await RequirementCodeLink.query().where('requirementId', requirement.id)
+    assert.deepEqual(
+      links.map((link) => link.codeKey),
+      [present],
+    )
+    assert.isNull(await CodeRuleProposal.find(row.id))
+  })
+
+  test('accept at the requirements limit answers 409 and keeps the proposal', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await owner()
+    await Requirement.createMany(
+      Array.from({ length: REQUIREMENT_LIMITS.perProject }, (_, i) => ({
+        projectId: project.id,
+        userId: user.id,
+        category: 'functional' as const,
+        priority: 'must' as const,
+        statement: `Requirement ${String(i)}`,
+        measure: null,
+      })),
+    )
+    const row = await proposal(project)
+
+    const response = await client
+      .post(`/code-rule-proposals/${row.id}/accept`)
+      .headers(json)
+      .loginAs(user)
+    response.assertStatus(409)
+    assert.isNotNull(await CodeRuleProposal.find(row.id))
+  })
+
+  test('storeRuleProposals stops at 500', async ({ assert }) => {
+    const { user, project } = await owner()
+    const run = await AiRun.create({
+      userId: user.id,
+      projectId: project.id,
+      kind: AiRunKind.CodeRules,
+      status: AiRunStatus.Running,
+      providerKind: 'mistral',
+      providerModel: 'mistral-small-latest',
+      capUsd: 5,
+      params: {},
+      progressDone: 0,
+      progressTotal: 1,
+      outcome: null,
+    })
+    const review = await RequirementReview.create({
+      projectId: project.id,
+      userId: user.id,
+      codeMapId: null,
+      repositoryUrl: REPOSITORY,
+      commit: COMMIT,
+      providerKind: 'mistral',
+      providerModel: 'mistral-small-latest',
+      capUsd: 5,
+      capTokens: null,
+      spentUsd: 0,
+      inputTokens: 0,
+      cachedInputTokens: 0,
+      cacheWriteTokens: 0,
+      outputTokens: 0,
+      calls: 0,
+      sandboxId: null,
+      sandboxUsedAt: null,
+      endedAt: null,
+    })
+    await CodeRuleProposal.createMany(
+      Array.from({ length: CODE_RULE_PROPOSAL_LIMITS.perProject - 1 }, (_, i) => ({
+        projectId: project.id,
+        userId: user.id,
+        aiRunId: null,
+        moduleKey: 'domain:a',
+        statement: `Rule ${String(i)}`,
+        category: 'functional' as const,
+        priority: 'must' as const,
+        evidence: [],
+        codeKeys: [],
+        commit: COMMIT,
+        repositoryUrl: REPOSITORY,
+      })),
+    )
+    const rule = (statement: string) => ({
+      statement,
+      category: 'security' as const,
+      priority: 'should' as const,
+      evidence: [{ path: 'a.ts', fromLine: 1, toLine: 2 }],
+      codeKeys: ['domain:b'],
+    })
+
+    const outcome = await storeRuleProposals(run, review, 'domain:b', [
+      rule('New one'),
+      rule('New two'),
+      rule('New three'),
+    ])
+    assert.deepEqual(outcome, { stored: 1, full: true })
+    const kept = await CodeRuleProposal.query()
+      .where('projectId', project.id)
+      .where('moduleKey', 'domain:b')
+    assert.lengthOf(kept, 1)
+    assert.equal(kept[0]?.aiRunId, run.id)
+    assert.equal(kept[0]?.commit, COMMIT)
+    assert.lengthOf(await storedStatements(project.id), CODE_RULE_PROPOSAL_LIMITS.perProject)
+  })
+})

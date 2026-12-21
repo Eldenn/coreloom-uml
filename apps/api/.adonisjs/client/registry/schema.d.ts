@@ -967,6 +967,54 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-rule-proposals-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'projects.code_rule_proposals.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/projects/:id/code-rule-proposals'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/code-rule-proposals-controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/code-rule-proposals-controller').default['index']>>>
+    }
+  }
+  'projects.code_rule_proposals.destroy_all': {
+    methods: ["DELETE"]
+    pattern: '/projects/:id/code-rule-proposals'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/code-rule-proposals-controller').default['destroyAll']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/code-rule-proposals-controller').default['destroyAll']>>>
+    }
+  }
+  'code_rule_proposals.destroy': {
+    methods: ["DELETE"]
+    pattern: '/code-rule-proposals/:id'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/code-rule-proposals-controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/code-rule-proposals-controller').default['destroy']>>>
+    }
+  }
+  'code_rule_proposals.accept': {
+    methods: ["POST"]
+    pattern: '/code-rule-proposals/:id/accept'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/code-rule-proposals-controller').default['accept']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/code-rule-proposals-controller').default['accept']>>>
+    }
+  }
   'projects.ai_runs.index': {
     methods: ["GET","HEAD"]
     pattern: '/projects/:id/ai-runs'
