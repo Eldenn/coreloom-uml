@@ -3,12 +3,17 @@
 // `%%{…}` out as a directive wherever it is, and refuses `%%` in an entity's label. So a run of two
 // or more `%` is written with Mermaid's entity code, `#37;`, which Mermaid shows as `%`; a lone `%`
 // is safe and kept as it is.
-// Checked against Mermaid 12.4.1's renderer, position by position. It shows entity codes undecoded
-// in two places, where the text is written as it is:
+// Checked against Mermaid 12.4.1's renderer, position by position. Entity codes do not work in three
+// places, where `%%` is written as it is:
 //   - the front-matter `title:` (`titleBlock`), which is YAML and holds no comment;
 //   - the label, description and technology of a C4 element, which are quoted: neither reader looks
-//     for a comment in quotes. Only `%%{` is encoded there, since Mermaid would take it out.
+//     for a comment in quotes. Mermaid shows a code there as typed, so the two texts still encoded
+//     (`%%{`, which it would take out, and a literal `#37;`) are shown with their codes;
+//   - a flowchart id, where Mermaid refuses a code. Only an id holding `%%{` is encoded.
+// Mermaid can also wrap the label of a sequence block in the middle of a code (`alt x%%%`).
 import type { C4Element, UmlSpec } from './uml.ts'
+import type { ActivityDiagram } from './uml-elements.ts'
+import type { MermaidSpec } from './uml-mermaid.ts'
 import { mapDiagram } from './uml-text.ts'
 
 const PERCENT = '#37;'
@@ -56,11 +61,39 @@ function escapeC4Element(e: C4Element): C4Element {
   }
 }
 
+/** Mermaid draws a flowchart id that holds `%%`, but would run the directive of one with `%%{`. */
+function escapeFlowId(id: string): string {
+  return id.includes('%%{') ? escapeMermaidText(id) : id
+}
+
+/** The diagram that is written as a flowchart, use cases and the like included. */
+function escapeFlowchart(d: ActivityDiagram): ActivityDiagram {
+  const label = (item: { label?: string }) =>
+    item.label === undefined ? {} : { label: escapeMermaidText(item.label) }
+  return {
+    ...d,
+    elements: d.elements.map((e) => ({
+      ...e,
+      id: escapeFlowId(e.id),
+      ...(e.parent === undefined ? {} : { parent: escapeFlowId(e.parent) }),
+      ...label(e),
+    })),
+    relations: d.relations.map((r) => ({
+      ...r,
+      from: escapeFlowId(r.from),
+      to: escapeFlowId(r.to),
+      ...label(r),
+    })),
+  }
+}
+
 /** The diagram with every text escaped for the writers, ids included; its layout keeps the ids. */
-function escapeMermaidDiagram<D extends UmlSpec>(diagram: D): D {
+function escapeMermaidDiagram(diagram: MermaidSpec): MermaidSpec {
+  if (diagram.kind === 'activity') return escapeFlowchart(diagram)
   const escaped = mapDiagram(diagram, escapeMermaidText)
   // A C4 title is a line of the diagram; the others go in the front matter.
-  if (diagram.kind === 'c4') return { ...escaped, elements: diagram.elements.map(escapeC4Element) }
+  if (escaped.kind === 'c4' && diagram.kind === 'c4')
+    return { ...escaped, elements: diagram.elements.map(escapeC4Element) }
   return diagram.title === undefined ? escaped : { ...escaped, title: diagram.title }
 }
 

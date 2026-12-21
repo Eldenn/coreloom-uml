@@ -109,12 +109,13 @@ function asFlowchart(d: FlowchartOnly): ActivityDiagram {
  * lacks, come out as a flowchart (see `isMermaidSpec`).
  */
 function toMermaid(diagram: UmlSpec): string {
-  const text = mermaidText(escapeMermaidDiagram(diagram))
+  const drawn = isMermaidSpec(diagram) ? diagram : asFlowchart(diagram)
+  const text = mermaidText(escapeMermaidDiagram(drawn))
   const line = layoutLine(diagram, '%%')
   return line ? `${text.replace(/\n*$/, '')}\n${line}\n` : text
 }
 
-function mermaidText(diagram: UmlSpec): string {
+function mermaidText(diagram: MermaidSpec): string {
   switch (diagram.kind) {
     case 'class':
       return classToMermaid(diagram)
@@ -128,11 +129,6 @@ function mermaidText(diagram: UmlSpec): string {
       return c4ToMermaid(diagram)
     case 'activity':
       return activityToMermaid(diagram)
-    case 'usecase':
-    case 'deployment':
-    case 'component':
-    case 'package':
-      return activityToMermaid(asFlowchart(diagram))
   }
 }
 
