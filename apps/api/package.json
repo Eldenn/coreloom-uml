@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node ace build",
     "init-default": "node ace account:ensure-default",
-    "dev": "node ace serve --hmr",
+    "dev": "node ace assistant:setup && node ace serve --hmr",
     "e2b:up": "docker compose -f ../../infra/e2b/compose.yaml up -d --wait",
     "infra:up": "export COMPOSE_FILE=../../infra/docker-compose.yml COMPOSE_ENV_FILES=.env COMPOSE_PROFILES=skills,evals && docker compose up -d && docker compose run --rm postgres-init && docker compose run --rm minio-init",
     "infra:build": "export COMPOSE_FILE=../../infra/docker-compose.yml COMPOSE_ENV_FILES=.env COMPOSE_PROFILES=skills,evals && docker compose build && docker compose up -d",
