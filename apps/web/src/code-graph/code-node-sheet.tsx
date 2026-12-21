@@ -30,6 +30,7 @@ import {
   githubFileUrl,
   type GraphEntry,
   isFilePath,
+  nodeFolder,
   pathLine,
   type StepTree,
   stepTree,
@@ -260,7 +261,7 @@ function CodeLinks({
   onShowCode: (target: CodeTarget) => void
 }) {
   const t = useT().codeGraph.panel
-  const folder = node?.path !== undefined && !isFilePath(node.path) ? node.path : null
+  const folder = node ? nodeFolder(node) : null
   return (
     <Section title={t.links}>
       {targets.length === 0 && folder === null ? (
@@ -301,11 +302,13 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 /** The files a node or a process is in, each once: the node's own, then each step's. */
 function codeTargets(
-  node: { path?: string; line?: number } | undefined,
+  node: { kind: string; path?: string; line?: number } | undefined,
   process: CodeGraphProcess | undefined,
 ): CodeTarget[] {
-  const all = [node, ...(process?.steps ?? [])].flatMap((item) =>
-    item?.path !== undefined && isFilePath(item.path)
+  // A node that stands for a folder has no file to show (the API answers 404 for one).
+  const own = node && nodeFolder(node) === null ? [node] : []
+  const all = [...own, ...(process?.steps ?? [])].flatMap((item) =>
+    item.path !== undefined && isFilePath(item.path)
       ? [{ path: item.path, ...(item.line ? { line: item.line } : {}) }]
       : [],
   )

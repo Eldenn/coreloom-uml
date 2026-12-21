@@ -225,6 +225,15 @@ export function isFilePath(path: string): boolean {
   return path !== '' && !path.endsWith('/')
 }
 
+/** The graph's kinds whose `path` is their folder, written without a trailing `/`. */
+const FOLDER_KINDS: ReadonlySet<string> = new Set(['application', 'library', 'domain', 'module'])
+
+/** The folder a node stands for, or null when its path (if any) is a file the panel can show. */
+export function nodeFolder(node: { kind: string; path?: string }): string | null {
+  if (node.path === undefined) return null
+  return FOLDER_KINDS.has(node.kind) || !isFilePath(node.path) ? node.path : null
+}
+
 /** `path:line`, or the path alone. */
 export function pathLine(path: string, line?: number): string {
   return line ? `${path}:${line}` : path
