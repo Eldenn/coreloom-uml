@@ -152,7 +152,10 @@ const LAYOUT_LINE = /^[ \t]*(?:%%|')[ \t]*coreloom-layout[ \t]+(.+?)[ \t]*$/m
 function layoutLine(diagram: UmlSpec, comment: '%%' | "'"): string | null {
   if (diagram.kind === 'sequence' || !diagram.layout) return null
   if (!Object.keys(diagram.layout).length) return null
-  return `${comment} ${LAYOUT_MARK} ${JSON.stringify(diagram.layout)}`
+  const json = JSON.stringify(diagram.layout)
+  // Mermaid runs a `%%{…}` directive even in a comment; `JSON.parse` reads `\u007b` back as `{`.
+  const safe = comment === '%%' ? json.replaceAll('%%{', '%%\\u007b') : json
+  return `${comment} ${LAYOUT_MARK} ${safe}`
 }
 
 function isPoint(value: unknown): value is { x: number; y: number } {
