@@ -13,6 +13,7 @@ import CodeRuleProposal from '#app/requirement-verdicts/models/code-rule-proposa
 import RequirementCodeLink from '#app/requirement-verdicts/models/requirement-code-link'
 import RequirementReview from '#app/requirement-verdicts/models/requirement-review'
 import {
+  acceptRuleProposal,
   storedStatements,
   storeRuleProposals,
 } from '#app/requirement-verdicts/services/code-rule-proposals'
@@ -200,6 +201,35 @@ test.group('Rule proposals', (group) => {
       .loginAs(user)
     response.assertStatus(409)
     assert.isNotNull(await CodeRuleProposal.find(row.id))
+  })
+
+  test('two accepts of one proposal at once make one requirement; a deleted one reads 404', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await owner()
+    const row = await proposal(project, { codeKeys: ['domain:a', 'domain:a'] })
+    const outcomes = await Promise.all([
+      acceptRuleProposal(row, project),
+      acceptRuleProposal(row, project),
+    ])
+    assert.sameMembers(
+      outcomes.map((outcome) => (typeof outcome === 'string' ? outcome : 'accepted')),
+      ['accepted', 'not_found'],
+    )
+    const accepted = outcomes.find((outcome) => typeof outcome !== 'string')
+    assert.deepEqual(
+      accepted && typeof accepted !== 'string' ? [accepted.linked, accepted.leftOut] : null,
+      [0, 1],
+    )
+    assert.lengthOf(await Requirement.query().where('projectId', project.id), 1)
+
+    const again = await client
+      .post(`/code-rule-proposals/${row.id}/accept`)
+      .headers(json)
+      .loginAs(user)
+    again.assertStatus(404)
+    assert.lengthOf(await Requirement.query().where('projectId', project.id), 1)
   })
 
   test('storeRuleProposals stops at 500', async ({ assert }) => {

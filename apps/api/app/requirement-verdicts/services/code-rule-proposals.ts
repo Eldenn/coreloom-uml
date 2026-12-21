@@ -1,3 +1,4 @@
+import logger from '@adonisjs/core/services/logger'
 import db from '@adonisjs/lucid/services/db'
 import type AiRun from '#app/ai-runs/models/ai-run'
 import { latestReadyCodeMap } from '#app/code-maps/services/code-conformance'
@@ -90,34 +91,48 @@ export async function deleteProjectRuleProposals(projectId: number): Promise<voi
 }
 
 /**
- * Makes the proposal a requirement of `project` and deletes it, in one transaction (`full` at the
- * requirements limit, the proposal kept); then links each of its code keys that is a node of the
- * project's newest ready map. `leftOut` counts the keys absent from it (all of them without a
- * ready map) and those the requirement had no room for.
+ * Makes the proposal a requirement of `project` and deletes it, in one transaction that first
+ * locks the proposal's row (`not_found` when another accept or a deletion took it meanwhile;
+ * `full` at the requirements limit, the proposal kept); then links each of its code keys that is
+ * a node of the project's newest ready map. `leftOut` counts the keys absent from it (all of them
+ * without a ready map), those the requirement had no room for and those a failure left unlinked.
  */
 export async function acceptRuleProposal(
   proposal: CodeRuleProposal,
   project: Project,
-): Promise<{ requirement: Requirement; linked: number; leftOut: number } | 'full'> {
+): Promise<{ requirement: Requirement; linked: number; leftOut: number } | 'full' | 'not_found'> {
   const requirement = await db.transaction(async (trx) => {
+    const locked = await CodeRuleProposal.query({ client: trx })
+      .where('id', proposal.id)
+      .forUpdate()
+      .first()
+    if (!locked) return 'not_found'
     const created = await createRequirement(
       project,
-      { category: proposal.category, priority: proposal.priority, statement: proposal.statement },
+      { category: locked.category, priority: locked.priority, statement: locked.statement },
       trx,
     )
     if (created === 'full') return 'full'
-    await proposal.useTransaction(trx).delete()
+    await locked.delete()
     return created
   })
-  if (requirement === 'full') return 'full'
-  const codeMap = await latestReadyCodeMap(project.id)
-  const read = codeMap ? await readLinkableMap(codeMap) : 'no_graph'
+  if (requirement === 'full' || requirement === 'not_found') return requirement
+  const keys = [...new Set(proposal.codeKeys)]
   let linked = 0
-  for (const key of proposal.codeKeys) {
-    if (read === 'no_graph' || !read.nodes.has(key)) continue
-    if ((await linkByHand(requirement, key)) !== 'full') linked += 1
+  try {
+    const codeMap = await latestReadyCodeMap(project.id)
+    const read = codeMap ? await readLinkableMap(codeMap) : 'no_graph'
+    for (const key of keys) {
+      if (read === 'no_graph' || !read.nodes.has(key)) continue
+      if ((await linkByHand(requirement, key)) !== 'full') linked += 1
+    }
+  } catch (error) {
+    logger.warn(
+      { requirementId: requirement.id, error: error instanceof Error ? error.name : 'unknown' },
+      'rule proposal links failed',
+    )
   }
-  return { requirement, linked, leftOut: proposal.codeKeys.length - linked }
+  return { requirement, linked, leftOut: keys.length - linked }
 }
 
 /** The one way a proposal leaves the API: evidence with its GitHub links. */

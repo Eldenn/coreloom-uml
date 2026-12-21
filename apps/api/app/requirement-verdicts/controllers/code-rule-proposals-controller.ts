@@ -68,6 +68,7 @@ export default class CodeRuleProposalsController {
     const project = proposal ? await findOwnedProject(proposal.projectId, user) : null
     if (!proposal || !project) return response.notFound(CODE_RULE_PROPOSAL_NOT_FOUND)
     const accepted = await acceptRuleProposal(proposal, project)
+    if (accepted === 'not_found') return response.notFound(CODE_RULE_PROPOSAL_NOT_FOUND)
     if (accepted === 'full') return response.conflict(REQUIREMENTS_FULL)
     const answer: AcceptedCodeRuleOutput = {
       requirementId: accepted.requirement.id,
