@@ -177,6 +177,12 @@ export interface ApiDefinition {
     jobs: {
       index: typeof routes['admin.jobs.index']
     }
+    tasks: {
+      index: typeof routes['admin.tasks.index']
+      stop: typeof routes['admin.tasks.stop']
+      retry: typeof routes['admin.tasks.retry']
+      remove: typeof routes['admin.tasks.remove']
+    }
     skillSources: {
       index: typeof routes['admin.skill_sources.index']
       store: typeof routes['admin.skill_sources.store']

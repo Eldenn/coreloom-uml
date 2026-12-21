@@ -57,6 +57,8 @@ export const EvalFailureReason = {
   CapReached: 'cap_reached',
   TimeLimit: 'time_limit',
   Leaked: 'leaked',
+  /** The admin stopped or deleted its job. */
+  Stopped: 'stopped',
   /** The worker died with the run: the sweep ends it. */
   Interrupted: 'interrupted',
   SandboxUnavailable: 'sandbox_unavailable',

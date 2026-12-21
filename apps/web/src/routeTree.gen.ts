@@ -20,6 +20,7 @@ import { Route as AuthedChatRouteImport } from './routes/_authed.chat'
 import { Route as AuthedFeatureFlagsRouteImport } from './routes/_authed.feature-flags'
 import { Route as AuthedSettingsRouteImport } from './routes/_authed.settings'
 import { Route as AuthedSkillsRouteImport } from './routes/_authed.skills'
+import { Route as AuthedTasksRouteImport } from './routes/_authed.tasks'
 import { Route as AuthedToolsRouteImport } from './routes/_authed.tools'
 import { Route as AuthedWatchRouteImport } from './routes/_authed.watch'
 import { Route as STokenRouteImport } from './routes/s.$token'
@@ -87,6 +88,11 @@ const AuthedSettingsRoute = AuthedSettingsRouteImport.update({
 const AuthedSkillsRoute = AuthedSkillsRouteImport.update({
   id: '/skills',
   path: '/skills',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedTasksRoute = AuthedTasksRouteImport.update({
+  id: '/tasks',
+  path: '/tasks',
   getParentRoute: () => AuthedRoute,
 } as any)
 const AuthedToolsRoute = AuthedToolsRouteImport.update({
@@ -173,6 +179,7 @@ export interface FileRoutesByFullPath {
   '/feature-flags': typeof AuthedFeatureFlagsRoute
   '/settings': typeof AuthedSettingsRoute
   '/skills': typeof AuthedSkillsRoute
+  '/tasks': typeof AuthedTasksRoute
   '/tools': typeof AuthedToolsRoute
   '/watch': typeof AuthedWatchRoute
   '/s/$token': typeof STokenRoute
@@ -199,6 +206,7 @@ export interface FileRoutesByTo {
   '/feature-flags': typeof AuthedFeatureFlagsRoute
   '/settings': typeof AuthedSettingsRoute
   '/skills': typeof AuthedSkillsRoute
+  '/tasks': typeof AuthedTasksRoute
   '/tools': typeof AuthedToolsRoute
   '/watch': typeof AuthedWatchRoute
   '/s/$token': typeof STokenRoute
@@ -227,6 +235,7 @@ export interface FileRoutesById {
   '/_authed/feature-flags': typeof AuthedFeatureFlagsRoute
   '/_authed/settings': typeof AuthedSettingsRoute
   '/_authed/skills': typeof AuthedSkillsRoute
+  '/_authed/tasks': typeof AuthedTasksRoute
   '/_authed/tools': typeof AuthedToolsRoute
   '/_authed/watch': typeof AuthedWatchRoute
   '/s/$token': typeof STokenRoute
@@ -255,6 +264,7 @@ export interface FileRouteTypes {
     | '/feature-flags'
     | '/settings'
     | '/skills'
+    | '/tasks'
     | '/tools'
     | '/watch'
     | '/s/$token'
@@ -281,6 +291,7 @@ export interface FileRouteTypes {
     | '/feature-flags'
     | '/settings'
     | '/skills'
+    | '/tasks'
     | '/tools'
     | '/watch'
     | '/s/$token'
@@ -308,6 +319,7 @@ export interface FileRouteTypes {
     | '/_authed/feature-flags'
     | '/_authed/settings'
     | '/_authed/skills'
+    | '/_authed/tasks'
     | '/_authed/tools'
     | '/_authed/watch'
     | '/s/$token'
@@ -412,6 +424,13 @@ declare module '@tanstack/react-router' {
       path: '/skills'
       fullPath: '/skills'
       preLoaderRoute: typeof AuthedSkillsRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/tasks': {
+      id: '/_authed/tasks'
+      path: '/tasks'
+      fullPath: '/tasks'
+      preLoaderRoute: typeof AuthedTasksRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_authed/tools': {
@@ -520,6 +539,7 @@ interface AuthedRouteChildren {
   AuthedFeatureFlagsRoute: typeof AuthedFeatureFlagsRoute
   AuthedSettingsRoute: typeof AuthedSettingsRoute
   AuthedSkillsRoute: typeof AuthedSkillsRoute
+  AuthedTasksRoute: typeof AuthedTasksRoute
   AuthedToolsRoute: typeof AuthedToolsRoute
   AuthedWatchRoute: typeof AuthedWatchRoute
   AuthedAgentConfigsIdRoute: typeof AuthedAgentConfigsIdRoute
@@ -540,6 +560,7 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedFeatureFlagsRoute: AuthedFeatureFlagsRoute,
   AuthedSettingsRoute: AuthedSettingsRoute,
   AuthedSkillsRoute: AuthedSkillsRoute,
+  AuthedTasksRoute: AuthedTasksRoute,
   AuthedToolsRoute: AuthedToolsRoute,
   AuthedWatchRoute: AuthedWatchRoute,
   AuthedAgentConfigsIdRoute: AuthedAgentConfigsIdRoute,

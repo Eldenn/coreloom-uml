@@ -22,11 +22,14 @@ import { acquireEvalLock, evalLockKey, lockSeconds } from '#app/convention-evals
 import EvalSandboxes from '#app/convention-evals/services/eval-sandbox'
 import { evalCapUsd, saveEvalCapUsd } from '#app/convention-evals/services/eval-settings'
 import PruneConventionEvalSandboxesJob from '#app/jobs/prune-convention-eval-sandboxes_job'
-import type { RunConventionEvalJobData } from '#app/jobs/run-convention-eval_job'
+import RunConventionEvalJob, {
+  type RunConventionEvalJobData,
+} from '#app/jobs/run-convention-eval_job'
 import LanguageModels from '#app/llm/services/language-models'
 import ClaudeCodeState from '#app/llm-connections/models/claude-code-state'
 import { saveClaudeState } from '#app/llm-connections/services/claude-code-state'
 import { saveApiKey } from '#app/llm-connections/services/llm-api-keys'
+import { JobStopped } from '#app/queue-jobs/services/job-stop'
 import User from '#app/users/models/user'
 import llmConfig from '#config/llm'
 import {
@@ -507,6 +510,32 @@ async function makeRun(
     createdAt,
   })
 }
+
+test.group('Convention tests: a stop before the work begins', () => {
+  test('ends the queued run and gives its slot back', async ({ assert, cleanup }) => {
+    const run = await makeRun(EvalRunStatus.Queued, DateTime.now())
+    cleanup(async () => {
+      await freeLock(run.userId)
+      await (await User.find(run.userId))?.delete()
+    })
+    assert.isTrue(await acquireEvalLock(run.userId, 'harness', String(run.id)))
+    const job = new RunConventionEvalJob()
+    job.data = { runId: run.id, provider: { kind: 'mistral', model: 'mistral-small-2603' } }
+    job.logger = { info: () => {}, warn: () => {}, error: () => {} } as unknown as typeof job.logger
+
+    job.error = new Error('another failure')
+    await job.onFailed()
+    await run.refresh()
+    assert.equal(run.status, EvalRunStatus.Queued)
+
+    job.error = new JobStopped()
+    await job.onFailed()
+    await run.refresh()
+    assert.equal(run.status, EvalRunStatus.Cancelled)
+    assert.equal(run.failureReason, 'stopped')
+    assert.equal(await redis.exists(evalLockKey(run.userId)), 0)
+  })
+})
 
 test.group('Convention tests (gaps) - the sweep', (group) => {
   group.each.setup(() => withDefaultFlags())
