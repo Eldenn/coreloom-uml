@@ -18,7 +18,7 @@ import { DateTime } from 'luxon'
 import { AI_RUN_LIMITS, AiRunKind, AiRunOutcome, AiRunStatus } from '#app/ai-runs/constants/ai-runs'
 import AiRun from '#app/ai-runs/models/ai-run'
 import { finishRun, requestCancel } from '#app/ai-runs/services/ai-runs'
-import type { AiRunOutput } from '#app/ai-runs/validators/ai-runs-output'
+import type { AiRunOutput, AiRunsOutput } from '#app/ai-runs/validators/ai-runs-output'
 import RepositorySandbox from '#app/assistant/services/repository-sandbox'
 import type { CodeMapOutput } from '#app/code-maps/validators/code-maps-output'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
@@ -452,6 +452,23 @@ test.group('Requirement verdicts', (group) => {
     assert.equal(review.outputTokens, 200)
     assert.isAbove(review.spentUsd, 0)
     assert.isBelow(review.spentUsd, 2 * (callBoundUsd(PROVIDER.kind, PROVIDER.model) ?? 0))
+
+    // The owner reads what the run spent from the run itself.
+    const listed = await client
+      .get(`/projects/${project.id}/ai-runs`)
+      .qs({ kind: AiRunKind.RequirementVerdicts })
+      .headers(json)
+      .loginAs(user)
+    listed.assertStatus(200)
+    const [answered] = (listed.body() as AiRunsOutput).data
+    assert.equal(answered?.id, answer.id)
+    assert.equal(answered?.capUsd, REQUIREMENT_REVIEW_CAP.defaultUsd)
+    assert.isNull(answered?.capTokens)
+    assert.isAbove(answered?.spentUsd ?? 0, 0)
+    assert.deepEqual(answered?.tokens, { input: 2000, cachedInput: 0, cacheWrite: 0, output: 200 })
+    // Queued, it had no session yet.
+    assert.isNull(answer.spentUsd)
+    assert.isNull(answer.tokens)
 
     for (const table of [
       'requirement_code_links',

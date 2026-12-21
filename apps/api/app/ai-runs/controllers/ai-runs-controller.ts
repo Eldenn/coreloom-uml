@@ -1,7 +1,13 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { AI_RUN_NOT_FOUND, AiRunKind } from '#app/ai-runs/constants/ai-runs'
 import AiRun from '#app/ai-runs/models/ai-run'
-import { latestRuns, requestCancel, runEnded, serializeRun } from '#app/ai-runs/services/ai-runs'
+import {
+  latestRuns,
+  requestCancel,
+  runEnded,
+  runSpends,
+  serializeRun,
+} from '#app/ai-runs/services/ai-runs'
 import { listAiRunsInput } from '#app/ai-runs/validators/ai-runs-input'
 import type { AiRunsOutput } from '#app/ai-runs/validators/ai-runs-output'
 import { findOwnedProject, PROJECT_NOT_FOUND } from '#app/projects/services/owned-project'
@@ -32,7 +38,10 @@ export default class AiRunsController {
     const project = await findOwnedProject(params.id, user)
     if (!project) return response.notFound(PROJECT_NOT_FOUND)
     const runs = await latestRuns(project.id, kind)
-    const answer: AiRunsOutput = { data: runs.map(serializeRun) }
+    const spends = await runSpends(runs.map((run) => run.id))
+    const answer: AiRunsOutput = {
+      data: runs.map((run) => serializeRun(run, spends.get(run.id) ?? null)),
+    }
     return response.ok(answer)
   }
 

@@ -67,9 +67,9 @@ const OPENING_OUTCOMES: Record<OpeningRefusal, AiRunOutcome> = {
 
 /**
  * What a call that judged or proposed nothing means for its run: a refusal of `skipped` passes the
- * item over, the cap ends the run `done`, a gone sandbox asks for one more try, and a provider
- * that failed or cannot be used ends it `failed`. The session is the run's alone and its provider
- * the run's, so no other refusal is expected: `error`.
+ * item over (as does `out_of_time`), the cap ends the run `done`, a gone sandbox asks for one more
+ * try, and a provider that failed or cannot be used ends it `failed`. The session is the run's
+ * alone and its provider the run's, so no other refusal is expected: `error`.
  */
 export function unsuccessfulEnd(
   outcome: Refused<RequirementReviewRefusal> | ProviderOutcome,
@@ -83,6 +83,10 @@ export function unsuccessfulEnd(
           return done(AiRunOutcome.CapReached)
         case RequirementReviewRefusal.SandboxGone:
           return 'sandbox_gone'
+        // Too little of the call's own deadline was left before it started: the item is passed
+        // over, the reservation given back, and the run goes on.
+        case RequirementReviewRefusal.OutOfTime:
+          return null
         case RequirementReviewRefusal.Expired:
           return failed(AiRunOutcome.TimeLimit)
         case RequirementReviewRefusal.MapGone:

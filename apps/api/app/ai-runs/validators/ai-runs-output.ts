@@ -6,7 +6,13 @@ export type AiRunOutput = {
   kind: AiRunKind
   status: AiRunStatus
   provider: { kind: string; model: string }
+  /** The cap of the run's session once it has one, else the cap asked (null: the default). */
   capUsd: number | null
+  /** The session's cap in tokens, for a provider with no price table; null otherwise. */
+  capTokens: number | null
+  /** What the run's session counted so far; null until the job opened it. */
+  spentUsd: number | null
+  tokens: { input: number; cachedInput: number; cacheWrite: number; output: number } | null
   params: Record<string, unknown>
   progress: { done: number; total: number }
   /** Why it ended as it did (a reason code), or null. */

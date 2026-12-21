@@ -7,6 +7,7 @@ import { advance, finishRun, markRunning, startRun } from '#app/ai-runs/services
 import type { AiRunsOutput } from '#app/ai-runs/validators/ai-runs-output'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
 import Project from '#app/projects/models/project'
+import RequirementReview from '#app/requirement-verdicts/models/requirement-review'
 import User from '#app/users/models/user'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
 
@@ -85,6 +86,64 @@ test.group('AI runs', (group) => {
       .headers(json)
       .loginAs(stranger.user)
     refused.assertStatus(404)
+  })
+
+  test('a run with a session shows its cap and spend; one without shows null', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await owner()
+    const bare = await insertRun(project, AiRunStatus.Done)
+    bare.createdAt = DateTime.now().minus({ minutes: 5 })
+    await bare.save()
+    const spent = await insertRun(project, AiRunStatus.Done)
+    const session = (values: { spentUsd: number; inputTokens: number }) =>
+      RequirementReview.create({
+        projectId: project.id,
+        userId: user.id,
+        aiRunId: spent.id,
+        codeMapId: null,
+        repositoryUrl: 'https://github.com/acme/shop',
+        commit: 'a'.repeat(40),
+        providerKind: PROVIDER.kind,
+        providerModel: PROVIDER.model,
+        capUsd: 3,
+        capTokens: null,
+        cachedInputTokens: 5,
+        cacheWriteTokens: 7,
+        outputTokens: 100,
+        calls: 1,
+        sandboxId: null,
+        sandboxUsedAt: null,
+        endedAt: DateTime.now(),
+        ...values,
+      })
+    await session({ spentUsd: 0.5, inputTokens: 10 })
+    // The newest session of the run is the one answered.
+    await session({ spentUsd: 0.123456, inputTokens: 1000 })
+
+    const response = await client
+      .get(`/projects/${project.id}/ai-runs`)
+      .qs({ kind: AiRunKind.CodeRules })
+      .headers(json)
+      .loginAs(user)
+    response.assertStatus(200)
+    const [withSession, without] = (response.body() as AiRunsOutput).data
+    assert.equal(withSession?.id, spent.id)
+    assert.equal(withSession?.capUsd, 3)
+    assert.isNull(withSession?.capTokens)
+    assert.equal(withSession?.spentUsd, 0.123456)
+    assert.deepEqual(withSession?.tokens, {
+      input: 1000,
+      cachedInput: 5,
+      cacheWrite: 7,
+      output: 100,
+    })
+    assert.equal(without?.id, bare.id)
+    assert.equal(without?.capUsd, bare.capUsd)
+    assert.isNull(without?.capTokens)
+    assert.isNull(without?.spentUsd)
+    assert.isNull(without?.tokens)
   })
 
   test('404 while the kind is off for the caller', async ({ client }) => {
