@@ -480,11 +480,11 @@ const routes = {
     tokens: [{"old":"/projects/:id/requirement-reviews/rule-modules","type":0,"val":"projects","end":""},{"old":"/projects/:id/requirement-reviews/rule-modules","type":1,"val":"id","end":""},{"old":"/projects/:id/requirement-reviews/rule-modules","type":0,"val":"requirement-reviews","end":""},{"old":"/projects/:id/requirement-reviews/rule-modules","type":0,"val":"rule-modules","end":""}],
     types: placeholder as Registry['projects.requirement_reviews.rule_modules']['types'],
   },
-  'requirement_reviews.rule_proposals.store': {
+  'projects.code_rule_runs.store': {
     methods: ["POST"],
-    pattern: '/requirement-reviews/:id/rule-proposals',
-    tokens: [{"old":"/requirement-reviews/:id/rule-proposals","type":0,"val":"requirement-reviews","end":""},{"old":"/requirement-reviews/:id/rule-proposals","type":1,"val":"id","end":""},{"old":"/requirement-reviews/:id/rule-proposals","type":0,"val":"rule-proposals","end":""}],
-    types: placeholder as Registry['requirement_reviews.rule_proposals.store']['types'],
+    pattern: '/projects/:id/code-rule-runs',
+    tokens: [{"old":"/projects/:id/code-rule-runs","type":0,"val":"projects","end":""},{"old":"/projects/:id/code-rule-runs","type":1,"val":"id","end":""},{"old":"/projects/:id/code-rule-runs","type":0,"val":"code-rule-runs","end":""}],
+    types: placeholder as Registry['projects.code_rule_runs.store']['types'],
   },
   'projects.code_rule_proposals.index': {
     methods: ["GET","HEAD"],

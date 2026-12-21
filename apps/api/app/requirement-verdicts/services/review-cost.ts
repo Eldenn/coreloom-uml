@@ -129,9 +129,16 @@ export function callBoundUsd(
   return price ? ceilUsd(costOf(bound, price)) : null
 }
 
-/** The lowest cap a session of this provider may take: `minUsd`, or one verdict when higher. */
-export function minCapUsd(kind: string, model: string): number {
-  return Math.max(REQUIREMENT_REVIEW_CAP.minUsd, callBoundUsd(kind, model) ?? 0)
+/**
+ * The lowest cap a session of this provider may take: `minUsd`, or one call of bound `bound` (a
+ * verdict's unless given) when higher.
+ */
+export function minCapUsd(
+  kind: string,
+  model: string,
+  bound: CodingTrialUsage = VERDICT_CALL_BOUND,
+): number {
+  return Math.max(REQUIREMENT_REVIEW_CAP.minUsd, callBoundUsd(kind, model, bound) ?? 0)
 }
 
 /**

@@ -1,3 +1,4 @@
+import db from '@adonisjs/lucid/services/db'
 import {
   ACTIVE_RUN_STATUSES,
   AI_RUN_LIMITS,
@@ -43,19 +44,25 @@ export async function startRun(
 ): Promise<AiRun | 'run_in_progress'> {
   let run: AiRun
   try {
-    run = await AiRun.create({
-      userId: project.userId,
-      projectId: project.id,
-      kind: input.kind,
-      status: AiRunStatus.Queued,
-      providerKind: input.provider.kind,
-      providerModel: input.provider.model,
-      capUsd: input.capUsd ?? null,
-      params: input.params,
-      progressDone: 0,
-      progressTotal: 0,
-      outcome: null,
-    })
+    // In a transaction of its own, so that a refused insert leaves the caller's usable.
+    run = await db.transaction((trx) =>
+      AiRun.create(
+        {
+          userId: project.userId,
+          projectId: project.id,
+          kind: input.kind,
+          status: AiRunStatus.Queued,
+          providerKind: input.provider.kind,
+          providerModel: input.provider.model,
+          capUsd: input.capUsd ?? null,
+          params: input.params,
+          progressDone: 0,
+          progressTotal: 0,
+          outcome: null,
+        },
+        { client: trx },
+      ),
+    )
   } catch (error) {
     if (isActiveRunConflict(error)) return 'run_in_progress'
     throw error
@@ -126,10 +133,13 @@ export async function advance(runId: number, done: number): Promise<void> {
     .update({ progressDone: done, updatedAt: new Date() })
 }
 
+/** How a run ends. */
+export type EndedRunStatus = Exclude<AiRunStatus, (typeof ACTIVE_RUN_STATUSES)[number]>
+
 /** Ends an active run; an ended one is left as it ended. */
 export async function finishRun(
   runId: number,
-  status: AiRunStatus,
+  status: EndedRunStatus,
   outcome?: AiRunOutcome,
 ): Promise<void> {
   const now = new Date()

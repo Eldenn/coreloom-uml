@@ -955,16 +955,16 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-rule-proposals-controller').default['modules']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
-  'requirement_reviews.rule_proposals.store': {
+  'projects.code_rule_runs.store': {
     methods: ["POST"]
-    pattern: '/requirement-reviews/:id/rule-proposals'
+    pattern: '/projects/:id/code-rule-runs'
     types: {
-      body: ExtractBody<InferInput<(typeof import('#app/requirement-verdicts/validators/requirement-reviews-input').proposeRulesInput)>>
+      body: ExtractBody<InferInput<(typeof import('#app/requirement-verdicts/validators/requirement-reviews-input').startCodeRulesInput)>>
       paramsTuple: [ParamValue]
       params: { id: ParamValue }
-      query: ExtractQuery<InferInput<(typeof import('#app/requirement-verdicts/validators/requirement-reviews-input').proposeRulesInput)>>
-      response: ExtractResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-rule-proposals-controller').default['store']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-rule-proposals-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+      query: ExtractQuery<InferInput<(typeof import('#app/requirement-verdicts/validators/requirement-reviews-input').startCodeRulesInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-rule-proposals-controller').default['start']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-rule-proposals-controller').default['start']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
   'projects.code_rule_proposals.index': {

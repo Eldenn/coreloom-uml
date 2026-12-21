@@ -95,7 +95,7 @@ export type OpeningRefusal =
  * then the sandbox (cloned and cut off, outside any database lock), then, under the project's
  * verdict lock, the project's open session ended and the new one stored (the partial unique index
  * holds the rule too). The ended session's sandbox is killed after the commit. A sandbox that
- * could not be recorded is killed.
+ * could not be recorded is killed. `aiRunId` is the run the session is opened for, if any.
  */
 export async function openReview(
   project: { id: number; userId: number },
@@ -104,6 +104,7 @@ export async function openReview(
   provider: { kind: string; model: string },
   capUsd: number | undefined,
   user: User,
+  aiRunId?: number,
 ): Promise<{ review: RequirementReview } | { refused: OpeningRefusal }> {
   const holder = await acquireOpening(user.id)
   if (!holder) return { refused: RequirementReviewRefusal.Busy }
@@ -139,6 +140,7 @@ export async function openReview(
           {
             projectId: project.id,
             userId: project.userId,
+            aiRunId: aiRunId ?? null,
             codeMapId: codeMap.id,
             repositoryUrl: target.repository.url,
             commit: target.commit,

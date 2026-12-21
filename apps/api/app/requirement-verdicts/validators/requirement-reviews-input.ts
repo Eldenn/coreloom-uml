@@ -5,6 +5,7 @@ import { llmCallFields } from '#app/llm/validators/llm-input'
 import {
   REQUIREMENT_REVIEW_CAP,
   REQUIREMENT_VERDICT_RESOLUTIONS,
+  RULE_PASS_LIMITS,
 } from '#app/requirement-verdicts/constants/requirement-reviews'
 
 const LOCALES = ['en', 'fr'] as const
@@ -58,14 +59,24 @@ export const updateVerdictInput = vine.create(
 )
 
 /**
- * `POST /requirement-reviews/:id/rule-proposals`: one business module, by its key in the code
- * graph (a `domain`, or a folder `module` where the application declares none), the rules in
- * `locale`, and the provider the browser keeps, which must be the session's.
+ * `POST /projects/:id/code-rule-runs`: the business modules to read, by their keys in the code
+ * graph of the newest ready map (a `domain`, or a folder `module` where the application declares
+ * none), the rules in `locale`, the provider the browser keeps and the run's cap in US dollars
+ * (ignored for a provider with no price table, which is capped in tokens).
  */
-export const proposeRulesInput = vine.create(
+export const startCodeRulesInput = vine.create(
   vine.object({
     ...llmCallFields(),
-    moduleKey: vine.string().minLength(1).maxLength(CODE_MAP_LIMITS.key),
+    moduleKeys: vine
+      .array(vine.string().minLength(1).maxLength(CODE_MAP_LIMITS.key))
+      .minLength(1)
+      .maxLength(RULE_PASS_LIMITS.modulesPerReview)
+      .distinct(),
+    capUsd: vine
+      .number()
+      .min(REQUIREMENT_REVIEW_CAP.minUsd)
+      .max(REQUIREMENT_REVIEW_CAP.maxUsd)
+      .optional(),
     locale: vine.enum(LOCALES).optional(),
   }),
 )

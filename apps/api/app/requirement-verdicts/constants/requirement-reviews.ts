@@ -193,6 +193,8 @@ export const RequirementReviewRefusal = {
   NothingRead: 'nothing_read',
   /** The module asked for is not a business module of the session's map (404). */
   ModuleNotFound: 'module_not_found',
+  /** A run of the project (`ai_runs`) is queued or running: it holds the project's session. */
+  RunInProgress: 'run_in_progress',
 } as const
 export type RequirementReviewRefusal =
   (typeof RequirementReviewRefusal)[keyof typeof RequirementReviewRefusal]

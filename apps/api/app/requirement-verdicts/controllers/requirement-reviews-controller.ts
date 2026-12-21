@@ -1,5 +1,6 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import logger from '@adonisjs/core/services/logger'
+import { activeReviewRun } from '#app/ai-runs/services/ai-runs'
 import CodeMap from '#app/code-maps/models/code-map'
 import { latestReadyCodeMap } from '#app/code-maps/services/code-conformance'
 import { sourceCommit } from '#app/code-maps/services/code-source'
@@ -100,7 +101,8 @@ export default class RequirementReviewsController {
    * `POST /projects/:id/requirement-reviews`: opens a session on the project's newest ready map:
    * the one request that clones (the commit, in a new sandbox, the token to that fetch alone),
    * then cuts the sandbox off every network. Ends the project's session still open. 409 without a
-   * map, a GitHub repository or a commit, while another opening of the account runs, or when the
+   * map, a GitHub repository or a commit, while a run of the project is queued or running
+   * (`run_in_progress`), while another opening of the account runs, or when the
    * account holds `sandboxesPerAccount` sessions with a live sandbox (`too_many_reviews`); 422 for a
    * cap below one call; 503 when the sandbox could not be opened.
    */
@@ -111,6 +113,10 @@ export default class RequirementReviewsController {
     const project = await findOwnedProject(params.id, user)
     if (!project) return response.notFound(PROJECT_NOT_FOUND)
     const { provider, capUsd } = await request.validateUsing(createReviewInput)
+    // A run holds the project's one session: opening another would end it under the job.
+    if (await activeReviewRun(project.id)) {
+      return refuseReview(response, RequirementReviewRefusal.RunInProgress)
+    }
     if (capUsd !== undefined && capUsd < minCapUsd(provider.kind, provider.model)) {
       return refuseReview(response, RequirementReviewRefusal.CapBelowCall)
     }

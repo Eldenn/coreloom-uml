@@ -4,8 +4,8 @@ import { RequirementReviewRefusal } from '#app/requirement-verdicts/constants/re
 /*
  * How the review routes answer a refusal: `{ error: { message, code } }`, with a status per code:
  * a state to resolve (409), a limit (503), a request that cannot be read (422), something that is
- * not there (404). The messages of the verdict and session routes are PR 7's, unchanged; the rule
- * pass route names a pass where its refusal is about one (`RULE_PASS_MESSAGES`).
+ * not there (404). The messages of the verdict and session routes are PR 7's, unchanged; the route
+ * that starts a rules run names a pass where its refusal is about one (`RULE_RUN_MESSAGES`).
  */
 
 const MESSAGES: Record<RequirementReviewRefusal, string> = {
@@ -28,14 +28,13 @@ const MESSAGES: Record<RequirementReviewRefusal, string> = {
   map_gone: 'The map this review reads was deleted',
   no_links: 'This requirement has no confirmed link to the code of this review’s map',
   nothing_read: 'No file of the code linked to this requirement could be read at the commit',
+  run_in_progress: 'A run of this project is queued or running: wait for it, or cancel it',
   module_not_found: 'This module is not a business module of this review’s map',
 }
 
-/** What the rule pass route says instead, where a refusal is about a pass. */
-export const RULE_PASS_MESSAGES: Partial<Record<RequirementReviewRefusal, string>> = {
-  busy: 'Another verdict, rule pass or opening of this review is running',
-  cap_reached: 'The next rule pass could pass the cap of this review',
-  nothing_read: 'No file of this module’s validators, guards, routes or jobs could be read',
+/** What the route that starts a rules run says instead, where a refusal is about a pass. */
+export const RULE_RUN_MESSAGES: Partial<Record<RequirementReviewRefusal, string>> = {
+  cap_below_call: 'The cap is below what one rule pass may cost',
 }
 
 const UNAVAILABLE: ReadonlySet<RequirementReviewRefusal> = new Set([

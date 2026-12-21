@@ -462,12 +462,11 @@ router
   .use([middleware.auth(), llmThrottle])
 
 /*
-| Rules found in the code without a requirement (same flags, and `code-graph`): one call of the
-| user's own model per business module, in a review session (its sandbox, its cap, one call at a
-| time with its verdicts), on the source of the module's validators, guards, routes and jobs. The
-| rules are answered, never stored: the owner accepts each one through `POST
-| /projects/:id/requirements`. Session only; a pass and the module list (which reads the stored
-| map and graph) are throttled with the other model calls.
+| Rules found in the code without a requirement (same flags, and `code-graph`): a run queued here
+| (`ProposeCodeRulesJob`, queue `ai`) makes one call of the user's own model per business module,
+| in a review session of its own (its sandbox, its cap), on the source of the module's validators,
+| guards, routes and jobs, and stores the rules as proposals (below). Session only; starting a run
+| and the module list (which reads the stored map and graph) are throttled with the model calls.
 */
 const requirementRuleProposalsController = () =>
   import('#app/requirement-verdicts/controllers/requirement-rule-proposals-controller')
@@ -480,8 +479,8 @@ router
   .where('id', router.matchers.number())
   .use([middleware.auth(), llmThrottle])
 router
-  .post('/requirement-reviews/:id/rule-proposals', [requirementRuleProposalsController, 'store'])
-  .as('requirement_reviews.rule_proposals.store')
+  .post('/projects/:id/code-rule-runs', [requirementRuleProposalsController, 'start'])
+  .as('projects.code_rule_runs.store')
   .where('id', router.matchers.number())
   .use([middleware.auth(), llmThrottle])
 

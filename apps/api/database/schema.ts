@@ -1409,8 +1409,10 @@ export class RequirementCodeLinkSchema extends BaseModel {
 }
 
 export class RequirementReviewSchema extends BaseModel {
-  static $columns = ['cacheWriteTokens', 'cachedInputTokens', 'calls', 'capTokens', 'capUsd', 'codeMapId', 'commit', 'createdAt', 'endedAt', 'id', 'inputTokens', 'outputTokens', 'projectId', 'providerKind', 'providerModel', 'repositoryUrl', 'rulePasses', 'sandboxId', 'sandboxUsedAt', 'spentUsd', 'updatedAt', 'userId'] as const
+  static $columns = ['aiRunId', 'cacheWriteTokens', 'cachedInputTokens', 'calls', 'capTokens', 'capUsd', 'codeMapId', 'commit', 'createdAt', 'endedAt', 'id', 'inputTokens', 'outputTokens', 'projectId', 'providerKind', 'providerModel', 'repositoryUrl', 'rulePasses', 'sandboxId', 'sandboxUsedAt', 'spentUsd', 'updatedAt', 'userId'] as const
   $columns = RequirementReviewSchema.$columns
+  @column()
+  declare aiRunId: number | null
   @column()
   declare cacheWriteTokens: bigint | number
   @column()

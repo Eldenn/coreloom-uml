@@ -72,6 +72,9 @@ export interface ApiDefinition {
     requirementVerdicts: {
       index: typeof routes['projects.requirement_verdicts.index']
     }
+    codeRuleRuns: {
+      store: typeof routes['projects.code_rule_runs.store']
+    }
     codeRuleProposals: {
       index: typeof routes['projects.code_rule_proposals.index']
       destroyAll: typeof routes['projects.code_rule_proposals.destroy_all']
@@ -284,9 +287,6 @@ export interface ApiDefinition {
     destroy: typeof routes['requirement_reviews.destroy']
     verdicts: {
       store: typeof routes['requirement_reviews.verdicts.store']
-    }
-    ruleProposals: {
-      store: typeof routes['requirement_reviews.rule_proposals.store']
     }
   }
   requirementVerdicts: {
