@@ -5,6 +5,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { client } from '@/lib/client'
+import { designReviewKey } from '@/lib/design-records'
 import { requirementReviewKeys } from '@/lib/requirement-verdicts'
 
 export type AiRuns = Awaited<ReturnType<typeof client.api.projects.aiRuns.index>>
@@ -26,7 +27,8 @@ export const codeRuleProposalKeys = {
 function resultKeys(projectId: number, kind: AiRunKind): readonly (readonly unknown[])[] {
   return kind === 'code_rules'
     ? [codeRuleProposalKeys.list(projectId)]
-    : [requirementReviewKeys.all(projectId)]
+    : // The verdicts, the links, the estimate, and the design review that reads them.
+      [requirementReviewKeys.all(projectId), designReviewKey(projectId)]
 }
 
 /** While the newest run waits or runs, its state is read again this often. */

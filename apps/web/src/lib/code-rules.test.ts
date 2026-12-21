@@ -37,6 +37,7 @@ describe('startRefusal', () => {
       'no_map',
       'no_repository',
       'no_commit',
+      'nothing_to_judge',
     ])
       expect(startRefusal(code)).toBe(code)
     expect(startRefusal('too_many_reviews')).toBeNull()

@@ -9,7 +9,26 @@ import { toast } from '@/components/ui/sonner'
 import { Spinner } from '@/components/ui/spinner'
 import { type AiRun, isActiveRun, useCancelRun } from '@/lib/ai-runs'
 import { useLocale, useT } from '@/lib/locale'
-import { formatUsd } from '@/lib/requirement-review'
+import { formatTokens, formatUsd } from '@/lib/requirement-review'
+
+type Messages = ReturnType<typeof useT>['aiRuns']
+
+/**
+ * What the run spent against its cap once its job counts it, in dollars or, for a provider with
+ * no price table, in tokens; before that the cap alone, when one was asked.
+ */
+function spentOrCap(t: Messages, run: AiRun, locale: string): string | null {
+  if (run.spentUsd !== null && run.capUsd !== null)
+    return t.spent(formatUsd(run.spentUsd, locale), formatUsd(run.capUsd, locale))
+  if (run.tokens !== null && run.capTokens !== null) {
+    const { input, cacheWrite, output } = run.tokens
+    return t.spentTokens(
+      formatTokens(input + cacheWrite + output, locale),
+      formatTokens(run.capTokens, locale),
+    )
+  }
+  return run.capUsd === null ? null : t.cap(formatUsd(run.capUsd, locale))
+}
 
 export function AiRunProgress({
   run,
@@ -24,7 +43,7 @@ export function AiRunProgress({
   const cancel = useCancelRun()
   const { done, total } = run.progress
   const counted = t.progress(label, done, total)
-  const cap = run.capUsd === null ? null : t.cap(formatUsd(run.capUsd, locale))
+  const cap = spentOrCap(t, run, locale)
 
   if (isActiveRun(run)) {
     const stopping = run.cancelRequested || cancel.isPending

@@ -1,12 +1,16 @@
 // The Design tab's requirement links to the code and verdicts (behind `requirement-verdicts`, with
 // `design-records` and `code-maps`): nothing while the flag is off; links proposed by the owner's
-// model, then confirmed; a review run from the browser, one requirement after the other, stopped by
-// the cap; a stale verdict offered again; and no serious accessibility violation on the way.
+// model, then confirmed; a review started as a run (a job: the page only reads its state), its
+// progress with what it spent and a Stop, then its verdicts; a start refused said; the review held
+// while a run for rules is under way; a stale verdict judged again; and no serious accessibility
+// violation on the way.
 import AxeBuilder from '@axe-core/playwright'
-import { expect, type Page, type Request, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 
+import type { AiRun } from '../src/lib/ai-runs'
 import type { RequirementCodeLink, RequirementVerdict } from '../src/lib/requirement-verdicts'
 import { PROJECT_ID } from './fixtures/code-graph'
+import { ruleModules, run } from './fixtures/code-rules'
 import {
   estimate,
   importTimeout,
@@ -14,7 +18,6 @@ import {
   ownerCheck,
   PROVIDER,
   requirements,
-  review,
   verdict,
   webhookSecret,
 } from './fixtures/requirement-verdicts'
@@ -25,7 +28,19 @@ const DESIGN_TAB = `/projects/${String(PROJECT_ID)}?tab=design`
 const LINKS = `/projects/${String(PROJECT_ID)}/requirement-code-links`
 const VERDICTS = `/projects/${String(PROJECT_ID)}/requirement-verdicts`
 const ESTIMATE = `/projects/${String(PROJECT_ID)}/requirement-reviews/estimate`
-const REVIEWS = `/projects/${String(PROJECT_ID)}/requirement-reviews`
+const RUNS = `/projects/${String(PROJECT_ID)}/verdict-runs`
+const AI_RUNS = `/projects/${String(PROJECT_ID)}/ai-runs`
+/** A run's state is read again every few seconds: what follows a change of it waits longer. */
+const POLLED = { timeout: 15_000 }
+
+/** A review's run, as `GET /projects/:id/ai-runs?kind=requirement_verdicts` lists it. */
+const verdictRun = (
+  status: AiRun['status'],
+  done: number,
+  total: number,
+  outcome: AiRun['outcome'] = null,
+  more: Partial<AiRun> = {},
+) => run(status, done, total, outcome, { id: 92, kind: 'requirement_verdicts', ...more })
 const DEPRECATED_CALLS = '/account/deprecated-calls'
 
 const paginated = <T>(data: readonly T[]) => ({
@@ -37,6 +52,8 @@ const paginated = <T>(data: readonly T[]) => ({
 interface State {
   links: RequirementCodeLink[]
   verdicts: RequirementVerdict[]
+  /** The project's runs, of any kind, newest first. */
+  runs?: AiRun[]
 }
 
 /** The Design tab of the workspace's project, its records and, with the flag, links and verdicts. */
@@ -55,6 +72,11 @@ async function openDesign(page: Page, flags: readonly string[], state: State): P
     .on('GET', VERDICTS, () => ({ body: { verdicts: state.verdicts } }))
     .on('GET', ESTIMATE, { body: estimate })
     .on('GET', DEPRECATED_CALLS, { body: { calls: [] } })
+    .on('GET', AI_RUNS, (url) => ({
+      body: {
+        data: (state.runs ?? []).filter((item) => item.kind === url.searchParams.get('kind')),
+      },
+    }))
   return api
 }
 
@@ -82,7 +104,7 @@ test('with requirement-verdicts off, nothing of links or verdicts is shown or re
   await expect(page.getByRole('button', { name: /^Code links/ })).toHaveCount(0)
   expect(
     api.calls.filter((call) =>
-      /requirement-(code-links|verdicts|reviews)|deprecated-calls/.test(call),
+      /requirement-(code-links|verdicts|reviews)|verdict-runs|ai-runs|deprecated-calls/.test(call),
     ),
   ).toEqual([])
 })
@@ -170,7 +192,7 @@ test('links proposed by the owner’s model are shown, then confirmed', async ({
   expect(api.unhandled).toEqual([])
 })
 
-test('a review judges each requirement in turn and stops at the cap', async ({ page }) => {
+test('starting a review shows its progress, then the verdicts', async ({ page }) => {
   const state: State = {
     links: [
       link(1, 11, ownerCheck, 'confirmed'),
@@ -180,52 +202,17 @@ test('a review judges each requirement in turn and stops at the cap', async ({ p
     verdicts: [],
   }
   const api = await openDesign(page, ['requirement-verdicts'], state)
-  const judged: number[] = []
-  const providers: unknown[] = []
-  let openBody: unknown = null
-  let ended = false
+  const started: unknown[] = []
+  const cancelled: number[] = []
   api
-    .on('POST', REVIEWS, (_url, request) => {
-      openBody = request.postDataJSON()
-      return { status: 201, body: { review: review(0, 0) } }
+    .on('POST', RUNS, (_url, request) => {
+      started.push(request.postDataJSON())
+      state.runs = [verdictRun('queued', 0, 3)]
+      return { status: 201, body: state.runs[0] }
     })
-    .on('POST', '/requirement-reviews/77/verdicts', (_url, request) => {
-      const { requirementId, provider } = request.postDataJSON() as {
-        requirementId: number
-        provider: unknown
-      }
-      judged.push(requirementId)
-      providers.push(provider)
-      if (requirementId === 13)
-        return {
-          status: 409,
-          body: {
-            error: {
-              message: 'The next verdict could pass the cap of this review',
-              code: 'cap_reached',
-            },
-          },
-        }
-      const stored = verdict(
-        100 + requirementId,
-        requirementId,
-        requirementId === 11 ? 'met' : 'partial',
-        {
-          missing: requirementId === 12 ? ['No timeout on the clone step.'] : [],
-        },
-      )
-      state.verdicts = [...state.verdicts, stored]
-      return {
-        body: {
-          verdict: stored,
-          review: review(judged.length, 0.12 * judged.length),
-          dropped: { evidence: 0, sentences: 0 },
-          files: { read: 1, omitted: 0 },
-        },
-      }
-    })
-    .on('DELETE', '/requirement-reviews/77', () => {
-      ended = true
+    .on('POST', /^\/ai-runs\/\d+\/cancel$/, (url) => {
+      cancelled.push(Number(url.pathname.split('/').at(-2)))
+      state.runs = (state.runs ?? []).map((item) => ({ ...item, cancelRequested: true }))
       return { status: 204, body: null }
     })
   await page.goto(DESIGN_TAB)
@@ -244,19 +231,43 @@ test('a review judges each requirement in turn and stops at the cap', async ({ p
   ).toBeVisible()
   await expectNoSeriousViolation(page)
 
-  await panel.getByRole('button', { name: 'Start review' }).click()
+  // One request starts the run: no requirement is named, the API judges those the estimate counts.
+  const start = panel.getByRole('button', { name: 'Start review' })
+  await start.click()
+  await expect(panel.getByText('Waiting to start…')).toBeVisible()
+  expect(started).toEqual([{ provider: PROVIDER, capUsd: 5, locale: 'en' }])
+  await expect(start).toBeDisabled()
+  await expect(panel.getByLabel('Cap')).toBeDisabled()
+  await expect(panel.getByText('Cap: $5.00')).toBeVisible()
+
+  // The job judges: each verdict shows as soon as it is stored, with what the run spent so far.
+  state.verdicts = [verdict(111, 11, 'met')]
+  state.runs = [verdictRun('running', 1, 3, null, { spentUsd: 0.12 })]
+  await expect(panel.getByText('Requirements judged: 1 of 3')).toBeVisible(POLLED)
+  await expect(panel.getByText('$0.12 spent of $5.00')).toBeVisible()
+  await expect(panel.getByText('Met', { exact: true })).toBeVisible()
+  await expect(
+    panel.getByText('It runs in the background: you can leave this page and come back.'),
+  ).toBeVisible()
+  await expectNoSeriousViolation(page)
+
+  await panel.getByRole('button', { name: 'Stop' }).click()
+  await expect(panel.getByText('Stopping after the call under way…')).toBeVisible(POLLED)
+  expect(cancelled).toEqual([92])
+
+  // The run ends at its cap: said in words, and the verdicts it stored are listed.
+  state.verdicts = [
+    ...state.verdicts,
+    verdict(112, 12, 'partial', { missing: ['No timeout on the clone step.'] }),
+  ]
+  state.runs = [verdictRun('done', 2, 3, 'cap_reached', { spentUsd: 4.9 })]
   await expect(
     panel.getByText(
-      'The cap is reached: the review stopped before a call that could pass it. Raise the cap to judge the rest.',
+      'The cap is reached: the run stopped before a call that could pass it. Start again with a higher cap for the rest.',
     ),
-  ).toBeVisible()
-  // One request per requirement, in order; the third refused, the session ended.
-  expect(judged).toEqual([11, 12, 13])
-  // Every verdict names the session's provider: the browser's.
-  expect(providers).toEqual([PROVIDER, PROVIDER, PROVIDER])
-  expect(openBody).toEqual({ provider: PROVIDER, capUsd: 5 })
-  await expect.poll(() => ended).toBe(true)
-  await expect(panel.getByText('2 requirements judged.', { exact: false })).toBeVisible()
+  ).toBeVisible(POLLED)
+  await expect(panel.getByText('Requirements judged: 2 of 3 · $4.90 spent of $5.00')).toBeVisible()
+  await expect(start).toBeEnabled()
 
   // The verdicts show as finding cards, what is missing included, each said to be an opinion.
   await expect(panel.getByText('Partly met')).toBeVisible()
@@ -267,91 +278,92 @@ test('a review judges each requirement in turn and stops at the cap', async ({ p
       .getByRole('link', { name: /apps\/api\/app\/shared\/authorization\/assert-owner\.ts:4-18/ })
       .first(),
   ).toHaveAttribute('href', /#L4-L18$/)
+  await expect(panel.getByText(/session/i)).toHaveCount(0)
 
   await expectNoSeriousViolation(page)
   expect(api.unhandled).toEqual([])
 })
 
-test('a session too old is replaced once, with what the cap has left, and the review goes on', async ({
-  page,
-}) => {
+test('a review found running after a reload shows where it stands', async ({ page }) => {
   const state: State = {
-    links: [
-      link(1, 11, ownerCheck, 'confirmed'),
-      link(3, 12, importTimeout, 'confirmed'),
-      link(4, 13, webhookSecret, 'confirmed'),
+    links: [link(1, 11, ownerCheck, 'confirmed')],
+    verdicts: [verdict(111, 11, 'met')],
+    runs: [
+      verdictRun('running', 1, 3, null, {
+        capUsd: null,
+        capTokens: 2_000_000,
+        tokens: { input: 30_000, cachedInput: 0, cacheWrite: 0, output: 800 },
+      }),
     ],
-    verdicts: [],
   }
   const api = await openDesign(page, ['requirement-verdicts'], state)
-  const calls: string[] = []
-  const opened: unknown[] = []
-  const ended: number[] = []
-  const judge = (id: number) => (_url: URL, request: Request) => {
-    const { requirementId } = request.postDataJSON() as { requirementId: number }
-    calls.push(`${String(id)}:${String(requirementId)}`)
-    if (id === 77 && requirementId === 12)
-      return {
-        status: 409,
-        body: { error: { message: 'This review is too old', code: 'expired' } },
-      }
-    const stored = verdict(100 + requirementId, requirementId, 'met')
-    state.verdicts = [...state.verdicts, stored]
-    return {
-      body: {
-        verdict: stored,
-        review: review(1, 0.12, id),
-        dropped: { evidence: 0, sentences: 0 },
-        files: { read: 1, omitted: 0 },
-      },
-    }
-  }
-  api
-    .on('POST', REVIEWS, (_url, request) => {
-      opened.push(request.postDataJSON())
-      return { status: 201, body: { review: review(0, 0, opened.length === 1 ? 77 : 78) } }
-    })
-    .on('POST', '/requirement-reviews/77/verdicts', judge(77))
-    .on('POST', '/requirement-reviews/78/verdicts', judge(78))
-    .on('DELETE', /\/requirement-reviews\/7[78]$/, (url) => {
-      ended.push(Number(url.pathname.split('/').pop()))
-      return { status: 204, body: null }
-    })
   await page.goto(DESIGN_TAB)
   const panel = page.getByRole('region', { name: 'Requirements in the code' })
-  await panel.getByRole('button', { name: 'Start review' }).click()
-  await expect(panel.getByText('3 requirements judged.', { exact: false })).toBeVisible()
-  expect(calls).toEqual(['77:11', '77:12', '78:12', '78:13'])
-  // The new session gets what the owner's cap has left: 5 − 0.12.
-  expect(opened).toEqual([
-    { provider: PROVIDER, capUsd: 5 },
-    { provider: PROVIDER, capUsd: 4.88 },
-  ])
-  await expect.poll(() => [...ended].sort()).toEqual([77, 78])
+  await expect(panel.getByText('Requirements judged: 1 of 3')).toBeVisible()
+  // A provider with no price table: what the run spent is counted in tokens.
+  await expect(panel.getByText('30,800 of 2,000,000 tokens')).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Start review' })).toBeDisabled()
+  await expect(panel.getByRole('button', { name: 'Stop' })).toBeEnabled()
   expect(api.unhandled).toEqual([])
 })
 
-test('an opening refused for too many live reviews says why and is not retried', async ({
-  page,
-}) => {
+test('a rules run in progress disables the review start', async ({ page }) => {
+  const state: State = {
+    links: [link(1, 11, ownerCheck, 'confirmed')],
+    verdicts: [],
+    runs: [run('running', 0, 2)],
+  }
+  const api = await openDesign(page, ['requirement-verdicts', 'code-graph'], state)
+  api
+    .on('GET', `/projects/${String(PROJECT_ID)}/requirement-reviews/rule-modules`, {
+      body: ruleModules,
+    })
+    .on('GET', `/projects/${String(PROJECT_ID)}/code-rule-proposals`, { body: { data: [] } })
+  await page.goto(DESIGN_TAB)
+  const panel = page.getByRole('region', { name: 'Requirements in the code' })
+  const start = panel.getByRole('button', { name: 'Start review' })
+  await expect(start).toBeDisabled()
+  await expect(
+    panel.getByText('A search for rules in the code is running: wait for it to end, or stop it.'),
+  ).toBeVisible()
+  // The rules run is not the review's: the review's panel shows no progress of its own.
+  await expect(panel.getByText(/Requirements judged:/)).toHaveCount(0)
+  state.runs = [run('done', 2, 2)]
+  await expect(start).toBeEnabled(POLLED)
+  expect(api.calls.filter((call) => call.includes('verdict-runs'))).toEqual([])
+  expect(api.unhandled).toEqual([])
+})
+
+test('a start refused says why and is not retried', async ({ page }) => {
   const state: State = { links: [link(1, 11, ownerCheck, 'confirmed')], verdicts: [] }
   const api = await openDesign(page, ['requirement-verdicts'], state)
-  let openings = 0
-  api.on('POST', REVIEWS, () => {
-    openings += 1
+  let starts = 0
+  api.on('POST', RUNS, () => {
+    starts += 1
     return {
-      status: 409,
-      body: { error: { message: 'Too many reviews', code: 'too_many_reviews' } },
+      status: 422,
+      body: {
+        error: { message: 'The cap is below one verdict', code: 'cap_below_call' },
+      },
     }
   })
   await page.goto(DESIGN_TAB)
   const panel = page.getByRole('region', { name: 'Requirements in the code' })
-  await panel.getByRole('button', { name: 'Start review' }).click()
+  const start = panel.getByRole('button', { name: 'Start review' })
+  await start.click()
+  await expect(panel.getByText('The cap is below what one verdict may cost.')).toBeVisible()
+  await expect(panel.getByText('Raise the cap to at least $0.50.')).toBeVisible()
+  await expect(start).toBeEnabled()
+  expect(starts).toBe(1)
+
+  api.on('POST', RUNS, {
+    status: 409,
+    body: { error: { message: 'A run is in progress', code: 'run_in_progress' } },
+  })
+  await start.click()
   await expect(
-    panel.getByText(/Other reviews of your account are still running in other projects\./),
+    panel.getByText('A run of this project is waiting or running: wait for it, or stop it.'),
   ).toBeVisible()
-  expect(openings).toBe(1)
-  expect(api.calls.filter((call) => call.includes('/verdicts'))).toEqual([])
   expect(api.unhandled).toEqual([])
 })
 
@@ -374,18 +386,31 @@ test('requirements with nothing to read are said not to be judged, and why', asy
   expect(api.unhandled).toEqual([])
 })
 
-test('a stale verdict shows its badge and offers a new verdict', async ({ page }) => {
+test('a stale verdict shows its badge, and judging it again starts a run on it alone', async ({
+  page,
+}) => {
   const state: State = {
     links: [link(1, 11, ownerCheck, 'confirmed')],
     verdicts: [verdict(201, 11, 'not_met', { stale: true, comment: 'No check before the write.' })],
   }
   const api = await openDesign(page, ['requirement-verdicts'], state)
+  let body: unknown = null
+  api.on('POST', RUNS, (_url, request) => {
+    body = request.postDataJSON()
+    state.runs = [verdictRun('queued', 0, 1)]
+    return { status: 201, body: state.runs[0] }
+  })
   await page.goto(DESIGN_TAB)
   const panel = page.getByRole('region', { name: 'Requirements in the code' })
   await expect(panel.getByText('Stale', { exact: true })).toBeVisible()
   await expect(panel.getByText('Not met')).toBeVisible()
-  await expect(
-    panel.getByRole('button', { name: `Judge “${requirements[0].statement}” again` }),
-  ).toBeEnabled()
+  const again = panel.getByRole('button', {
+    name: `Judge “${requirements[0].statement}” again`,
+  })
+  await expect(again).toBeEnabled()
+  await again.click()
+  await expect(panel.getByText('Waiting to start…')).toBeVisible()
+  expect(body).toEqual({ requirementIds: [11], provider: PROVIDER, capUsd: 5, locale: 'en' })
+  await expect(again).toBeDisabled()
   expect(api.unhandled).toEqual([])
 })

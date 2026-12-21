@@ -16,8 +16,8 @@ import { Spinner } from '@/components/ui/spinner'
 import { AiRunProgress } from '@/design/ai-run-progress'
 import { RuleList } from '@/design/code-rule-list'
 import { CapField } from '@/design/review-cap-field'
+import { RunStartRefused } from '@/design/run-start-refused'
 import { isActiveRun, useAiRuns } from '@/lib/ai-runs'
-import { TuyauError } from '@/lib/client'
 import { useCodeMaps } from '@/lib/code-maps'
 import {
   type RuleModule,
@@ -26,17 +26,10 @@ import {
   useRuleModulesForCap,
   useStartCodeRuleRun,
 } from '@/lib/code-rule-passes'
-import {
-  defaultModules,
-  passesCost,
-  selectedModules,
-  startRefusal,
-  toggleModule,
-} from '@/lib/code-rules'
-import { providerCallFailure, type StoredProvider, useStoredProvider } from '@/lib/llm-provider'
+import { defaultModules, passesCost, selectedModules, toggleModule } from '@/lib/code-rules'
+import { type StoredProvider, useStoredProvider } from '@/lib/llm-provider'
 import { useLocale, useT } from '@/lib/locale'
 import { type CapProblem, formatTokens, formatUsd } from '@/lib/requirement-review'
-import { useProviderFailureText } from '@/llm/provider-failure'
 
 export function CodeRules({
   projectId,
@@ -44,7 +37,7 @@ export function CodeRules({
   onRunningChange,
 }: {
   projectId: number
-  /** The verdicts' review is under way in this page: both read in the project's one sandbox. */
+  /** The verdicts' review waits or runs: one run at a time per project. */
   blocked: boolean
   /** Whether a run for rules waits or runs. */
   onRunningChange: (running: boolean) => void
@@ -171,7 +164,12 @@ function RunSetup({
         onStart={start}
       />
       {starter.isError && !active && (
-        <StartRefused error={starter.error} minCapUsd={data.minCapUsd} />
+        <RunStartRefused
+          error={starter.error}
+          minCapUsd={data.minCapUsd}
+          failed={t.startFailed}
+          capBelowCall={t.startRefusals.cap_below_call}
+        />
       )}
     </div>
   )
@@ -232,31 +230,6 @@ function CapAndStart({
         )}
       </div>
     </>
-  )
-}
-
-/** Why the run did not start: the API's refusal in words, else the provider's failure. */
-function StartRefused({ error, minCapUsd }: { error: unknown; minCapUsd: number }) {
-  const all = useT()
-  const t = all.codeRules
-  const { locale } = useLocale()
-  const failureText = useProviderFailureText()
-  const body =
-    error instanceof TuyauError ? (error.response as { error?: { code?: unknown } }) : undefined
-  const refusal = startRefusal(body?.error?.code)
-  let title = t.startFailed
-  let detail: string | null = null
-  if (refusal === null) detail = failureText(providerCallFailure(error))
-  else if (refusal === 'run_in_progress') title = t.startRefusals.run_in_progress
-  else if (refusal === 'cap_below_call') {
-    title = t.startRefusals.cap_below_call
-    detail = t.capBelowCallMin(formatUsd(minCapUsd, locale))
-  } else title = all.aiRuns.outcomes[refusal]
-  return (
-    <Alert variant="destructive">
-      <AlertTitle>{title}</AlertTitle>
-      {detail && <AlertDescription>{detail}</AlertDescription>}
-    </Alert>
   )
 }
 

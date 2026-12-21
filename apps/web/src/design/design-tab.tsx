@@ -61,8 +61,8 @@ const STATUS_VARIANT = {
 } as const
 
 /**
- * The requirement review and, with `code-graph`, the search for rules in the code: both read in
- * the project's one review sandbox, so one runs at a time.
+ * The requirement review and, with `code-graph`, the search for rules in the code: both are runs
+ * of the owner's model, and a project has one run at a time.
  */
 function ReviewPanels({
   projectId,

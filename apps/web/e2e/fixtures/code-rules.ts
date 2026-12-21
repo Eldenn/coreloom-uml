@@ -56,12 +56,16 @@ export const ruleModules: RuleModules = {
 
 const AT = '2026-12-20T09:00:00.000Z'
 
-/** A run of the rules search, as `GET /projects/:id/ai-runs?kind=code_rules` lists it. */
+/**
+ * A run as `GET /projects/:id/ai-runs?kind=` lists it: of the rules search, unless `more` says
+ * otherwise. Nothing is counted against its cap until `more` says what its job spent.
+ */
 export function run(
   status: AiRun['status'],
   done: number,
   total: number,
   outcome: AiRun['outcome'] = null,
+  more: Partial<AiRun> = {},
 ): AiRun {
   const ended = status !== 'queued' && status !== 'running'
   return {
@@ -71,6 +75,9 @@ export function run(
     status,
     provider: PROVIDER,
     capUsd: 5,
+    capTokens: null,
+    spentUsd: null,
+    tokens: null,
     params: {},
     progress: { done, total },
     outcome,
@@ -78,6 +85,7 @@ export function run(
     createdAt: AT,
     startedAt: status === 'queued' ? null : AT,
     endedAt: ended ? AT : null,
+    ...more,
   }
 }
 

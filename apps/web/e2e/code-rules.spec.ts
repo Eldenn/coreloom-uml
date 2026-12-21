@@ -76,7 +76,9 @@ async function openDesign(
     .on('GET', '/account/deprecated-calls', { body: { calls: [] } })
     .on('GET', `${PROJECT}/requirement-reviews/estimate`, { body: estimate })
     .on('GET', `${PROJECT}/requirement-reviews/rule-modules`, { body: ruleModules })
-    .on('GET', `${PROJECT}/ai-runs`, () => ({ body: { data: stored.runs } }))
+    .on('GET', `${PROJECT}/ai-runs`, (url) => ({
+      body: { data: stored.runs.filter((item) => item.kind === url.searchParams.get('kind')) },
+    }))
     .on('GET', PROPOSALS, () => ({ body: { data: stored.proposals } }))
     .on('POST', RUNS, (_url, request) => {
       const body = request.postDataJSON() as { moduleKeys: string[] }
@@ -139,7 +141,9 @@ for (const flags of [['requirement-verdicts'], ['code-graph']]) {
     await page.goto(DESIGN_TAB)
     await expect(page.getByText(requirements[0].statement)).toBeVisible()
     await expect(page.getByText('Rules found in the code')).toHaveCount(0)
-    expect(api.calls.filter((call) => /rule-modules|code-rule|ai-runs/.test(call))).toEqual([])
+    expect(api.calls.filter((call) => /rule-modules|code-rule|kind=code_rules/.test(call))).toEqual(
+      [],
+    )
   })
 }
 
@@ -290,24 +294,15 @@ test('the verdicts wait while a run for rules is under way, and the reverse', as
   stored.runs = [run('done', 2, 2)]
   await expect(startReview).toBeEnabled(POLLED)
 
-  // A review under way in this page: the search cannot start, and says why.
-  let release: () => void = () => undefined
-  const held = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  api.on('POST', `${PROJECT}/requirement-reviews`, async () => {
-    await held
-    return {
-      status: 409,
-      body: { error: { message: 'The project has no ready code map', code: 'no_map' } },
-    }
-  })
-  await startReview.click()
+  // A review waits or runs: the search cannot start, and says why.
+  stored.runs = [run('running', 1, 3, null, { id: 92, kind: 'requirement_verdicts' })]
+  await page.reload()
+  const startSearch = rules.getByRole('button', { name: 'Find rules in the code' })
+  await expect(startSearch).toBeDisabled()
   await expect(
-    rules.getByText('A review of the requirements is running: wait for it to end.'),
+    rules.getByText('A review of the requirements is running: wait for it to end, or stop it.'),
   ).toBeVisible()
-  await expect(rules.getByRole('button', { name: 'Find rules in the code' })).toBeDisabled()
-  release()
-  await expect(rules.getByRole('button', { name: 'Find rules in the code' })).toBeEnabled()
+  stored.runs = [run('done', 3, 3, null, { id: 92, kind: 'requirement_verdicts' })]
+  await expect(startSearch).toBeEnabled(POLLED)
   expect(api.unhandled).toEqual([])
 })

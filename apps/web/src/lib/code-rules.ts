@@ -96,7 +96,12 @@ export function rulesByModule<P extends { moduleKey: string }>(
 
 /** Why a run could not start, when the API's refusal names it; null for any other answer. */
 export type StartRefusal =
-  'run_in_progress' | 'cap_below_call' | 'no_map' | 'no_repository' | 'no_commit'
+  | 'run_in_progress'
+  | 'cap_below_call'
+  | 'no_map'
+  | 'no_repository'
+  | 'no_commit'
+  | 'nothing_to_judge'
 
 const START_REFUSALS = new Set<string>([
   'run_in_progress',
@@ -104,6 +109,7 @@ const START_REFUSALS = new Set<string>([
   'no_map',
   'no_repository',
   'no_commit',
+  'nothing_to_judge',
 ] satisfies StartRefusal[])
 
 export function startRefusal(code: unknown): StartRefusal | null {
