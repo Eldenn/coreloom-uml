@@ -207,6 +207,11 @@ Some features need more than the base stack:
 migrations, then the API, the web app and the job worker). It needs the `E2B_*` values in
 `apps/api/.env`.
 
+`pnpm dev` first runs `node ace assistant:setup`: it schedules the periodic jobs and builds the
+sandbox templates the E2B install does not hold yet. A template's name carries the extractor's
+hash, so the first start after a change to `packages/code-extract` (or to graphify's version)
+waits for its build; without `E2B_API_KEY` it only warns.
+
 ### Common scripts
 
 | Command | Description |
