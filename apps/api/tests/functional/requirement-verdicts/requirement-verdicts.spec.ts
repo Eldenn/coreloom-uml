@@ -13,6 +13,8 @@ import { failingModel, MockLanguageModelV4 } from '@coreloom-uml/llm/testing'
 import { test } from '@japa/runner'
 import type { TestContext } from '@japa/runner/core'
 import { DateTime } from 'luxon'
+import { AI_RUN_LIMITS, AiRunKind, AiRunOutcome, AiRunStatus } from '#app/ai-runs/constants/ai-runs'
+import AiRun from '#app/ai-runs/models/ai-run'
 import RepositorySandbox from '#app/assistant/services/repository-sandbox'
 import type { CodeMapOutput } from '#app/code-maps/validators/code-maps-output'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
@@ -239,6 +241,28 @@ function open(client: Client, user: User, projectId: number, body: object = {}) 
     .headers(json)
     .loginAs(user)
     .json({ provider: PROVIDER, ...body })
+}
+
+async function runningRun(userId: number, projectId: number) {
+  return AiRun.create({
+    userId,
+    projectId,
+    kind: AiRunKind.CodeRules,
+    status: AiRunStatus.Running,
+    providerKind: PROVIDER.kind,
+    providerModel: PROVIDER.model,
+    capUsd: 1,
+    params: {},
+    progressDone: 0,
+    progressTotal: 1,
+    outcome: null,
+  })
+}
+
+async function sweep() {
+  const job = new PruneRequirementReviewSandboxesJob()
+  ;(job as unknown as { logger: { info: () => void } }).logger = { info: () => {} }
+  await job.process()
 }
 
 async function openReview(client: Client, user: User, projectId: number, capUsd?: number) {
@@ -787,6 +811,52 @@ test.group('Requirement verdicts', (group) => {
     assert.includeMembers(sandboxes.killedIds, ['sbx-source', 'sbx-orphan'])
     assert.notInclude(sandboxes.killedIds, 'sbx-other-instance')
     assert.match(reviewSandboxMetadata().instance ?? '', /^[0-9a-f]{12}$/)
+  })
+
+  test('a running run’s session older than maxAgeMs keeps its sandbox', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    const { user, project } = await owner(client)
+    const review = await openReview(client, user, project.id)
+    const run = await runningRun(user.id, project.id)
+    await RequirementReview.query()
+      .where('id', review.id)
+      .update({
+        aiRunId: run.id,
+        createdAt: DateTime.now()
+          .minus({ milliseconds: REQUIREMENT_REVIEW_LIMITS.maxAgeMs + 1000 })
+          .toJSDate(),
+      })
+    await sweep()
+    assert.notInclude(sandboxes.killedIds, 'sbx-source')
+    assert.equal((await RequirementReview.findOrFail(review.id)).sandboxId, 'sbx-source')
+    assert.equal((await AiRun.findOrFail(run.id)).status, AiRunStatus.Running)
+  })
+
+  test('a run past the hard limit is ended interrupted and its sandbox killed', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    const { user, project } = await owner(client)
+    const review = await openReview(client, user, project.id)
+    const run = await runningRun(user.id, project.id)
+    await RequirementReview.query().where('id', review.id).update({ aiRunId: run.id })
+    await AiRun.query()
+      .where('id', run.id)
+      .update({
+        createdAt: DateTime.now()
+          .minus({ milliseconds: AI_RUN_LIMITS.hardLimitMs + 1000 })
+          .toJSDate(),
+      })
+    await sweep()
+    const ended = await AiRun.findOrFail(run.id)
+    assert.equal(ended.status, AiRunStatus.Failed)
+    assert.equal(ended.outcome, AiRunOutcome.Interrupted)
+    assert.include(sandboxes.killedIds, 'sbx-source')
+    assert.isNull((await RequirementReview.findOrFail(review.id)).sandboxId)
   })
 
   test('deleting the project or the account kills the sessions’ sandboxes', async ({
