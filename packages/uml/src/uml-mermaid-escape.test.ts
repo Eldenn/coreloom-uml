@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseMermaid, parsePlantUml, toMermaid, type UmlSpec } from './index.ts'
+import { parseMember } from './uml-mermaid-class.ts'
 import { escapeMermaidText, unescapeMermaidText } from './uml-mermaid-escape.ts'
 
 /** Texts our reader or Mermaid would cut, drop or show as something else if written as they are. */
@@ -20,6 +21,11 @@ const HOSTILE = [
   'x #37;%% y',
   'x #35;37#59; y',
   'x #35;35;37#59; y',
+  // After the `#` of a protected member, these would read as an entity code.
+  '37;x',
+  '37;',
+  '35; x',
+  '35;37#59;',
   'x #35;37; #59; y',
 ] as const
 
@@ -78,7 +84,10 @@ const sequence = (rest: object): UmlSpec => ({
   ...rest,
 })
 
-/** Every place a Mermaid writer puts a text, by diagram kind. */
+/**
+ * The free texts a Mermaid writer writes, by diagram kind. Ids, ER attribute types and names, and
+ * class namespaces are names our reader takes no `%` in: see their own tests below.
+ */
 const POSITIONS: Record<string, Position> = {
   'class title': {
     write: (s) => ({ kind: 'class', title: s, classes: [{ id: 'A' }], relations: [] }),
@@ -100,6 +109,14 @@ const POSITIONS: Record<string, Position> = {
     write: (s) => ({
       kind: 'class',
       classes: [{ id: 'A', attributes: [{ text: s }] }],
+      relations: [],
+    }),
+    path: ['classes', 0, 'attributes', 0, 'text'],
+  },
+  'class protected attribute': {
+    write: (s) => ({
+      kind: 'class',
+      classes: [{ id: 'A', attributes: [{ text: s, visibility: 'protected' }] }],
       relations: [],
     }),
     path: ['classes', 0, 'attributes', 0, 'text'],
@@ -393,11 +410,35 @@ describe('`%%` and `#37;` in Mermaid texts', () => {
 
   it('writes a front-matter title without entity codes, quoted when it starts with `%%`', () => {
     const titled = (title: string) => toMermaid(sequence({ title })).split('\n')[1]
-    expect(titled('a %% b #37;')).toBe('title: a %% b #37;')
+    expect(titled('a %% b#37;')).toBe('title: a %% b#37;')
     expect(titled('%% a "b" \\ c')).toBe('title: "%% a \\"b\\" \\\\ c"')
     expect(read(toMermaid(sequence({ title: '%% a "b" \\ c' })))).toMatchObject({
       title: '%% a "b" \\ c',
     })
+    const separated = '%% a "b" \\ c\u2028d'
+    expect(read(toMermaid(sequence({ title: separated })))).toMatchObject({ title: separated })
+  })
+})
+
+describe('a protected member that starts like an entity code', () => {
+  const protectedMember = (text: string): UmlSpec => ({
+    kind: 'class',
+    classes: [{ id: 'A', attributes: [{ text, visibility: 'protected' }] }],
+    relations: [],
+  })
+
+  it.each(['37;x', '37;', '35; x', '35;37#59;'])('keeps %j and its visibility', (text) => {
+    const written = toMermaid(protectedMember(text))
+    expect(written).toContain(`    # ${text}\n`)
+    expect(read(written)).toEqual(protectedMember(text))
+  })
+
+  it('puts no space after the sign of any other member', () => {
+    expect(toMermaid(protectedMember('9829;x'))).toContain('    #9829;x\n')
+  })
+
+  it('stays protected when typed as a member, where nothing is an entity code', () => {
+    expect(parseMember('#37;x')).toEqual({ text: '37;x', visibility: 'protected' })
   })
 })
 
@@ -441,17 +482,71 @@ describe('ids and the layout line', () => {
     expect(read(toMermaid(sequence({ participants, steps: [] })))).toMatchObject({ participants })
   })
 
-  it('says so when an id cannot be read, instead of reading a shorter one in silence', () => {
-    const text = toMermaid(activity({ elements: [{ id: 'a%%b', kind: 'action', label: 'Do' }] }))
-    expect(parseMermaid(text).problems).toMatchObject([{ line: 2, code: 'syntax' }])
+  const flow = (id: string) =>
+    activity({
+      elements: [
+        { id: 'p%%q', kind: 'partition', label: 'P' },
+        { id, kind: 'action', label: 'Do', parent: 'p%%q' },
+        { id: 'c', kind: 'action', label: 'C' },
+      ],
+      relations: [{ from: id, to: 'c' }],
+    })
+
+  it('writes flowchart ids as they are: Mermaid draws them, and refuses an entity code', () => {
+    const text = toMermaid(flow('a%%b'))
+    expect(text).toContain('  subgraph p%%q["P"]\n    a%%b("Do")\n')
+    expect(text).toContain('  a%%b --> c')
+    // Our reader takes no `%` in a flowchart id: it stops at the `%%`.
+    expect(parseMermaid(text).diagram).toMatchObject({ elements: [{ id: 'p' }, { id: 'a' }, {}] })
+  })
+
+  it('writes no directive from a flowchart id', () => {
+    const text = toMermaid(flow("a%%{init: {'theme': 'forest'}}%%"))
+    expect(text).not.toContain('%%{')
+    expect(parseMermaid(text).problems).toContainEqual(expect.objectContaining({ code: 'syntax' }))
+  })
+
+  it.each([
+    'usecase',
+    'component',
+    'deployment',
+    'package',
+  ] as const)('writes the ids of a %s diagram as they are', (kind) => {
+    const elements = [{ id: 'a%%b', kind: kind === 'deployment' ? 'node' : kind, label: 'x %% y' }]
+    expect(toMermaid({ kind, elements, relations: [] } as UmlSpec)).toContain(
+      kind === 'package' ? '  subgraph a%%b["x #37;#37; y"]' : '  a%%b("x #37;#37; y")',
+    )
+  })
+
+  it('writes no directive from the layout line, and reads its ids back', () => {
+    const id = "%%%{init: {'theme': 'forest'}}%%"
+    const diagram = c4({ elements: [system('b'), system(id)], layout: { [id]: { x: 1, y: 2 } } })
+    const text = toMermaid(diagram)
+    expect(text).toContain('\n%% coreloom-layout {"%%%\\u007binit: ')
+    expect(text).not.toContain('%%{')
+    expect(read(text)).toEqual(diagram)
+    // A key that names no element is written too.
+    const stray = c4({ layout: { [id]: { x: 1, y: 2 } } })
+    expect(toMermaid(stray)).not.toContain('%%{')
+  })
+
+  it('loses, with a problem, a name that cannot hold `%`', () => {
+    const problems = (diagram: UmlSpec) => parseMermaid(toMermaid(diagram)).problems
+    const syntax = expect.objectContaining({ code: 'syntax' })
+    const attributes = [{ type: 'int%%', name: 'n' }]
+    expect(problems({ kind: 'er', entities: [{ id: 'A', attributes }], relations: [] })).toEqual([
+      syntax,
+    ])
+    const classes = [{ id: 'A', namespace: 'x%%y' }]
+    expect(problems({ kind: 'class', classes, relations: [] })).toContainEqual(syntax)
   })
 })
 
 describe('Mermaid written by hand', () => {
-  it('reads `#37;` as Mermaid shows it, but not in a front-matter title', () => {
-    const text = '---\ntitle: a #37; b\n---\nsequenceDiagram\n  A->>B: 50#37; #35;1 #59; #9829;'
+  it('reads `#37;` as `%`, but not in a front-matter title, where Mermaid shows the code', () => {
+    const text = '---\ntitle: a#37;b\n---\nsequenceDiagram\n  A->>B: 50#37; #35;1 #59; #9829;'
     expect(read(text)).toMatchObject({
-      title: 'a #37; b',
+      title: 'a#37;b',
       steps: [{ text: '50% #35;1 #59; #9829;' }],
     })
     expect(read('sequenceDiagram\n  title: 50#37;\n  A->>B: hi')).toMatchObject({ title: '50%' })
