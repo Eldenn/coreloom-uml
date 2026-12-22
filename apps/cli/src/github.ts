@@ -1,14 +1,18 @@
-import { spawn } from 'node:child_process'
-import { constants } from 'node:os'
 import type { Readable, Writable } from 'node:stream'
 import { errorMessage, type FetchLike } from './api.ts'
 import { githubBrowserLogin } from './browser-login.ts'
 import { CliError, ExitCode } from './errors.ts'
+import { loginUrl } from './instance.ts'
 import type { Io } from './io.ts'
 import { findManifestRoot, MANIFEST_FILE, readManifest } from './manifest.ts'
 import { printable } from './printable.ts'
-import { type CommandRunner, runCommand } from './run-command.ts'
-import { resolveApiUrl, resolveGithubKey, storeGithubKey, storeGitIdentity } from './settings.ts'
+import { type CommandRunner, runAttached, runCommand } from './run-command.ts'
+import {
+  assertUserConfigReadable,
+  gitConfigPath,
+  resolveGithubKey,
+  storeGithubLogin,
+} from './settings.ts'
 import { failure, isRecord, isSecureUrl, requestJson, unexpected } from './tools-api.ts'
 
 const SIGN_IN = 'run "coreloom-uml login --github"'
@@ -75,37 +79,18 @@ export async function githubRun(options: {
   const env = options.env ?? process.env
   const token = await fetchGithubToken(env, options.fetch ?? fetch)
   const inherited = Object.entries(env).filter(([name]) => !OTHER_TOKEN_VARIABLES.includes(name))
-  const child = spawn(command, args, {
+  return runAttached({
+    command,
+    args,
     env: {
       ...Object.fromEntries(inherited),
       GH_TOKEN: token,
       GH_PROMPT_DISABLED: '1',
       GH_NO_UPDATE_NOTIFIER: '1',
     },
-    stdio: 'inherit',
+    label: command,
+    install: 'Install it, or check its path',
   })
-  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
-  const forward = (signal: NodeJS.Signals) => child.kill(signal)
-  for (const signal of signals) process.on(signal, forward)
-  try {
-    return await new Promise<number>((resolve, reject) => {
-      child.once('error', (error: NodeJS.ErrnoException) =>
-        reject(
-          new CliError(
-            error.code === 'ENOENT'
-              ? `Could not start ${command}: ${command} was not found. Install it, or check its path.`
-              : `Could not start ${command}: ${error.message}`,
-          ),
-        ),
-      )
-      // A command stopped by a signal exits as a shell reports it: 128 plus the signal's number.
-      child.once('exit', (code, signal) =>
-        resolve(code ?? 128 + (signal ? constants.signals[signal] : 0)),
-      )
-    })
-  } finally {
-    for (const signal of signals) process.off(signal, forward)
-  }
 }
 
 /**
@@ -164,7 +149,8 @@ export async function githubCredential(options: {
 /**
  * `login --github`: gets, through the browser, a key that only opens GitHub tokens for one
  * repository, and the identity commits carry. Stores the key with the API it came from, and leaves
- * the other keys as they are.
+ * the other keys as they are. Of the manifest, it takes the project only: a committed file must not
+ * choose the instance the owner signs in to.
  */
 export async function githubLogin(options: {
   cwd: string
@@ -186,8 +172,10 @@ export async function githubLogin(options: {
       `No project in ${MANIFEST_FILE}: run "coreloom-uml pull --project <id>" in the repository first.`,
     )
   }
-  const apiUrl = await resolveApiUrl(options.apiUrl, manifest.apiUrl, env)
+  await assertUserConfigReadable(env)
+  const apiUrl = await loginUrl(options, env)
   assertSecure(apiUrl)
+  io.log(`Signing in to GitHub through ${apiUrl}`)
   const { secret, git } = await githubBrowserLogin({
     apiUrl,
     io,
@@ -196,11 +184,10 @@ export async function githubLogin(options: {
     ...(options.fetch && { fetch: options.fetch }),
     ...(options.client && { client: options.client }),
   })
-  const gitConfig = await storeGitIdentity(git, env)
-  const path = await storeGithubKey(secret, apiUrl, env)
+  const path = await storeGithubLogin({ key: secret, apiUrl, git }, env)
   io.log(
     `Signed in to GitHub through ${apiUrl}. Key stored in ${path}, for this instance only. ` +
-      `Commit identity written to ${gitConfig}: ${printable(git.name)} <${printable(git.email)}>.`,
+      `Commit identity written to ${gitConfigPath(env)}: ${printable(git.name)} <${printable(git.email)}>.`,
   )
   return ExitCode.Ok
 }

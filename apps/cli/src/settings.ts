@@ -1,4 +1,4 @@
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { CliError } from './errors.ts'
@@ -56,6 +56,13 @@ async function readUserConfig(env: NodeJS.ProcessEnv): Promise<UserConfig> {
   } catch {
     throw new CliError(`${userConfigPath(env)} is not valid JSON.`)
   }
+}
+
+/** Fails when the configuration cannot be read, before a key that could not be stored is made. */
+export async function assertUserConfigReadable(
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  await readUserConfig(env)
 }
 
 /**
@@ -133,14 +140,28 @@ export async function removeInstance(
   return true
 }
 
-/** Printable ASCII only: `fetch` refuses any other header value with an error that quotes it. */
+/** Forgets the key and the commit identity `login --github` stored, when they are this instance's. */
+export async function removeGithubLogin(
+  apiUrl: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<boolean> {
+  const { githubKey: _key, githubApiUrl, ...others } = await readUserConfig(env)
+  if (githubApiUrl !== apiUrl) return false
+  await writeUserConfig(others, env)
+  await rm(gitConfigPath(env), { force: true })
+  return true
+}
+
+/** Printable ASCII only: `fetch` quotes a header value that holds a null or a line feed in its error. */
 function isApiKey(key: string): boolean {
   return key.startsWith(API_KEY_PREFIX) && /^[\x21-\x7e]+$/.test(key)
 }
 
 export function assertApiKey(key: string): void {
   if (!isApiKey(key)) {
-    throw new CliError(`An API key starts with "${API_KEY_PREFIX}" and has no spaces.`)
+    throw new CliError(
+      `An API key starts with "${API_KEY_PREFIX}" and holds plain ASCII characters without spaces.`,
+    )
   }
 }
 
@@ -180,15 +201,6 @@ export async function storeSecretsKey(
   return storeUserConfig(key, { secretsKey: key, secretsApiUrl: apiUrl }, env)
 }
 
-/** Writes the key that opens GitHub tokens with the only API URL it may be sent to. */
-export async function storeGithubKey(
-  key: string,
-  apiUrl: string,
-  env: NodeJS.ProcessEnv = process.env,
-) {
-  return storeUserConfig(key, { githubKey: key, githubApiUrl: apiUrl }, env)
-}
-
 /** A value between double quotes, where Git gives a meaning to `"` and `\` only. */
 function gitConfigValue(value: string): string {
   // The API refuses them too, but a line feed here would let a name add any setting.
@@ -200,17 +212,20 @@ function gitConfigValue(value: string): string {
   return `"${value.replace(/["\\]/g, '\\$&')}"`
 }
 
-export async function storeGitIdentity(
-  identity: { name: string; email: string },
+/**
+ * Writes the key that opens GitHub tokens with the only API URL it may be sent to, and the commit
+ * identity it came with. Everything is checked before the first write, so a refusal stores nothing.
+ */
+export async function storeGithubLogin(
+  login: { key: string; apiUrl: string; git: { name: string; email: string } },
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<string> {
-  const { name, email } = identity
-  const path = gitConfigPath(env)
-  await writePrivateFile(
-    path,
-    `[user]\n\tname = ${gitConfigValue(name)}\n\temail = ${gitConfigValue(email)}\n`,
-  )
-  return path
+  const { key, apiUrl, git } = login
+  assertApiKey(key)
+  const identity = `[user]\n\tname = ${gitConfigValue(git.name)}\n\temail = ${gitConfigValue(git.email)}\n`
+  const config = await readUserConfig(env)
+  await writePrivateFile(gitConfigPath(env), identity)
+  return writeUserConfig({ ...config, githubKey: key, githubApiUrl: apiUrl }, env)
 }
 
 async function storeUserConfig(key: string, entries: UserConfig, env: NodeJS.ProcessEnv) {

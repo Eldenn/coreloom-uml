@@ -4,12 +4,14 @@ import { PassThrough, Readable } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ExitCode } from '../src/errors.ts'
 import { githubCredential, githubLogin, githubRun, githubRunArgs } from '../src/github.ts'
+import { logout } from '../src/instance.ts'
 import { MANIFEST_FILE } from '../src/manifest.ts'
 import { type CommandRunner, runCommand } from '../src/run-command.ts'
 import {
   gitConfigPath,
   storeApiKey,
-  storeGithubKey,
+  storeGithubLogin,
+  storeInstance,
   storeSecretsKey,
   userConfigPath,
 } from '../src/settings.ts'
@@ -33,6 +35,28 @@ afterEach(async () => {
   await api.stop()
   await dir.cleanup()
 })
+
+const storeGithubKey = (key: string, apiUrl: string, into: NodeJS.ProcessEnv) =>
+  storeGithubLogin({ key, apiUrl, git: { name: 'Ada Lovelace', email: 'ada@example.com' } }, into)
+
+/** A repository pulled for project 7 of the fixture API. */
+async function repository(manifest: Record<string, unknown> = {}) {
+  const root = join(dir.path, 'repo')
+  await mkdir(root, { recursive: true })
+  await writeFile(
+    join(root, MANIFEST_FILE),
+    JSON.stringify({
+      apiUrl: api.url,
+      configId: 3,
+      projectId: 7,
+      generationId: 1,
+      revision: 1,
+      files: [],
+      ...manifest,
+    }),
+  )
+  return root
+}
 
 const tokenRequests = () => api.requests.filter(({ url }) => url === '/github/agent-token')
 
@@ -163,7 +187,8 @@ describe('github run', () => {
     await storeGithubKey(GITHUB_KEY, api.url, env)
     const path = userConfigPath(env)
     // `fetch` would quote it whole in its error.
-    await writeFile(path, (await readFile(path, 'utf8')).replace(GITHUB_KEY, `${GITHUB_KEY}é`))
+    const config = JSON.parse(await readFile(path, 'utf8'))
+    await writeFile(path, JSON.stringify({ ...config, githubKey: `${GITHUB_KEY}\0` }))
     expect(await refusal(githubRun({ ...command, env }))).toMatch(/login --github/)
     expect(api.requests).toEqual([])
   })
@@ -204,6 +229,39 @@ describe('github run', () => {
         await refusal(githubRun({ command: process.execPath, args: ['-e', ''], env })),
       ).toMatch(/Unexpected answer/)
     }
+  })
+})
+
+describe('in a repository whose manifest names another API', () => {
+  let other: FixtureApi
+  const folder = process.cwd()
+  beforeEach(async () => {
+    other = new FixtureApi()
+    await other.start()
+    await storeGithubKey(GITHUB_KEY, api.url, env)
+    process.chdir(await repository({ apiUrl: other.url }))
+  })
+  afterEach(async () => {
+    process.chdir(folder)
+    await other.stop()
+  })
+
+  const sentOnce = [{ url: '/github/agent-token', authorization: `Bearer ${GITHUB_KEY}` }]
+
+  it('run sends the key to the stored API only', async () => {
+    expect(await githubRun({ command: process.execPath, args: ['-e', ''], env })).toBe(0)
+    expect(other.requests).toEqual([])
+    expect(api.requests).toEqual(sentOnce)
+  })
+
+  it('credential sends the key to the stored API only', async () => {
+    const input = Readable.from(['protocol=https\nhost=github.com\n\n'])
+    const output = new PassThrough()
+    await githubCredential({ operation: 'get', env, input, output })
+    output.end()
+    expect((await output.toArray()).join('')).toContain(TOKEN)
+    expect(other.requests).toEqual([])
+    expect(api.requests).toEqual(sentOnce)
   })
 })
 
@@ -311,24 +369,6 @@ describe('login --github', () => {
     git,
   })
 
-  async function repository(manifest: Record<string, unknown> = {}) {
-    const root = join(dir.path, 'repo')
-    await mkdir(root, { recursive: true })
-    await writeFile(
-      join(root, MANIFEST_FILE),
-      JSON.stringify({
-        apiUrl: api.url,
-        configId: 3,
-        projectId: 7,
-        generationId: 1,
-        revision: 1,
-        files: [],
-        ...manifest,
-      }),
-    )
-    return root
-  }
-
   const storedConfig = async () => JSON.parse(await readFile(userConfigPath(env), 'utf8'))
 
   it("asks for the manifest's project, and stores the key with its API beside the others", async () => {
@@ -337,7 +377,19 @@ describe('login --github', () => {
     api.logins = [{ status: 'pending' }, approved()]
     const recorder = recordingIo({ interactive: true })
 
-    await githubLogin({ cwd: await repository(), io: recorder.io, env, run, client: 'box' })
+    let shownBefore = ''
+    await githubLogin({
+      cwd: await repository(),
+      io: recorder.io,
+      env,
+      apiUrl: api.url,
+      client: 'box',
+      run: async () => {
+        shownBefore = recorder.output()
+        return { code: 0, stdout: '', stderr: '' }
+      },
+    })
+    expect(shownBefore).toContain(api.url)
 
     expect(api.loginBodies[0]).toEqual({ client: 'box', github: { projectId: 7 } })
     expect(await storedConfig()).toEqual({
@@ -353,16 +405,32 @@ describe('login --github', () => {
     expect(recorder.output()).not.toContain(GITHUB_KEY)
   })
 
-  it('picks its API from the flag, then the environment, then the manifest', async () => {
-    const cwd = await repository({ apiUrl: 'https://manifest.example.com' })
-    const { io } = recordingIo()
-    api.logins = [approved()]
-    await githubLogin({ cwd, io, env: { ...env, CORELOOM_UML_API_URL: api.url }, run })
-    expect((await storedConfig()).githubApiUrl).toBe(api.url)
+  it("takes its API from the flag, the environment or the person, never the manifest's", async () => {
+    const other = new FixtureApi()
+    await other.start()
+    try {
+      const cwd = await repository({ apiUrl: other.url })
+      api.logins = [approved()]
+      other.logins = [approved()]
+      const { io } = recordingIo()
 
-    const elsewhere = { ...env, CORELOOM_UML_API_URL: 'https://environment.example.com' }
-    await githubLogin({ cwd, io, env: elsewhere, run, apiUrl: `${api.url}/` })
-    expect((await storedConfig()).githubApiUrl).toBe(api.url)
+      expect(await refusal(githubLogin({ cwd, io, env, run }))).toMatch(/--api-url/)
+      await expect(stat(userConfigPath(env))).rejects.toThrow(/ENOENT/)
+
+      const asked = recordingIo({ interactive: true, picks: [api.url] })
+      await githubLogin({ cwd, io: asked.io, env, run })
+      expect(asked.questions[0]).toMatch(/Address/)
+      expect((await storedConfig()).githubApiUrl).toBe(api.url)
+
+      await githubLogin({ cwd, io, env: { ...env, CORELOOM_UML_API_URL: api.url }, run })
+      const elsewhere = { ...env, CORELOOM_UML_API_URL: other.url }
+      await githubLogin({ cwd, io, env: elsewhere, run, apiUrl: `${api.url}/` })
+      expect((await storedConfig()).githubApiUrl).toBe(api.url)
+      expect(api.loginBodies).toHaveLength(6)
+      expect(other.requests).toEqual([])
+    } finally {
+      await other.stop()
+    }
   })
 
   it.each([
@@ -372,7 +440,13 @@ describe('login --github', () => {
     ['spaces and accents', '  Zoé  d’Été  ', 'zoé@example.com'],
   ])('writes an identity Git reads back as it is: %s', async (_case, name, email) => {
     api.logins = [approved({ name, email })]
-    await githubLogin({ cwd: await repository(), io: recordingIo().io, env, run })
+    await githubLogin({
+      cwd: await repository(),
+      io: recordingIo().io,
+      env,
+      run,
+      apiUrl: api.url,
+    })
     const listed = await runCommand(
       'git',
       ['config', '--file', gitConfigPath(env), '--list', '--null'],
@@ -394,8 +468,31 @@ describe('login --github', () => {
   ])('stores nothing when the identity holds %s', async (_case, git) => {
     api.logins = [{ ...approved(), git }]
     const cwd = await repository()
-    await refusal(githubLogin({ cwd, io: recordingIo().io, env, run }))
+    await refusal(githubLogin({ cwd, io: recordingIo().io, env, run, apiUrl: api.url }))
     await expect(stat(userConfigPath(env))).rejects.toThrow(/ENOENT/)
+    await expect(stat(gitConfigPath(env))).rejects.toThrow(/ENOENT/)
+  })
+
+  it('stores nothing when the key is not one, and says what a key looks like', async () => {
+    api.logins = [{ ...approved(), secret: 'clu_not\0a-key' }]
+    const cwd = await repository()
+    const message = await refusal(
+      githubLogin({ cwd, io: recordingIo().io, env, run, apiUrl: api.url }),
+    )
+    expect(message).toMatch(/plain ASCII characters without spaces/)
+    await expect(stat(userConfigPath(env))).rejects.toThrow(/ENOENT/)
+    await expect(stat(gitConfigPath(env))).rejects.toThrow(/ENOENT/)
+  })
+
+  it('starts no sign-in while the configuration cannot be read', async () => {
+    await storeApiKey(API_KEY, env)
+    await writeFile(userConfigPath(env), '{ not JSON')
+    api.logins = [approved()]
+    const cwd = await repository()
+    expect(
+      await refusal(githubLogin({ cwd, io: recordingIo().io, env, run, apiUrl: api.url })),
+    ).toMatch(/not valid JSON/)
+    expect(api.requests).toEqual([])
     await expect(stat(gitConfigPath(env))).rejects.toThrow(/ENOENT/)
   })
 
@@ -414,19 +511,102 @@ describe('login --github', () => {
       await refusal(githubLogin({ cwd, io, env, run, apiUrl: 'http://uml.example.com' })),
     ).toMatch(/HTTPS/)
 
-    expect(await refusal(githubLogin({ cwd, io, env, run }))).toMatch(/no GitHub sign-in/)
+    const here = { cwd, io, env, run, apiUrl: api.url }
+    expect(await refusal(githubLogin(here))).toMatch(/no GitHub sign-in/)
     api.logins = [{ ...approved(), abilities: ['read'], git: undefined }]
-    expect(await refusal(githubLogin({ cwd, io, env, run }))).toMatch(
-      /no GitHub sign-in.*[Rr]evoke/,
-    )
+    expect(await refusal(githubLogin(here))).toMatch(/no GitHub sign-in.*[Rr]evoke/)
     await expect(stat(userConfigPath(env))).rejects.toThrow(/ENOENT/)
   })
 
   it('says what may have ended an approved login', async () => {
     api.logins = [{ status: 'expired' }]
     expect(
-      await refusal(githubLogin({ cwd: await repository(), io: recordingIo().io, env, run })),
+      await refusal(
+        githubLogin({
+          cwd: await repository(),
+          io: recordingIo().io,
+          env,
+          run,
+          apiUrl: api.url,
+        }),
+      ),
     ).toMatch(/expired.*GitHub connection.*coreloom-uml login --github/)
+  })
+})
+
+describe('logout', () => {
+  const { io, output } = recordingIo()
+
+  it('forgets the GitHub key of the instance with its identity, and the account key', async () => {
+    await storeInstance(api.url, API_KEY, env)
+    await storeGithubKey(GITHUB_KEY, api.url, env)
+    expect(await logout({ io, env, apiUrl: api.url })).toBe(ExitCode.Ok)
+    expect(JSON.parse(await readFile(userConfigPath(env), 'utf8'))).toEqual({ instances: {} })
+    await expect(stat(gitConfigPath(env))).rejects.toThrow(/ENOENT/)
+    expect(output()).toMatch(/GitHub.*Revoke them in the app/)
+  })
+
+  it('forgets a GitHub key alone', async () => {
+    await storeGithubKey(GITHUB_KEY, api.url, env)
+    expect(await logout({ io, env, apiUrl: api.url })).toBe(ExitCode.Ok)
+    expect(JSON.parse(await readFile(userConfigPath(env), 'utf8'))).toEqual({})
+    await expect(stat(gitConfigPath(env))).rejects.toThrow(/ENOENT/)
+  })
+
+  it('keeps the GitHub key of another instance', async () => {
+    await storeInstance('https://other.example.com', API_KEY, env)
+    await storeGithubKey(GITHUB_KEY, api.url, env)
+    await logout({ io, env, apiUrl: 'https://other.example.com' })
+    expect(JSON.parse(await readFile(userConfigPath(env), 'utf8'))).toMatchObject({
+      githubKey: GITHUB_KEY,
+      githubApiUrl: api.url,
+    })
+    expect((await stat(gitConfigPath(env))).isFile()).toBe(true)
+  })
+})
+
+describe('the command line', () => {
+  const { argv, exitCode } = process
+
+  /** Runs `src/index.ts` as the shell would, up to its exit code. */
+  async function commandLine(...args: string[]) {
+    vi.stubGlobal('__CLI_VERSION__', '0.0.0-test')
+    vi.stubEnv('XDG_CONFIG_HOME', env.XDG_CONFIG_HOME)
+    vi.stubEnv('CORELOOM_UML_API_URL', undefined)
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const logs = vi.spyOn(console, 'log').mockImplementation(() => {})
+    process.argv = [process.execPath, 'coreloom-uml', ...args]
+    process.exitCode = undefined
+    vi.resetModules()
+    await import('../src/index.ts')
+    await vi.waitFor(() => expect(process.exitCode).toBeDefined(), { timeout: 10_000 })
+    return {
+      code: process.exitCode,
+      errors: errors.mock.calls.flat().join('\n'),
+      logs: logs.mock.calls.flat().join('\n'),
+    }
+  }
+
+  afterEach(() => {
+    process.argv = argv
+    process.exitCode = exitCode
+    vi.restoreAllMocks()
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  it('refuses login --github --with-token', async () => {
+    const { code, errors } = await commandLine('login', '--github', '--with-token')
+    expect(code).toBe(ExitCode.Error)
+    expect(errors).toMatch(/leave --with-token out/)
+  })
+
+  it('leaves --help after the command to the command', async () => {
+    await storeGithubKey(GITHUB_KEY, api.url, env)
+    const program = await recordingProgram()
+    const run = ['github', 'run', process.execPath, program.script]
+    expect(await commandLine(...run, 'pr', '--help')).toEqual({ code: 7, errors: '', logs: '' })
+    expect((await program.seen()).args).toEqual(['pr', '--help'])
   })
 })
 
