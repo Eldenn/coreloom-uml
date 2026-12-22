@@ -218,6 +218,7 @@ waits for its build; without `E2B_API_KEY` it only warns.
 | --- | --- |
 | `pnpm dev` | Run the API and the web app in development mode |
 | `pnpm dev:all` | Run the whole app, sandboxes and workers included |
+| `pnpm devcontainer` | Start the sandboxed dev container and open a shell in it (needs Docker and the [Dev Container CLI](https://github.com/devcontainers/cli); run it from the main clone, since Git does not work in a mounted worktree) |
 | `pnpm build` | Build every workspace (cached by Turborepo) |
 | `pnpm lint` | Lint the repository (Biome for `apps/api`, ESLint + Prettier for `apps/web`) |
 | `pnpm test` | Run the tests |
