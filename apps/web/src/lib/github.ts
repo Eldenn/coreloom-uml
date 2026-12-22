@@ -29,7 +29,7 @@ export const AGENT_STATE_PREFIX = 'agent.'
 export const isAgentState = (state: string | undefined) =>
   state?.startsWith(AGENT_STATE_PREFIX) ?? false
 
-/** The answer that says the server has no key to keep the agents' authorization with. */
+/** The answer that says the server has no key to keep an authorization with, and none stored. */
 export const isAgentGithubUnavailable = (error: unknown) =>
   error instanceof TuyauError && error.status === 503
 
@@ -104,7 +104,10 @@ export function useDisconnectGithub() {
   })
 }
 
-/** Whether the user's agents can act on GitHub, and what keeps them from it. */
+/**
+ * Whether the user's agents can act on GitHub, and what keeps them from it. Answered with the
+ * feature flags off too: a stored connection can still be ended.
+ */
 export function useGithubAgentConnection() {
   return useQuery({
     queryKey: githubKeys.agentConnection,
@@ -153,12 +156,8 @@ export function useDisconnectGithubAgents() {
   return useMutation({
     mutationFn: () => client.api.github.agentConnection.destroy({}),
     onSuccess: () => {
-      // At once: were the next read to fail, the account would still look connected.
-      queryClient.setQueryData<GithubAgentConnection>(
-        githubKeys.agentConnection,
-        (known) => known && { ...known, login: null, missingPermissions: [], problem: null },
-      )
-      void queryClient.invalidateQueries({ queryKey: ['github'] })
+      // Dropped, not only read again: were that to fail, the account would still look connected.
+      void queryClient.resetQueries({ queryKey: ['github'] })
       void queryClient.invalidateQueries({ queryKey: API_TOKENS_QUERY_KEY })
     },
   })

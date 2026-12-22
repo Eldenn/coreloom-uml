@@ -27,7 +27,7 @@ export type GithubConnectionCompleteOutput = GithubConnectionOutput & { returnTo
 
 /** `GET /github/agent-connection`: whether the user's agents can act on GitHub. */
 export type GithubAgentConnectionOutput = {
-  /** False when this server has no GitHub App. */
+  /** False when agents cannot use GitHub here: no GitHub App or encryption key, or a flag off. */
   available: boolean
   /** The connected GitHub account, null when there is none. */
   login: string | null
@@ -36,7 +36,7 @@ export type GithubAgentConnectionOutput = {
    * they could not be read (`problem`).
    */
   missingPermissions: string[] | null
-  /** Why GitHub did not tell them; `refused`: it refuses the authorization, connect it again. */
+  /** Why they could not be read; `refused`: GitHub refuses the authorization, connect it again. */
   problem: 'unreachable' | 'unavailable' | 'refused' | null
 }
 

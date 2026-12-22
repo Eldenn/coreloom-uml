@@ -184,11 +184,15 @@ const unread = (problem: string) => ({
   problem,
 })
 
-const ROUTES = [
-  ['get', '/github/agent-connection'],
+/** The routes that make a connection or use it. */
+const CONNECTING = [
   ['post', '/github/agent-connection/start'],
   ['post', '/github/agent-connection'],
   ['get', '/github/agent-connection/repositories'],
+] as const
+const ROUTES = [
+  ...CONNECTING,
+  ['get', '/github/agent-connection'],
   ['delete', '/github/agent-connection'],
 ] as const
 
@@ -209,7 +213,7 @@ test.group('GitHub for agents', (group) => {
     return () => app.container.restore(GithubApi)
   })
 
-  test('404 on every route unless both flags are on', async ({ client }) => {
+  test('404 on the routes that connect unless both flags are on', async ({ client }) => {
     const user = await makeUser([])
     const off = { ...ON, enabled: false }
     for (const [github, tools] of [
@@ -219,12 +223,42 @@ test.group('GitHub for agents', (group) => {
     ] as const) {
       await updateFlag(FeatureFlagKey.AgentGithub, github, user)
       await updateFlag(FeatureFlagKey.AgentTools, tools, user)
-      for (const [method, path] of ROUTES) {
+      for (const [method, path] of CONNECTING) {
         const response = await client[method](path).headers(json).loginAs(user)
         response.assertStatus(404)
       }
     }
   })
+
+  for (const flag of [FeatureFlagKey.AgentGithub, FeatureFlagKey.AgentTools]) {
+    test(`shows and ends a stored connection while ${flag} is off`, async ({ client, assert }) => {
+      const [user, other] = [await makeUser(), await makeUser()]
+      await saveUserTokens(user, OCTO, pair('mine', EXPIRED))
+      await saveUserTokens(other, HUBOT, pair('theirs'))
+      const [key, otherKey] = [await makeAgentKey(user), await makeAgentKey(other)]
+      for (const account of [user, other])
+        await updateFlag(flag, { ...ON, enabled: false }, account)
+
+      const shown = await client.get('/github/agent-connection').headers(json).loginAs(user)
+      shown.assertStatus(200)
+      assert.deepEqual(shown.body(), { ...unread('unavailable'), available: false })
+      // Not even a refresh: refused, it would end the connection by itself.
+      assert.deepEqual(github.calls, [])
+
+      const gone = await client.delete('/github/agent-connection').headers(json).loginAs(user)
+      gone.assertStatus(200)
+      assert.deepEqual(gone.body(), { revoked: true })
+      assert.deepEqual(github.calls, ['refresh:ghr_mine', 'revoke-all:ghu_refreshed'])
+      assert.isNull(await rowOf(user))
+      assert.isNull(await ApiToken.find(key))
+      assert.isNotNull(await rowOf(other))
+      assert.isNotNull(await ApiToken.find(otherKey))
+
+      const none = await client.get('/github/agent-connection').headers(json).loginAs(user)
+      none.assertStatus(200)
+      assert.deepEqual(none.body(), { ...NOT_CONNECTED, available: false })
+    })
+  }
 
   test('takes a session only', async ({ client }) => {
     const user = await makeUser()
@@ -237,7 +271,7 @@ test.group('GitHub for agents', (group) => {
     }
   })
 
-  test('503 while nothing can be sealed, but disconnecting still works', async ({
+  test('503 while nothing can be sealed, but a stored connection is shown and ended', async ({
     client,
     assert,
   }) => {
@@ -245,14 +279,20 @@ test.group('GitHub for agents', (group) => {
     await saveUserTokens(user, OCTO, pair('old'))
     const restore = withEnv({ NODE_ENV: 'production' })
     try {
-      for (const [method, path] of ROUTES.slice(0, 4)) {
+      for (const [method, path] of CONNECTING) {
         const response = await client[method](path).headers(json).loginAs(user)
         response.assertStatus(503)
       }
+      const shown = await client.get('/github/agent-connection').headers(json).loginAs(user)
+      shown.assertStatus(200)
+      assert.deepEqual(shown.body(), { ...unread('unavailable'), available: false })
+      assert.deepEqual(github.calls, [])
       assert.deepEqual(await usedToken(user), { problem: 'unavailable' })
       const gone = await client.delete('/github/agent-connection').headers(json).loginAs(user)
       gone.assertStatus(200)
       assert.deepEqual(gone.body(), { revoked: false })
+      const none = await client.get('/github/agent-connection').headers(json).loginAs(user)
+      none.assertStatus(503)
     } finally {
       restore()
     }

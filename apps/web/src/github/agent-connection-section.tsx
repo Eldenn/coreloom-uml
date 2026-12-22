@@ -1,7 +1,7 @@
-// Settings, "GitHub for your agents" (behind `agent-github` and `agent-tools`): the connection
-// that lets the owner's coding agents act on GitHub in their name, apart from the code maps' one,
-// which only reads. What it allows is said before leaving for GitHub. A connection stays shown,
-// and can be ended, whatever GitHub answers.
+// Settings, "GitHub for your agents": the connection that lets the owner's coding agents act on
+// GitHub in their name, apart from the code maps' one, which only reads. What it allows is said
+// before leaving for GitHub. Connecting is behind `agent-github` and `agent-tools`; a connection
+// stays shown, and can be ended, whatever GitHub answers and whatever the flags.
 import { useLocation } from '@tanstack/react-router'
 import { ExternalLinkIcon, InfoIcon, TriangleAlertIcon, UnplugIcon } from 'lucide-react'
 import * as React from 'react'
@@ -24,7 +24,7 @@ import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/sonner'
 import { Spinner } from '@/components/ui/spinner'
 import { getErrorMessage } from '@/lib/client'
-import { useFeature } from '@/lib/feature-flags'
+import { useFeature, useFeatures } from '@/lib/feature-flags'
 import {
   GITHUB_AGENTS_SECTION,
   type GithubAgentConnection,
@@ -41,37 +41,102 @@ const GITHUB_APPS_URL = 'https://github.com/settings/apps'
 const GITHUB_INSTALLATIONS_URL = 'https://github.com/settings/installations'
 const GITHUB_AUTHORIZATIONS_URL = 'https://github.com/settings/apps/authorizations'
 
-export function AgentConnectionSection() {
+export function AgentConnectionSection({
+  onRemoved,
+}: {
+  /** Moves the focus once the section went away with the connection. */
+  onRemoved: () => void
+}) {
+  const { data: flags } = useFeatures()
+  const connection = useGithubAgentConnection()
+  const disconnect = useDisconnectGithubAgents()
+  const section = React.useRef<HTMLElement>(null)
+  if (!flags) return null
+  const enabled = flags['agent-github'] && flags['agent-tools']
+  const login = connection.data?.login ?? null
+  const unconfirmed = disconnect.data?.revoked === false
+  if (!enabled && login === null && !unconfirmed) return null
+  const disconnectButton = (
+    <DisconnectButton
+      disconnect={disconnect}
+      onDisconnected={() => (section.current ? section.current.focus() : onRemoved())}
+    />
+  )
+  return (
+    <Section ref={section}>
+      {unconfirmed && <Unconfirmed />}
+      {enabled && <ConnectionBody connection={connection} disconnectButton={disconnectButton} />}
+      {!enabled && login !== null && (
+        <TurnedOff login={login} disconnectButton={disconnectButton} />
+      )}
+    </Section>
+  )
+}
+
+function Section({
+  ref,
+  children,
+}: {
+  ref: React.RefObject<HTMLElement | null>
+  children: React.ReactNode
+}) {
   const t = useT().githubAgents
   const wanted = useLocation({ select: ({ hash }) => hash === GITHUB_AGENTS_SECTION })
-  const section = React.useRef<HTMLElement>(null)
 
-  // The section shows once the feature flags are read, too late for the router to scroll to it.
+  // The section shows once the feature flags or the connection are read, too late for the router to
+  // scroll to it.
   React.useEffect(() => {
     if (!wanted) return
-    section.current?.scrollIntoView()
-    section.current?.focus({ preventScroll: true })
-  }, [wanted])
+    ref.current?.scrollIntoView()
+    ref.current?.focus({ preventScroll: true })
+  }, [wanted, ref])
 
   return (
     <section
-      ref={section}
+      ref={ref}
       id={GITHUB_AGENTS_SECTION}
       aria-label={t.title}
       tabIndex={-1}
       className="scroll-mt-20 rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
     >
       <SettingsSection title={t.title} description={t.description}>
-        <ConnectionBody onDisconnected={() => section.current?.focus()} />
+        {children}
       </SettingsSection>
     </section>
   )
 }
 
-function ConnectionBody({ onDisconnected }: { onDisconnected: () => void }) {
+/** A stored connection while a flag is off: it can be ended, and nothing else. */
+function TurnedOff({
+  login,
+  disconnectButton,
+}: {
+  login: string
+  disconnectButton: React.ReactNode
+}) {
   const t = useT().githubAgents
-  const connection = useGithubAgentConnection()
-  const disconnect = useDisconnectGithubAgents()
+  return (
+    <>
+      <ConnectedAs login={login} />
+      <p className="m-0 text-[13px] text-fg-secondary">{t.turnedOff}</p>
+      <div className="flex">{disconnectButton}</div>
+    </>
+  )
+}
+
+function ConnectedAs({ login }: { login: string }) {
+  const t = useT().githubAgents
+  return <p className="m-0 text-[14px] font-medium text-foreground">{t.connectedAs(login)}</p>
+}
+
+function ConnectionBody({
+  connection,
+  disconnectButton,
+}: {
+  connection: ReturnType<typeof useGithubAgentConnection>
+  disconnectButton: React.ReactNode
+}) {
+  const t = useT().githubAgents
   const { data, error } = connection
   const checkAgain = (
     <Button
@@ -91,16 +156,9 @@ function ConnectionBody({ onDisconnected }: { onDisconnected: () => void }) {
     )
   return (
     <>
-      {disconnect.data?.revoked === false && <Unconfirmed />}
       {error && <LoadFailed error={error} action={checkAgain} />}
       {data && (
-        <Connection
-          connection={data}
-          checkAgain={checkAgain}
-          disconnectButton={
-            <DisconnectButton disconnect={disconnect} onDisconnected={onDisconnected} />
-          }
-        />
+        <Connection connection={data} checkAgain={checkAgain} disconnectButton={disconnectButton} />
       )}
     </>
   )
@@ -120,7 +178,7 @@ function Connection({
   if (login !== null)
     return (
       <>
-        <p className="m-0 text-[14px] font-medium text-foreground">{t.connectedAs(login)}</p>
+        <ConnectedAs login={login} />
         <Rights connection={connection} action={checkAgain} />
         <Allowed />
         <div className="flex flex-wrap gap-2">
@@ -154,15 +212,7 @@ function LoadFailed({ error, action }: { error: Error; action: React.ReactNode }
     <Alert variant={unavailable ? 'default' : 'destructive'}>
       <AlertTitle>{unavailable ? t.unavailable : t.loadFailed}</AlertTitle>
       <AlertDescription>
-        {unavailable ? (
-          <>
-            <p className="m-0">{t.unavailableText}</p>
-            <p className="m-0">{t.endOnGithub}</p>
-            <AuthorizationsLink />
-          </>
-        ) : (
-          getErrorMessage(error, t.loadFailed)
-        )}
+        {unavailable ? t.unavailableText : getErrorMessage(error, t.loadFailed)}
         {action}
       </AlertDescription>
     </Alert>
@@ -178,7 +228,7 @@ function Unconfirmed() {
       <AlertTitle>{t.unconfirmed}</AlertTitle>
       <AlertDescription>
         {t.unconfirmedText}
-        <AuthorizationsLink />
+        <GithubLink href={GITHUB_AUTHORIZATIONS_URL}>{t.openAuthorizations}</GithubLink>
       </AlertDescription>
     </Alert>
   )
@@ -261,11 +311,6 @@ function MissingRights({ missing, action }: { missing: string[]; action: React.R
       </AlertDescription>
     </Alert>
   )
-}
-
-function AuthorizationsLink() {
-  const t = useT().githubAgents
-  return <GithubLink href={GITHUB_AUTHORIZATIONS_URL}>{t.openAuthorizations}</GithubLink>
 }
 
 function GithubLink({ href, children }: { href: string; children: React.ReactNode }) {

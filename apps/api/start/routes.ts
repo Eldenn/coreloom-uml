@@ -274,7 +274,8 @@ router
   .use(middleware.auth())
 /*
 | `agent-connection` keeps the owner's GitHub authorization, sealed, so that their agents act in
-| their name (behind `agent-github` and `agent-tools`). Session only; no token is ever answered.
+| their name (behind `agent-github` and `agent-tools`, but for seeing and ending what is stored).
+| Session only; no token is ever answered.
 | `agent-token` is where an agent gets one, narrowed to the repository of its `github` key: the
 | only route such a key opens, and the only one that answers a GitHub token.
 */

@@ -20,6 +20,8 @@ const connection = (over: Partial<GithubAgentConnection> = {}): MockReply => ({
   body: { available: true, login: 'ada', missingPermissions: [], problem: null, ...over },
 })
 const none = connection({ login: null })
+/** What the server says of a stored connection once a flag is off or its encryption keys are gone. */
+const unusable = connection({ available: false, missingPermissions: null, problem: 'unavailable' })
 const refusal = (status: number, message: string): MockReply => ({
   status,
   body: { error: { message } },
@@ -27,8 +29,8 @@ const refusal = (status: number, message: string): MockReply => ({
 
 const section = (page: Page) => page.getByRole('region', { name: 'GitHub for your agents' })
 
-async function openSettings(page: Page, reply: MockReply): Promise<MockApi> {
-  const api = await openWorkspace(page, { flags: FLAGS })
+async function openSettings(page: Page, reply: MockReply, flags = FLAGS): Promise<MockApi> {
+  const api = await openWorkspace(page, { flags })
   api.on('GET', CONNECTION, reply)
   await page.goto(SECTION)
   return api
@@ -166,15 +168,26 @@ test.describe('the settings', () => {
     })
   }
 
-  test('still end a connection once the server has no GitHub App', async ({ page }) => {
-    await openSettings(
-      page,
-      connection({ available: false, missingPermissions: null, problem: 'unavailable' }),
-    )
+  test('still end a connection once the server lost its GitHub App or its keys', async ({
+    page,
+  }) => {
+    const api = await openSettings(page, unusable)
     const region = section(page)
-    await expect(region.getByText(/This server has no GitHub App any more/)).toBeVisible()
-    await expect(region.getByRole('button', { name: 'Disconnect' })).toBeVisible()
-    await expect(region.getByRole('button', { name: 'Connect again' })).toHaveCount(0)
+    await expect(region.getByText('Connected to GitHub as ada')).toBeVisible()
+    await expect(region.getByText(/its GitHub App or its encryption key is gone/)).toBeVisible()
+    await expect(region.getByRole('button', { name: /Connect|Add repositories/ })).toHaveCount(0)
+    // Without the keys, nothing can be read any more once the connection is gone.
+    api.on('DELETE', CONNECTION, () => {
+      api.on('GET', CONNECTION, refusal(503, 'Not configured.'))
+      return { body: { revoked: false } }
+    })
+    await region.getByRole('button', { name: 'Disconnect' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Disconnect' }).click()
+    await expect(region.getByText('GitHub did not confirm', { exact: true })).toBeVisible()
+    await expect(region.getByText('Not available on this server')).toBeVisible()
+    await expect(region.getByText('No GitHub App on this server')).toHaveCount(0)
+    await expect(region.getByText('Connected to GitHub as ada')).toHaveCount(0)
+    await expect(region).toBeFocused()
   })
 
   test('say what the server lacks', async ({ page }) => {
@@ -189,12 +202,6 @@ test.describe('the settings', () => {
     // Asked once more by the reload, and not again: another try says the same, seconds later.
     expect(reads(api, CONNECTION)).toBe(2)
     await expect(region.getByText(/AGENT_SECRETS_ENCRYPTION_KEYS/)).toBeVisible()
-    // The only way left to end an authorization made before the keys went away.
-    await expect(region.getByText(/end it on GitHub/)).toBeVisible()
-    await expect(region.getByRole('link', { name: 'Open your authorized Apps' })).toHaveAttribute(
-      'href',
-      'https://github.com/settings/apps/authorizations',
-    )
     await expect(region.getByRole('button', { name: 'Disconnect' })).toHaveCount(0)
     await expectNoViolation(page)
   })
@@ -220,12 +227,69 @@ test.describe('the settings', () => {
     await expect(region.getByText('Connected to GitHub as ada')).toBeVisible()
   })
 
-  test('have no such section while the flag is off', async ({ page }) => {
+  for (const flags of [['agent-tools'], ['agent-github']]) {
+    test(`show and end a stored connection with only ${flags.join()} on`, async ({ page }) => {
+      const api = await openSettings(page, unusable, flags)
+      const region = section(page)
+      await expect(region).toBeInViewport()
+      await expect(region.getByText('Connected to GitHub as ada')).toBeVisible()
+      await expect(region.getByText(/can no longer use GitHub here/)).toBeVisible()
+      await expect(region.getByText(/still keeps your authorization/)).toBeVisible()
+      await expect(region.getByRole('button')).toHaveText(['Disconnect'])
+      await expectNoViolation(page)
+      api.on('DELETE', CONNECTION, () => {
+        api.on('GET', CONNECTION, connection({ available: false, login: null }))
+        return { body: { revoked: true } }
+      })
+      await region.getByRole('button', { name: 'Disconnect' }).click()
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Disconnect' }).click()
+      await expect(page.getByText('GitHub disconnected.')).toBeVisible()
+      await expect(region).toHaveCount(0)
+      await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeFocused()
+    })
+  }
+
+  test('keep saying that GitHub did not confirm, with the flags off', async ({ page }) => {
+    const api = await openSettings(page, unusable, [])
+    api.on('DELETE', CONNECTION, () => {
+      api.on('GET', CONNECTION, connection({ available: false, login: null }))
+      return { body: { revoked: false } }
+    })
+    const region = section(page)
+    await region.getByRole('button', { name: 'Disconnect' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Disconnect' }).click()
+    await expect(region.getByRole('alert')).toContainText('GitHub did not confirm')
+    await expect(region.getByText('Connected to GitHub as ada')).toHaveCount(0)
+    await expect(region).toBeFocused()
+  })
+
+  test('never show the section with a flag off and nothing stored', async ({ page }) => {
+    // Seen by the page itself: a flash would be gone before an assertion looks.
+    await page.addInitScript(() => {
+      new MutationObserver(() => {
+        if (document.getElementById('github-agents'))
+          document.documentElement.dataset.flashed = 'yes'
+      }).observe(document, { childList: true, subtree: true })
+    })
     const api = await openWorkspace(page, { flags: ['agent-tools'] })
+    let answer: (() => void) | undefined
+    const held = new Promise<void>((resolve) => {
+      answer = resolve
+    })
+    api.on('GET', CONNECTION, async () => {
+      await held
+      return connection({ available: false, login: null })
+    })
     await page.goto(SECTION)
     await expect(page.getByRole('heading', { name: 'Appearance' })).toBeVisible()
+    await expect.poll(() => reads(api, CONNECTION)).toBe(1)
     await expect(section(page)).toHaveCount(0)
-    expect(reads(api, CONNECTION)).toBe(0)
+    const answered = page.waitForResponse((response) => response.url().endsWith(CONNECTION))
+    answer?.()
+    await (await answered).finished()
+    await expect(page.getByRole('heading', { name: 'Appearance' })).toBeVisible()
+    await expect(section(page)).toHaveCount(0)
+    await expect(page.locator('html')).not.toHaveAttribute('data-flashed')
   })
 
   test('read in French, on a phone', async ({ page }) => {
@@ -562,6 +626,13 @@ test.describe('the conventions', () => {
     await openTools(page, [githubCli], FLAGS, connection({ missingPermissions: ['issues:write'] }))
     await expect(card(page).getByText(/needs your attention/)).toBeVisible()
     await expect(card(page).getByRole('link', { name: 'Open settings' })).toBeVisible()
+  })
+
+  test('send to the settings, to end it, a connection the server cannot use', async ({ page }) => {
+    await openTools(page, [githubCli], FLAGS, unusable)
+    await expect(card(page).getByText(/as ada, but it needs your attention/)).toBeVisible()
+    await expect(card(page).getByRole('link', { name: 'Open settings' })).toBeVisible()
+    await expect(card(page).getByText('GitHub is not connected')).toHaveCount(0)
   })
 
   test('offer another try when the connection cannot be read', async ({ page }) => {

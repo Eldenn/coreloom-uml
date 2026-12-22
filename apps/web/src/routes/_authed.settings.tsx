@@ -4,6 +4,7 @@ import { PASSWORD_POLICY } from '@coreloom-uml/auth-policy'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { BookOpenIcon, InfoIcon } from 'lucide-react'
+import * as React from 'react'
 import { z } from 'zod'
 
 import { EvalSettingsSection } from '@/agent-configs/eval-settings-section'
@@ -39,11 +40,12 @@ function SettingsPage() {
   const codeMaps = useFeature('code-maps')
   const conventionEvals = useFeature('convention-evals')
   const agentTools = useFeature('agent-tools')
-  const agentGithub = useFeature('agent-github') && agentTools
+  const heading = React.useRef<HTMLHeadingElement>(null)
   if (!user) return null
   return (
     <SettingsLayout
       title={t.settings.title}
+      headingRef={heading}
       description={t.settings.description}
       nav={[{ id: 'account', label: t.settings.account }]}
       active="account"
@@ -67,7 +69,7 @@ function SettingsPage() {
           </Link>
         </Button>
       </SettingsSection>
-      {agentGithub ? <AgentConnectionSection /> : null}
+      <AgentConnectionSection onRemoved={() => heading.current?.focus()} />
       <LlmProviderSection />
       <ImportExportSection />
       {user.isAdmin && codeMaps ? <GithubAppSection /> : null}

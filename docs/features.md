@@ -348,11 +348,12 @@ App on, and a project can **follow** one: each push on its branch reads it into 
   starts a new map unless the newest one is already at that commit or one is waiting; the
   `installation` (deleted), `installation_repositories` (removed) and `github_app_authorization`
   (revoked) events delete the grants GitHub took away.
-- **Agents.** Behind `agent-github` and `agent-tools` (404 while either is off),
-  `GET|POST|DELETE /github/agent-connection` (session only) is a separate connection, and the only
-  one whose user token is kept. Its token (8 hours) and refresh token (6 months) are sealed together
-  with `AGENT_SECRETS_ENCRYPTION_KEYS`, bound to the account, in `github_user_tokens`: one row per
-  account. Neither is ever answered or logged.
+- **Agents.** Behind `agent-github` and `agent-tools`, `GET|POST|DELETE /github/agent-connection`
+  (session only) is a separate connection, and the only one whose user token is kept. While either
+  flag is off, connecting answers 404, but `GET` and `DELETE` still show and end what is stored. Its
+  token (8 hours) and refresh token (6 months) are sealed together with
+  `AGENT_SECRETS_ENCRYPTION_KEYS`, bound to the account, in `github_user_tokens`: one row per account.
+  Neither is ever answered or logged.
   - **Rights.** Write access to contents, issues and pull requests, read access to checks, Actions
     and metadata (`GITHUB_AGENT_PERMISSIONS`). An App created from the settings while `agent-github`
     is on for the admin asks for them; an older one is changed on GitHub (below). `GET` lists those
@@ -362,6 +363,9 @@ App on, and a project can **follow** one: each push on its branch reads it into 
     refresh token works once, so an account has one refresh at a time (a Redis lock, which holds no
     token), and the new pair is written only over the version that was read. When GitHub refuses the
     refresh token, the row and the agents' keys are deleted and the owner has to connect again.
+    The same happens when GitHub's answer to a refresh is lost, or cannot be written to the database:
+    the refresh token kept here is spent, so the next refresh is refused, the connection ends, the
+    account's agent keys go with it, and each container needs `login --github` again.
   - **End.** Disconnecting, deleting the account and removing the App delete the row and the agents'
     keys, then revoke the whole authorization on GitHub, which is meant to stop the tokens already
     given out too. `DELETE` answers `{ revoked }`, false when GitHub did not confirm it: the owner
@@ -369,8 +373,10 @@ App on, and a project can **follow** one: each push on its branch reads it into 
     deletes the row, the keys and the code maps' grants, so disconnecting may end the code maps'
     connection too, if GitHub sends that event for it; an instance GitHub cannot reach learns of a
     revocation at the next refused refresh. Connecting the same GitHub account again keeps the keys,
-    another account deletes them. Turning a flag off gives no new token but ends nothing, and
-    `DELETE` then answers 404: disconnect first.
+    another account deletes them. Turning a flag off gives no new token but ends nothing. With a
+    flag off, or without `AGENT_SECRETS_ENCRYPTION_KEYS`, `GET` describes a stored connection
+    (`available: false`, `problem: 'unavailable'`) without asking GitHub, and the settings still show
+    the account and Disconnect. Without the keys, GitHub cannot be told (`revoked: false`).
 - **Agents' keys.** `POST /cli/logins` with `github: { projectId }` asks for a key bound to one
   project and one repository. It has the `github` ability alone, lasts 90 days and opens one route,
   the one below. The owner approves it on `/cli/login` with a repository of that connection, checked

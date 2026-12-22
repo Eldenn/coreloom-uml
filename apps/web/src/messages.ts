@@ -2436,8 +2436,8 @@ export const en = {
     unavailable: 'Not available on this server',
     unavailableText:
       'The server has no key to encrypt the authorization with. Its administrator sets AGENT_SECRETS_ENCRYPTION_KEYS.',
-    endOnGithub:
-      'If you connected GitHub before, you can end it on GitHub, in your authorized Apps.',
+    turnedOff:
+      'Your agents can no longer use GitHub here, but Coreloom UML still keeps your authorization, encrypted, until you disconnect.',
     noApp: 'No GitHub App on this server',
     noAppText:
       'Connecting goes through a GitHub App. The administrator creates it in Settings, under “GitHub App” (shown while code maps are on), or sets the server’s GITHUB_APP_* variables.',
@@ -2450,7 +2450,7 @@ export const en = {
       unavailable: 'GitHub refuses the App of this server. Ask its administrator to check it.',
       refused: 'GitHub refuses this connection. Connect again.',
       noApp:
-        'This server has no GitHub App any more: agents get no new access. You can still disconnect.',
+        'This server can no longer use GitHub for your agents: its GitHub App or its encryption key is gone. You can still disconnect.',
     },
     missing: 'Rights missing on GitHub',
     missingText: 'The GitHub App may not yet do what your agents need:',
@@ -6762,8 +6762,8 @@ export const fr: Messages = {
     unavailable: 'Indisponible sur ce serveur',
     unavailableText:
       'Le serveur n’a pas de clé pour chiffrer l’autorisation. Son administrateur définit AGENT_SECRETS_ENCRYPTION_KEYS.',
-    endOnGithub:
-      'Si vous aviez connecté GitHub, vous pouvez y mettre fin sur GitHub, dans vos applications autorisées.',
+    turnedOff:
+      'Vos agents ne peuvent plus utiliser GitHub ici, mais Coreloom UML garde encore votre autorisation, chiffrée, jusqu’à ce que vous vous déconnectiez.',
     noApp: 'Aucune application GitHub ici',
     noAppText:
       'La connexion passe par une application GitHub. L’administrateur la crée dans les Réglages, sous « Application GitHub » (affichée quand les cartes de code sont activées), ou définit les variables GITHUB_APP_* du serveur.',
@@ -6777,7 +6777,7 @@ export const fr: Messages = {
         'GitHub refuse l’application de ce serveur. Demandez à son administrateur de la vérifier.',
       refused: 'GitHub refuse cette connexion. Reconnectez-vous.',
       noApp:
-        'Ce serveur n’a plus d’application GitHub : les agents n’obtiennent plus d’accès. Vous pouvez encore vous déconnecter.',
+        'Ce serveur ne peut plus utiliser GitHub pour vos agents : il n’a plus son application GitHub ou sa clé de chiffrement. Vous pouvez encore vous déconnecter.',
     },
     missing: 'Droits manquants sur GitHub',
     missingText: 'L’application GitHub ne peut pas encore faire ce dont vos agents ont besoin :',

@@ -133,7 +133,8 @@ Git remotes must use HTTPS: the firewall blocks SSH.
   answers it to Git. Neither writes it to disk.
 - The route is limited per account, requires TLS outside a local instance, and logs ids only.
 
-Everything is behind a new feature flag, `agent-github`, on top of `agent-tools`.
+Everything is behind a new feature flag, `agent-github`, on top of `agent-tools`, except seeing and
+ending a stored connection: turning a flag off must not trap it.
 
 ## What the owner accepts
 

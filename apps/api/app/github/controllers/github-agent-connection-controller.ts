@@ -31,19 +31,29 @@ import type {
 import type User from '#app/users/models/user'
 
 /**
- * The connection that lets the user's agents act on GitHub in their name, behind `agent-github`
- * and `agent-tools` (404 while either is off). Unlike the code maps' connection, it is kept,
- * sealed (`github-user-token.ts`); no route here answers a token.
+ * The connection that lets the user's agents act on GitHub in their name. Connecting and using it
+ * are behind `agent-github` and `agent-tools` (404 while either is off); a stored one is shown and
+ * ended whatever the flags, or turning them off would trap it. Unlike the code maps' connection,
+ * it is kept, sealed (`github-user-token.ts`); no route here answers a token.
  */
 export default class GithubAgentConnectionController {
   /**
-   * `GET /github/agent-connection`: a connection is described whatever GitHub answers, so that it
-   * can always be ended.
+   * `GET /github/agent-connection`: a connection is described whatever GitHub answers, the flags
+   * say or keys are left, so that it can always be ended.
    */
   async show({ auth, response }: HttpContext) {
     const user = auth.getUserOrFail()
-    if (!(await agentGithubEnabled(user))) return response.notFound(AGENT_GITHUB_NOT_FOUND)
-    if (!agentSecretsAvailable()) return response.serviceUnavailable(AGENT_GITHUB_UNAVAILABLE)
+    const enabled = await agentGithubEnabled(user)
+    if (!enabled || !agentSecretsAvailable()) {
+      const login = await connectedLogin(user)
+      if (login === null && enabled) return response.serviceUnavailable(AGENT_GITHUB_UNAVAILABLE)
+      const unusable: GithubAgentConnectionOutput = {
+        available: false,
+        login,
+        ...(login === null ? { missingPermissions: [], problem: null } : unread('unavailable')),
+      }
+      return response.ok(unusable)
+    }
     const available = (await githubAppConfig()) !== null
     const access = await readAccess(user, available)
     // Read after: a refused refresh has just ended the connection.
@@ -137,26 +147,23 @@ export default class GithubAgentConnectionController {
 
   /**
    * `DELETE /github/agent-connection`: forgets the authorization and the agents' keys, whatever
-   * GitHub answers, even without the App or the encryption keys. `revoked` is false when GitHub did
-   * not confirm the end of the authorization: the owner has to end it there.
+   * GitHub answers, even with a flag off or without the App or the encryption keys. `revoked` is
+   * false when GitHub did not confirm the end of the authorization: the owner has to end it there.
    */
   async destroy({ auth, response }: HttpContext) {
     const user = auth.getUserOrFail()
-    if (!(await agentGithubEnabled(user))) return response.notFound(AGENT_GITHUB_NOT_FOUND)
     const output: GithubAgentDisconnectionOutput = { revoked: await forgetUserTokens(user) }
     return response.ok(output)
   }
 }
 
+type Access = Pick<GithubAgentConnectionOutput, 'missingPermissions' | 'problem'>
+
+/** Rights nobody could read, and why. */
+const unread = (problem: Access['problem']): Access => ({ missingPermissions: null, problem })
+
 /** The rights the App still lacks for the user's agents, or why GitHub did not tell them. */
-async function readAccess(
-  user: User,
-  available: boolean,
-): Promise<Pick<GithubAgentConnectionOutput, 'missingPermissions' | 'problem'>> {
-  const unread = (problem: GithubAgentConnectionOutput['problem']) => ({
-    missingPermissions: null,
-    problem,
-  })
+async function readAccess(user: User, available: boolean): Promise<Access> {
   if (!available) return unread('unavailable')
   const github = await app.container.make(GithubApi)
   const access = await withUserToken(user, (token) => github.readAgentAccess(token))
