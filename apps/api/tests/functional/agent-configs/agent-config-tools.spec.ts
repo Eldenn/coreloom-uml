@@ -358,7 +358,11 @@ test.group('Agent configs - the GitHub CLI', (group) => {
   group.each.setup(() => {
     const previous = env.get('API_URL')
     env.set('API_URL', 'https://api.uml.example.com')
-    return () => env.set('API_URL', previous ?? '')
+    return () => {
+      env.set('API_URL', previous)
+      // `env.set` also writes process.env, where undefined becomes a text.
+      if (previous === undefined) delete process.env.API_URL
+    }
   })
 
   async function setupGithub(client: Client) {
@@ -405,9 +409,14 @@ test.group('Agent configs - the GitHub CLI', (group) => {
     ;(await postTool(client, other, configId, { builtin: 'github-cli' })).assertStatus(404)
   })
 
-  test('stays in the configurations that hold it once agent-github is off', async ({ client }) => {
+  test('stays in the configurations that hold it once agent-github is off', async ({
+    client,
+    assert,
+  }) => {
     const { user, configId } = await setupGithub(client)
-    ;(await postTool(client, user, configId, { builtin: 'github-cli' })).assertStatus(201)
+    const attached = await postTool(client, user, configId, { builtin: 'github-cli' })
+    attached.assertStatus(201)
+    const toolId = attached.body().tool.id as number
     const first = (await generate(client, user, configId)).body().generations[0].id as number
 
     await updateFlag(FeatureFlagKey.AgentGithub, { ...FLAG_ON, enabled: false }, user)
@@ -418,6 +427,16 @@ test.group('Agent configs - the GitHub CLI', (group) => {
     shown.assertStatus(200)
     shown.assertBodyContains({ generation: { tools: [{ slug: 'github-cli' }] } })
     ;(await generate(client, user, configId)).assertStatus(201)
+
+    const changed = await patchTool(client, user, configId, toolId, { instructions: 'Read only.' })
+    changed.assertStatus(200)
+    changed.assertBodyContains({ tool: { instructions: 'Read only.' } })
+    const detached = await client
+      .delete(`/agent-configs/${configId}/tools/${toolId}`)
+      .headers(json)
+      .loginAs(user)
+    detached.assertStatus(204)
+    assert.isNull(await AgentConfigTool.find(toolId))
   })
 
   test('cannot be typed by the owner, and only takes new instructions', async ({
