@@ -43,19 +43,14 @@
 
 ---
 
-### Task 1: Prove what GitHub's documentation leaves open
+### Task 1: No check beforehand
 
-Throwaway: a script in the scratchpad, nothing committed but the results. **It needs the owner**, who changes the App's rights on GitHub, accepts them, and authorizes once. The token stays in the script's memory.
+The owner tests in the app instead of a throwaway script (decided 2026-12-22). GitHub's behaviour is therefore unproven while the code is written, so:
 
-- [ ] **Step 1:** Ask the owner to grant the rights above to the App, and to name a test repository.
-- [ ] **Step 2:** Get a user token, narrow it with `POST /applications/{client_id}/token/scoped` (`target`, `repository_ids`, `permissions`), and check that another repository of the App answers 403 or 404 to a write.
-- [ ] **Step 3:** Record `expires_at`; refresh the parent; check whether the narrowed token still works.
-- [ ] **Step 4:** On a second narrowed token, `DELETE /applications/{client_id}/token` on the parent; if the narrowed one still works, `DELETE …/grant`. Record which one stops it.
-- [ ] **Step 5:** With `GH_TOKEN`, run `gh issue create`, `git push` over HTTPS, `gh pr create`, `gh pr checks`. Check the author, then close and delete what was made.
-- [ ] **Step 6:** From a container started with `--add-host=host.docker.internal:host-gateway`, `curl` the local API. Record the `HOST` it needs.
-- [ ] **Step 7:** Write the results under "To prove first" in the spec. Commit `docs: record the GitHub token checks`.
-
-**Stop and go back to the owner** when narrowing fails, nothing stops a narrowed token at once, or it lives longer than 8 hours. If a refresh kills narrowed tokens, Task 4 refreshes only an expired token.
+- `narrowUserToken` fails closed: a token leaves the API only when GitHub's answer names that one repository, no right beyond `GITHUB_AGENT_PERMISSIONS`, and an `expires_at` at most 8 hours away.
+- A token is refreshed only once expired or within 5 minutes of it, since a refresh may end narrowed tokens.
+- `revokeAuthorization` deletes the whole grant (`DELETE /applications/{client_id}/grant`), the surest way to stop tokens already given out. GitHub then also ends the code maps connection: the Disconnect dialog says so.
+- The checks move to Task 11, Step 4, for the owner.
 
 ### Task 2: Keep only the managed block in AGENTS.md
 
@@ -76,14 +71,14 @@ Throwaway: a script in the scratchpad, nothing committed but the results. **It n
 type GithubUserTokens = { accessToken: string; expiresAt: Date; refreshToken: string; refreshExpiresAt: Date }
 exchangeCodeForTokens(config: GithubAppConfig, code: string): Promise<GithubResult<GithubUserTokens>>
 refreshUserTokens(config: GithubAppConfig, refreshToken: string): Promise<GithubResult<GithubUserTokens>>
-narrowUserToken(config: GithubAppConfig, accessToken: string, repository: { id: number; owner: string }): Promise<GithubResult<{ token: string; expiresAt: Date | null }>>
+narrowUserToken(config: GithubAppConfig, accessToken: string, repository: { id: number; owner: string }): Promise<GithubResult<{ token: string; expiresAt: Date }>>
 revokeAuthorization(config: GithubAppConfig, accessToken: string): Promise<GithubResult<unknown>>
 export const GITHUB_AGENT_PERMISSIONS // the rights of Global Constraints
 ```
 
-- [ ] **Step 1:** Failing tests with `fetch` stubbed: an answer without `refresh_token` is `Denied` (an App whose tokens never expire is refused); `bad_refresh_token` in a 200 is `Denied`; a 503 is `Unreachable`; the narrowing body is exactly `{ access_token, target, repository_ids: [id], permissions: GITHUB_AGENT_PERMISSIONS }`; an answer whose `repositories` is not that one repository is `Denied`.
+- [ ] **Step 1:** Failing tests with `fetch` stubbed: an answer without `refresh_token` is `Denied` (an App whose tokens never expire is refused); `bad_refresh_token` in a 200 is `Denied`; a 503 is `Unreachable`; the narrowing body is exactly `{ access_token, target, repository_ids: [id], permissions: GITHUB_AGENT_PERMISSIONS }`; an answer whose `repositories` is not that one repository, whose `permissions` go beyond those asked, or whose `expires_at` is missing or more than 8 hours away is `Denied`.
 - [ ] **Step 2:** `cd apps/api && node ace test unit --files github-api-user-token` fails.
-- [ ] **Step 3:** Implement. `revokeAuthorization` uses the call Task 1 found sufficient. The manifest asks for `GITHUB_AGENT_PERMISSIONS`; `installationToken` keeps asking for `contents: read` only.
+- [ ] **Step 3:** Implement. `revokeAuthorization` calls `DELETE /applications/{client_id}/grant`. The manifest asks for `GITHUB_AGENT_PERMISSIONS`; `installationToken` keeps asking for `contents: read` only.
 - [ ] **Step 4:** Tests pass, `github-app-settings` too. Commit `feat(api): GitHub user tokens that can be refreshed and narrowed`.
 
 ### Task 4: Keep and refresh the token, connect and disconnect
@@ -174,7 +169,7 @@ Instructions, exact: `Use gh for issues, pull requests and whether CI passed. In
 
 **Files:** `agent-connection-section.tsx`, `apps/web/src/lib/github.ts`, `routes/` GitHub callback, `agent-config-tool-picker.tsx`, `agent-config-tools.tsx`, `lib/agent-tool-fields.ts`, `messages.ts`; tests `agent-tool-fields.test.ts`, `e2e/github-agent.spec.ts`
 
-- [ ] **Step 1:** Failing Playwright spec: the picker lists GitHub CLI and attaches it; it is absent with the flag off; the tool's card says to connect GitHub when it is not; Settings connects, shows the login, lists missing rights with a link to the App's page, and confirms Disconnect (saying that it also stops the code maps' connection when Task 1 found that the whole authorization is revoked); loading and error states; axe clean in both themes.
+- [ ] **Step 1:** Failing Playwright spec: the picker lists GitHub CLI and attaches it; it is absent with the flag off; the tool's card says to connect GitHub when it is not; Settings connects, shows the login, lists missing rights with a link to the App's page, and confirms Disconnect (saying that it also ends the code maps' GitHub connection); loading and error states; axe clean in both themes.
 - [ ] **Step 2:** It fails.
 - [ ] **Step 3:** Implement with coreloom-ui components and `messages.ts` in `en` and `fr`.
 - [ ] **Step 4:** Pass; check both screens in a browser at phone width too. Commit `feat(web): connect GitHub for agents and attach its CLI`.
@@ -184,11 +179,11 @@ Instructions, exact: `Use gh for issues, pull requests and whether CI passed. In
 - [ ] **Step 1:** `docs/features.md`: the connection, the App's rights, and the rules the removed part of AGENTS.md held for these tokens. `docs/deploying.md`: `API_URL` is needed. `apps/cli/README.md`: the commands.
 - [ ] **Step 2:** `.changeset/github-cli-tool.md`: minor for the API, the web app and `@coreloom-uml/cli`.
 - [ ] **Step 3:** With the owner: turn the flag on, attach the tool to this repository's conventions, generate, `coreloom-uml pull`. AGENTS.md then holds the new block and nothing above it. Commit the files `.coreloom-uml.json` lists.
-- [ ] **Step 4:** With the owner, in the real container: `coreloom-uml login --github`, open an issue, push a branch, open a pull request, all in the owner's name; a push to another repository fails; Disconnect stops `gh`.
+- [ ] **Step 4:** With the owner, in the real container: `coreloom-uml login --github`, open an issue, push a branch, open a pull request, all in the owner's name; a push to another repository fails; a token already given out still works after a refresh; Disconnect stops `gh` at once.
 - [ ] **Step 5:** `pnpm lint && pnpm check-types && pnpm test`, then the web screens. Commit `docs: the GitHub CLI tool`.
 
 ## Order
 
-Task 1 first: it may stop everything. Task 2 is independent. Tasks 3 to 7 follow each other, 8 needs only the flag of Task 4, 9 needs 7 and 8, 10 needs 4 and 8.
+Tasks 1 and 2 are done. Tasks 3 to 7 follow each other, 8 needs only the flag of Task 4, 9 needs 7 and 8, 10 needs 4 and 8.
 
 The pinned CLI is on npm only after the release that follows the merge. Until then a container created with the tool fails on that install: the flag stays off elsewhere, and the final check uses the packed CLI.

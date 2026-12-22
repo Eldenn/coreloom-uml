@@ -92,7 +92,7 @@ With `security.network` at `none`, `gh` is not installed and the recommendation 
 loopback address, the container reaches the host as `host.docker.internal`, on the API's port only.
 The API and the CLI each accept plain HTTP for `localhost` only: both must accept that name too,
 the CLI must use it in place of the manifest's `localhost` address, and the API must listen on an
-address the container reaches. To be checked on the owner's WSL2 machine before the rest.
+address the container reaches. To be checked on the owner's WSL2 machine.
 
 Git remotes must use HTTPS: the firewall blocks SSH.
 
@@ -147,10 +147,10 @@ Everything is behind a new feature flag, `agent-github`, on top of `agent-tools`
   They sat in the hand-written part of AGENTS.md, which the same pull request removes **[owner]**:
   the new rules are written in `docs/features.md` and beside the code they bind.
 
-## To prove first
+## To prove by the owner, in the app
 
-A throwaway check against the real GitHub App, before anything else is built, because GitHub's
-documentation does not settle these:
+GitHub's documentation does not settle these. The owner chose to check them in the finished app
+rather than beforehand, so the code gives no token when GitHub's answer does not confirm its limits:
 
 1. `POST /applications/{client_id}/token/scoped` narrows a GitHub App user token to one repository.
 2. A narrowed token's lifetime, and whether it survives the refresh of the token it came from.
@@ -162,9 +162,9 @@ no unrestricted token is sent to a container.
 
 ## Delivery
 
-1. The checks above, and the local instance reached from a container.
-2. The connection, the key and the token route, with the CLI commands. CLI published.
-3. The `cli` kind, the container and the picker.
+1. The connection, the key and the token route, with the CLI commands. CLI published.
+2. The `cli` kind, the container and the picker.
+3. The checks above, by the owner, with the local instance reached from a container.
 
 ## Checks
 
