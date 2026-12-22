@@ -1,3 +1,4 @@
+import { GITHUB_CLI_TOOL } from '../cli-tools.ts'
 import { type AppliedSlot, acceptedLines, acceptedProblem } from '../ready-rules.ts'
 import { roleMatrix } from '../roles/matrix.ts'
 import {
@@ -326,13 +327,17 @@ export function renderAgentContext(input: AgentContextInput): AgentContextOutput
   recommendations.push(...gates.recommendations)
 
   if (container) {
+    const cliTools = tools.filter((tool) => tool.kind === ToolKind.Cli).map((tool) => tool.slug)
+    const instance = cliTools.includes(GITHUB_CLI_TOOL.slug)
+      ? sandboxInstance(input.apiUrl ?? '')
+      : undefined
     const sandbox = renderSandbox({
       targets,
       packageManager: heldRule(input, 'tooling.package-manager'),
       network: heldRule(input, 'security.network'),
-      toolHosts: toolHosts(tools),
-      cliTools: tools.filter((tool) => tool.kind === ToolKind.Cli).map((tool) => tool.slug),
-      instance: sandboxInstance(input.apiUrl ?? ''),
+      toolHosts: toolHosts(tools, instance),
+      cliTools,
+      instance,
     })
     for (const { path, content } of sandbox.files) {
       files.push({

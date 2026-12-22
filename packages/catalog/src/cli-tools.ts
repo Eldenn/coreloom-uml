@@ -14,7 +14,7 @@ export const GITHUB_CLI_TOOL: AgentTool = {
   name: 'GitHub CLI',
   source: 'builtin',
   instructions:
-    'Use gh for issues, pull requests and whether CI passed. In the development container it is already signed in, for this repository only: never run gh auth login. The logs of a CI job and changes to .github/workflows are out of reach there.',
+    'Use gh for issues, pull requests and whether CI passed. Where the development container has it, it is signed in for this repository only: never run gh auth login. The logs of a CI job and changes to .github/workflows are out of reach there.',
   env: [],
 }
 

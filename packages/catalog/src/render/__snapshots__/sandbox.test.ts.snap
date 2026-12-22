@@ -20,7 +20,7 @@ To let another host through (a private registry), add \`EXTRA_ALLOWED_DOMAINS="h
 
 **GitHub CLI.** \`gh\` is installed. To sign it and Git in, run \`coreloom-uml login --github\` once in the container and approve it in your browser; run it again after 90 days, when the sign-in expires. A rebuild keeps it, in a Docker volume of this repository.
 
-- Git remotes must use HTTPS (\`git remote set-url origin https://github.com/<owner>/<repository>.git\`): the sign-in does not cover SSH.
+- Git remotes must use HTTPS (\`git remote set-url origin https://github.com/<owner>/<repository>.git\`). The firewall refuses SSH to GitHub as far as addresses allow: port 22 to every host, and the addresses \`ssh.github.com\` had when the container started. The real protection is to keep no SSH key and no forwarded agent in the container.
 - When Coreloom UML does not answer, the container still starts, with a warning; \`gh\` and pushes to GitHub fail until it does.
 - The assistant can read the token \`gh\` uses. It lets it, in your name and on the repository you pick only, push to any branch, write issues and pull requests, and read checks and Actions; not change \`.github/workflows\`. Protect your main branch on GitHub. A token works 8 hours at most; disconnecting GitHub in Coreloom UML stops them all at once.
 
@@ -29,7 +29,7 @@ To let another host through (a private registry), add \`EXTRA_ALLOWED_DOMAINS="h
 Running without permission prompts (\`claude --dangerously-skip-permissions\`) is acceptable only inside this container, with the firewall up, on a repository you trust; never on your machine.",
   "files": [
     {
-      "blockHash": "sha256:8efc87dd519f2235ce94fe95d41ad5367301c44be404e6329b39011e7a3c508a",
+      "blockHash": "sha256:6068d77739212784549a167d53c7d05bda3de91bf53e9f26d6856520ef713dad",
       "content": "{
   "image": "mcr.microsoft.com/devcontainers/javascript-node:5.2.5-24-bookworm@sha256:1bc82e3350b0da52ca1a1b1b2e7527300bc6fdfd778287e0eed564203d66a68c",
   "remoteUser": "node",
@@ -48,7 +48,7 @@ Running without permission prompts (\`claude --dangerously-skip-permissions\`) i
     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
     "CORELOOM_UML_API_URL": "https://uml.example.com/api"
   },
-  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y --no-install-recommends iptables ipset && sudo install -o root -g root -m 0644 .devcontainer/init-firewall.sh /usr/local/sbin/init-firewall.sh && npm install -g @anthropic-ai/claude-code@2.1.322 && case \\"$(dpkg --print-architecture)\\" in amd64) url=https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.deb sum=76a64c047e63e296c7dc193ec56918dd852b6da8f1dbeeab5e60eb1faed01b7f;; arm64) url=https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_arm64.deb sum=dc79baf37de1cd59e48ea51176ab2e2f86822da14fc1f7aec7a9c5f6792843ac;; *) { echo \\"ERROR: github-cli has no package for this processor\\" >&2; exit 1; };; esac && { curl -fsSL -o /tmp/github-cli.deb \\"$url\\" || { echo \\"ERROR: github-cli could not be downloaded from $url\\" >&2; exit 1; }; } && { echo \\"$sum  /tmp/github-cli.deb\\" | sha256sum -c - || { echo \\"ERROR: github-cli was not installed: the package downloaded is not the expected one (SHA-256)\\" >&2; exit 1; }; } && sudo dpkg -i /tmp/github-cli.deb && sudo npm install -g --prefix /usr/local --ignore-scripts @coreloom-uml/cli@0.4.0 && printf '%s\\\\n' '#!/bin/sh' 'exec coreloom-uml github run /usr/bin/gh \\"$@\\"' | sudo tee /usr/local/bin/gh >/dev/null && sudo chmod 0755 /usr/local/bin/gh && sudo git config --system --replace-all credential.https://github.com.helper '' && sudo git config --system --add credential.https://github.com.helper '!coreloom-uml github credential' && sudo git config --system include.path /home/node/.config/coreloom-uml/gitconfig && sudo chown -hR node:node /home/node/.config/coreloom-uml",
+  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y --no-install-recommends iptables ipset && sudo install -o root -g root -m 0644 .devcontainer/init-firewall.sh /usr/local/sbin/init-firewall.sh && npm install -g @anthropic-ai/claude-code@2.1.322 && case \\"$(dpkg --print-architecture)\\" in amd64) url=https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.deb sum=76a64c047e63e296c7dc193ec56918dd852b6da8f1dbeeab5e60eb1faed01b7f;; arm64) url=https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_arm64.deb sum=dc79baf37de1cd59e48ea51176ab2e2f86822da14fc1f7aec7a9c5f6792843ac;; *) echo \\"ERROR: github-cli has no package for this processor\\" >&2; exit 1;; esac && { curl -fsSL -o /tmp/github-cli.deb \\"$url\\" || { echo \\"ERROR: github-cli could not be downloaded from $url\\" >&2; exit 1; }; } && { echo \\"$sum  /tmp/github-cli.deb\\" | sha256sum -c - || { echo \\"ERROR: github-cli was not installed: the package downloaded is not the expected one (SHA-256)\\" >&2; exit 1; }; } && sudo dpkg -i /tmp/github-cli.deb && { sudo npm install -g --prefix /usr/local --ignore-scripts @coreloom-uml/cli@0.4.0 || { echo \\"ERROR: @coreloom-uml/cli 0.4.0 could not be installed\\" >&2; exit 1; }; } && printf '%s\\\\n' '#!/bin/sh' 'exec coreloom-uml github run /usr/bin/gh \\"$@\\"' | sudo tee /usr/local/bin/gh >/dev/null && sudo chmod 0755 /usr/local/bin/gh && sudo git config --system --replace-all credential.https://github.com.helper '' && sudo git config --system --add credential.https://github.com.helper '!coreloom-uml github credential' && sudo git config --system include.path /home/node/.config/coreloom-uml/gitconfig && sudo chown -hR node:node /home/node/.config/coreloom-uml",
   "postStartCommand": "sudo /usr/bin/bash /usr/local/sbin/init-firewall.sh",
   "waitFor": "postStartCommand",
   "customizations": {
@@ -66,13 +66,13 @@ Running without permission prompts (\`claude --dangerously-skip-permissions\`) i
       "path": ".devcontainer/devcontainer.json",
     },
     {
-      "blockHash": "sha256:ca328ca554bdbb21d98b3b4e21c4115408e69fc8d8f74bb9d0fd9ad8bf9d131a",
+      "blockHash": "sha256:f773b0f2b99ed969ffd50977c525986339ec6855bd150a6cbd1597ac1ed7c64e",
       "content": "# coreloom-uml:begin · managed block, edits inside it are replaced on the next pull
 # Firewall of the development container: outgoing traffic is refused, except DNS to the
 # container's resolvers, the loopback interface and the hosts below. It runs as root each time
 # the container starts, from the root-owned copy made when the container is created
 # (/usr/local/sbin/init-firewall.sh): rebuild the container after changing this file.
-# To let more hosts through (the Coreloom UML API, a private registry), add a line ABOVE this
+# To let more hosts through (a private registry), add a line ABOVE this
 # block, where a pull leaves it alone:
 #   EXTRA_ALLOWED_DOMAINS="uml.example.com registry.example.com"
 set -euo pipefail
@@ -115,6 +115,12 @@ if [ "$ALLOW_GITHUB" = 1 ]; then
   done
 fi
 
+# SSH would let a push go around the token gh and Git get here: port 22 is refused to every host,
+# those of EXTRA_ALLOWED_DOMAINS included, and so is ssh.github.com, which serves SSH on port 443.
+ssh_addresses=$(getent ahostsv4 ssh.github.com | awk '{ print $1 }' | sort -u || true)
+[ -n "$ssh_addresses" ] ||
+  echo "WARNING: could not resolve ssh.github.com: SSH to GitHub on port 443 is not refused" >&2
+
 # Coreloom UML's API, which gives gh its token: on its port only, so never in the list above.
 instance_addresses=$(getent ahostsv4 "$INSTANCE_HOST" | awk '{ print $1 }' | sort -u || true)
 
@@ -134,6 +140,10 @@ resolvers=$(awk '$1 == "nameserver" && $2 ~ /^[0-9.]+$/ { print $2 }' /etc/resol
   for resolver in $resolvers; do
     echo "-A OUTPUT -d $resolver -p udp --dport 53 -j ACCEPT"
     echo "-A OUTPUT -d $resolver -p tcp --dport 53 -j ACCEPT"
+  done
+  echo '-A OUTPUT -p tcp --dport 22 -j REJECT --reject-with icmp-admin-prohibited'
+  for address in $ssh_addresses; do
+    echo "-A OUTPUT -d $address -j REJECT --reject-with icmp-admin-prohibited"
   done
   for address in $instance_addresses; do
     echo "-A OUTPUT -d $address -p tcp --dport $INSTANCE_PORT -j ACCEPT"

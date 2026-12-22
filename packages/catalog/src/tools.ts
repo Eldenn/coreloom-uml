@@ -409,16 +409,26 @@ const FIREWALL_HOST = /^[a-z0-9.-]+$/
  * The hosts the tools reach from the sandboxed container: remote servers, APIs and the registries
  * of the packages started there. An image (`oci`) is not pulled in the container, which has no
  * Docker, so it adds nothing. Neither does a command line tool: the firewall script lets GitHub's
- * ranges through by itself.
+ * ranges through by itself. A tool served by `instance`, on its port, adds nothing either: the
+ * script has a rule for that port alone, while a host listed here is let through on every port and
+ * must resolve for the container to start.
  */
-export function toolHosts(tools: readonly AgentTool[]): string[] {
+export function toolHosts(
+  tools: readonly AgentTool[],
+  instance?: { host: string; port: number },
+): string[] {
   const hosts = tools.flatMap((tool) => {
     switch (tool.kind) {
       case ToolKind.McpStdio:
         return tool.package?.registryType === PackageRegistry.Pypi ? PYPI_HOSTS : []
       case ToolKind.McpHttp:
-      case ToolKind.Api:
-        return tool.url === null ? [] : [new URL(tool.url).hostname]
+      case ToolKind.Api: {
+        if (tool.url === null) return []
+        const { hostname, port } = new URL(tool.url)
+        // Only the loopback, left out below, is served over http: no port means 443.
+        const served = hostname === instance?.host && (Number(port) || 443) === instance.port
+        return served ? [] : [hostname]
+      }
       case ToolKind.Cli:
         return []
       default:

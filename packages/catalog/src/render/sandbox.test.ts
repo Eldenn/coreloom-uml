@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 import { CLI_INSTALLS, GITHUB_CLI_TOOL } from '../cli-tools.ts'
 import { RULE_PACKS } from '../rule-packs/index.ts'
@@ -227,6 +228,9 @@ describe('the GitHub CLI in the development container', () => {
     expect(steps).not.toContain(-1)
     expect(steps).toEqual([...steps].sort((a, b) => a - b))
     expect(GITHUB_CLI_VERSION_NEEDED).toBe('0.4.0')
+    expect(command).toContain(
+      `@coreloom-uml/cli@0.4.0 || { echo "ERROR: @coreloom-uml/cli 0.4.0 could not be installed" >&2; exit 1; }; }`,
+    )
   })
 
   it('signs gh and Git in through the CLI, for github.com only, from files of root', () => {
@@ -252,6 +256,68 @@ describe('the GitHub CLI in the development container', () => {
       /^source=coreloom-uml-\$\{devcontainerId\},target=\/home\/node\/\.config\/coreloom-uml,type=volume$/,
     )
     expect(command).toContain('sudo chown -hR node:node /home/node/.config/coreloom-uml')
+  })
+
+  /**
+   * Runs what the rendered script does for the instance and SSH, as `init-firewall.sh` runs it, up to
+   * the rules handed to `iptables-restore`, which are printed instead. `stubs` replace its commands.
+   */
+  const runFirewallPart = (script: string, stubs: string) => {
+    const part = (from: string, to: string) => {
+      const start = script.indexOf(from)
+      const end = script.indexOf(to, start)
+      expect(start, from).toBeGreaterThan(-1)
+      expect(end, to).toBeGreaterThan(start)
+      return script.slice(start, end)
+    }
+    const program = [
+      'ipset() { :; }',
+      stubs,
+      part('INSTANCE_HOST=', 'fail()'),
+      part('# SSH would', ' | iptables-restore'),
+      part('# The work goes on', '# coreloom-uml:end'),
+    ].join('\n')
+    const { status, stdout, stderr } = spawnSync('bash', ['-euo', 'pipefail', '-c', program], {
+      encoding: 'utf8',
+    })
+    return { status, stderr, rules: stdout.split('\n') }
+  }
+
+  it('refuses SSH before it lets the listed hosts through, with or without an instance', () => {
+    const { script } = rendered({ apiUrl: PUBLIC })
+    const { status, stderr, rules } = runFirewallPart(
+      script,
+      'getent() { case "$2" in ssh.github.com) echo "192.0.2.22 STREAM";; *) echo "192.0.2.1 STREAM";; esac; }\ntimeout() { :; }',
+    )
+    expect({ status, stderr }).toEqual({ status: 0, stderr: '' })
+    const order = [
+      '-A OUTPUT -p tcp --dport 22 -j REJECT --reject-with icmp-admin-prohibited',
+      '-A OUTPUT -d 192.0.2.22 -j REJECT --reject-with icmp-admin-prohibited',
+      '-A OUTPUT -d 192.0.2.1 -p tcp --dport 443 -j ACCEPT',
+      '-A OUTPUT -m set --match-set allowed-hosts dst -j ACCEPT',
+    ].map((rule) => rules.indexOf(rule))
+    expect(order).not.toContain(-1)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    expect(script).toContain('EXTRA_ALLOWED_DOMAINS included')
+    expect(rendered().script).toContain('--dport 22 -j REJECT')
+    expect(rendered({ tools: [] }).script).not.toContain('--dport 22 -j REJECT')
+  })
+
+  it('does not tell the reader to list the instance the script already lets through', () => {
+    expect(rendered({ apiUrl: PUBLIC }).script).not.toContain('the Coreloom UML API')
+    expect(rendered().script).toContain('the Coreloom UML API')
+  })
+
+  it('leaves an attached server on the port of the instance to its rule', () => {
+    const server = (url: string): AgentTool => ({ ...NAMESAKE, slug: 'mine', url })
+    const domains = (...tools: AgentTool[]) =>
+      /^ALLOWED_DOMAINS="(.*)"$/m.exec(rendered({ tools, apiUrl: PUBLIC }).script)?.[1]
+    const same = server('https://uml.example.com/mcp')
+    const other = server('https://uml.example.com:8443/mcp')
+    expect(domains(GITHUB_CLI_TOOL, same)).not.toContain('uml.example.com')
+    expect(domains(GITHUB_CLI_TOOL, other)).toContain('uml.example.com')
+    expect(domains(GITHUB_CLI_TOOL, same, { ...other, slug: 'other' })).toContain('uml.example.com')
+    expect(domains(same)).toContain('uml.example.com')
   })
 
   it('lets a public instance through on its port only, and gives the CLI its address', () => {
@@ -282,11 +348,23 @@ describe('the GitHub CLI in the development container', () => {
     expect(rendered({ apiUrl: PUBLIC }).body).not.toContain('must listen on')
   })
 
-  it('warns and goes on when the instance does not resolve or answer', () => {
+  it('warns and goes on when nothing resolves, or the instance does not answer', () => {
     const { script } = rendered({ apiUrl: PUBLIC })
-    const lines = script.split('\n').filter((line) => /INSTANCE|instance/.test(line))
-    expect(lines.filter((line) => line.includes('WARNING'))).toHaveLength(2)
-    expect(lines.join('\n')).not.toMatch(/fail|exit/)
+    const unresolved = runFirewallPart(script, 'getent() { return 2; }\ntimeout() { exit 9; }')
+    expect(unresolved.status).toBe(0)
+    expect(unresolved.stderr).toContain('WARNING: could not resolve ssh.github.com')
+    expect(unresolved.stderr).toContain('WARNING: could not resolve uml.example.com')
+    expect(unresolved.rules.filter((rule) => rule.includes(' -d  '))).toEqual([])
+    expect(unresolved.rules).toContain('Firewall ready: only the listed hosts can be reached.')
+
+    const silent = runFirewallPart(
+      script,
+      'getent() { echo "192.0.2.1 STREAM"; }\ntimeout() { return 124; }',
+    )
+    expect(silent.status).toBe(0)
+    expect(silent.stderr).toBe(
+      'WARNING: Coreloom UML does not answer on uml.example.com:443: gh cannot sign in\n',
+    )
   })
 
   it('renders no rule and no variable for an address that is not a plain one', () => {
@@ -331,7 +409,8 @@ describe('the GitHub CLI in the development container', () => {
     const { files, body } = rendered({ apiUrl: PUBLIC })
     expect(body).toContain('run `coreloom-uml login --github` once in the container')
     expect(body).toContain('90 days')
-    expect(body).toContain('HTTPS')
+    expect(body).toContain('Git remotes must use HTTPS')
+    expect(body).toContain('keep no SSH key and no forwarded agent in the container')
     expect({ files, body }).toMatchSnapshot()
   })
 })

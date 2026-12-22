@@ -482,14 +482,21 @@ test.group('Agent configs - the GitHub CLI', (group) => {
     const generation = await stored()
     assert.equal(generation.inputs.apiUrl, 'https://api.uml.example.com')
 
-    // Stored before the address was: it still renders, and only the container could differ.
+    // Stored before the address was: it renders the same files, but for the container's.
     const { apiUrl: _, ...older } = generation.inputs
     assert.deepEqual(render(older).files, generation.files)
     const container = [{ slot: 'security.sandbox', rule: 'container' }]
-    const paths = (inputs: typeof older) =>
-      render({ ...inputs, ready: container }).files.map((file) => file.path)
-    assert.include(paths(older), '.devcontainer/init-firewall.sh')
-    assert.deepEqual(paths(older), paths(generation.inputs))
+    const before = render({ ...older, ready: container }).files
+    const now = render({ ...generation.inputs, ready: container }).files
+    assert.deepEqual(
+      now.filter((file, index) => file.content !== before[index]?.content).map(({ path }) => path),
+      ['.devcontainer/devcontainer.json', '.devcontainer/init-firewall.sh'],
+    )
+    assert.lengthOf(before, now.length)
+    const contents = (files: typeof now) => files.map((file) => file.content).join('\n')
+    assert.include(contents(now), 'INSTANCE_HOST="api.uml.example.com"')
+    assert.include(contents(before), 'gh_2.108.0')
+    assert.notMatch(contents(before), /INSTANCE|api\.uml\.example\.com/)
   })
 
   test('is no server to launch', async ({ client }) => {

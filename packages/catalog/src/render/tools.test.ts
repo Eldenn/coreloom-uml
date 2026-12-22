@@ -150,7 +150,7 @@ describe('attached tools', () => {
     const output = render({ tools: [GITHUB_CLI_TOOL] })
     const agentsMd = file({ tools: [GITHUB_CLI_TOOL] }, 'AGENTS.md') ?? ''
     expect(agentsMd).toContain(
-      '## Tools\n\n- **GitHub CLI** (command `gh`). Use gh for issues, pull requests and whether CI passed. In the development container it is already signed in, for this repository only: never run gh auth login. The logs of a CI job and changes to .github/workflows are out of reach there.\n',
+      '## Tools\n\n- **GitHub CLI** (command `gh`). Use gh for issues, pull requests and whether CI passed. Where the development container has it, it is signed in for this repository only: never run gh auth login. The logs of a CI job and changes to .github/workflows are out of reach there.\n',
     )
     expect(output.files.some((item) => item.path.includes('mcp'))).toBe(false)
     expect(file({ tools: [GITHUB_CLI_TOOL] }, '.codex/config.toml')).not.toContain('mcp_servers')

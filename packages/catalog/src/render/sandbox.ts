@@ -16,9 +16,10 @@ import { HASH_MARKERS, wrapManagedBlock } from './managed-block.ts'
  * away once the rules are in place, and its global npm folder is writable without root. The
  * approach is the one of the reference container for Claude Code (capabilities for the firewall,
  * an allowlist kept in an ipset, GitHub's ranges from its meta endpoint, a check at the end),
- * with these differences: no Dockerfile; DNS only to the container's resolvers; no SSH to
- * anywhere and no access to the host's network; IPv6 refused; rules replaced in one step so the
- * script can run again without opening the network; `.devcontainer` mounted read-only.
+ * with these differences: no Dockerfile; DNS only to the container's resolvers; no rule for SSH to
+ * any host (a listed host is let through on every port, though: GitHub's SSH is refused only with
+ * the GitHub CLI attached) and no access to the host's network; IPv6 refused; rules replaced in one
+ * step so the script can run again without opening the network; `.devcontainer` mounted read-only.
  *
  * The Dev Containers extension's settings (`dev.containers.*`, read from its 0.469.0 manifest)
  * have the `machine` scope; whether it honours them from `devcontainer.json` is not documented,
@@ -113,17 +114,23 @@ const hasGithubCli = (input: SandboxInput) => installedClis(input).includes(GITH
 /** The instance the container must reach: only the GitHub CLI's sign-in needs it. */
 const reachedInstance = (input: SandboxInput) => (hasGithubCli(input) ? input.instance : undefined)
 
+/** A step of the container's creation that stops it with a clear message when it fails. */
+const orStop = (command: string, problem: string) =>
+  `{ ${command} || { echo "ERROR: ${problem}" >&2; exit 1; }; }`
+
 /** Installs a package as root, once its checksum is the one the catalog holds. */
 function debInstall(slug: string, { deb }: CliInstall): string[] {
   const file = `/tmp/${slug}.deb`
   const packages = Object.entries(deb).map(
     ([architecture, { url, sha256 }]) => `${architecture}) url=${url} sum=${sha256};;`,
   )
-  const stop = (problem: string) => `{ echo "ERROR: ${slug} ${problem}" >&2; exit 1; }`
   return [
-    `case "$(dpkg --print-architecture)" in ${packages.join(' ')} *) ${stop('has no package for this processor')};; esac`,
-    `{ curl -fsSL -o ${file} "$url" || ${stop('could not be downloaded from $url')}; }`,
-    `{ echo "$sum  ${file}" | sha256sum -c - || ${stop('was not installed: the package downloaded is not the expected one (SHA-256)')}; }`,
+    `case "$(dpkg --print-architecture)" in ${packages.join(' ')} *) echo "ERROR: ${slug} has no package for this processor" >&2; exit 1;; esac`,
+    orStop(`curl -fsSL -o ${file} "$url"`, `${slug} could not be downloaded from $url`),
+    orStop(
+      `echo "$sum  ${file}" | sha256sum -c -`,
+      `${slug} was not installed: the package downloaded is not the expected one (SHA-256)`,
+    ),
     `sudo dpkg -i ${file}`,
   ]
 }
@@ -131,11 +138,15 @@ function debInstall(slug: string, { deb }: CliInstall): string[] {
 const GITHUB_HELPER = 'credential.https://github.com.helper'
 
 /**
- * Signs `gh` and Git in through Coreloom UML's CLI. No script of an npm package runs as root. Git
- * tries the helpers in order: the empty one drops those set before, such as the editor's.
+ * Signs `gh` and Git in through Coreloom UML's CLI. No script of an npm package runs as root. The
+ * empty helper drops only those the system configuration set before it: Git reads `~/.gitconfig`
+ * after, so a helper an editor writes there stays active, behind this one.
  */
 const GITHUB_SIGN_IN = [
-  `sudo npm install -g --prefix /usr/local --ignore-scripts @coreloom-uml/cli@${GITHUB_CLI_VERSION_NEEDED}`,
+  orStop(
+    `sudo npm install -g --prefix /usr/local --ignore-scripts @coreloom-uml/cli@${GITHUB_CLI_VERSION_NEEDED}`,
+    `@coreloom-uml/cli ${GITHUB_CLI_VERSION_NEEDED} could not be installed`,
+  ),
   `printf '%s\\n' '#!/bin/sh' 'exec coreloom-uml github run /usr/bin/gh "$@"' | sudo tee /usr/local/bin/gh >/dev/null`,
   'sudo chmod 0755 /usr/local/bin/gh',
   `sudo git config --system --replace-all ${GITHUB_HELPER} ''`,
@@ -227,6 +238,20 @@ function devcontainer(input: SandboxInput): string {
   )
 }
 
+/** The script's lines against SSH, which would let a push go around the narrowed token. */
+const RESOLVE_SSH = `# SSH would let a push go around the token gh and Git get here: port 22 is refused to every host,
+# those of EXTRA_ALLOWED_DOMAINS included, and so is ssh.github.com, which serves SSH on port 443.
+ssh_addresses=$(getent ahostsv4 ssh.github.com | awk '{ print $1 }' | sort -u || true)
+[ -n "$ssh_addresses" ] ||
+  echo "WARNING: could not resolve ssh.github.com: SSH to GitHub on port 443 is not refused" >&2
+
+`
+const REFUSE_SSH = `  echo '-A OUTPUT -p tcp --dport 22 -j REJECT --reject-with icmp-admin-prohibited'
+  for address in $ssh_addresses; do
+    echo "-A OUTPUT -d $address -j REJECT --reject-with icmp-admin-prohibited"
+  done
+`
+
 /** The script's lines for Coreloom UML's API, which never stop the start. */
 const RESOLVE_INSTANCE = `# Coreloom UML's API, which gives gh its token: on its port only, so never in the list above.
 instance_addresses=$(getent ahostsv4 "$INSTANCE_HOST" | awk '{ print $1 }' | sort -u || true)
@@ -251,12 +276,13 @@ fi
 function firewall(input: SandboxInput): string {
   const { domains, github } = sandboxHosts(input)
   const instance = reachedInstance(input)
+  const refusesSsh = hasGithubCli(input)
   const body = `
 # Firewall of the development container: outgoing traffic is refused, except DNS to the
 # container's resolvers, the loopback interface and the hosts below. It runs as root each time
 # the container starts, from the root-owned copy made when the container is created
 # (${INSTALLED_SCRIPT}): rebuild the container after changing this file.
-# To let more hosts through (the Coreloom UML API, a private registry), add a line ABOVE this
+# To let more hosts through (${instance ? '' : 'the Coreloom UML API, '}a private registry), add a line ABOVE this
 # block, where a pull leaves it alone:
 #   EXTRA_ALLOWED_DOMAINS="uml.example.com registry.example.com"
 set -euo pipefail
@@ -297,7 +323,7 @@ if [ "$ALLOW_GITHUB" = 1 ]; then
   done
 fi
 
-${instance ? RESOLVE_INSTANCE : ''}ipset swap allowed-hosts-next allowed-hosts
+${refusesSsh ? RESOLVE_SSH : ''}${instance ? RESOLVE_INSTANCE : ''}ipset swap allowed-hosts-next allowed-hosts
 ipset destroy allowed-hosts-next
 
 resolvers=$(awk '$1 == "nameserver" && $2 ~ /^[0-9.]+$/ { print $2 }' /etc/resolv.conf)
@@ -314,7 +340,7 @@ resolvers=$(awk '$1 == "nameserver" && $2 ~ /^[0-9.]+$/ { print $2 }' /etc/resol
     echo "-A OUTPUT -d $resolver -p udp --dport 53 -j ACCEPT"
     echo "-A OUTPUT -d $resolver -p tcp --dport 53 -j ACCEPT"
   done
-${instance ? ALLOW_INSTANCE : ''}  echo '-A OUTPUT -m set --match-set allowed-hosts dst -j ACCEPT'
+${refusesSsh ? REFUSE_SSH : ''}${instance ? ALLOW_INSTANCE : ''}  echo '-A OUTPUT -m set --match-set allowed-hosts dst -j ACCEPT'
   echo '-A OUTPUT -j REJECT --reject-with icmp-admin-prohibited'
   echo 'COMMIT'
 } | iptables-restore
@@ -360,7 +386,7 @@ function githubAdvice(input: SandboxInput): string {
   return [
     `**GitHub CLI.** \`gh\` is installed. To sign it and Git in, run \`coreloom-uml login --github\` once in the container and approve it in your browser; run it again after 90 days, when the sign-in expires. A rebuild keeps it, in a Docker volume of this repository.`,
     [
-      '- Git remotes must use HTTPS (`git remote set-url origin https://github.com/<owner>/<repository>.git`): the sign-in does not cover SSH.',
+      '- Git remotes must use HTTPS (`git remote set-url origin https://github.com/<owner>/<repository>.git`). The firewall refuses SSH to GitHub as far as addresses allow: port 22 to every host, and the addresses `ssh.github.com` had when the container started. The real protection is to keep no SSH key and no forwarded agent in the container.',
       ...(instance
         ? []
         : [
