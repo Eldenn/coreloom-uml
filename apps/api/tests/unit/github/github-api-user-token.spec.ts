@@ -65,11 +65,15 @@ function inHours(hours: number): string {
   return new Date(Date.now() + hours * HOUR_MS).toISOString()
 }
 
+function toResponse(answer: unknown): Response {
+  return answer instanceof Response ? answer : Response.json(answer)
+}
+
 /** GitHub narrowing a token, then answering what that token reaches. */
 function stubNarrowing(
   options: {
     scoped?: Record<string, unknown>
-    installations?: unknown
+    installations?: () => unknown
     repositories?: (url: string) => unknown
   } = {},
 ): Call[] {
@@ -78,16 +82,19 @@ function stubNarrowing(
       return Response.json({
         token: 'ghu_narrow',
         expires_at: inHours(7),
-        installation: { permissions: { ...GITHUB_AGENT_PERMISSIONS } },
+        installation: {
+          permissions: { ...GITHUB_AGENT_PERMISSIONS },
+          repository_selection: 'selected',
+        },
         ...options.scoped,
       })
     }
     if (url.includes('/repositories?')) {
-      return Response.json(
+      return toResponse(
         options.repositories?.(url) ?? { total_count: 1, repositories: [{ id: 42 }] },
       )
     }
-    return Response.json(options.installations ?? { total_count: 1, installations: [{ id: 7 }] })
+    return toResponse(options.installations?.() ?? { total_count: 1, installations: [{ id: 7 }] })
   })
 }
 
@@ -151,6 +158,25 @@ test.group('GitHub - the user tokens kept for the agents', (group) => {
     }
   })
 
+  test('tells a dead refresh token from a refusal of the App itself', async ({ assert }) => {
+    const github = new GithubApi()
+    stubFetch(() => Response.json({ error: 'bad_refresh_token' }))
+    assert.deepEqual(await github.refreshUserTokens(CONFIG, 'r'), DENIED)
+    restore()
+    for (const answer of [
+      () => Response.json({ error: 'incorrect_client_credentials' }),
+      () => Response.json({ error: 'unsupported_grant_type' }),
+      () => new Response('Not Found', { status: 404 }),
+    ]) {
+      stubFetch(answer)
+      assert.deepEqual(await github.refreshUserTokens(CONFIG, 'r'), {
+        ok: false,
+        failure: GithubFailure.Unavailable,
+      })
+      restore()
+    }
+  })
+
   test('says GitHub is unreachable on a 503', async ({ assert }) => {
     const github = new GithubApi()
     stubFetch(() => new Response('later', { status: 503 }))
@@ -198,6 +224,7 @@ test.group('GitHub - the user tokens kept for the agents', (group) => {
 
   test('refuses a narrowed token whose rights or end are not those asked', async ({ assert }) => {
     const permissions = { ...GITHUB_AGENT_PERMISSIONS }
+    const selected = { repository_selection: 'selected' }
     for (const scoped of [
       { token: undefined },
       { token: '' },
@@ -205,15 +232,17 @@ test.group('GitHub - the user tokens kept for the agents', (group) => {
       { expires_at: undefined },
       { expires_at: 'soon' },
       { expires_at: inHours(-1) },
-      { expires_at: inHours(8.1) },
       { installation: null },
       { installation: {} },
-      { installation: { permissions: null } },
-      { installation: { permissions: { ...permissions, workflows: 'write' } } },
-      { installation: { permissions: { ...permissions, administration: 'read' } } },
-      { installation: { permissions: { ...permissions, checks: 'write' } } },
-      { installation: { permissions: { ...permissions, contents: 'admin' } } },
-      { installation: { permissions: { ...permissions, constructor: 'read' } } },
+      { installation: { ...selected, permissions: null } },
+      { installation: { ...selected, permissions: { ...permissions, workflows: 'write' } } },
+      { installation: { ...selected, permissions: { ...permissions, administration: 'read' } } },
+      { installation: { ...selected, permissions: { ...permissions, checks: 'write' } } },
+      { installation: { ...selected, permissions: { ...permissions, contents: 'admin' } } },
+      { installation: { ...selected, permissions: { ...permissions, constructor: 'read' } } },
+      // A token for all repositories would also reach one added after the check.
+      { installation: { permissions, repository_selection: 'all' } },
+      { installation: { permissions } },
     ]) {
       stubNarrowing({ scoped })
       assert.deepEqual(
@@ -236,13 +265,13 @@ test.group('GitHub - the user tokens kept for the agents', (group) => {
       { repositories: () => ({ repositories: [{ id: 42 }] }) },
       { repositories: () => ({ total_count: 1 }) },
       { repositories: () => ({ total_count: 1, repositories: [null] }) },
-      { installations: { total_count: 0, installations: [] } },
-      { installations: { total_count: 2, installations: [{ id: 7 }] } },
-      { installations: { total_count: 1 } },
-      { installations: { total_count: 1, installations: [{ id: '7/../8' }] } },
+      { installations: () => ({ total_count: 0, installations: [] }) },
+      { installations: () => ({ total_count: 2, installations: [{ id: 7 }] }) },
+      { installations: () => ({ total_count: 1 }) },
+      { installations: () => ({ total_count: 1, installations: [{ id: '7/../8' }] }) },
       // The other installation still gives a repository.
       {
-        installations: two,
+        installations: () => two,
         repositories: (url: string) => ({
           total_count: 1,
           repositories: [{ id: url.includes('/7/') ? 42 : 43 }],
@@ -258,26 +287,55 @@ test.group('GitHub - the user tokens kept for the agents', (group) => {
     }
   })
 
-  test('accepts other installations that give the token nothing', async ({ assert }) => {
+  test('accepts an end up to a minute past 8 hours, for clocks that differ', async ({ assert }) => {
+    const github = new GithubApi()
+    stubNarrowing({ scoped: { expires_at: inHours(8 + 59 / 3600) } })
+    assert.isTrue((await github.narrowUserToken(CONFIG, 'ghu_wide', REPOSITORY)).ok)
+    restore()
+    stubNarrowing({ scoped: { expires_at: inHours(8 + 61 / 3600) } })
+    assert.deepEqual(await github.narrowUserToken(CONFIG, 'ghu_wide', REPOSITORY), DENIED)
+  })
+
+  test('gives no token when GitHub fails to list what it reaches', async ({ assert }) => {
+    const later = () => new Response('later', { status: 503 })
+    for (const answers of [{ installations: later }, { repositories: later }]) {
+      const calls = stubNarrowing(answers)
+      assert.deepEqual(
+        await new GithubApi().narrowUserToken(CONFIG, 'ghu_wide', REPOSITORY),
+        UNREACHABLE,
+      )
+      assert.lengthOf(calls, 'installations' in answers ? 2 : 3)
+      restore()
+    }
+  })
+
+  test('accepts another installation that gives the token nothing', async ({ assert }) => {
     stubNarrowing({
-      installations: {
-        total_count: 3,
-        installations: [
-          { id: 7, suspended_at: null },
-          { id: 8 },
-          { id: 9, suspended_at: '2026-01-01T00:00:00Z' },
-        ],
-      },
-      repositories: (url) => {
-        // GitHub gives no repository of a suspended installation.
-        assert.notInclude(url, '/9/')
-        return url.includes('/7/')
+      installations: () => ({
+        total_count: 2,
+        installations: [{ id: 7, suspended_at: null }, { id: 8 }],
+      }),
+      repositories: (url) =>
+        url.includes('/7/')
           ? { total_count: 1, repositories: [{ id: 42 }] }
-          : { total_count: 0, repositories: [] }
-      },
+          : { total_count: 0, repositories: [] },
     })
     const result = await new GithubApi().narrowUserToken(CONFIG, 'ghu_wide', REPOSITORY)
     assert.isTrue(result.ok)
+  })
+
+  test('refuses a token that shows a suspended installation', async ({ assert }) => {
+    stubNarrowing({
+      installations: () => ({
+        total_count: 2,
+        installations: [{ id: 7 }, { id: 9, suspended_at: '2026-01-01T00:00:00Z' }],
+      }),
+      repositories: (url) =>
+        url.includes('/7/')
+          ? { total_count: 1, repositories: [{ id: 42 }] }
+          : { total_count: 0, repositories: [] },
+    })
+    assert.deepEqual(await new GithubApi().narrowUserToken(CONFIG, 'ghu_wide', REPOSITORY), DENIED)
   })
 
   test('revokes the whole authorization', async ({ assert }) => {

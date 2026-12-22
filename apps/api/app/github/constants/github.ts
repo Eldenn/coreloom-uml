@@ -124,7 +124,7 @@ export const GITHUB_DEFAULT_RETURN_TO = '/projects'
 
 /** Why a call to GitHub did not give what the caller needed. */
 export const GithubFailure = {
-  /** The App is not set up on this server. */
+  /** The App is not set up on this server, or GitHub refuses its credentials. */
   Unavailable: 'unavailable',
   /** GitHub refused the code, the token or the installation (gone, suspended, no access). */
   Denied: 'denied',

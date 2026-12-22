@@ -174,7 +174,10 @@ export default class GithubApi {
     return this.#userTokens(config, { code })
   }
 
-  /** A new pair. The refresh token works once, and the access token it came with stops. */
+  /**
+   * A new pair. The refresh token works once, and the access token it came with stops. `Denied`
+   * means the owner has to connect again; a refusal of the App itself is `Unavailable`.
+   */
   refreshUserTokens(
     config: GithubAppConfig,
     refreshToken: string,
@@ -196,6 +199,8 @@ export default class GithubApi {
         ...grant,
       }),
     })
+    if (grant.grant_type === 'refresh_token' && refusesTheApp(answer))
+      return { ok: false, failure: GithubFailure.Unavailable }
     if (!answer.ok) return answer
     // A used code or refresh token is a 200 with `error`; an App whose tokens never expire
     // answers no refresh token, and its token is not one to keep.
@@ -252,8 +257,8 @@ export default class GithubApi {
     let reached = false
     for (const installation of installations) {
       if (!isRecord(installation) || !Number.isSafeInteger(installation.id)) return no
-      // A suspended installation gives access to nothing, and refuses to be listed.
-      if (installation.suspended_at) continue
+      // What the token reaches there cannot be listed, and the suspension can be lifted.
+      if (installation.suspended_at) return no
       const listed = await this.#api(
         `/user/installations/${String(installation.id)}/repositories?per_page=${String(GITHUB_LIMITS.perPage)}`,
         { headers },
@@ -438,6 +443,16 @@ function toUserTokens(value: unknown, askedAt: number): GithubUserTokens | null 
   return { accessToken, expiresAt, refreshToken, refreshExpiresAt }
 }
 
+/**
+ * A refused refresh that is not about the refresh token, such as a wrong client secret: GitHub
+ * names a dead refresh token in a 200, never by a status.
+ */
+function refusesTheApp(answer: GithubResult<unknown>): boolean {
+  if (!answer.ok) return answer.failure === GithubFailure.Denied
+  const { value } = answer
+  return isRecord(value) && value.error !== undefined && value.error !== 'bad_refresh_token'
+}
+
 function secondsAfter(start: number, seconds: unknown): Date | null {
   if (typeof seconds !== 'number' || !(seconds > 0)) return null
   const date = new Date(start + seconds * 1000)
@@ -449,6 +464,8 @@ function toNarrowedToken(value: unknown, now: number): { token: string; expiresA
   const { token, expires_at: end } = value
   if (typeof token !== 'string' || token === '' || typeof end !== 'string') return null
   if (!withinAgentPermissions(value.installation.permissions)) return null
+  // A token for all repositories would also reach one added after the check of what it lists.
+  if (value.installation.repository_selection !== 'selected') return null
   const expiresAt = new Date(end)
   const lifetime = expiresAt.getTime() - now
   const longest = GITHUB_AGENT_TOKEN.maxLifetimeMs + GITHUB_AGENT_TOKEN.clockDriftMs
