@@ -164,6 +164,20 @@ export function toolsOf(config: AgentConfig, client?: TransactionClientContract)
   return AgentConfigTool.query({ client }).where('agentConfigId', config.id).orderBy('id')
 }
 
+/**
+ * Whether the configuration holds the GitHub CLI. Its kind counts too: the owner may give a tool
+ * of their own the same slug.
+ */
+export async function holdsGithubCli(agentConfigId: number): Promise<boolean> {
+  const tool = await AgentConfigTool.query()
+    .where('agentConfigId', agentConfigId)
+    .where('slug', GITHUB_CLI_TOOL.slug)
+    .where('kind', ToolKind.Cli)
+    .select('id')
+    .first()
+  return tool !== null
+}
+
 /** The unique index on (configuration, slug) backs the in-transaction check. */
 function isSlugClash(error: unknown) {
   return error instanceof Error && 'code' in error && error.code === PgErrorCode.UniqueViolation

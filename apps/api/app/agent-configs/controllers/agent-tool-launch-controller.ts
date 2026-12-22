@@ -37,7 +37,7 @@ const PROJECT_LEFT = {
 
 /**
  * Whether the request reached us over TLS: directly, through the proxy in front of the API (its
- * `X-Forwarded-Proto`), or from the developer's own machine.
+ * `X-Forwarded-Proto`), or from the developer's own machine or a container on it.
  */
 export function overTls(protocol: string, forwardedProto: string | undefined, host: string) {
   const hostname = host.replace(/:\d+$/, '')

@@ -288,6 +288,12 @@ const routes = {
     tokens: [{"old":"/github/agent-connection","type":0,"val":"github","end":""},{"old":"/github/agent-connection","type":0,"val":"agent-connection","end":""}],
     types: placeholder as Registry['github.agent_connection.destroy']['types'],
   },
+  'github.agent_token': {
+    methods: ["POST"],
+    pattern: '/github/agent-token',
+    tokens: [{"old":"/github/agent-token","type":0,"val":"github","end":""},{"old":"/github/agent-token","type":0,"val":"agent-token","end":""}],
+    types: placeholder as Registry['github.agent_token']['types'],
+  },
   'admin.github_app.show': {
     methods: ["GET","HEAD"],
     pattern: '/admin/github-app',

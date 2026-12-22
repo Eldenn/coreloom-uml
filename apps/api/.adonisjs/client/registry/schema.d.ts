@@ -571,6 +571,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/github/controllers/github-agent-connection-controller').default['destroy']>>>
     }
   }
+  'github.agent_token': {
+    methods: ["POST"]
+    pattern: '/github/agent-token'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/github/controllers/github-agent-token-controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/github/controllers/github-agent-token-controller').default['store']>>>
+    }
+  }
   'admin.github_app.show': {
     methods: ["GET","HEAD"]
     pattern: '/admin/github-app'

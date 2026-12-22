@@ -96,6 +96,8 @@ export const GITHUB_AGENT_TOKEN = {
   maxLifetimeMs: 8 * 60 * 60 * 1000,
   /** GitHub gives 8 hours by its own clock, which may be a little ahead of this one. */
   clockDriftMs: 60 * 1000,
+  /** Tokens asked for by all the keys of one account: `gh` and Git ask at each command. */
+  requestsPerMinute: 60,
 } as const
 
 /** The owner's user token, kept sealed and refreshed (`github-user-token.ts`). */

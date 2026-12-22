@@ -56,6 +56,14 @@ export type GithubAgentRepositoriesOutput = {
   data: { id: number; owner: string; name: string }[]
 }
 
+/** `POST /github/agent-token`: what `gh` and Git use, for this one repository. */
+export type GithubAgentTokenOutput = {
+  token: string
+  expiresAt: string
+  /** `owner/name`, as GitHub named it when the key was approved. */
+  repository: string
+}
+
 /** The GitHub App this server uses, as the admin sees it. No secret, ever. */
 export type GithubAppOutput = {
   appId: number

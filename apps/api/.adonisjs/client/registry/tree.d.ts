@@ -148,6 +148,7 @@ export interface ApiDefinition {
       repositories: typeof routes['github.agent_connection.repositories']
       destroy: typeof routes['github.agent_connection.destroy']
     }
+    agentToken: typeof routes['github.agent_token']
     webhook: typeof routes['github.webhook']
   }
   admin: {

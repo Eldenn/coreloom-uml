@@ -7,6 +7,7 @@ import {
   cliLoginThrottle,
   codeSourceViewHourlyThrottle,
   codeSourceViewThrottle,
+  githubAgentTokenThrottle,
   llmThrottle,
   requirementReviewOpenHourlyThrottle,
   requirementReviewOpenThrottle,
@@ -274,6 +275,8 @@ router
 /*
 | `agent-connection` keeps the owner's GitHub authorization, sealed, so that their agents act in
 | their name (behind `agent-github` and `agent-tools`). Session only; no token is ever answered.
+| `agent-token` is where an agent gets one, narrowed to the repository of its `github` key: the
+| only route such a key opens, and the only one that answers a GitHub token.
 */
 const githubAgentConnectionController = () =>
   import('#app/github/controllers/github-agent-connection-controller')
@@ -290,6 +293,13 @@ router
   .prefix('/github/agent-connection')
   .as('github.agent_connection')
   .use(middleware.auth())
+router
+  .post('/github/agent-token', [
+    () => import('#app/github/controllers/github-agent-token-controller'),
+    'store',
+  ])
+  .as('github.agent_token')
+  .use([middleware.auth({ guards: ['api'] }), githubAgentTokenThrottle])
 const adminGithubAppController = () => import('#app/github/controllers/admin-github-app-controller')
 router
   .group(() => {
