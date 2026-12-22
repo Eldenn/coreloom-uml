@@ -444,12 +444,15 @@ export const toolFields = () => ({
   openapiUrl: vine.string().maxLength(2000).nullable().optional(),
 })
 
+/** The kinds the owner types: a command line tool is only ever a built-in one. */
+const TYPED_TOOL_KINDS = [ToolKind.McpStdio, ToolKind.McpHttp, ToolKind.Api] as const
+
 /**
  * `POST /agent-configs/:id/tools` with a tool the owner typed (always `custom`). The tool sits
  * under `tool`: a top-level `headers` key would be read as the request's own headers.
  */
 export const createAgentToolInput = vine.create(
-  vine.object({ tool: vine.object({ kind: vine.enum(Object.values(ToolKind)), ...toolFields() }) }),
+  vine.object({ tool: vine.object({ kind: vine.enum(TYPED_TOOL_KINDS), ...toolFields() }) }),
 )
 
 /** `PATCH /agent-configs/:id/tools/:toolId`: omitted fields are left as is; never the kind. */

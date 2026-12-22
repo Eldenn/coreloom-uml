@@ -1,3 +1,4 @@
+import { GITHUB_CLI_TOOL } from '../cli-tools.ts'
 import { type AppliedSlot, acceptedLines, acceptedProblem } from '../ready-rules.ts'
 import { roleMatrix } from '../roles/matrix.ts'
 import {
@@ -19,6 +20,7 @@ import { parseOrganisation, type Team } from '../teams/team.ts'
 import {
   type AgentTool,
   CORELOOM_UML_TOOL,
+  isMcpTool,
   MCP_RUN_COMMAND,
   mcpServers,
   needsValues,
@@ -26,6 +28,7 @@ import {
   ToolKind,
   ToolSource,
   toolHosts,
+  toolNature,
 } from '../tools.ts'
 import { workflowProblems } from '../workflows/problems.ts'
 import { type Workflow, workflowSchema } from '../workflows/workflow.ts'
@@ -38,7 +41,7 @@ import { type AgentContextModel, modelLines, proposalLines } from './architectur
 import { type GatesInput, renderGates } from './gates.ts'
 import { hashManagedBlock, wrapManagedBlock } from './managed-block.ts'
 import { blockMarkdown, inlineMarkdown, stripMarkers } from './markdown.ts'
-import { renderSandbox } from './sandbox.ts'
+import { renderSandbox, sandboxInstance } from './sandbox.ts'
 import { placeOf, renderTeams, WORKFLOWS_OF_MAIN } from './team.ts'
 import { renderWorkflow, workflowSkillName } from './workflow.ts'
 
@@ -101,6 +104,11 @@ export type AgentContextInput = {
    * inputs stored before tools existed.
    */
   tools?: readonly AgentTool[]
+  /**
+   * The public address of the instance's API, from its settings: only the development container
+   * reads it, for the GitHub CLI. Absent from inputs stored before that tool or without it.
+   */
+  apiUrl?: string
   /**
    * The workflows the agents follow, in the order they are listed in. One that does not fit
    * `workflowSchema`, has a problem (a draft) or has an earlier one's slug is left out. Absent
@@ -319,11 +327,17 @@ export function renderAgentContext(input: AgentContextInput): AgentContextOutput
   recommendations.push(...gates.recommendations)
 
   if (container) {
+    const cliTools = tools.filter((tool) => tool.kind === ToolKind.Cli).map((tool) => tool.slug)
+    const instance = cliTools.includes(GITHUB_CLI_TOOL.slug)
+      ? sandboxInstance(input.apiUrl ?? '')
+      : undefined
     const sandbox = renderSandbox({
       targets,
       packageManager: heldRule(input, 'tooling.package-manager'),
       network: heldRule(input, 'security.network'),
-      toolHosts: toolHosts(tools),
+      toolHosts: toolHosts(tools, instance),
+      cliTools,
+      instance,
     })
     for (const { path, content } of sandbox.files) {
       files.push({
@@ -435,12 +449,13 @@ function collectFragments(input: AgentContextInput): AgentContextFragment[] {
 const TOOL_TEXT_MAX_LENGTH = 300
 
 /**
- * What the agent is told of each tool: when to use it and, for an API, where it is and which
- * variable holds its token. Never a value: the variables are named only.
+ * What the agent is told of each tool: when to use it, the command of a command line tool and, for
+ * an API, where it is and which variable holds its token. Never a value: the variables are named
+ * only.
  */
 function renderTools(tools: readonly AgentTool[], declared: boolean): string | null {
   if (tools.length === 0) return null
-  const servers = tools.filter((tool) => tool.kind !== ToolKind.Api)
+  const servers = tools.filter(isMcpTool)
   const apis = tools.filter((tool) => tool.kind === ToolKind.Api)
   const intro = [
     ...(servers.length > 0
@@ -459,15 +474,13 @@ function renderTools(tools: readonly AgentTool[], declared: boolean): string | n
     const instructions = tool.instructions
       ? ` ${inlineMarkdown(tool.instructions, TOOL_TEXT_MAX_LENGTH)}`
       : ''
-    if (tool.kind !== ToolKind.Api) {
-      return `- **${name}** (MCP server \`${tool.slug}\`).${instructions}`
-    }
+    if (tool.kind !== ToolKind.Api) return `- **${name}** (${toolNature(tool)}).${instructions}`
     const schema = tool.openapiUrl ? `, described by <${tool.openapiUrl}>` : ''
     const headers = tool.headers.map(
       (header) => `\`${header.name}: ${header.prefix}$${header.env}\``,
     )
     const send = headers.length > 0 ? ` Send ${headers.join(', ')}.` : ''
-    return `- **${name}** (HTTP API at <${tool.url}>${schema}).${instructions}${send}`
+    return `- **${name}** (${toolNature(tool)} at <${tool.url}>${schema}).${instructions}${send}`
   })
   return [`## ${Section.Tools}`, ...intro, lines.join('\n')].join('\n\n')
 }
@@ -482,7 +495,7 @@ function toolValues(
   container: boolean,
 ): Recommendation | null {
   const run = tools.filter(
-    (tool) => tool.kind !== ToolKind.Api && needsValues(tool) && mcpServers([tool]).length > 0,
+    (tool) => isMcpTool(tool) && needsValues(tool) && mcpServers([tool]).length > 0,
   )
   if (run.length === 0 || targets.every((target) => target === Target.Generic)) return null
   const variables = [...new Set(run.flatMap((tool) => tool.env.map((variable) => variable.name)))]

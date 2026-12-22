@@ -76,6 +76,7 @@ describe('roleToolSlugs', () => {
     { slug: 'github', kind: 'mcp-stdio' },
     { slug: 'docs', kind: 'mcp-http' },
     { slug: 'billing', kind: 'api' },
+    { slug: 'github-cli', kind: 'cli' },
   ] as const
 
   it('gives every tool to a role that lists none, and keeps the listed ones in order', () => {
@@ -83,6 +84,7 @@ describe('roleToolSlugs', () => {
       'github',
       'docs',
       'billing',
+      'github-cli',
     ])
     expect(
       roleToolSlugs({ rights: ['read', 'network'], tools: ['billing', 'github'] }, tools),
@@ -90,7 +92,10 @@ describe('roleToolSlugs', () => {
   })
 
   it('leaves the remote tools out without the network right', () => {
-    expect(roleToolSlugs({ rights: ['read'], tools: null }, tools)).toEqual(['github'])
+    expect(roleToolSlugs({ rights: ['read'], tools: null }, tools)).toEqual([
+      'github',
+      'github-cli',
+    ])
   })
 })
 

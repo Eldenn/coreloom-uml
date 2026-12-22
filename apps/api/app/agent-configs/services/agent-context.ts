@@ -6,6 +6,7 @@ import {
   type AgentTool,
   CATALOG_VERSION,
   type ComputedAffinities,
+  GITHUB_CLI_TOOL,
   heldTopics,
   MANAGED_BLOCK_BEGIN,
   MANAGED_BLOCK_END,
@@ -22,6 +23,7 @@ import {
   sectionOrder,
   suggestRoles,
   type Team,
+  ToolKind,
   teamSchema,
   type Workflow,
   workflowProblems,
@@ -39,6 +41,7 @@ import { agentContextDesign } from '#app/decisions/services/project-design'
 import { agentContextModel } from '#app/model/services/model-context'
 import type Project from '#app/projects/models/project'
 import User from '#app/users/models/user'
+import env from '#start/env'
 
 /** Everything a configuration's files are rendered from, for one project. */
 export type AgentConfigInputs = SharedInputs & { project: AgentContextProject }
@@ -58,6 +61,11 @@ export type SharedInputs = {
    * generation it pulled describes it. Generations stored before tools hold none.
    */
   tools?: AgentTool[]
+  /**
+   * The API's public address (`API_URL`), which the development container signs the GitHub CLI in
+   * through; the key is absent without that tool, and from generations stored before it was.
+   */
+  apiUrl?: string
   /** The finished ones, in id order; the key is absent when there is none. */
   workflows?: Workflow[]
   /** The complete ones, in id order; the key is absent when there is none. */
@@ -177,6 +185,12 @@ export async function sharedInputs(config: AgentConfig): Promise<SharedInputs> {
     const parsed = teamSchema.safeParse(row.toTeam(config.roles))
     return parsed.success ? [parsed.data] : []
   })
+  const tools = config.tools.map((tool) => tool.toTool())
+  // The kind too: the owner may give a tool of their own the same slug.
+  const githubCli = tools.some(
+    (tool) => tool.kind === ToolKind.Cli && tool.slug === GITHUB_CLI_TOOL.slug,
+  )
+  const apiUrl = githubCli ? env.get('API_URL')?.trim() : undefined
   const workflows = config.workflows.filter((item) => workflowProblems(item).length === 0)
   return {
     ready: heldReadyRules(config.readyRules),
@@ -184,7 +198,8 @@ export async function sharedInputs(config: AgentConfig): Promise<SharedInputs> {
     notes: config.notes,
     targets: [...config.targets],
     roles: config.roles.map((role) => role.toRole()),
-    tools: config.tools.map((tool) => tool.toTool()),
+    tools,
+    ...(apiUrl ? { apiUrl } : {}),
     ...(workflows.length > 0 ? { workflows: workflows.map((item) => item.toWorkflow()) } : {}),
     ...(teams.length > 0 ? { teams } : {}),
     ...(config.headRole ? { head: config.headRole.slug } : {}),
@@ -207,6 +222,7 @@ export function render(inputs: StoredAgentConfigInputs): AgentContextOutput {
     targets: inputs.targets,
     roles: inputs.roles ?? [],
     tools: inputs.tools ?? [],
+    ...(inputs.apiUrl === undefined ? {} : { apiUrl: inputs.apiUrl }),
     workflows: inputs.workflows ?? [],
     teams: inputs.teams ?? [],
     ...(inputs.head === undefined ? {} : { head: inputs.head }),

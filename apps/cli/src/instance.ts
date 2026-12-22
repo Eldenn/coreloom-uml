@@ -8,6 +8,7 @@ import {
   assertApiKey,
   listInstances,
   normalizeApiUrl,
+  removeGithubLogin,
   removeInstance,
   resolveApiUrl,
   storeInstance,
@@ -80,7 +81,10 @@ export type LoginOptions = {
 }
 
 /** The instance to log in to: the flag, the environment, else asked (the default proposed). */
-async function loginUrl(options: LoginOptions, env: NodeJS.ProcessEnv): Promise<string> {
+export async function loginUrl(
+  options: Pick<LoginOptions, 'io' | 'apiUrl'>,
+  env: NodeJS.ProcessEnv,
+): Promise<string> {
   const given = options.apiUrl?.trim() || env[API_URL_ENV]?.trim()
   if (given) return normalizeApiUrl(given)
   if (!options.io.interactive) {
@@ -144,7 +148,7 @@ export async function login(options: LoginOptions): Promise<Connection> {
   return connection
 }
 
-/** `logout`: forgets the key of one instance (the default one unless named). */
+/** `logout`: forgets the keys `login` stored for one instance (the default one unless named). */
 export async function logout(options: {
   io: Io
   apiUrl?: string
@@ -152,9 +156,13 @@ export async function logout(options: {
 }): Promise<ExitCode> {
   const env = options.env ?? process.env
   const apiUrl = await resolveApiUrl(options.apiUrl, undefined, env)
-  if (!(await removeInstance(apiUrl, env))) {
-    throw new CliError(`No key stored for ${apiUrl}.`)
-  }
-  options.io.log(`Key for ${apiUrl} forgotten. Revoke it in the app too if it may have leaked.`)
+  const account = await removeInstance(apiUrl, env)
+  const github = await removeGithubLogin(apiUrl, env)
+  if (!account && !github) throw new CliError(`No key stored for ${apiUrl}.`)
+  options.io.log(
+    account && github
+      ? `Keys for ${apiUrl} forgotten, the GitHub one included. Revoke them in the app too if they may have leaked.`
+      : `${github ? 'GitHub key' : 'Key'} for ${apiUrl} forgotten. Revoke it in the app too if it may have leaked.`,
+  )
   return ExitCode.Ok
 }

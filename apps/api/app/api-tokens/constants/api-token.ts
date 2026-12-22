@@ -3,15 +3,23 @@
  * reads (GET/HEAD) needs `read`; any other method needs `write`. `secrets`
  * reads the values of the agent tools' variables and nothing else: it is the
  * CLI's key for `coreloom-uml mcp run`, never given with another ability
- * (`SECRETS_ALONE`), so the key an agent may see cannot read them.
+ * (`SECRETS_ALONE`), so the key an agent may see cannot read them. `github`
+ * only gets GitHub tokens for the project and repository its
+ * `github_agent_keys` row names: made by `coreloom-uml login --github`, alone.
  */
 export const ApiTokenAbility = {
   Read: 'read',
   Write: 'write',
   Secrets: 'secrets',
+  Github: 'github',
 } as const
 export type ApiTokenAbility = (typeof ApiTokenAbility)[keyof typeof ApiTokenAbility]
-export const API_TOKEN_ABILITIES = Object.values(ApiTokenAbility)
+/** Those the settings form gives: a `github` key needs a repository, picked at its sign-in. */
+export const API_TOKEN_FORM_ABILITIES = [
+  ApiTokenAbility.Read,
+  ApiTokenAbility.Write,
+  ApiTokenAbility.Secrets,
+] as const
 
 /** Answered (422) to a token asked with `secrets` and another ability. */
 export const SECRETS_ALONE = {

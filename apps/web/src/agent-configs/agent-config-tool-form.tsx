@@ -12,6 +12,7 @@ import { useAppForm, withForm } from '@/components/ui/form'
 import { toast } from '@/components/ui/sonner'
 import {
   type AgentToolItem,
+  type CustomToolKind,
   formatHeaders,
   lines,
   mergeEnv,
@@ -26,7 +27,6 @@ import {
   TOOL_NAME_MAX_LENGTH,
   TOOL_SLUG,
   TOOL_SLUG_MAX_LENGTH,
-  type ToolKind,
   toolSlug,
 } from '@/lib/agent-tool-fields'
 import {
@@ -42,7 +42,7 @@ import type { Messages } from '@/messages'
 type Launch = 'package' | 'command'
 
 interface ToolValues {
-  kind: ToolKind
+  kind: CustomToolKind
   name: string
   slug: string
   instructions: string
@@ -75,8 +75,21 @@ const EMPTY_VALUES: ToolValues = {
   env: [],
 }
 
+/** How a local server starts, as the form's fields. */
+function launchValues(tool: Extract<AgentToolItem, { kind: 'mcp-stdio' }>) {
+  return {
+    launch: tool.package ? 'package' : 'command',
+    registryType: tool.package?.registryType ?? 'npm',
+    identifier: tool.package?.identifier ?? '',
+    version: tool.package?.version ?? '',
+    command: tool.command ?? '',
+    args: tool.args.join('\n'),
+  } satisfies Partial<ToolValues>
+}
+
 function toValues(tool: AgentToolItem | null): ToolValues {
-  if (!tool) return EMPTY_VALUES
+  // A command line tool is built in: it only gets the instructions form.
+  if (!tool || tool.kind === 'cli') return EMPTY_VALUES
   const base = {
     ...EMPTY_VALUES,
     kind: tool.kind,
@@ -85,16 +98,7 @@ function toValues(tool: AgentToolItem | null): ToolValues {
     instructions: tool.instructions ?? '',
     env: tool.env.map((variable) => variable.name),
   }
-  if (tool.kind === 'mcp-stdio')
-    return {
-      ...base,
-      launch: tool.package ? 'package' : 'command',
-      registryType: tool.package?.registryType ?? 'npm',
-      identifier: tool.package?.identifier ?? '',
-      version: tool.package?.version ?? '',
-      command: tool.command ?? '',
-      args: tool.args.join('\n'),
-    }
+  if (tool.kind === 'mcp-stdio') return { ...base, ...launchValues(tool) }
   return {
     ...base,
     url: tool.url ?? '',
@@ -495,7 +499,7 @@ const StdioFields = withForm({
 /** Where a remote server or an API is, and the headers its requests carry. */
 const RemoteFields = withForm({
   defaultValues: EMPTY_VALUES,
-  props: { kind: 'mcp-http' as ToolKind },
+  props: { kind: 'mcp-http' as CustomToolKind },
   render: function RemoteFieldsRender({ form, kind }) {
     const t = useT().tools
     return (

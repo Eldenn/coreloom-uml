@@ -8,6 +8,7 @@ import { serializeGithubConnection } from '#app/github/serializers/github-serial
 import GithubApi from '#app/github/services/github-api'
 import { authorizeUrl, githubAppConfig, installUrl } from '#app/github/services/github-app-config'
 import { listGrants, replaceGrants } from '#app/github/services/github-grants'
+import { GITHUB_DENIED, GITHUB_UNREACHABLE } from '#app/github/services/github-refusal'
 import { createGithubState, readGithubState } from '#app/github/services/github-state'
 import {
   completeGithubConnectionInput,
@@ -20,12 +21,6 @@ export const GITHUB_APP_OFF = {
 } as const
 export const GITHUB_STATE_REFUSED = {
   error: { message: 'This GitHub connection was not started here, or it expired. Try again.' },
-} as const
-export const GITHUB_DENIED = {
-  error: { message: 'GitHub refused the connection. Try again.' },
-} as const
-export const GITHUB_UNREACHABLE = {
-  error: { message: 'GitHub could not be reached. Try again later.' },
 } as const
 
 /**
