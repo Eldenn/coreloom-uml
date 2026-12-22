@@ -13,6 +13,7 @@ import {
   RULE_PASS_PROMPT_BOUNDS,
 } from '#app/requirement-verdicts/constants/requirement-reviews'
 import type RequirementReview from '#app/requirement-verdicts/models/requirement-review'
+import { storedStatements } from '#app/requirement-verdicts/services/code-rule-proposals'
 import { readLinkableMap } from '#app/requirement-verdicts/services/linkable-nodes'
 import {
   roundRobinByKind,
@@ -47,10 +48,10 @@ import type User from '#app/users/models/user'
  * its files read in the session's sandbox with `READ_FILE` only (`readInReviewSandbox`: resumed
  * and cut off again first), the call within what is left of the request's deadline, and the
  * reservation settled with what it used, a failed call counting what it may have been billed.
- * NOTHING of a proposal is stored: the rules are answered to the owner, who accepts each one
- * through the requirement creation route. The source lives in the request only. Logs hold ids,
- * counts, tokens, cost, durations and reasons only: never a module, a path, a code key, a rule or
- * source.
+ * A rule that repeats a requirement the project holds, or a proposal it already keeps
+ * (`storedStatements`), is dropped. Nothing is stored here: the caller (`ProposeCodeRulesJob`)
+ * stores the cleaned rules as proposals. The source lives in the call only. Logs hold ids, counts,
+ * tokens, cost, durations and reasons only: never a module, a path, a code key, a rule or source.
  */
 
 export type RulePassRefusal =
@@ -78,8 +79,8 @@ const elapsed = (since: number) => Math.round(performance.now() - since)
 
 /**
  * Proposes the rules of the module `moduleKey` (a `domain` or folder `module` node of the session
- * map's code graph) in `review` for `user`, with `provider` as the browser sent it (it must be the
- * session's), started at `startedAt` (`performance.now()` at the request's start).
+ * map's code graph) in `review` for `user`, with `provider` the session's (the run's), started at
+ * `startedAt` (`performance.now()` just before: the call's deadline is counted from it).
  */
 export async function proposeRulesInReview(input: {
   review: RequirementReview
@@ -130,9 +131,13 @@ export async function proposeRulesInReview(input: {
         omitted: Math.max(0, paths.length - excerpts.length),
       }
       if (excerpts.length === 0) return refuse(RequirementReviewRefusal.NothingRead)
-      const existing = await Requirement.query()
+      const held = await Requirement.query()
         .where('projectId', review.projectId)
         .select('statement')
+      const existing = [
+        ...held.map((requirement) => requirement.statement),
+        ...(await storedStatements(review.projectId)),
+      ]
 
       const callMs = callTimeLeft(startedAt)
       if (callMs === null) return refuse(RequirementReviewRefusal.OutOfTime)
@@ -145,7 +150,7 @@ export async function proposeRulesInReview(input: {
             module: { name: module.name, path: module.path },
             nodes,
             excerpts,
-            existing: existing.map((requirement) => requirement.statement),
+            existing,
             ...RULE_PASS_MEANINGS,
             locale: input.locale,
             bounds: RULE_PASS_PROMPT_BOUNDS,

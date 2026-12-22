@@ -1,4 +1,4 @@
-// The cap of a requirement review session, typed by the owner before a run: shared by the
+// The cap of a run of the owner's model, typed by the owner before it starts: shared by the
 // verdicts' review and the search for rules in the code, which spend under the same cap.
 import * as React from 'react'
 
@@ -30,7 +30,7 @@ export function CapField({
   disabled,
   onChange,
 }: {
-  /** The bounds a session's cap takes (`GET …/requirement-reviews/estimate`). */
+  /** The bounds a run's cap takes (`GET …/requirement-reviews/estimate`). */
   estimate: Pick<ReviewEstimate, 'minCapUsd' | 'maxCapUsd'>
   value: number | null
   problem: CapProblem | null

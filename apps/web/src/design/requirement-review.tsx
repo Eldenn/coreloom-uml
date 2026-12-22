@@ -1,8 +1,9 @@
 // The requirement review (behind `requirement-verdicts`): what judging the requirements with a
-// confirmed code link would cost at most, the cap, then the review itself, run from this browser
-// one requirement after the other, and the verdicts, each a finding to mark done or dismiss.
+// confirmed code link would cost at most, the cap, then the review itself, a job this page starts
+// and then only reads (it can be left and found again), and the verdicts, each a finding to mark
+// done or dismiss.
 import { Link } from '@tanstack/react-router'
-import { RotateCcwIcon, SquareIcon } from 'lucide-react'
+import { RotateCcwIcon } from 'lucide-react'
 import * as React from 'react'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -10,11 +11,13 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { FindingCard } from '@/components/ui/finding-card'
-import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/components/ui/sonner'
 import { Spinner } from '@/components/ui/spinner'
+import { AiRunProgress } from '@/design/ai-run-progress'
 import { CapField } from '@/design/review-cap-field'
+import { RunStartRefused } from '@/design/run-start-refused'
+import { type AiRun, isActiveRun, useAiRuns } from '@/lib/ai-runs'
 import { getErrorMessage } from '@/lib/client'
 import type { Requirement } from '@/lib/design-records'
 import { type StoredProvider, useStoredProvider } from '@/lib/llm-provider'
@@ -33,34 +36,33 @@ import {
 import {
   type RequirementVerdict,
   type ReviewEstimate,
-  type ReviewProgress,
-  useRequirementReview,
   useRequirementVerdicts,
   useResolveVerdict,
   useReviewEstimate,
 } from '@/lib/requirement-verdicts'
 import { useSettled } from '@/lib/use-settled'
-import { useProviderFailureText } from '@/llm/provider-failure'
-
-type Messages = ReturnType<typeof useT>['requirementVerdicts']
+import { useStartVerdictRun } from '@/lib/verdict-runs'
 
 export function RequirementReview({
   projectId,
   requirements,
   blocked = false,
-  endsSearchSession = false,
   onRunningChange,
 }: {
   projectId: number
   requirements: readonly Requirement[]
-  /** Another run of the project's review session (a rule search) is under way. */
+  /** A run for rules in the code waits or runs: one run at a time per project. */
   blocked?: boolean
-  /** A search session of the project is open: starting a review ends it. */
-  endsSearchSession?: boolean
+  /** Whether a review waits or runs. */
   onRunningChange?: (running: boolean) => void
 }) {
   const t = useT().requirementVerdicts
   const provider = useStoredProvider()
+  const latest = useAiRuns(projectId, 'requirement_verdicts').data?.data.at(0)
+  const active = isActiveRun(latest)
+  React.useEffect(() => {
+    onRunningChange?.(active)
+  }, [onRunningChange, active])
 
   return (
     <Card role="region" aria-labelledby="requirement-review-title">
@@ -75,16 +77,19 @@ export function RequirementReview({
             provider={provider}
             requirements={requirements}
             blocked={blocked}
-            endsSearchSession={endsSearchSession}
-            onRunningChange={onRunningChange}
+            latest={latest}
           />
         ) : (
-          <div className="flex flex-col gap-3">
-            <p className="m-0 text-sm text-muted-foreground">{t.noProvider}</p>
-            <Button variant="outline" size="sm" className="w-fit" asChild>
-              <Link to="/settings">{t.openSettings}</Link>
-            </Button>
-          </div>
+          <>
+            <div className="flex flex-col gap-3">
+              <p className="m-0 text-sm text-muted-foreground">{t.noProvider}</p>
+              <Button variant="outline" size="sm" className="w-fit" asChild>
+                <Link to="/settings">{t.openSettings}</Link>
+              </Button>
+            </div>
+            {/* The last review stays readable (and can be stopped) whatever the provider set now. */}
+            {latest && <AiRunProgress run={latest} label={t.progressLabel} />}
+          </>
         )}
       </CardContent>
     </Card>
@@ -119,31 +124,31 @@ function ReviewRunner({
   provider,
   requirements,
   blocked,
-  endsSearchSession,
-  onRunningChange,
+  latest,
 }: {
   projectId: number
   provider: StoredProvider
   requirements: readonly Requirement[]
   blocked: boolean
-  endsSearchSession: boolean
-  onRunningChange: ((running: boolean) => void) | undefined
+  /** The project's newest review, if any: a job this page only reads. */
+  latest: AiRun | undefined
 }) {
+  const t = useT().requirementVerdicts
   const { locale } = useLocale()
   const { estimate, capUsd, problem, setCap } = useCappedEstimate(projectId, provider)
-  const review = useRequirementReview(projectId)
+  const starter = useStartVerdictRun(projectId)
   const data = estimate.data
   const judgeable = new Set(data?.requirementIds ?? [])
-  React.useEffect(() => {
-    onRunningChange?.(review.running)
-  }, [onRunningChange, review.running])
-  const start = (requirementIds: readonly number[]) => {
-    if (!data || problem || blocked) return
-    review.run({
+  const active = isActiveRun(latest)
+  const held = active || starter.isPending
+  /** Every requirement the estimate counts, or only those named (a stale verdict asked again). */
+  const start = (requirementIds?: readonly number[]) => {
+    if (!data || problem || blocked || held) return
+    starter.mutate({
       provider,
       requirementIds,
       locale: locale === 'fr' ? 'fr' : 'en',
-      ...(data.priced && capUsd !== null ? { capUsd } : {}),
+      capUsd: data.priced && capUsd !== null ? capUsd : undefined,
     })
   }
 
@@ -159,30 +164,32 @@ function ReviewRunner({
             estimate={ready}
             capUsd={capUsd}
             problem={problem}
-            running={review.running}
+            held={held}
+            starting={starter.isPending}
             blocked={blocked}
-            endsSearchSession={endsSearchSession}
             onCapChange={setCap}
             onStart={() => {
-              start(ready.requirementIds)
+              start()
             }}
-            onStop={review.stop}
           />
         )}
       </EstimateGate>
+      {starter.isError && !active && (
+        <RunStartRefused
+          error={starter.error}
+          minCapUsd={data?.minCapUsd ?? 0}
+          failed={t.startFailed}
+          capBelowCall={t.capBelowCall}
+        />
+      )}
       {data && data.unreadableRequirementIds.length > 0 && (
         <Unreadable ids={data.unreadableRequirementIds} requirements={requirements} />
       )}
-      <RunStatus
-        progress={review.progress}
-        running={review.running}
-        requirements={requirements}
-        minCapUsd={data?.minCapUsd ?? null}
-      />
+      {latest && <AiRunProgress run={latest} label={t.progressLabel} />}
       <VerdictList
         projectId={projectId}
         requirements={requirements}
-        canRerun={(id) => !review.running && !blocked && problem === null && judgeable.has(id)}
+        canRerun={(id) => !held && !blocked && problem === null && judgeable.has(id)}
         onRerun={(id) => {
           start([id])
         }}
@@ -223,27 +230,26 @@ function EstimateGate({
   return children(estimate)
 }
 
-/** Before launch: the most it may cost, the cap, who pays, and the buttons. */
+/** Before launch: the most it may cost, the cap, who pays, what starting does, and the button. */
 function ReviewSetup({
   estimate,
   capUsd,
   problem,
-  running,
+  held,
+  starting,
   blocked,
-  endsSearchSession,
   onCapChange,
   onStart,
-  onStop,
 }: {
   estimate: ReviewEstimate
   capUsd: number | null
   problem: CapProblem | null
-  running: boolean
+  /** A review waits, runs or is being started: nothing can be changed or started until it ends. */
+  held: boolean
+  starting: boolean
   blocked: boolean
-  endsSearchSession: boolean
   onCapChange: (value: number | null) => void
   onStart: () => void
-  onStop: () => void
 }) {
   const t = useT().requirementVerdicts
   const { locale } = useLocale()
@@ -258,7 +264,7 @@ function ReviewSetup({
           estimate={estimate}
           value={capUsd}
           problem={problem}
-          disabled={running}
+          disabled={held}
           onChange={onCapChange}
         />
       ) : (
@@ -267,21 +273,14 @@ function ReviewSetup({
         </p>
       )}
       <p className="m-0 max-w-prose text-[13px] text-muted-foreground">{t.whoPays(checkedOn)}</p>
+      <p className="m-0 max-w-prose text-[13px] text-muted-foreground">{t.startText}</p>
       <div className="flex flex-wrap items-center gap-2">
-        <Button disabled={running || blocked || problem !== null} onClick={onStart}>
-          {running && <Spinner className="text-current" />}
+        <Button disabled={held || blocked || problem !== null} onClick={onStart}>
+          {starting && <Spinner className="text-current" />}
           {t.start}
         </Button>
-        {running && (
-          <Button variant="outline" onClick={onStop}>
-            <SquareIcon aria-hidden /> {t.stop}
-          </Button>
-        )}
-        {blocked && !running && (
+        {blocked && !held && (
           <p className="m-0 text-[13px] text-muted-foreground">{t.otherRunRunning}</p>
-        )}
-        {endsSearchSession && !blocked && !running && (
-          <p className="m-0 text-[13px] text-foreground">{t.endsSearchSession}</p>
         )}
       </div>
     </div>
@@ -357,124 +356,6 @@ function Unreadable({
           <li key={ids[index]}>{statement}</li>
         ))}
       </ul>
-    </section>
-  )
-}
-
-/**
- * What the loop spent against the owner's cap: the sessions it replaced plus the current one, in
- * dollars or, unpriced, in tokens. Read from the last answer, after its call settled.
- */
-function spentText(t: Messages, progress: ReviewProgress, locale: string): string | null {
-  const session = progress.review
-  if (!session) return null
-  const capUsd = progress.capUsd ?? session.capUsd
-  if (capUsd !== null)
-    return t.spent(
-      formatUsd(progress.spentBeforeUsd + session.spentUsd, locale),
-      formatUsd(capUsd, locale),
-    )
-  const { input, cacheWrite, output } = session.tokens
-  return t.spentTokens(
-    formatTokens(input + cacheWrite + output, locale),
-    formatTokens(session.capTokens ?? 0, locale),
-  )
-}
-
-/** Where the review stands while it runs, then how it ended. */
-function RunStatus({
-  progress,
-  running,
-  requirements,
-  minCapUsd,
-}: {
-  progress: ReviewProgress
-  running: boolean
-  requirements: readonly Requirement[]
-  minCapUsd: number | null
-}) {
-  const t = useT().requirementVerdicts
-  const { locale } = useLocale()
-  const spent = spentText(t, progress, locale)
-  if (running)
-    return <RunningStatus progress={progress} spent={spent} requirements={requirements} />
-  if (progress.total === 0) return null
-  const minimum =
-    progress.stopped === 'cap_below_call' && minCapUsd !== null
-      ? t.capBelowCallMin(formatUsd(minCapUsd, locale))
-      : null
-  return <EndedStatus progress={progress} spent={spent} minimum={minimum} />
-}
-
-function RunningStatus({
-  progress,
-  spent,
-  requirements,
-}: {
-  progress: ReviewProgress
-  spent: string | null
-  requirements: readonly Requirement[]
-}) {
-  const t = useT().requirementVerdicts
-  const statement =
-    progress.current === null
-      ? null
-      : (requirements.find((requirement) => requirement.id === progress.current)?.statement ??
-        t.requirementGone)
-  let status = ''
-  if (statement !== null) status = t.judging(progress.answered + 1, progress.total, statement)
-  else if (progress.review === null) status = t.opening
-  return (
-    <section aria-label={t.progressLabel} className="flex flex-col gap-3">
-      <Progress
-        value={progress.total === 0 ? 0 : (progress.answered / progress.total) * 100}
-        aria-label={t.progressLabel}
-      />
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
-        <p role="status" className="m-0 text-foreground">
-          {status}
-        </p>
-        {spent && <p className="m-0 text-muted-foreground tabular-nums">{spent}</p>}
-      </div>
-    </section>
-  )
-}
-
-function EndedStatus({
-  progress,
-  spent,
-  minimum,
-}: {
-  progress: ReviewProgress
-  spent: string | null
-  minimum: string | null
-}) {
-  const t = useT().requirementVerdicts
-  const failureText = useProviderFailureText()
-  const { stopped } = progress
-  const details = [
-    minimum,
-    t.done(progress.judged),
-    progress.failure ? failureText(progress.failure) : null,
-    spent,
-  ].filter(Boolean)
-  return (
-    <section aria-label={t.progressLabel} className="flex flex-col gap-2">
-      {stopped === null ? (
-        <p role="status" className="m-0 text-sm text-foreground">
-          {details.join(' ')}
-        </p>
-      ) : (
-        <Alert variant={stopped === 'stopped' ? 'default' : 'destructive'}>
-          <AlertTitle>{t.stopped[stopped]}</AlertTitle>
-          <AlertDescription>{details.join(' ')}</AlertDescription>
-        </Alert>
-      )}
-      {progress.skipped.length > 0 && (
-        <p className="m-0 text-[13px] text-muted-foreground">
-          {t.skipped(progress.skipped.length)}
-        </p>
-      )}
     </section>
   )
 }

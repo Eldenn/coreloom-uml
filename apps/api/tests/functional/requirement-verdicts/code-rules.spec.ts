@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { gunzipSync, gzipSync } from 'node:zlib'
+import type { Logger } from '@adonisjs/core/logger'
 import app from '@adonisjs/core/services/app'
+import logger from '@adonisjs/core/services/logger'
 import drive from '@adonisjs/drive/services/main'
 import db from '@adonisjs/lucid/services/db'
 import {
@@ -12,44 +14,53 @@ import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import { failingModel, MockLanguageModelV4 } from '@coreloom-uml/llm/testing'
 import { test } from '@japa/runner'
 import type { TestContext } from '@japa/runner/core'
+import { AI_RUN_LIMITS, AiRunKind } from '#app/ai-runs/constants/ai-runs'
+import AiRun from '#app/ai-runs/models/ai-run'
+import { finishRun, markRunning, requestCancel } from '#app/ai-runs/services/ai-runs'
+import { type ReviewLoop, runReviewLoop } from '#app/ai-runs/services/review-run'
+import type { AiRunOutput } from '#app/ai-runs/validators/ai-runs-output'
 import RepositorySandbox from '#app/assistant/services/repository-sandbox'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
+import ProposeCodeRulesJob from '#app/jobs/propose-code-rules_job'
 import LanguageModels from '#app/llm/services/language-models'
 import Project from '#app/projects/models/project'
 import {
+  CODE_RULE_PROPOSAL_LIMITS,
+  REQUIREMENT_REVIEW_CAP,
   REQUIREMENT_REVIEW_LIMITS,
   RULE_PASS_LIMITS,
 } from '#app/requirement-verdicts/constants/requirement-reviews'
+import CodeRuleProposal from '#app/requirement-verdicts/models/code-rule-proposal'
 import RequirementReview from '#app/requirement-verdicts/models/requirement-review'
 import { ruleNodesByModule } from '#app/requirement-verdicts/services/module-rule-nodes'
+import { proposeRulesInReview } from '#app/requirement-verdicts/services/propose-rules-in-review'
 import {
   acquireReview,
   releaseReview,
 } from '#app/requirement-verdicts/services/requirement-review-lock'
+import { endReview } from '#app/requirement-verdicts/services/requirement-reviews'
 import {
   callBoundUsd,
   RULE_PASS_CALL,
   RULE_PASS_CALL_BOUND,
   VERDICT_CALL,
 } from '#app/requirement-verdicts/services/review-cost'
-import { reviewRefusal } from '#app/requirement-verdicts/services/review-refusals'
-import { reserveCall } from '#app/requirement-verdicts/services/review-spend'
-import type {
-  RequirementReviewOutput,
-  RuleModulesOutput,
-  RuleProposalsOutput,
-} from '#app/requirement-verdicts/validators/requirement-reviews-output'
+import { reserveCall, reviewExpired } from '#app/requirement-verdicts/services/review-spend'
+import type { CodeRuleProposalsOutput } from '#app/requirement-verdicts/validators/code-rule-proposals-output'
+import type { RuleModulesOutput } from '#app/requirement-verdicts/validators/requirement-reviews-output'
 import User from '#app/users/models/user'
 import { type FakeSourceSandboxes, useFakeSourceSandbox } from '#tests/helpers/fake-source-sandbox'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
-import { captureLogs } from '#tests/helpers/leaks'
+import { captureLogs, dumpDatabase } from '#tests/helpers/leaks'
 import { saveTestLlmKey } from '#tests/helpers/llm-key'
+import { openSession } from '#tests/helpers/requirement-reviews'
+import { stubDispatch } from '#tests/helpers/webhooks'
 
 /*
- * Rules found in the code without a requirement: one pass of the owner's model per business
- * module, in a review session, with a fake sandbox and a fake model (never E2B, never a
- * provider). A pass answers cleaned proposals and writes no row; a rule becomes a requirement only
- * when the owner accepts it through the creation route.
+ * Rules found in the code without a requirement: a run (`ProposeCodeRulesJob`) makes one pass of
+ * the owner's model per business module, in a review session of its own, with a fake sandbox and a
+ * fake model (never E2B, never a provider). The route queues the run; the tests run the job
+ * themselves. A pass stores its cleaned proposals and nothing of the source.
  */
 
 type Client = TestContext['client']
@@ -92,8 +103,19 @@ const MODULE = (() => {
       (node.kind === 'domain' || node.kind === 'module') &&
       (byModule.get(node.key) ?? []).length === 0,
   )
-  if (!domain || !empty) throw new Error('the committed map holds no module to read')
-  return { key: domain.key, nodes: byModule.get(domain.key) ?? [], empty: empty.key }
+  const second = graph.nodes.find(
+    (node) =>
+      (node.kind === 'domain' || node.kind === 'module') &&
+      node.key !== domain?.key &&
+      (byModule.get(node.key) ?? []).length > 0,
+  )
+  if (!domain || !empty || !second) throw new Error('the committed map holds no module to read')
+  return {
+    key: domain.key,
+    nodes: byModule.get(domain.key) ?? [],
+    empty: empty.key,
+    second: second.key,
+  }
 })()
 
 /** Any file the tests read: numbered lines, the sentinel on a few of them. */
@@ -118,12 +140,19 @@ function firstSent(prompt: string): { path: string; line: number } {
 }
 
 /** A model that echoes the sentinel everywhere it may, and counts its calls. */
-function echoingModel() {
+function echoingModel({
+  usage = USAGE,
+  onCall,
+}: {
+  usage?: typeof USAGE
+  onCall?: () => Promise<void>
+} = {}) {
   const calls: string[] = []
   const model = new MockLanguageModelV4({
     doGenerate: async (options) => {
       const prompt = JSON.stringify(options.prompt)
       calls.push(prompt)
+      await onCall?.()
       const { path, line } = firstSent(prompt)
       const at = [{ path, fromLine: line, toLine: line + 2 }]
       const answer = {
@@ -171,7 +200,7 @@ function echoingModel() {
       return {
         content: [{ type: 'text', text: JSON.stringify(answer) }],
         finishReason: { unified: 'stop', raw: 'stop' },
-        usage: USAGE,
+        usage,
         warnings: [],
       }
     },
@@ -225,29 +254,55 @@ async function owner(client: Client) {
   return { user, project }
 }
 
-async function openReview(client: Client, user: User, projectId: number, capUsd?: number) {
-  const response = await client
-    .post(`/projects/${projectId}/requirement-reviews`)
-    .headers(json)
-    .loginAs(user)
-    .json({ provider: PROVIDER, ...(capUsd !== undefined ? { capUsd } : {}) })
-  response.assertStatus(201)
-  return (response.body() as { review: RequirementReviewOutput }).review
-}
-
-function propose(
+function start(
   client: Client,
   user: User,
-  reviewId: number,
-  moduleKey: string = MODULE.key,
-  provider: { kind: string; model: string } = PROVIDER,
+  projectId: number,
+  moduleKeys: string[] = [MODULE.key],
+  capUsd?: number,
 ) {
   return client
-    .post(`/requirement-reviews/${reviewId}/rule-proposals`)
+    .post(`/projects/${projectId}/code-rule-runs`)
     .headers(json)
     .loginAs(user)
-    .json({ moduleKey, provider, locale: 'en' })
+    .json({
+      moduleKeys,
+      provider: PROVIDER,
+      locale: 'en',
+      ...(capUsd !== undefined ? { capUsd } : {}),
+    })
 }
+
+/** Runs the job of a queued run in this process, logging through the application's logger. */
+async function runJob(runId: number) {
+  const job = new ProposeCodeRulesJob()
+  job.data = { runId }
+  job.logger = logger as unknown as Logger
+  await job.process()
+}
+
+/** Starts a run through the route, runs its job, and answers the run as it ended. */
+async function run(
+  client: Client,
+  user: User,
+  projectId: number,
+  moduleKeys: string[] = [MODULE.key],
+  capUsd?: number,
+) {
+  const started = await start(client, user, projectId, moduleKeys, capUsd)
+  started.assertStatus(201)
+  const { id } = started.body() as AiRunOutput
+  await runJob(id)
+  return AiRun.findOrFail(id)
+}
+
+/** The review session a run opened. */
+const reviewOf = (runId: number) => RequirementReview.query().where('aiRunId', runId).firstOrFail()
+
+const statements = async (projectId: number) =>
+  (await CodeRuleProposal.query().where('projectId', projectId).orderBy('id', 'asc')).map(
+    (proposal) => proposal.statement,
+  )
 
 const codeOf = (response: { body(): unknown }) =>
   (response.body() as { error: { code: string } }).error.code
@@ -260,32 +315,29 @@ const REQUIREMENT_TABLES = [
   'requirement_reviews',
   'decision_requirements',
   'design_findings',
+  'ai_runs',
 ] as const
 
-async function rowCounts(): Promise<Record<string, number>> {
-  const counts: Record<string, number> = {}
-  for (const table of REQUIREMENT_TABLES) {
-    const [row] = await db.from(table).count('* as total')
-    counts[table] = Number(row?.total ?? 0)
-  }
-  return counts
-}
-
 const readsOf = (sandboxes: FakeSourceSandboxes) =>
-  sandboxes.runs.filter((run) => run.envs.READ_PATH !== undefined).length
+  sandboxes.runs.filter((ran) => ran.envs.READ_PATH !== undefined).length
 
 test.group('Rules found in the code', (group) => {
+  let queued: ReturnType<typeof stubDispatch>
   group.each.setup(() => withDefaultFlags())
   group.each.setup(() => {
     drive.fake()
-    return () => drive.restore()
+    queued = stubDispatch(ProposeCodeRulesJob)
+    return () => {
+      queued.restore()
+      drive.restore()
+    }
   })
   group.each.teardown(() => {
     app.container.restore(LanguageModels)
     app.container.restore(RepositorySandbox)
   })
 
-  test('a pass answers cleaned proposals and writes no row; nothing of the source leaves', async ({
+  test('a run stores the cleaned proposals of each module and ends done; nothing of the source leaves', async ({
     client,
     assert,
   }) => {
@@ -293,44 +345,70 @@ test.group('Rules found in the code', (group) => {
     const { model, calls } = echoingModel()
     useModel(model)
     const { user, project } = await owner(client)
-    const review = await openReview(client, user, project.id)
-    const before = await rowCounts()
 
     const logs = captureLogs()
-    let response: Awaited<ReturnType<typeof propose>>
+    let started: Awaited<ReturnType<typeof start>>
     try {
-      response = await propose(client, user, review.id)
+      started = await start(client, user, project.id, [MODULE.key, MODULE.empty, 'domain:nowhere'])
+      started.assertStatus(201)
+      await runJob((started.body() as AiRunOutput).id)
     } finally {
       logs.restore()
     }
-    response.assertStatus(200)
-    const body = response.body() as RuleProposalsOutput
+    const answer = started.body() as AiRunOutput
+    assert.equal(answer.kind, AiRunKind.CodeRules)
+    assert.equal(answer.status, 'queued')
+    // The job's data hold the run's id and nothing else.
+    assert.deepEqual(queued.sent, [{ runId: answer.id }])
+
+    const ended = await AiRun.findOrFail(answer.id)
+    assert.equal(ended.status, 'done')
+    assert.isNull(ended.outcome)
+    // A module that is not one and one with nothing to read are passed over, and still counted.
+    assert.equal(ended.progressTotal, 3)
+    assert.equal(ended.progressDone, 3)
     assert.equal(calls.length, 1)
     assert.include(calls[0], SENTINEL, 'the model read the source')
-    // Resumed and cut off again before any read, then left to rest (killed if E2B refuses).
-    assert.deepEqual(sandboxes.events.slice(-4), [
+
+    // The clone, cut off; then resumed and cut off again before any read; killed at the end.
+    assert.deepEqual(sandboxes.events.slice(0, 5), [
+      'fetch',
+      'isolate',
       'resume',
       'isolate',
       'read',
-      `rest ${String(REQUIREMENT_REVIEW_LIMITS.idleMs)} kill`,
     ])
     assert.deepEqual(sandboxes.refusedWrites, [])
     assert.isAtMost(readsOf(sandboxes), RULE_PASS_LIMITS.files)
     // Only `read_file` ran: no other command of ours, no command of the model.
     assert.isTrue(
       sandboxes.runs.every(
-        (run) => run.envs.READ_PATH !== undefined || run.envs.REPO_COMMIT !== undefined,
+        (ran) => ran.envs.READ_PATH !== undefined || ran.envs.REPO_COMMIT !== undefined,
       ),
     )
+    const review = await reviewOf(answer.id)
+    assert.isNotNull(review.endedAt)
+    assert.isNull(review.sandboxId)
+    assert.deepEqual(sandboxes.killedIds, ['sbx-source'])
+    assert.isFalse(sandboxes.isAlive('sbx-source'))
 
     // The quote, the duplicate, the unanchored rule and the address are gone.
+    const listed = await client
+      .get(`/projects/${project.id}/code-rule-proposals`)
+      .headers(json)
+      .loginAs(user)
+    listed.assertStatus(200)
+    const { data } = listed.body() as CodeRuleProposalsOutput
     assert.deepEqual(
-      body.proposals.map((proposal) => proposal.statement),
+      data.map((proposal) => proposal.statement),
       [KEPT],
     )
-    const [proposal] = body.proposals
+    const [proposal] = data
+    assert.equal(proposal?.aiRunId, answer.id)
+    assert.equal(proposal?.moduleKey, MODULE.key)
     assert.equal(proposal?.category, 'security')
     assert.equal(proposal?.priority, 'must')
+    assert.equal(proposal?.commit, COMMIT)
     assert.equal(proposal?.evidence.length, 1)
     const evidence = proposal?.evidence[0]
     assert.equal(
@@ -340,95 +418,201 @@ test.group('Rules found in the code', (group) => {
     assert.deepEqual(proposal?.codeKeys, [
       MODULE.nodes.find((node) => node.path === evidence?.path)?.key,
     ])
-    assert.deepEqual(body.dropped, {
-      invalid: 0,
-      filtered: 2,
-      unanchored: 1,
-      duplicate: 1,
-      extra: 0,
-      evidence: 2,
-    })
-    assert.equal(body.moduleKey, MODULE.key)
-    assert.equal(body.commit, COMMIT)
-    assert.isAbove(body.files.read, 0)
-    assert.notInclude(JSON.stringify(body), SENTINEL)
-    assert.notInclude(JSON.stringify(body), 'compute7(input)')
 
     // The reservation was settled with what was measured, priced; one pass counted, no verdict.
-    assert.equal(body.review.calls, 0)
-    assert.deepEqual(body.passes, { made: 1, max: RULE_PASS_LIMITS.modulesPerReview })
-    assert.deepEqual(body.review.tokens, {
-      input: 1000,
-      cachedInput: 0,
-      cacheWrite: 0,
-      output: 100,
-    })
-    assert.isAbove(body.review.spentUsd, 0)
+    assert.equal(review.calls, 0)
+    assert.equal(review.rulePasses, 1)
+    assert.equal(review.inputTokens, 1000)
+    assert.equal(review.outputTokens, 100)
+    assert.isAbove(review.spentUsd, 0)
     assert.isBelow(
-      body.review.spentUsd,
+      review.spentUsd,
       callBoundUsd(PROVIDER.kind, PROVIDER.model, RULE_PASS_CALL_BOUND) ?? 0,
     )
 
-    // No row written: every table a requirement lives in holds what it held.
-    assert.deepEqual(await rowCounts(), before)
+    // Nothing of the source in a row, an answer or a log; the rule in its own table only.
+    const database = await dumpDatabase()
+    assert.notInclude(database, SENTINEL)
+    assert.notInclude(database, 'compute7(input)')
     for (const table of REQUIREMENT_TABLES) {
       const rows = await db.from(table).select('*')
-      assert.notInclude(JSON.stringify(rows), SENTINEL, table)
       assert.notInclude(JSON.stringify(rows), KEPT, table)
+    }
+    for (const body of [started.body(), listed.body()]) {
+      assert.notInclude(JSON.stringify(body), SENTINEL)
+      assert.notInclude(JSON.stringify(body), 'compute7(input)')
     }
     const logged = logs.lines.join('\n')
     assert.include(logged, 'rule pass')
+    assert.include(logged, 'code rules run')
     assert.notInclude(logged, SENTINEL)
     assert.notInclude(logged, KEPT)
     assert.notInclude(logged, MODULE.key)
     for (const node of MODULE.nodes) assert.notInclude(logged, node.path)
   })
 
-  test('a proposed rule is stored only when the owner accepts it through the creation route', async ({
+  test('a rule already stored as a proposal is not stored twice', async ({ client, assert }) => {
+    useSandboxes()
+    const { model, calls } = echoingModel()
+    useModel(model)
+    const { user, project } = await owner(client)
+    // The second module's pass is told the rule the first one stored, and so is a second run.
+    const first = await run(client, user, project.id, [MODULE.key, MODULE.second])
+    assert.equal(first.status, 'done')
+    assert.equal(calls.length, 2)
+    assert.deepEqual(await statements(project.id), [KEPT])
+    const second = await run(client, user, project.id)
+    assert.equal(second.status, 'done')
+    assert.equal(calls.length, 3)
+    assert.deepEqual(await statements(project.id), [KEPT])
+  })
+
+  test('cancel: no module starts after the request; run cancelled; sandbox killed', async ({
     client,
     assert,
   }) => {
+    const sandboxes = useSandboxes()
+    const { user, project } = await owner(client)
+    const { model, calls } = echoingModel({
+      onCall: async () => {
+        const active = await AiRun.query().where('projectId', project.id).firstOrFail()
+        await requestCancel(active)
+      },
+    })
+    useModel(model)
+    const ended = await run(client, user, project.id, [MODULE.key, MODULE.second])
+    assert.equal(ended.status, 'cancelled')
+    assert.isNull(ended.outcome)
+    assert.equal(calls.length, 1, 'the second module never started')
+    assert.equal(ended.progressDone, 1)
+    assert.equal(ended.progressTotal, 2)
+    // What the module under way found is kept.
+    assert.deepEqual(await statements(project.id), [KEPT])
+    assert.deepEqual(sandboxes.killedIds, ['sbx-source'])
+    assert.isNotNull((await reviewOf(ended.id)).endedAt)
+  })
+
+  test('a run cancelled before its job starts opens no sandbox', async ({ client, assert }) => {
+    const sandboxes = useSandboxes()
+    const { model, calls } = echoingModel()
+    useModel(model)
+    const { user, project } = await owner(client)
+    const started = await start(client, user, project.id)
+    started.assertStatus(201)
+    const { id } = started.body() as AiRunOutput
+    await requestCancel(await AiRun.findOrFail(id))
+    await runJob(id)
+    assert.equal((await AiRun.findOrFail(id)).status, 'cancelled')
+    assert.lengthOf(sandboxes.created, 0)
+    assert.equal(calls.length, 0)
+    // An ended run is left as it ended: its job run again does nothing.
+    await runJob(id)
+    assert.lengthOf(sandboxes.created, 0)
+  })
+
+  test('the cap stops the run done with cap_reached', async ({ client, assert }) => {
+    const sandboxes = useSandboxes()
+    // One pass that costs more than the whole cap.
+    const { model, calls } = echoingModel({
+      usage: {
+        ...USAGE,
+        inputTokens: { ...USAGE.inputTokens, total: 200_000_000, noCache: 200_000_000 },
+      },
+    })
+    useModel(model)
+    const { user, project } = await owner(client)
+    const ended = await run(client, user, project.id, [MODULE.key, MODULE.second], 1)
+    assert.equal(ended.status, 'done')
+    assert.equal(ended.outcome, 'cap_reached')
+    assert.equal(ended.capUsd, 1)
+    assert.equal(ended.progressDone, 1)
+    // The pass that could pass the cap is refused before any read or call.
+    assert.equal(calls.length, 1, 'no second model call')
+    assert.isAtMost(readsOf(sandboxes), RULE_PASS_LIMITS.files)
+    const review = await reviewOf(ended.id)
+    assert.equal(review.capUsd, 1)
+    assert.equal(review.rulePasses, 1)
+    assert.deepEqual(await statements(project.id), [KEPT])
+    assert.deepEqual(sandboxes.killedIds, ['sbx-source'])
+  })
+
+  test('a cap below one pass is refused before anything is queued', async ({ client, assert }) => {
     useSandboxes()
     useModel(echoingModel().model)
     const { user, project } = await owner(client)
-    const review = await openReview(client, user, project.id)
-    const proposed = await propose(client, user, review.id)
-    proposed.assertStatus(200)
-    const [proposal] = (proposed.body() as RuleProposalsOutput).proposals
-    assert.notExists(
-      await db.from('requirements').where('statement', KEPT).first(),
-      'not stored by the pass',
-    )
-
-    const accepted = await client
-      .post(`/projects/${project.id}/requirements`)
-      .headers(json)
-      .loginAs(user)
-      .json({
-        statement: proposal?.statement,
-        category: proposal?.category,
-        priority: proposal?.priority,
-      })
-    accepted.assertStatus(201)
-    const id = (accepted.body() as { requirement: { id: number } }).requirement.id
-    const stored = await db.from('requirements').where('id', id).firstOrFail()
-    assert.equal(stored.statement, KEPT)
-    // The screen may then link the nodes it rests on.
-    const linked = await client
-      .post(`/requirements/${id}/code-links`)
-      .headers(json)
-      .loginAs(user)
-      .json({ codeKey: proposal?.codeKeys[0] })
-    linked.assertStatus(201)
-
-    // Once held, the same rule is a duplicate in the next pass.
-    const again = await propose(client, user, review.id)
-    again.assertStatus(200)
-    assert.deepEqual((again.body() as RuleProposalsOutput).proposals, [])
-    assert.equal((again.body() as RuleProposalsOutput).dropped.duplicate, 2)
+    const bound = callBoundUsd(PROVIDER.kind, PROVIDER.model, RULE_PASS_CALL_BOUND) ?? 0
+    const cap = Math.max(0.5, bound) - 0.01
+    const refused = await start(client, user, project.id, [MODULE.key], cap)
+    refused.assertStatus(422)
+    assert.deepEqual(queued.sent, [])
+    assert.isNull(await AiRun.query().where('projectId', project.id).first())
   })
 
-  test('the cap: a pass that could pass it is refused before any read or call', async ({
+  test('500 proposals: run done with proposals_full', async ({ client, assert }) => {
+    useSandboxes()
+    const { model, calls } = echoingModel()
+    useModel(model)
+    const { user, project } = await owner(client)
+    const waiting = (i: number) => ({
+      projectId: project.id,
+      userId: user.id,
+      aiRunId: null,
+      moduleKey: MODULE.key,
+      statement: `Rule number ${String(i)} waits for the owner.`,
+      category: 'functional' as const,
+      priority: 'must' as const,
+      evidence: [],
+      codeKeys: [],
+      commit: COMMIT,
+      repositoryUrl: REPOSITORY,
+    })
+    const held = await CodeRuleProposal.createMany(
+      Array.from({ length: CODE_RULE_PROPOSAL_LIMITS.perProject }, (_, i) => waiting(i)),
+    )
+    // Full already: refused before anything is queued.
+    const refused = await start(client, user, project.id)
+    refused.assertStatus(409)
+    assert.equal(codeOf(refused), 'proposals_full')
+    assert.deepEqual(queued.sent, [])
+    assert.isNull(await AiRun.query().where('projectId', project.id).first())
+
+    // Filled while the run waited: it stops at the module that could not be stored.
+    await held[0]?.delete()
+    const started = await start(client, user, project.id, [MODULE.key, MODULE.second])
+    started.assertStatus(201)
+    await CodeRuleProposal.create(waiting(CODE_RULE_PROPOSAL_LIMITS.perProject))
+    const { id } = started.body() as AiRunOutput
+    await runJob(id)
+    const ended = await AiRun.findOrFail(id)
+    assert.equal(ended.status, 'done')
+    assert.equal(ended.outcome, 'proposals_full')
+    assert.equal(calls.length, 1, 'the run stops at the module that could not be stored')
+    assert.lengthOf(await statements(project.id), CODE_RULE_PROPOSAL_LIMITS.perProject)
+  })
+
+  test('a run ended meanwhile (the sweep) stops its job before the next module', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    const { user, project } = await owner(client)
+    const { model, calls } = echoingModel({
+      onCall: async () => {
+        const active = await AiRun.query().where('projectId', project.id).firstOrFail()
+        await finishRun(active.id, 'failed', 'interrupted')
+      },
+    })
+    useModel(model)
+    const ended = await run(client, user, project.id, [MODULE.key, MODULE.second])
+    assert.equal(calls.length, 1, 'the second module never started')
+    assert.equal(ended.status, 'failed')
+    assert.equal(ended.outcome, 'interrupted')
+    assert.equal(ended.progressDone, 0, 'an ended run is not written again')
+    assert.isNotNull((await reviewOf(ended.id)).endedAt)
+    assert.deepEqual(sandboxes.killedIds, ['sbx-source'])
+  })
+
+  test('delivered again while its run is under way: the run and its session end, nothing is read', async ({
     client,
     assert,
   }) => {
@@ -436,23 +620,256 @@ test.group('Rules found in the code', (group) => {
     const { model, calls } = echoingModel()
     useModel(model)
     const { user, project } = await owner(client)
-    const review = await openReview(client, user, project.id, 1)
-    const bound = callBoundUsd(PROVIDER.kind, PROVIDER.model, RULE_PASS_CALL_BOUND) ?? 0
-    assert.isAbove(bound, 0)
-    // What was spent leaves a little less than one pass's bound under the cap.
-    await RequirementReview.query()
-      .where('id', review.id)
-      .update({ spentUsd: Math.round((1 - bound + 0.000002) * 1e6) / 1e6 })
-    const runs = sandboxes.runs.length
-    const events = sandboxes.events.length
-    const refused = await propose(client, user, review.id)
+    const started = await start(client, user, project.id)
+    started.assertStatus(201)
+    const { id } = started.body() as AiRunOutput
+    // The worker died after it opened the session.
+    await markRunning(id, 1)
+    const left = await openSession(project, user, PROVIDER)
+    await RequirementReview.query().where('id', left.id).update({ aiRunId: id })
+    await runJob(id)
+    const ended = await AiRun.findOrFail(id)
+    assert.equal(ended.status, 'failed')
+    assert.equal(ended.outcome, 'interrupted')
+    assert.isNotNull((await RequirementReview.findOrFail(left.id)).endedAt)
+    assert.deepEqual(sandboxes.killedIds, ['sbx-source'])
+    assert.lengthOf(sandboxes.created, 1, 'no second sandbox')
+    assert.equal(calls.length, 0)
+    // The project is free again.
+    ;(await start(client, user, project.id)).assertStatus(201)
+  })
+
+  test('the loop: the two-hour limit stops the run, and a session ended by another reads interrupted', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    useModel(echoingModel().model)
+    const { user, project } = await owner(client)
+    const loop = (runId: number, item: ReviewLoop<number>['item'], now?: () => number) =>
+      runReviewLoop<number>({
+        runId,
+        kind: AiRunKind.CodeRules,
+        logger: logger as unknown as Logger,
+        label: 'test run',
+        items: () => [1, 2, 3],
+        item,
+        counts: (items) => ({ items }),
+        now,
+      })
+    const queuedId = async () => {
+      const started = await start(client, user, project.id)
+      started.assertStatus(201)
+      return (started.body() as AiRunOutput).id
+    }
+
+    let clock = 0
+    let items = 0
+    const late = await queuedId()
+    await loop(
+      late,
+      async () => {
+        items += 1
+        clock += AI_RUN_LIMITS.hardLimitMs + 1
+        return null
+      },
+      () => clock,
+    )
+    const timedOut = await AiRun.findOrFail(late)
+    assert.equal(timedOut.status, 'failed')
+    assert.equal(timedOut.outcome, 'time_limit')
+    assert.equal(items, 1, 'no item starts past the limit')
+    assert.equal(timedOut.progressDone, 1)
+    assert.isNotNull((await reviewOf(late)).endedAt)
+    assert.deepEqual(sandboxes.killedIds, ['sbx-source'])
+
+    // Its sandbox is gone and its session was ended by something else: no new sandbox.
+    const taken = await queuedId()
+    await loop(taken, async ({ review }) => {
+      await endReview(review)
+      return 'sandbox_gone'
+    })
+    const interrupted = await AiRun.findOrFail(taken)
+    assert.equal(interrupted.status, 'failed')
+    assert.equal(interrupted.outcome, 'interrupted')
+    assert.lengthOf(sandboxes.created, 2)
+  })
+
+  test('flags turned off since the run was queued end it failed, with no sandbox', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    const { model, calls } = echoingModel()
+    useModel(model)
+    const { user, project } = await owner(client)
+    const started = await start(client, user, project.id)
+    started.assertStatus(201)
+    const { id, capUsd } = started.body() as AiRunOutput
+    assert.equal(capUsd, REQUIREMENT_REVIEW_CAP.defaultUsd, 'the default cap is the run’s')
+    await updateFlag(FeatureFlagKey.CodeGraph, OFF, user)
+    await runJob(id)
+    const ended = await AiRun.findOrFail(id)
+    assert.equal(ended.status, 'failed')
+    assert.equal(ended.outcome, 'error')
+    assert.lengthOf(sandboxes.created, 0)
+    assert.equal(calls.length, 0)
+  })
+
+  test('a second run while one is active answers 409', async ({ client, assert }) => {
+    useSandboxes()
+    useModel(echoingModel().model)
+    const { user, project } = await owner(client)
+    const first = await start(client, user, project.id)
+    first.assertStatus(201)
+    const second = await start(client, user, project.id)
+    second.assertStatus(409)
+    assert.equal(codeOf(second), 'run_in_progress')
+    assert.lengthOf(queued.sent, 1)
+    // Once it ended, another may start.
+    await runJob((first.body() as AiRunOutput).id)
+    ;(await start(client, user, project.id)).assertStatus(201)
+  })
+
+  test('a run ends the session still open, and a project without a map answers 409', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    useModel(echoingModel().model)
+    const { user, project } = await owner(client)
+    const open = await openSession(project, user, PROVIDER)
+    const ended = await run(client, user, project.id)
+    assert.equal(ended.status, 'done')
+    assert.isNotNull((await RequirementReview.findOrFail(open.id)).endedAt)
+    assert.sameMembers(sandboxes.killedIds, ['sbx-source', 'sbx-source-2'])
+
+    const bare = await Project.create({ userId: user.id, name: 'Bare', description: null })
+    const refused = await start(client, user, bare.id)
     refused.assertStatus(409)
-    assert.equal(codeOf(refused), 'cap_reached')
-    assert.equal(calls.length, 0, 'no model call')
-    assert.equal(sandboxes.runs.length, runs, 'nothing read')
-    assert.equal(sandboxes.events.length, events, 'the sandbox was not even resumed')
-    const row = await RequirementReview.findOrFail(review.id)
-    assert.equal(row.rulePasses, 0)
+    assert.equal(codeOf(refused), 'no_map')
+  })
+
+  test('a gone sandbox is opened again once and the module read again', async ({
+    client,
+    assert,
+  }) => {
+    // The first sandbox stops answering; the one opened in its place reads.
+    const sandboxes: FakeSourceSandboxes = useFakeSourceSandbox((read) =>
+      sandboxes.created.length === 1 ? 'gone' : sourceOf(read.path),
+    )
+    const { model, calls } = echoingModel()
+    useModel(model)
+    const { user, project } = await owner(client)
+    const ended = await run(client, user, project.id)
+    assert.equal(ended.status, 'done')
+    assert.lengthOf(sandboxes.created, 2)
+    assert.equal(calls.length, 1)
+    const review = await reviewOf(ended.id)
+    // The pass that read nothing gave its reservation back.
+    assert.equal(review.rulePasses, 1)
+    assert.deepEqual(await statements(project.id), [KEPT])
+    assert.sameMembers(sandboxes.killedIds, ['sbx-source', 'sbx-source-2'])
+  })
+
+  test('a sandbox that stays gone ends the run failed, sandbox_unavailable', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useFakeSourceSandbox(() => 'gone')
+    const { model, calls } = echoingModel()
+    useModel(model)
+    const { user, project } = await owner(client)
+    const ended = await run(client, user, project.id, [MODULE.key, MODULE.second])
+    assert.equal(ended.status, 'failed')
+    assert.equal(ended.outcome, 'sandbox_unavailable')
+    assert.equal(calls.length, 0)
+    assert.lengthOf(sandboxes.created, 2, 'one new sandbox, no more')
+    const review = await reviewOf(ended.id)
+    assert.equal(review.rulePasses, 0)
+    assert.equal(review.spentUsd, 0)
+    assert.isNotNull(review.endedAt)
+  })
+
+  test('a sandbox that cannot be opened ends the run failed; an error ends it failed, error', async ({
+    client,
+    assert,
+  }) => {
+    let broke = false
+    const sandboxes = useFakeSourceSandbox((read) => {
+      if (broke) throw new Error(`E2B said ${SENTINEL}`)
+      return sourceOf(read.path)
+    })
+    const { model, calls } = echoingModel()
+    useModel(model)
+    const { user, project } = await owner(client)
+    sandboxes.available = false
+    const closed = await run(client, user, project.id)
+    assert.equal(closed.status, 'failed')
+    assert.equal(closed.outcome, 'sandbox_unavailable')
+
+    sandboxes.available = true
+    broke = true
+    const logs = captureLogs()
+    let broken: AiRun
+    try {
+      broken = await run(client, user, project.id)
+    } finally {
+      logs.restore()
+    }
+    assert.equal(broken.status, 'failed')
+    assert.equal(broken.outcome, 'error')
+    assert.notInclude(logs.lines.join('\n'), SENTINEL, 'logged by its error name only')
+    assert.equal(calls.length, 0)
+    // Whatever happened, the session is ended, its reservation given back and its sandbox killed.
+    const review = await reviewOf(broken.id)
+    assert.isNotNull(review.endedAt)
+    assert.equal(review.rulePasses, 0)
+    assert.isFalse(sandboxes.isAlive('sbx-source'))
+  })
+
+  test('failures count: a provider error ends the run failed and counts its prompt and the most output', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    const { user, project } = await owner(client)
+    useModel(failingModel(new Error('provider down')))
+    const ended = await run(client, user, project.id, [MODULE.key, MODULE.second])
+    assert.equal(ended.status, 'failed')
+    assert.equal(ended.outcome, 'provider_failed')
+    assert.equal(ended.progressDone, 0)
+    const row = await reviewOf(ended.id)
+    assert.equal(row.rulePasses, 1, 'the run stopped at the first failure')
+    assert.equal(row.calls, 0)
+    assert.isAbove(row.inputTokens, 0)
+    assert.isBelow(row.inputTokens, RULE_PASS_CALL_BOUND.input)
+    assert.equal(row.outputTokens, RULE_PASS_LIMITS.outputTokens)
+    assert.deepEqual(await statements(project.id), [])
+    assert.deepEqual(sandboxes.killedIds, ['sbx-source'])
+  })
+
+  test('a provider that cannot be used is refused before anything is queued', async ({
+    client,
+    assert,
+  }) => {
+    useSandboxes()
+    const { user, project } = await owner(client)
+    const refused = await client
+      .post(`/projects/${project.id}/code-rule-runs`)
+      .headers(json)
+      .loginAs(user)
+      .json({ moduleKeys: [MODULE.key], provider: { kind: 'openai', model: 'gpt-5' } })
+    assert.include([404, 422], refused.status())
+    assert.deepEqual(queued.sent, [])
+    const tooMany = await start(
+      client,
+      user,
+      project.id,
+      Array.from({ length: RULE_PASS_LIMITS.modulesPerReview + 1 }, (_, i) => `domain:m${i}`),
+    )
+    tooMany.assertStatus(422)
+    ;(await start(client, user, project.id, [])).assertStatus(422)
   })
 
   test('one call at a time per session: a pass and a verdict share the slot', async ({
@@ -463,142 +880,64 @@ test.group('Rules found in the code', (group) => {
     const { model, calls } = echoingModel()
     useModel(model)
     const { user, project } = await owner(client)
-    const review = await openReview(client, user, project.id)
+    const review = await openSession(project, user, PROVIDER)
+    const pass = () =>
+      proposeRulesInReview({
+        review,
+        moduleKey: MODULE.key,
+        provider: PROVIDER,
+        locale: 'en',
+        user,
+        startedAt: performance.now(),
+      })
     // The slot a verdict holds while it runs.
     const slot = await acquireReview(review.id)
     try {
-      const busy = await propose(client, user, review.id)
-      busy.assertStatus(409)
-      assert.equal(codeOf(busy), 'busy')
+      assert.deepEqual(await pass(), { kind: 'refused', refusal: 'busy' })
     } finally {
       if (slot) await releaseReview(review.id, slot)
     }
     assert.equal(calls.length, 0)
     assert.equal(readsOf(sandboxes), 0)
     assert.equal((await RequirementReview.findOrFail(review.id)).rulePasses, 0)
-    ;(await propose(client, user, review.id)).assertStatus(200)
+    assert.equal((await pass()).kind, 'proposed')
   })
 
-  test('a gone sandbox answers 409 sandbox_gone, gives the reservation back, reads nothing', async ({
-    client,
-    assert,
-  }) => {
-    const sandboxes = useSandboxes()
-    const { model, calls } = echoingModel()
-    useModel(model)
-    const { user, project } = await owner(client)
-    const review = await openReview(client, user, project.id)
-    sandboxes.expire('sbx-source')
-    const gone = await propose(client, user, review.id)
-    gone.assertStatus(409)
-    assert.equal(codeOf(gone), 'sandbox_gone')
-    assert.equal(calls.length, 0)
-    const row = await RequirementReview.findOrFail(review.id)
-    assert.isNull(row.sandboxId)
-    assert.equal(row.rulePasses, 0)
-    assert.equal(row.spentUsd, 0)
-  })
-
-  test('a sandbox E2B does not confirm cut off is killed and nothing is read', async ({
-    client,
-    assert,
-  }) => {
-    const sandboxes = useSandboxes()
-    const { model, calls } = echoingModel()
-    useModel(model)
-    const { user, project } = await owner(client)
-    const review = await openReview(client, user, project.id)
-    sandboxes.isolateFails = true
-    const refused = await propose(client, user, review.id)
-    refused.assertStatus(409)
-    assert.equal(codeOf(refused), 'sandbox_gone')
-    assert.equal(readsOf(sandboxes), 0, 'nothing read')
-    assert.notInclude(sandboxes.events, 'read')
-    assert.include(sandboxes.killedIds, 'sbx-source')
-    assert.equal(calls.length, 0)
-  })
-
-  test('failures count: a provider error counts its prompt and the most output', async ({
+  test('a run’s session lives as long as a run may, another an hour', async ({
     client,
     assert,
   }) => {
     useSandboxes()
+    useModel(echoingModel().model)
     const { user, project } = await owner(client)
-    const review = await openReview(client, user, project.id)
-    useModel(failingModel(new Error('provider down')))
-    const before = await rowCounts()
-    const down = await propose(client, user, review.id)
-    down.assertStatus(502)
-    assert.properties(down.body() as object, ['reason'])
-    const row = await RequirementReview.findOrFail(review.id)
-    assert.equal(row.rulePasses, 1)
-    assert.equal(row.calls, 0)
-    assert.isAbove(row.inputTokens, 0)
-    assert.isBelow(row.inputTokens, RULE_PASS_CALL_BOUND.input)
-    assert.equal(row.outputTokens, RULE_PASS_LIMITS.outputTokens)
-    assert.deepEqual(await rowCounts(), before)
+    const ended = await run(client, user, project.id)
+    const ofRun = await reviewOf(ended.id)
+    const other = await openSession(project, user, PROVIDER)
+    const later = (ms: number) => ofRun.createdAt.plus({ milliseconds: ms })
+    assert.isFalse(reviewExpired(ofRun, later(REQUIREMENT_REVIEW_LIMITS.maxAgeMs + 60_000)))
+    assert.isTrue(reviewExpired(ofRun, later(AI_RUN_LIMITS.hardLimitMs + 60_000)))
+    assert.isTrue(
+      reviewExpired(
+        other,
+        other.createdAt.plus({ milliseconds: REQUIREMENT_REVIEW_LIMITS.maxAgeMs + 60_000 }),
+      ),
+    )
   })
 
-  test('a module that is not one, one with nothing to read, another provider', async ({
-    client,
-    assert,
-  }) => {
-    const sandboxes = useSandboxes()
-    const { model, calls } = echoingModel()
-    useModel(model)
-    const { user, project } = await owner(client)
-    const review = await openReview(client, user, project.id)
-    const unknown = await propose(client, user, review.id, 'domain:nowhere')
-    unknown.assertStatus(404)
-    assert.equal(codeOf(unknown), 'module_not_found')
-    const empty = await propose(client, user, review.id, MODULE.empty)
-    empty.assertStatus(422)
-    assert.equal(codeOf(empty), 'nothing_read')
-    const other = await propose(client, user, review.id, MODULE.key, {
-      kind: 'mistral',
-      model: 'mistral-large-latest',
-    })
-    other.assertStatus(409)
-    assert.equal(codeOf(other), 'provider_changed')
-    assert.equal(calls.length, 0)
-    assert.equal(readsOf(sandboxes), 0)
-    const row = await RequirementReview.findOrFail(review.id)
-    assert.equal(row.rulePasses, 0)
-    assert.equal(row.spentUsd, 0)
-  })
-
-  test('the module list says what each module would read and what a pass may cost', async ({
+  test('the module list reads the newest ready map: what each module would read, what a pass may cost', async ({
     client,
     assert,
   }) => {
     const sandboxes = useSandboxes()
     const { user, project } = await owner(client)
-    const list = () =>
-      client
-        .get(`/projects/${project.id}/requirement-reviews/rule-modules`)
-        .qs({ ...PROVIDER, capUsd: 1 })
-        .headers(json)
-        .loginAs(user)
-    // No open session: nothing listed, the screen asks the owner to open one.
-    const none = await list()
-    none.assertStatus(200)
-    const empty = none.body() as RuleModulesOutput
-    assert.isNull(empty.review)
-    assert.isNull(empty.codeMapId)
-    assert.deepEqual(empty.modules, [])
-    assert.lengthOf(sandboxes.created, 0, 'listing opens no sandbox')
-
-    const review = await openReview(client, user, project.id)
-    const response = await list()
+    const response = await client
+      .get(`/projects/${project.id}/requirement-reviews/rule-modules`)
+      .qs({ ...PROVIDER, capUsd: 1 })
+      .headers(json)
+      .loginAs(user)
     response.assertStatus(200)
     const body = response.body() as RuleModulesOutput
-    // The session's map, the one a pass reads.
-    assert.deepEqual(body.review, {
-      id: review.id,
-      expired: false,
-      passes: { made: 0, max: RULE_PASS_LIMITS.modulesPerReview },
-    })
-    assert.equal(body.codeMapId, review.codeMapId)
+    assert.isNumber(body.codeMapId)
     const module = body.modules.find((listed) => listed.key === MODULE.key)
     assert.isTrue(module?.readable)
     assert.equal(
@@ -611,8 +950,20 @@ test.group('Rules found in the code', (group) => {
     assert.equal(body.perCall.usd, bound)
     assert.equal(body.perCall.inputTokens, RULE_PASS_CALL_BOUND.input)
     assert.equal(body.passesAllowed, Math.floor(1 / bound))
-    assert.equal(body.passesPerReview, RULE_PASS_LIMITS.modulesPerReview)
-    assert.lengthOf(sandboxes.created, 1, 'only the session’s own sandbox')
+    assert.equal(body.passesPerRun, RULE_PASS_LIMITS.modulesPerReview)
+    assert.equal(body.minCapUsd, Math.max(0.5, bound))
+    assert.lengthOf(sandboxes.created, 0, 'listing opens no sandbox')
+
+    // Without a map, nothing is listed.
+    const bare = await Project.create({ userId: user.id, name: 'Bare', description: null })
+    const none = await client
+      .get(`/projects/${bare.id}/requirement-reviews/rule-modules`)
+      .qs(PROVIDER)
+      .headers(json)
+      .loginAs(user)
+    none.assertStatus(200)
+    assert.isNull((none.body() as RuleModulesOutput).codeMapId)
+    assert.deepEqual((none.body() as RuleModulesOutput).modules, [])
   })
 
   test('the pass bound is reserved in the database: two passes at once at max - 1, one passes', async ({
@@ -621,7 +972,7 @@ test.group('Rules found in the code', (group) => {
   }) => {
     useSandboxes()
     const { user, project } = await owner(client)
-    const review = await openReview(client, user, project.id)
+    const review = await openSession(project, user, PROVIDER)
     await RequirementReview.query()
       .where('id', review.id)
       .update({ rulePasses: RULE_PASS_LIMITS.modulesPerReview - 1 })
@@ -642,7 +993,7 @@ test.group('Rules found in the code', (group) => {
     useSandboxes()
     useModel(echoingModel().model)
     const { user, project } = await owner(client)
-    const review = await openReview(client, user, project.id)
+    const review = await openSession(project, user, PROVIDER)
     const max = REQUIREMENT_REVIEW_LIMITS.requirementsPerReview
     // Every pass the session may make, and one verdict short of the verdicts' bound.
     await RequirementReview.query()
@@ -650,86 +1001,21 @@ test.group('Rules found in the code', (group) => {
       .update({ calls: max - 1, rulePasses: RULE_PASS_LIMITS.modulesPerReview })
     const reserved = await reserveCall(review.id, VERDICT_CALL)
     assert.notProperty(reserved, 'refused', 'a verdict still fits')
-    // That one is the last: the next verdict is refused as on main, with main's message.
+    // That one is the last: the next verdict is refused.
     const full = await reserveCall(review.id, VERDICT_CALL)
     assert.deepEqual(full, { refused: 'review_full' })
-    assert.deepEqual(reviewRefusal('review_full'), {
-      error: {
-        message: 'This review made as many verdicts as it may: start another one',
-        code: 'review_full',
-      },
-    })
-    for (const [code, message] of [
-      ['busy', 'Another verdict or opening of this review is running'],
-      ['cap_reached', 'The next verdict could pass the cap of this review'],
-      [
-        'nothing_read',
-        'No file of the code linked to this requirement could be read at the commit',
-      ],
-    ] as const) {
-      assert.equal(reviewRefusal(code).error.message, message)
-    }
     const row = await RequirementReview.findOrFail(review.id)
     assert.equal(row.calls, max)
     assert.equal(row.rulePasses, RULE_PASS_LIMITS.modulesPerReview)
   })
 
-  test('passes have their own bound: passes_full, whatever the verdicts made', async ({
-    client,
-    assert,
-  }) => {
-    const sandboxes = useSandboxes()
-    const { model, calls } = echoingModel()
-    useModel(model)
-    const { user, project } = await owner(client)
-    const review = await openReview(client, user, project.id)
-    // The verdicts' bound reached: a pass still runs, and counts as a pass only.
-    await RequirementReview.query()
-      .where('id', review.id)
-      .update({ calls: REQUIREMENT_REVIEW_LIMITS.requirementsPerReview })
-    const passed = await propose(client, user, review.id)
-    passed.assertStatus(200)
-    assert.deepEqual((passed.body() as RuleProposalsOutput).passes, {
-      made: 1,
-      max: RULE_PASS_LIMITS.modulesPerReview,
-    })
-    await RequirementReview.query()
-      .where('id', review.id)
-      .update({ calls: 0, rulePasses: RULE_PASS_LIMITS.modulesPerReview })
-    const reads = readsOf(sandboxes)
-    const full = await propose(client, user, review.id)
-    full.assertStatus(409)
-    assert.deepEqual(full.body(), {
-      error: {
-        message: 'This review made as many rule passes as it may: start another one',
-        code: 'passes_full',
-      },
-    })
-    assert.equal(calls.length, 1, 'no second model call')
-    assert.equal(readsOf(sandboxes), reads, 'nothing read')
-    const row = await RequirementReview.findOrFail(review.id)
-    assert.equal(row.rulePasses, RULE_PASS_LIMITS.modulesPerReview)
-    assert.equal(row.calls, 0)
-    // On the pass route, a refusal about a pass names a pass.
-    const slot = await acquireReview(review.id)
-    try {
-      const busy = await propose(client, user, review.id)
-      assert.equal(
-        (busy.body() as { error: { message: string } }).error.message,
-        'Another verdict, rule pass or opening of this review is running',
-      )
-    } finally {
-      if (slot) await releaseReview(review.id, slot)
-    }
-  })
-
   test('each flag off answers 404 on both routes; another account, flags on, reads 404', async ({
     client,
+    assert,
   }) => {
     useSandboxes()
     useModel(echoingModel().model)
     const { user, project } = await owner(client)
-    const review = await openReview(client, user, project.id)
     const stranger = await account(`stranger-${unique()}@example.com`)
     const routes = (who: User) => [
       client
@@ -737,7 +1023,7 @@ test.group('Rules found in the code', (group) => {
         .qs(PROVIDER)
         .headers(json)
         .loginAs(who),
-      propose(client, who, review.id),
+      start(client, who, project.id),
     ]
     for (const request of routes(stranger)) (await request).assertStatus(404)
     for (const flag of FLAGS) {
@@ -745,5 +1031,6 @@ test.group('Rules found in the code', (group) => {
       for (const request of routes(user)) (await request).assertStatus(404)
       await updateFlag(flag, ON, user)
     }
+    assert.deepEqual(queued.sent, [])
   })
 })

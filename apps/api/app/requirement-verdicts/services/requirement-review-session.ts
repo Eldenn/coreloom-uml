@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import app from '@adonisjs/core/services/app'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { DateTime } from 'luxon'
+import { AI_RUN_LIMITS } from '#app/ai-runs/constants/ai-runs'
 import type { OpenRepositorySandbox } from '#app/assistant/services/repository-sandbox'
 import RepositorySandbox from '#app/assistant/services/repository-sandbox'
 import { cloneAtCommit, type SourceCommit } from '#app/code-maps/services/code-source'
@@ -52,7 +53,19 @@ export async function liveSandboxCount(
     .whereNotNull('sandboxId')
     .whereNull('endedAt')
     .where('sandboxUsedAt', '>=', new Date(now - REQUIREMENT_REVIEW_LIMITS.idleMs))
-    .where('createdAt', '>=', new Date(now - REQUIREMENT_REVIEW_LIMITS.maxAgeMs))
+    .where((young) =>
+      young
+        .where((own) =>
+          own
+            .whereNull('aiRunId')
+            .where('createdAt', '>=', new Date(now - REQUIREMENT_REVIEW_LIMITS.maxAgeMs)),
+        )
+        .orWhere((ofRun) =>
+          ofRun
+            .whereNotNull('aiRunId')
+            .where('createdAt', '>=', new Date(now - AI_RUN_LIMITS.hardLimitMs)),
+        ),
+    )
   if (except.reviewId !== undefined) query.whereNot('id', except.reviewId)
   if (except.projectId !== undefined) query.whereNot('projectId', except.projectId)
   return (await query.select('id')).length

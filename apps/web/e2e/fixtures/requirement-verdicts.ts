@@ -2,7 +2,6 @@
 // as the API answers them (`apps/api/app/requirement-verdicts/validators/*-output.ts`).
 import type {
   RequirementCodeLink,
-  RequirementReview,
   RequirementVerdict,
   ReviewEstimate,
 } from '../../src/lib/requirement-verdicts'
@@ -121,23 +120,4 @@ export const estimate: ReviewEstimate = {
   minCapUsd: 0.5,
   maxCapUsd: 50,
   pricesCheckedOn: '2026-11-30',
-}
-
-export function review(calls: number, spentUsd: number, id = 77): RequirementReview {
-  return {
-    id,
-    projectId: PROJECT_ID,
-    codeMapId: MAP_ID,
-    commit: COMMIT,
-    provider: PROVIDER,
-    capUsd: 5,
-    capTokens: null,
-    spentUsd,
-    tokens: { input: calls * 30_000, cachedInput: 0, cacheWrite: 0, output: calls * 800 },
-    calls,
-    sandboxHeld: true,
-    ended: false,
-    expired: false,
-    createdAt: AT,
-  }
 }

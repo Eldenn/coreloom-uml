@@ -253,6 +253,45 @@ export class AgentConfigSchema extends BaseModel {
   declare userId: number
 }
 
+export class AiRunSchema extends BaseModel {
+  static $columns = ['cancelRequestedAt', 'capUsd', 'createdAt', 'endedAt', 'id', 'kind', 'outcome', 'params', 'progressDone', 'progressTotal', 'projectId', 'providerKind', 'providerModel', 'startedAt', 'status', 'updatedAt', 'userId'] as const
+  $columns = AiRunSchema.$columns
+  @column.dateTime()
+  declare cancelRequestedAt: DateTime | null
+  @column()
+  declare capUsd: string | null
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column.dateTime()
+  declare endedAt: DateTime | null
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare kind: string
+  @column()
+  declare outcome: string | null
+  @column()
+  declare params: any
+  @column()
+  declare progressDone: number
+  @column()
+  declare progressTotal: number
+  @column()
+  declare projectId: number
+  @column()
+  declare providerKind: string
+  @column()
+  declare providerModel: string
+  @column.dateTime()
+  declare startedAt: DateTime | null
+  @column()
+  declare status: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare userId: number
+}
+
 export class ArchitectureMilestoneSchema extends BaseModel {
   static $columns = ['architectureId', 'createdAt', 'diagramCount', 'diagrams', 'id', 'model', 'name', 'userId'] as const
   $columns = ArchitectureMilestoneSchema.$columns
@@ -707,6 +746,37 @@ export class CodeReviewSchema extends BaseModel {
   declare repositoryUrl: string | null
   @column.dateTime({ autoCreate: true, autoUpdate: true })
   declare updatedAt: DateTime
+  @column()
+  declare userId: number
+}
+
+export class CodeRuleProposalSchema extends BaseModel {
+  static $columns = ['aiRunId', 'category', 'codeKeys', 'commit', 'createdAt', 'evidence', 'id', 'moduleKey', 'priority', 'projectId', 'repositoryUrl', 'statement', 'userId'] as const
+  $columns = CodeRuleProposalSchema.$columns
+  @column()
+  declare aiRunId: number | null
+  @column()
+  declare category: string
+  @column()
+  declare codeKeys: any
+  @column()
+  declare commit: string
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare evidence: any
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare moduleKey: string
+  @column()
+  declare priority: string
+  @column()
+  declare projectId: number
+  @column()
+  declare repositoryUrl: string
+  @column()
+  declare statement: string
   @column()
   declare userId: number
 }
@@ -1339,8 +1409,10 @@ export class RequirementCodeLinkSchema extends BaseModel {
 }
 
 export class RequirementReviewSchema extends BaseModel {
-  static $columns = ['cacheWriteTokens', 'cachedInputTokens', 'calls', 'capTokens', 'capUsd', 'codeMapId', 'commit', 'createdAt', 'endedAt', 'id', 'inputTokens', 'outputTokens', 'projectId', 'providerKind', 'providerModel', 'repositoryUrl', 'rulePasses', 'sandboxId', 'sandboxUsedAt', 'spentUsd', 'updatedAt', 'userId'] as const
+  static $columns = ['aiRunId', 'cacheWriteTokens', 'cachedInputTokens', 'calls', 'capTokens', 'capUsd', 'codeMapId', 'commit', 'createdAt', 'endedAt', 'id', 'inputTokens', 'outputTokens', 'projectId', 'providerKind', 'providerModel', 'repositoryUrl', 'rulePasses', 'sandboxId', 'sandboxUsedAt', 'spentUsd', 'updatedAt', 'userId'] as const
   $columns = RequirementReviewSchema.$columns
+  @column()
+  declare aiRunId: number | null
   @column()
   declare cacheWriteTokens: bigint | number
   @column()

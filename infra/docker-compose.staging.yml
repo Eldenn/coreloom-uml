@@ -207,6 +207,8 @@ services:
       - '--queues=default'
       - '--queues=code-maps'
       - '--queues=webhooks'
+      # The owner's-model runs of the Code and Design tabs (`AI_QUEUE`).
+      - '--queues=ai'
     environment:
       NODE_ENV: production
       HOST: 0.0.0.0
@@ -218,8 +220,12 @@ services:
       TOOLS_REFRESH_ENABLED: '${TOOLS_REFRESH_ENABLED:-true}'
       SKILLS_GITHUB_TOKEN: '${SKILLS_GITHUB_TOKEN:-}'
       FRONTEND_URL: '${SERVICE_URL_WEB}'
+      # Origins an `ollama` / `openai-compatible` LLM provider may call (comma-separated).
+      LLM_ALLOWED_BASE_URLS: '${LLM_ALLOWED_BASE_URLS:-}'
       # Keys of the encrypter that seals every stored LLM secret (keys, subscriptions).
       LLM_KEYS_ENCRYPTION_KEYS: '${LLM_KEYS_ENCRYPTION_KEYS:-}'
+      # Short-lived folders of the `claude` binary's launches (subscriptions are in the DB).
+      CLAUDE_CODE_HOME: /data/claude
       # Keys of the encrypter that seals the webhooks' secrets: this worker signs each delivery.
       WEBHOOK_SECRETS_ENCRYPTION_KEYS: '${WEBHOOK_SECRETS_ENCRYPTION_KEYS:-}'
       DB_HOST: postgres
@@ -258,6 +264,10 @@ services:
       GITHUB_APP_WEBHOOK_SECRET: '${GITHUB_APP_WEBHOOK_SECRET:-}'
       OTEL_SERVICE_NAME: coreloom-uml-worker-staging
       OTEL_EXPORTER_OTLP_ENDPOINT: 'http://signoz-otel-collector:4318'
+    # The short-lived folders of the `claude` binary's launches live in memory, so a launch cut off
+    # by a crash leaves nothing on a disk (uid 1000 is the image's `node`).
+    tmpfs:
+      - /data/claude:mode=0700,uid=1000,gid=1000
     depends_on:
       postgres:
         condition: service_healthy
