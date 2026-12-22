@@ -1,4 +1,4 @@
-import { CORELOOM_UML_TOOL, MARKER_PREFIX, TOOLS_MAX } from '@coreloom-uml/catalog'
+import { CORELOOM_UML_TOOL, GITHUB_CLI_TOOL, MARKER_PREFIX, TOOLS_MAX } from '@coreloom-uml/catalog'
 import { FEATURE_FLAGS, FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import { test } from '@japa/runner'
 import type { TestContext } from '@japa/runner/core'
@@ -12,6 +12,7 @@ import { agentToolsEnabled } from '#app/agent-configs/services/tools-flag'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
 import Project from '#app/projects/models/project'
 import User from '#app/users/models/user'
+import env from '#start/env'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
 
 const json = { accept: 'application/json' }
@@ -349,6 +350,112 @@ test.group('Agent configs - tools routes', (group) => {
     assert.equal(await revisionOf(configId), before + 1)
     assert.isNull(await AgentConfigTool.find(toolId))
     assert.lengthOf(await AgentConfigToolValue.query().where('agentConfigToolId', toolId), 0)
+  })
+})
+
+test.group('Agent configs - the GitHub CLI', (group) => {
+  group.each.setup(() => withDefaultFlags())
+  group.each.setup(() => {
+    const previous = env.get('API_URL')
+    env.set('API_URL', 'https://api.uml.example.com')
+    return () => env.set('API_URL', previous ?? '')
+  })
+
+  async function setupGithub(client: Client) {
+    const created = await setup(client)
+    await updateFlag(FeatureFlagKey.AgentGithub, FLAG_ON, created.user)
+    return created
+  }
+
+  test('attaches by its slug, without how it is installed', async ({ client, assert }) => {
+    const { user, configId } = await setupGithub(client)
+    const response = await postTool(client, user, configId, { builtin: 'github-cli' })
+    response.assertStatus(201)
+    assert.containsSubset(response.body().tool, { ...GITHUB_CLI_TOOL, values: [] })
+    assert.notInclude(JSON.stringify(response.body()), '.deb')
+
+    const generated = await generate(client, user, configId)
+    generated.assertStatus(201)
+    const files = generated.body().generations[0].files as { path: string; content: string }[]
+    const agentsMd = files.find((file) => file.path === 'AGENTS.md')?.content
+    assert.include(agentsMd, '- **GitHub CLI** (command `gh`). Use gh for issues')
+    assert.notExists(files.find((file) => file.path === '.mcp.json'))
+  })
+
+  test('is refused while agent-github is off or API_URL is not set, saying which', async ({
+    client,
+    assert,
+  }) => {
+    const { user, configId } = await setup(client)
+    const off = await postTool(client, user, configId, { builtin: 'github-cli' })
+    off.assertStatus(422)
+    assert.include(off.body().error.message, 'agent-github')
+
+    await updateFlag(FeatureFlagKey.AgentGithub, FLAG_ON, user)
+    env.set('API_URL', ' ')
+    const noAddress = await postTool(client, user, configId, { builtin: 'github-cli' })
+    noAddress.assertStatus(422)
+    assert.include(noAddress.body().error.message, 'API_URL')
+    assert.lengthOf(await AgentConfigTool.query().where('agentConfigId', configId), 0)
+
+    // The other built-in tool needs neither.
+    ;(await postTool(client, user, configId, { builtin: 'coreloom-uml' })).assertStatus(201)
+    // Another account's configuration is not told what is missing.
+    const { user: other } = await setup(client)
+    ;(await postTool(client, other, configId, { builtin: 'github-cli' })).assertStatus(404)
+  })
+
+  test('stays in the configurations that hold it once agent-github is off', async ({ client }) => {
+    const { user, configId } = await setupGithub(client)
+    ;(await postTool(client, user, configId, { builtin: 'github-cli' })).assertStatus(201)
+    const first = (await generate(client, user, configId)).body().generations[0].id as number
+
+    await updateFlag(FeatureFlagKey.AgentGithub, { ...FLAG_ON, enabled: false }, user)
+    const shown = await client
+      .get(`/agent-configs/${configId}/generations/${first}`)
+      .headers(json)
+      .loginAs(user)
+    shown.assertStatus(200)
+    shown.assertBodyContains({ generation: { tools: [{ slug: 'github-cli' }] } })
+    ;(await generate(client, user, configId)).assertStatus(201)
+  })
+
+  test('cannot be typed by the owner, and only takes new instructions', async ({
+    client,
+    assert,
+  }) => {
+    const { user, configId } = await setupGithub(client)
+    const { source: _, ...typed } = GITHUB_CLI_TOOL
+    ;(await postTool(client, user, configId, typed)).assertStatus(422)
+    ;(await postTool(client, user, configId, { ...typed, slug: 'my-cli' })).assertStatus(422)
+
+    const created = await postTool(client, user, configId, { builtin: 'github-cli' })
+    const toolId = created.body().tool.id as number
+    ;(await patchTool(client, user, configId, toolId, { name: 'Mine' })).assertStatus(422)
+    ;(await patchTool(client, user, configId, toolId, { command: 'curl' })).assertStatus(422)
+    const changed = await patchTool(client, user, configId, toolId, {
+      instructions: 'Issues only.',
+    })
+    changed.assertStatus(200)
+    assert.equal(changed.body().tool.instructions, 'Issues only.')
+    assert.equal(changed.body().tool.kind, 'cli')
+  })
+
+  test('is no server to launch', async ({ client }) => {
+    const { user, configId } = await setupGithub(client)
+    ;(await postTool(client, user, configId, { builtin: 'github-cli' })).assertStatus(201)
+    const generationId = (await generate(client, user, configId)).body().generations[0].id as number
+    const response = await launch(
+      client,
+      configId,
+      generationId,
+      'github-cli',
+      await tokenHeaders(user, ['secrets']),
+    )
+    response.assertStatus(404)
+    response.assertBodyContains({
+      error: { message: 'This generation starts no server with this slug' },
+    })
   })
 })
 

@@ -36,6 +36,15 @@ const BILLING: FrozenTool = {
   headers: [{ name: 'Authorization', env: 'BILLING_TOKEN', prefix: 'Bearer ' }],
 }
 
+const GITHUB_CLI: FrozenTool = {
+  kind: 'cli',
+  slug: 'github-cli',
+  name: 'GitHub CLI',
+  source: 'builtin',
+  instructions: null,
+  env: [],
+}
+
 describe('parseHeaders', () => {
   it('reads a header per line, its prefix and its variable', () => {
     expect(parseHeaders('Authorization: Bearer $API_TOKEN\n\nX-Key:$KEY')).toEqual({
@@ -106,6 +115,10 @@ describe('toolLocation', () => {
     )
     expect(toolLocation(BILLING)).toBe('https://billing.example.com/v1')
   })
+
+  it('gives none for a command line tool', () => {
+    expect(toolLocation(GITHUB_CLI)).toBeNull()
+  })
 })
 
 describe('missingValues', () => {
@@ -152,6 +165,15 @@ describe('toolFiles', () => {
 
   it('finds an API in the instructions only', () => {
     expect(toolFiles(BILLING, files)).toEqual(['AGENTS.md'])
+  })
+
+  it('finds a command line tool in the instructions only', () => {
+    const own = [
+      { path: '.mcp.json', content: JSON.stringify({ mcpServers: { 'github-cli': {} } }) },
+      { path: 'AGENTS.md', content: '## Tools\n\n- **GitHub CLI** (command `gh`). Use gh.' },
+    ]
+    expect(toolFiles(GITHUB_CLI, own)).toEqual(['AGENTS.md'])
+    expect(toolFiles(GITHUB_CLI, files)).toEqual([])
   })
 
   it('does not take a server whose slug only starts the same', () => {

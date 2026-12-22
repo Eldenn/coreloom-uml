@@ -471,7 +471,11 @@ one; a right is enforced only when the tool refuses it by itself, an instruction
 **Tools** (behind `agent-tools`): `POST|PATCH|DELETE /agent-configs/:id/tools[/:toolId]` attaches
 an MCP server or an HTTP API, typed by the owner (`{ tool }`), built in (`{ builtin:
 'coreloom-uml' }`) or taken from the tool catalog (`{ catalogTool: <id>, slug? }`, below), and
-every generation writes it into each target's MCP settings.
+every generation writes it into each target's MCP settings. The second built-in tool, `{ builtin:
+'github-cli' }`, is a command line tool: only AGENTS.md names it. Attaching it needs `agent-github`
+on and `API_URL` set (422 otherwise); configurations that hold it keep it when the flag goes off.
+Command line tools come from a list in the catalog (`cli-tools.ts`), with their pinned installs, and
+are never typed by the owner.
 `PUT|DELETE …/tools/:toolId/values/:name` (session only) saves the value of one of its variables,
 sealed with `AGENT_SECRETS_ENCRYPTION_KEYS` and never shown again; only the CLI reads it back,
 from `GET …/generations/:generationId/tools/:slug/launch` with a `secrets` key, over HTTPS, each

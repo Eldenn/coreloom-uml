@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { GITHUB_CLI_TOOL } from '../cli-tools.ts'
 import { type AgentContextInput, renderAgentContext } from '../render/render-agent-context.ts'
 import { RULE_PACKS } from '../rule-packs/index.ts'
 import { TARGETS } from '../targets.ts'
@@ -172,6 +173,27 @@ describe('tools of a role, per target', () => {
     expect(
       output.roles.find((item) => item.target === 'claude-code')?.tools.map((item) => item.status),
     ).toEqual(['enforced', 'granted', 'instruction', 'enforced'])
+  })
+
+  it('never enforces a denied command line tool: the role is told instead', () => {
+    const tools = [DOCS, GITHUB_CLI_TOOL]
+    const reader = role({ slug: 'reader', rights: ['read'], tools: ['docs'] })
+    const writer = role({ slug: 'writer', tools: ['docs'] })
+    const output = render([reader, writer], tools)
+    const statuses = output.roles.map(
+      (item) => item.tools.find((tool) => tool.slug === 'github-cli')?.status,
+    )
+    expect(new Set(statuses)).toEqual(new Set(['instruction']))
+    for (const slug of ['reader', 'writer']) {
+      expect(content(output, `.claude/agents/${slug}.md`)).toContain(
+        'You must not use **GitHub CLI** (command `gh`).',
+      )
+    }
+  })
+
+  it('does not take a command line tool for a remote one', () => {
+    const offline = role({ rights: ['read', 'write', 'run-checks', 'shell'] })
+    expect(slugs(roleTools(offline, [DOCS, GITHUB_CLI_TOOL]))).toEqual(['github-cli'])
   })
 
   it('turns off the denied servers when Codex starts as the role, as instructions', () => {

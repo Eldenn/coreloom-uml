@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { GITHUB_CLI_TOOL } from '../cli-tools.ts'
 import { RULE_PACKS } from '../rule-packs/index.ts'
 import { TARGETS } from '../targets.ts'
 import { type AgentTool, CORELOOM_UML_TOOL } from '../tools.ts'
@@ -143,6 +144,26 @@ describe('attached tools', () => {
     expect(file({ tools: [BILLING] }, '.codex/config.toml')).not.toContain('mcp_servers')
     expect(output.recommendations.some((item) => item.title === 'MCP servers')).toBe(false)
     expect(output.recommendations.some((item) => item.title === 'Tool values')).toBe(false)
+  })
+
+  it('renders a command line tool in AGENTS.md only, without the introduction of the servers', () => {
+    const output = render({ tools: [GITHUB_CLI_TOOL] })
+    const agentsMd = file({ tools: [GITHUB_CLI_TOOL] }, 'AGENTS.md') ?? ''
+    expect(agentsMd).toContain(
+      '## Tools\n\n- **GitHub CLI** (command `gh`). Use gh for issues, pull requests and whether CI passed. In the development container it is already signed in, for this repository only: never run gh auth login. The logs of a CI job and changes to .github/workflows are out of reach there.\n',
+    )
+    expect(output.files.some((item) => item.path.includes('mcp'))).toBe(false)
+    expect(file({ tools: [GITHUB_CLI_TOOL] }, '.codex/config.toml')).not.toContain('mcp_servers')
+    const titles = output.recommendations.map((item) => item.title)
+    expect(titles).not.toContain('MCP servers')
+    expect(titles).not.toContain('Tool values')
+    // Only AGENTS.md differs from the same configuration without it.
+    const without = new Map(render({ tools: [] }).files.map((item) => [item.path, item.content]))
+    expect(
+      output.files
+        .filter((item) => item.content !== without.get(item.path))
+        .map((item) => item.path),
+    ).toEqual(['AGENTS.md'])
   })
 
   it('says how the values reach the servers once, and stops repeating how to add the built-in server', () => {

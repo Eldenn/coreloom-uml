@@ -1680,7 +1680,12 @@ export const en = {
     addCustom: 'Add your own tool',
     valuesHint:
       'Values (tokens, keys) are stored encrypted and never shown again: only their last characters are. They never go into a file. The CLI reads them when it starts a server, with a key that holds the Secrets ability alone.',
-    kinds: { 'mcp-stdio': 'Local MCP server', 'mcp-http': 'Remote MCP server', api: 'HTTP API' },
+    kinds: {
+      'mcp-stdio': 'Local MCP server',
+      'mcp-http': 'Remote MCP server',
+      api: 'HTTP API',
+      cli: 'Command line tool',
+    },
     sources: { registry: 'Catalog', builtin: 'Built in', custom: 'Your own · not verified' },
     sourceRegistryVersion: (version: string) => `Catalog · ${version}`,
     builtinLocation: 'Your Coreloom UML API (the CLI knows its address)',
@@ -5799,7 +5804,12 @@ export const fr: Messages = {
     addCustom: 'Ajouter votre outil',
     valuesHint:
       'Les valeurs (jetons, clés) sont chiffrées et ne sont plus jamais affichées : seuls leurs derniers caractères le sont. Elles ne vont dans aucun fichier. La CLI les lit au démarrage d’un serveur, avec une clé qui a la seule capacité « Secrets ».',
-    kinds: { 'mcp-stdio': 'Serveur MCP local', 'mcp-http': 'Serveur MCP distant', api: 'API HTTP' },
+    kinds: {
+      'mcp-stdio': 'Serveur MCP local',
+      'mcp-http': 'Serveur MCP distant',
+      api: 'API HTTP',
+      cli: 'Outil en ligne de commande',
+    },
     sources: { registry: 'Catalogue', builtin: 'Intégré', custom: 'Le vôtre · non vérifié' },
     sourceRegistryVersion: (version: string) => `Catalogue · ${version}`,
     builtinLocation: 'Votre API Coreloom UML (la CLI connaît son adresse)',

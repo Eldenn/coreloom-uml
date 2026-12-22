@@ -203,9 +203,11 @@ function ToolItem({
         {tool.instructions && (
           <ItemDescription className="line-clamp-2">{tool.instructions}</ItemDescription>
         )}
-        <p className="m-0 min-w-0 font-mono text-[12px] break-all text-muted-foreground">
-          {location ?? t.tools.builtinLocation}
-        </p>
+        {tool.kind !== 'cli' && (
+          <p className="m-0 min-w-0 font-mono text-[12px] break-all text-muted-foreground">
+            {location ?? t.tools.builtinLocation}
+          </p>
+        )}
         {tool.env.length > 0 && (
           <ul
             className="m-0 flex list-none flex-col gap-1.5 p-0"

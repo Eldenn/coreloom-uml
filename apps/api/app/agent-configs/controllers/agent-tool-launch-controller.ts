@@ -1,6 +1,6 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import logger from '@adonisjs/core/services/logger'
-import { parseTools, ToolKind } from '@coreloom-uml/catalog'
+import { isMcpTool, parseTools } from '@coreloom-uml/catalog'
 import { AGENT_TOOL_VALUES_LOCAL_HOSTS } from '#app/agent-configs/constants/agent-tools'
 import AgentConfigGeneration from '#app/agent-configs/models/agent-config-generation'
 import {
@@ -81,7 +81,7 @@ export default class AgentToolLaunchController {
     }
 
     const frozen = parseTools(generation.inputs.tools ?? []).find(
-      (tool) => tool.slug === params.slug && tool.kind !== ToolKind.Api,
+      (tool) => tool.slug === params.slug && isMcpTool(tool),
     )
     if (!frozen) return response.notFound(LAUNCH_TOOL_NOT_FOUND)
     // The values belong to the tool attached now: once detached, its values are gone with it.

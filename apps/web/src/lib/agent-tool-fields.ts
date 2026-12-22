@@ -15,7 +15,9 @@ export interface ToolHeader {
 export type ToolEnv = FrozenTool['env'][number]
 export type PackageRegistry = 'npm' | 'pypi' | 'oci'
 
+/** The kinds the owner types: a command line tool is only ever a built-in one. */
 export const TOOL_KINDS = ['mcp-stdio', 'mcp-http', 'api'] as const satisfies readonly ToolKind[]
+export type CustomToolKind = (typeof TOOL_KINDS)[number]
 export const PACKAGE_REGISTRIES = ['npm', 'pypi', 'oci'] as const satisfies PackageRegistry[]
 
 /** Limits the API checks, repeated so the form says them before the server does. */
@@ -83,8 +85,16 @@ export function mergeEnv(
   )
 }
 
-/** What starts a server or where a tool is, as one line; `null` for the built-in server. */
+/** Whether the coding tools start or connect to it as an MCP server. */
+export const isMcpTool = (tool: Pick<FrozenTool, 'kind'>) =>
+  tool.kind === 'mcp-stdio' || tool.kind === 'mcp-http'
+
+/**
+ * What starts a server or where a tool is, as one line; `null` for the built-in server and a
+ * command line tool.
+ */
 export function toolLocation(tool: FrozenTool): string | null {
+  if (tool.kind === 'cli') return null
   if (tool.kind !== 'mcp-stdio') return tool.url
   const args = tool.args.join(' ')
   if (!tool.package) return [tool.command ?? '', args].filter(Boolean).join(' ')
@@ -132,13 +142,17 @@ export function toolFiles(
   files: readonly { path: string; content: string }[],
 ): string[] {
   const codex = new RegExp(`^\\[?mcp_servers\\.${escapeRegExp(tool.slug)}[\\]\\s=]`, 'm')
-  const listed =
-    tool.kind === 'api' ? `(HTTP API at <${tool.url}>` : `(MCP server \`${tool.slug}\`)`
+  const listed = {
+    'mcp-stdio': `(MCP server \`${tool.slug}\`)`,
+    'mcp-http': `(MCP server \`${tool.slug}\`)`,
+    api: `(HTTP API at <${toolLocation(tool) ?? ''}>`,
+    cli: `**${tool.name}** (command \``,
+  }[tool.kind]
   return files
     .filter((file) => {
       if (file.path.endsWith('.json'))
-        return tool.kind !== 'api' && declaresServer(file.content, tool.slug)
-      if (file.path.endsWith('.toml')) return tool.kind !== 'api' && codex.test(file.content)
+        return isMcpTool(tool) && declaresServer(file.content, tool.slug)
+      if (file.path.endsWith('.toml')) return isMcpTool(tool) && codex.test(file.content)
       return file.content.includes(listed)
     })
     .map((file) => file.path)

@@ -1,11 +1,11 @@
-import { type AgentTool, agentToolSchema, ToolKind } from '@coreloom-uml/catalog'
+import { type AgentTool, agentToolSchema, isMcpTool, type McpTool } from '@coreloom-uml/catalog'
 import { errorMessage, type FetchLike, REQUEST_TIMEOUT_MS } from './api.ts'
 import { CliError } from './errors.ts'
 
 /** What `GET /agent-configs/:id/generations/:generationId/tools/:slug/launch` answers. */
 export type ToolLaunch = {
   /** The server as the pulled generation froze it. */
-  tool: Exclude<AgentTool, { kind: typeof ToolKind.Api }>
+  tool: McpTool
   /** By variable name. Kept in memory only, never printed. */
   values: Record<string, string>
   /** The required variables without a value. */
@@ -81,7 +81,7 @@ export async function fetchToolLaunch(options: {
     const values = answer?.values
     if (
       !parsed.success ||
-      parsed.data.kind === ToolKind.Api ||
+      !isMcpTool(parsed.data) ||
       parsed.data.slug !== options.slug ||
       !values ||
       typeof values !== 'object' ||

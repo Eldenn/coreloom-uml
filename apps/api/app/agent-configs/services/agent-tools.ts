@@ -4,11 +4,13 @@ import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import {
   type AgentTool,
   agentToolSchema,
-  CORELOOM_UML_TOOL,
+  BUILTIN_TOOLS,
+  GITHUB_CLI_TOOL,
   TOOLS_MAX,
   ToolKind,
   ToolSource,
 } from '@coreloom-uml/catalog'
+import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import type AgentConfig from '#app/agent-configs/models/agent-config'
 import AgentConfigRole from '#app/agent-configs/models/agent-config-role'
 import AgentConfigTool from '#app/agent-configs/models/agent-config-tool'
@@ -19,9 +21,11 @@ import {
   bumpRevision,
   findOwnedAgentConfig,
 } from '#app/agent-configs/services/owned-agent-config'
+import { isFeatureEnabled } from '#app/feature-flags/services/feature-flags'
 import { PgErrorCode } from '#app/shared/database/pg-error'
 import { attachableTool } from '#app/tools/services/tools-catalog'
 import type User from '#app/users/models/user'
+import env from '#start/env'
 
 /*
  * The writes of the tool routes: each runs in one transaction with the configuration locked (a
@@ -38,9 +42,6 @@ export type ToolOutcome =
   /** The slug is another tool's of the same configuration. */
   | { conflict: true }
   | { config: AgentConfig; tool: AgentConfigTool }
-
-/** The built-in tools, by slug: Coreloom UML's own MCP server today. */
-export const BUILTIN_TOOLS: readonly AgentTool[] = [CORELOOM_UML_TOOL]
 
 /**
  * A tool the owner types: every field of its kind but `source`, which is always `custom` (the
@@ -78,12 +79,31 @@ export function unknownBuiltin(slug: string): Refusal {
   return { error: { message: `Unknown built-in tool: ${slug}` } }
 }
 
+export const GITHUB_CLI_OFF = {
+  error: { message: 'GitHub CLI cannot be attached: the feature "agent-github" is off.' },
+} as const
+
+export const GITHUB_CLI_NEEDS_API_URL = {
+  error: { message: 'GitHub CLI cannot be attached: this instance does not set API_URL.' },
+} as const
+
+/**
+ * Why the user cannot attach the GitHub CLI: it signs in through this instance, whose address its
+ * container needs. Only attaching is refused: a configuration that holds it already keeps it and
+ * still generates.
+ */
+async function githubCliRefusal(user: User): Promise<Refusal | null> {
+  if (!(await isFeatureEnabled(FeatureFlagKey.AgentGithub, user))) return GITHUB_CLI_OFF
+  return env.get('API_URL')?.trim() ? null : GITHUB_CLI_NEEDS_API_URL
+}
+
 /** The fields every tool has, then those of each kind. */
 const COMMON_FIELDS = ['slug', 'name', 'instructions', 'env'] as const
 const KIND_FIELDS: Readonly<Record<ToolKind, readonly string[]>> = {
   [ToolKind.McpStdio]: ['package', 'command', 'args'],
   [ToolKind.McpHttp]: ['url', 'headers'],
   [ToolKind.Api]: ['url', 'openapiUrl', 'headers'],
+  [ToolKind.Cli]: [],
 }
 /** What a field left out of a new tool is. */
 const FIELD_DEFAULTS: Readonly<Record<string, unknown>> = {
@@ -183,12 +203,15 @@ async function slugSafe(run: () => Promise<ToolOutcome>): Promise<ToolOutcome> {
  * Attaches a built-in tool, a tool of the catalog (its newest approved version, with the version
  * recorded) or one the owner typed (`POST …/tools`).
  */
-export function createTool(
+export async function createTool(
   configId: number,
   user: User,
   from: { builtin: string } | CatalogToolChoice | CustomToolFields,
   client?: TransactionClientContract,
 ): Promise<ToolOutcome> {
+  // Read before the transaction: it takes a connection of its own.
+  const refusal =
+    'builtin' in from && from.builtin === GITHUB_CLI_TOOL.slug ? await githubCliRefusal(user) : null
   return slugSafe(() =>
     (client ?? db).transaction(async (trx) => {
       const config = await findOwnedAgentConfig(configId, user, trx)
@@ -199,6 +222,7 @@ export function createTool(
       if ('builtin' in from) {
         const builtin = BUILTIN_TOOLS.find((tool) => tool.slug === from.builtin)
         if (!builtin) return { refused: unknownBuiltin(String(from.builtin)) }
+        if (refusal) return { refused: refusal }
         candidate = builtin
       } else if (isCatalogChoice(from)) {
         const found = await attachableTool(from.catalogTool, trx)
