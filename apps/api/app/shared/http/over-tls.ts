@@ -1,4 +1,11 @@
-import { AGENT_TOOL_VALUES_LOCAL_HOSTS } from '#app/agent-configs/constants/agent-tools'
+/** The developer's own machine, and that machine as a container on it names it. */
+const LOCAL_HOSTS: readonly string[] = [
+  'localhost',
+  '127.0.0.1',
+  '::1',
+  '[::1]',
+  'host.docker.internal',
+]
 
 /**
  * Whether the request reached us over TLS: directly, through the proxy in front of the API (its
@@ -13,6 +20,6 @@ export function overTls(
   return (
     protocol === 'https' ||
     forwardedProto?.split(',')[0]?.trim() === 'https' ||
-    (AGENT_TOOL_VALUES_LOCAL_HOSTS as readonly string[]).includes(hostname)
+    LOCAL_HOSTS.includes(hostname)
   )
 }
