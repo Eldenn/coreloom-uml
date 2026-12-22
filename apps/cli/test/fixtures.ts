@@ -10,6 +10,8 @@ import type { Io } from '../src/io.ts'
 export const API_KEY = 'clu_fixture-key'
 /** The key with the `secrets` ability alone, which only the launch route takes. */
 export const SECRETS_KEY = 'clu_fixture-secrets'
+/** The key with the `github` ability alone, which only the agent token route takes. */
+export const GITHUB_KEY = 'clu_fixture-github'
 
 export function file(path: string, body: string) {
   const block = wrapManagedBlock(body)
@@ -90,6 +92,15 @@ export class FixtureApi {
   logins: unknown[] | null = null
   /** The bodies the browser login was sent. */
   readonly loginBodies: unknown[] = []
+  /** What `POST /github/agent-token` answers to the GitHub key. */
+  agentToken: { status: number; body: unknown } = {
+    status: 200,
+    body: {
+      token: 'ghu_fixture-token',
+      expiresAt: '2030-01-01T00:00:00.000Z',
+      repository: 'acme/shop',
+    },
+  }
   /** Takes `/mcp` requests, when set (the built-in server). */
   onMcp: ((request: IncomingMessage, response: ServerResponse) => void) | null = null
   readonly requests: { url: string; authorization: string | undefined }[] = []
@@ -133,6 +144,11 @@ export class FixtureApi {
           json(200, next)
         })
         return
+      }
+      if (request.method === 'POST' && request.url === '/github/agent-token') {
+        return request.headers.authorization === `Bearer ${GITHUB_KEY}`
+          ? json(this.agentToken.status, this.agentToken.body)
+          : json(401, { error: { message: 'Unauthorized' } })
       }
       const launch = /^\/agent-configs\/3\/generations\/\d+\/tools\/([a-z0-9-]+)\/launch$/.exec(
         request.url ?? '',

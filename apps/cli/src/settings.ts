@@ -15,17 +15,25 @@ export function userConfigPath(env: NodeJS.ProcessEnv = process.env): string {
   return join(base, 'coreloom-uml', 'config.json')
 }
 
+/** The commit identity `login --github` got, for Git to include: beside the configuration file. */
+export function gitConfigPath(env: NodeJS.ProcessEnv = process.env): string {
+  return join(dirname(userConfigPath(env)), 'gitconfig')
+}
+
 /**
  * `apiKey`: the key `pull`, `status`, `map push`… use (`read`, `write`). `secretsKey`: the key
  * `mcp run` reads tool values with, which holds the `secrets` ability alone and is never read
  * from the environment, where the coding tool, and so the agent, would see it. `secretsApiUrl`:
  * the only API it is ever sent to, recorded with it, since the manifest that names the API sits
- * in the repository, where anyone who can commit could change it.
+ * in the repository, where anyone who can commit could change it. `githubKey` and `githubApiUrl`:
+ * the same pair for `github run` and `github credential`, whose key only opens GitHub tokens.
  */
 type UserConfig = {
   apiKey?: string
   secretsKey?: string
   secretsApiUrl?: string
+  githubKey?: string
+  githubApiUrl?: string
   /**
    * The instances `login` connected, by API URL: each key is only ever sent to its own instance.
    * `defaultApiUrl`: the one used when neither a flag, the environment nor a manifest names one.
@@ -125,8 +133,13 @@ export async function removeInstance(
   return true
 }
 
+/** Printable ASCII only: `fetch` refuses any other header value with an error that quotes it. */
+function isApiKey(key: string): boolean {
+  return key.startsWith(API_KEY_PREFIX) && /^[\x21-\x7e]+$/.test(key)
+}
+
 export function assertApiKey(key: string): void {
-  if (!key.startsWith(API_KEY_PREFIX) || /\s/.test(key)) {
+  if (!isApiKey(key)) {
     throw new CliError(`An API key starts with "${API_KEY_PREFIX}" and has no spaces.`)
   }
 }
@@ -144,6 +157,15 @@ export async function resolveSecretsKey(
   return key && apiUrl ? { key, apiUrl: normalizeApiUrl(apiUrl) } : null
 }
 
+/** The key that opens GitHub tokens and the only API it is sent to: never from the environment. */
+export async function resolveGithubKey(
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{ key: string; apiUrl: string } | null> {
+  const { githubKey, githubApiUrl } = await readUserConfig(env)
+  if (typeof githubKey !== 'string' || typeof githubApiUrl !== 'string') return null
+  return isApiKey(githubKey) ? { key: githubKey, apiUrl: normalizeApiUrl(githubApiUrl) } : null
+}
+
 /** Writes the key to the configuration file, readable by its owner only. */
 export async function storeApiKey(key: string, env: NodeJS.ProcessEnv = process.env) {
   return storeUserConfig(key, { apiKey: key }, env)
@@ -158,6 +180,39 @@ export async function storeSecretsKey(
   return storeUserConfig(key, { secretsKey: key, secretsApiUrl: apiUrl }, env)
 }
 
+/** Writes the key that opens GitHub tokens with the only API URL it may be sent to. */
+export async function storeGithubKey(
+  key: string,
+  apiUrl: string,
+  env: NodeJS.ProcessEnv = process.env,
+) {
+  return storeUserConfig(key, { githubKey: key, githubApiUrl: apiUrl }, env)
+}
+
+/** A value between double quotes, where Git gives a meaning to `"` and `\` only. */
+function gitConfigValue(value: string): string {
+  // The API refuses them too, but a line feed here would let a name add any setting.
+  if (!value || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(value)) {
+    throw new CliError(
+      'The commit name and email must be one line each, without control characters.',
+    )
+  }
+  return `"${value.replace(/["\\]/g, '\\$&')}"`
+}
+
+export async function storeGitIdentity(
+  identity: { name: string; email: string },
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<string> {
+  const { name, email } = identity
+  const path = gitConfigPath(env)
+  await writePrivateFile(
+    path,
+    `[user]\n\tname = ${gitConfigValue(name)}\n\temail = ${gitConfigValue(email)}\n`,
+  )
+  return path
+}
+
 async function storeUserConfig(key: string, entries: UserConfig, env: NodeJS.ProcessEnv) {
   assertApiKey(key)
   return writeUserConfig({ ...(await readUserConfig(env)), ...entries }, env)
@@ -165,11 +220,15 @@ async function storeUserConfig(key: string, entries: UserConfig, env: NodeJS.Pro
 
 async function writeUserConfig(config: UserConfig, env: NodeJS.ProcessEnv) {
   const path = userConfigPath(env)
+  await writePrivateFile(path, `${JSON.stringify(config, null, 2)}\n`)
+  return path
+}
+
+async function writePrivateFile(path: string, content: string) {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 })
-  await writeFile(path, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 })
+  await writeFile(path, content, { mode: 0o600 })
   // `mode` only applies when the file is created.
   await chmod(path, 0o600)
-  return path
 }
 
 /**

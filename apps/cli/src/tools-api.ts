@@ -15,7 +15,8 @@ export type ToolLaunch = {
 /** A tool of a configuration as `GET /agent-configs/:id` lists it: the names of its values only. */
 export type ConfigTool = { tool: AgentTool; valueNames: string[] }
 
-const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]']
+/** `host.docker.internal`: this machine, as a container on it reaches it. */
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]', 'host.docker.internal']
 
 /** Whether values may be asked for, or a key sent, to this URL: HTTPS, or this machine. */
 export function isSecureUrl(url: string): boolean {
@@ -23,8 +24,13 @@ export function isSecureUrl(url: string): boolean {
   return parsed.protocol === 'https:' || LOCAL_HOSTS.includes(parsed.hostname)
 }
 
-/** GETs a JSON body with a key, without following redirects (the key never goes elsewhere). */
-export async function getJson(
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+/** Asks for a JSON body with a key, without following redirects (the key never goes elsewhere). */
+export async function requestJson(
+  method: 'GET' | 'POST',
   url: string,
   apiUrl: string,
   key: string,
@@ -33,6 +39,7 @@ export async function getJson(
   let response: Response
   try {
     response = await doFetch(url, {
+      method,
       headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' },
       redirect: 'manual',
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -42,6 +49,15 @@ export async function getJson(
     throw new CliError(`Could not reach ${apiUrl}: ${reason}`)
   }
   return { response, body: await response.json().catch(() => null) }
+}
+
+export function getJson(
+  url: string,
+  apiUrl: string,
+  key: string,
+  doFetch: FetchLike,
+): Promise<{ response: Response; body: unknown }> {
+  return requestJson('GET', url, apiUrl, key, doFetch)
 }
 
 export function unexpected(apiUrl: string): CliError {
