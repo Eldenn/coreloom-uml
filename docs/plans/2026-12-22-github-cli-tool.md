@@ -61,11 +61,11 @@ Throwaway: a script in the scratchpad, nothing committed but the results. **It n
 
 **Files:** `AGENTS.md:1-109`, `scripts/check-agent-files.mjs`, `CONTRIBUTING.md:34`, `docs/features.md`
 
-- [ ] **Step 1:** Delete everything above `<!-- coreloom-uml:begin`, as `chore/trim-agents-md` (c61350e5) does. The file must start with that line and the block must stay byte for byte the same.
-- [ ] **Step 2:** In `check-agent-files.mjs`, drop the two mentions of "AGENTS.md (Authorship)": the comment and the message state the rule themselves.
-- [ ] **Step 3:** Read `CONTRIBUTING.md:34` and `apps/web/AGENTS.md` for references to a removed part and correct them.
-- [ ] **Step 4:** Run `node scripts/check-agent-files.mjs` (exit 0) and `git diff --stat` (AGENTS.md: 109 deletions, 0 insertions).
-- [ ] **Step 5:** Commit `docs: keep only the managed block in AGENTS.md`.
+- [x] **Step 1:** Delete everything above `<!-- coreloom-uml:begin`, as `chore/trim-agents-md` (c61350e5) does. The file must start with that line and the block must stay byte for byte the same.
+- [x] **Step 2:** In `check-agent-files.mjs`, drop the two mentions of "AGENTS.md (Authorship)": the comment and the message state the rule themselves.
+- [x] **Step 3:** Read `CONTRIBUTING.md:34` and `apps/web/AGENTS.md` for references to a removed part and correct them.
+- [x] **Step 4:** Run `node scripts/check-agent-files.mjs` (exit 0) and `git diff --stat` (AGENTS.md: 109 deletions, 0 insertions).
+- [x] **Step 5:** Commit `docs: keep only the managed block in AGENTS.md`.
 
 ### Task 3: GitHub calls for the owner's token
 
