@@ -432,30 +432,6 @@ const routes = {
     tokens: [{"old":"/projects/:id/requirement-reviews/estimate","type":0,"val":"projects","end":""},{"old":"/projects/:id/requirement-reviews/estimate","type":1,"val":"id","end":""},{"old":"/projects/:id/requirement-reviews/estimate","type":0,"val":"requirement-reviews","end":""},{"old":"/projects/:id/requirement-reviews/estimate","type":0,"val":"estimate","end":""}],
     types: placeholder as Registry['projects.requirement_reviews.estimate']['types'],
   },
-  'projects.requirement_reviews.store': {
-    methods: ["POST"],
-    pattern: '/projects/:id/requirement-reviews',
-    tokens: [{"old":"/projects/:id/requirement-reviews","type":0,"val":"projects","end":""},{"old":"/projects/:id/requirement-reviews","type":1,"val":"id","end":""},{"old":"/projects/:id/requirement-reviews","type":0,"val":"requirement-reviews","end":""}],
-    types: placeholder as Registry['projects.requirement_reviews.store']['types'],
-  },
-  'projects.requirement_reviews.sandbox': {
-    methods: ["POST"],
-    pattern: '/projects/:id/requirement-reviews/:reviewId/sandbox',
-    tokens: [{"old":"/projects/:id/requirement-reviews/:reviewId/sandbox","type":0,"val":"projects","end":""},{"old":"/projects/:id/requirement-reviews/:reviewId/sandbox","type":1,"val":"id","end":""},{"old":"/projects/:id/requirement-reviews/:reviewId/sandbox","type":0,"val":"requirement-reviews","end":""},{"old":"/projects/:id/requirement-reviews/:reviewId/sandbox","type":1,"val":"reviewId","end":""},{"old":"/projects/:id/requirement-reviews/:reviewId/sandbox","type":0,"val":"sandbox","end":""}],
-    types: placeholder as Registry['projects.requirement_reviews.sandbox']['types'],
-  },
-  'requirement_reviews.show': {
-    methods: ["GET","HEAD"],
-    pattern: '/requirement-reviews/:id',
-    tokens: [{"old":"/requirement-reviews/:id","type":0,"val":"requirement-reviews","end":""},{"old":"/requirement-reviews/:id","type":1,"val":"id","end":""}],
-    types: placeholder as Registry['requirement_reviews.show']['types'],
-  },
-  'requirement_reviews.destroy': {
-    methods: ["DELETE"],
-    pattern: '/requirement-reviews/:id',
-    tokens: [{"old":"/requirement-reviews/:id","type":0,"val":"requirement-reviews","end":""},{"old":"/requirement-reviews/:id","type":1,"val":"id","end":""}],
-    types: placeholder as Registry['requirement_reviews.destroy']['types'],
-  },
   'projects.requirement_verdicts.index': {
     methods: ["GET","HEAD"],
     pattern: '/projects/:id/requirement-verdicts',
@@ -468,11 +444,11 @@ const routes = {
     tokens: [{"old":"/requirement-verdicts/:id","type":0,"val":"requirement-verdicts","end":""},{"old":"/requirement-verdicts/:id","type":1,"val":"id","end":""}],
     types: placeholder as Registry['requirement_verdicts.update']['types'],
   },
-  'requirement_reviews.verdicts.store': {
+  'projects.verdict_runs.store': {
     methods: ["POST"],
-    pattern: '/requirement-reviews/:id/verdicts',
-    tokens: [{"old":"/requirement-reviews/:id/verdicts","type":0,"val":"requirement-reviews","end":""},{"old":"/requirement-reviews/:id/verdicts","type":1,"val":"id","end":""},{"old":"/requirement-reviews/:id/verdicts","type":0,"val":"verdicts","end":""}],
-    types: placeholder as Registry['requirement_reviews.verdicts.store']['types'],
+    pattern: '/projects/:id/verdict-runs',
+    tokens: [{"old":"/projects/:id/verdict-runs","type":0,"val":"projects","end":""},{"old":"/projects/:id/verdict-runs","type":1,"val":"id","end":""},{"old":"/projects/:id/verdict-runs","type":0,"val":"verdict-runs","end":""}],
+    types: placeholder as Registry['projects.verdict_runs.store']['types'],
   },
   'projects.requirement_reviews.rule_modules': {
     methods: ["GET","HEAD"],
@@ -480,11 +456,47 @@ const routes = {
     tokens: [{"old":"/projects/:id/requirement-reviews/rule-modules","type":0,"val":"projects","end":""},{"old":"/projects/:id/requirement-reviews/rule-modules","type":1,"val":"id","end":""},{"old":"/projects/:id/requirement-reviews/rule-modules","type":0,"val":"requirement-reviews","end":""},{"old":"/projects/:id/requirement-reviews/rule-modules","type":0,"val":"rule-modules","end":""}],
     types: placeholder as Registry['projects.requirement_reviews.rule_modules']['types'],
   },
-  'requirement_reviews.rule_proposals.store': {
+  'projects.code_rule_runs.store': {
     methods: ["POST"],
-    pattern: '/requirement-reviews/:id/rule-proposals',
-    tokens: [{"old":"/requirement-reviews/:id/rule-proposals","type":0,"val":"requirement-reviews","end":""},{"old":"/requirement-reviews/:id/rule-proposals","type":1,"val":"id","end":""},{"old":"/requirement-reviews/:id/rule-proposals","type":0,"val":"rule-proposals","end":""}],
-    types: placeholder as Registry['requirement_reviews.rule_proposals.store']['types'],
+    pattern: '/projects/:id/code-rule-runs',
+    tokens: [{"old":"/projects/:id/code-rule-runs","type":0,"val":"projects","end":""},{"old":"/projects/:id/code-rule-runs","type":1,"val":"id","end":""},{"old":"/projects/:id/code-rule-runs","type":0,"val":"code-rule-runs","end":""}],
+    types: placeholder as Registry['projects.code_rule_runs.store']['types'],
+  },
+  'projects.code_rule_proposals.index': {
+    methods: ["GET","HEAD"],
+    pattern: '/projects/:id/code-rule-proposals',
+    tokens: [{"old":"/projects/:id/code-rule-proposals","type":0,"val":"projects","end":""},{"old":"/projects/:id/code-rule-proposals","type":1,"val":"id","end":""},{"old":"/projects/:id/code-rule-proposals","type":0,"val":"code-rule-proposals","end":""}],
+    types: placeholder as Registry['projects.code_rule_proposals.index']['types'],
+  },
+  'projects.code_rule_proposals.destroy_all': {
+    methods: ["DELETE"],
+    pattern: '/projects/:id/code-rule-proposals',
+    tokens: [{"old":"/projects/:id/code-rule-proposals","type":0,"val":"projects","end":""},{"old":"/projects/:id/code-rule-proposals","type":1,"val":"id","end":""},{"old":"/projects/:id/code-rule-proposals","type":0,"val":"code-rule-proposals","end":""}],
+    types: placeholder as Registry['projects.code_rule_proposals.destroy_all']['types'],
+  },
+  'code_rule_proposals.destroy': {
+    methods: ["DELETE"],
+    pattern: '/code-rule-proposals/:id',
+    tokens: [{"old":"/code-rule-proposals/:id","type":0,"val":"code-rule-proposals","end":""},{"old":"/code-rule-proposals/:id","type":1,"val":"id","end":""}],
+    types: placeholder as Registry['code_rule_proposals.destroy']['types'],
+  },
+  'code_rule_proposals.accept': {
+    methods: ["POST"],
+    pattern: '/code-rule-proposals/:id/accept',
+    tokens: [{"old":"/code-rule-proposals/:id/accept","type":0,"val":"code-rule-proposals","end":""},{"old":"/code-rule-proposals/:id/accept","type":1,"val":"id","end":""},{"old":"/code-rule-proposals/:id/accept","type":0,"val":"accept","end":""}],
+    types: placeholder as Registry['code_rule_proposals.accept']['types'],
+  },
+  'projects.ai_runs.index': {
+    methods: ["GET","HEAD"],
+    pattern: '/projects/:id/ai-runs',
+    tokens: [{"old":"/projects/:id/ai-runs","type":0,"val":"projects","end":""},{"old":"/projects/:id/ai-runs","type":1,"val":"id","end":""},{"old":"/projects/:id/ai-runs","type":0,"val":"ai-runs","end":""}],
+    types: placeholder as Registry['projects.ai_runs.index']['types'],
+  },
+  'ai_runs.cancel': {
+    methods: ["POST"],
+    pattern: '/ai-runs/:id/cancel',
+    tokens: [{"old":"/ai-runs/:id/cancel","type":0,"val":"ai-runs","end":""},{"old":"/ai-runs/:id/cancel","type":1,"val":"id","end":""},{"old":"/ai-runs/:id/cancel","type":0,"val":"cancel","end":""}],
+    types: placeholder as Registry['ai_runs.cancel']['types'],
   },
   'projects.webhooks.index': {
     methods: ["GET","HEAD"],
