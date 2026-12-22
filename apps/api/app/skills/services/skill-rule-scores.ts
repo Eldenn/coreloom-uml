@@ -84,7 +84,11 @@ export type ScoreReport = {
  * decided stay as they are; the pending ones are replaced by this run's.
  */
 export async function scoreSkillRules(
-  options: { embedder?: SkillEmbedder; onProgress?: (message: string) => void } = {},
+  options: {
+    embedder?: SkillEmbedder
+    onProgress?: (message: string) => void
+    signal?: AbortSignal
+  } = {},
 ): Promise<ScoreReport> {
   const report: ScoreReport = {
     embeddedSkills: 0,
@@ -135,6 +139,7 @@ export async function scoreSkillRules(
   if (skillTodo.length > 0 || ruleTodo.length > 0) {
     await withEmbedder(options.embedder, async (embedder) => {
       for (let start = 0; start < skillTodo.length; start += SKILL_TOPIC_LIMITS.batch) {
+        options.signal?.throwIfAborted()
         const batch = skillTodo.slice(start, start + SKILL_TOPIC_LIMITS.batch)
         const vectors = await embedder.embed(
           batch.map((item) => item.text),
@@ -149,6 +154,7 @@ export async function scoreSkillRules(
         )
       }
       for (let start = 0; start < ruleTodo.length; start += SKILL_TOPIC_LIMITS.batch) {
+        options.signal?.throwIfAborted()
         const batch = ruleTodo.slice(start, start + SKILL_TOPIC_LIMITS.batch)
         const vectors = await embedder.embed(
           batch.map((item) => item.text),

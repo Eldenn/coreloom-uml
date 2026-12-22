@@ -31,7 +31,7 @@ const BUSY_POLL_MS = 2_000
 const IDLE_POLL_MS = 30_000
 
 /** What each job changes, read again once it ends (the screens open on it refetch at once). */
-function refreshedBy(name: string): readonly (readonly unknown[])[] {
+export function refreshedBy(name: string): readonly (readonly unknown[])[] {
   switch (name) {
     case 'RefreshSkillsJob':
     case 'CaptureSkillVersionJob':

@@ -13,7 +13,11 @@ import HarborRunner, {
   type HarborProcess,
   type HarborTrialResult,
 } from '#app/convention-evals/services/harbor-runner'
-import type { RunLedger, TrialOutcome } from '#app/convention-evals/services/run-ledger'
+import {
+  deadlineReason,
+  type RunLedger,
+  type TrialOutcome,
+} from '#app/convention-evals/services/run-ledger'
 import {
   gradeInSandbox,
   openTrialSandbox,
@@ -130,7 +134,7 @@ async function watch(
     child.kill('SIGTERM')
     setTimeout(() => child.kill('SIGKILL'), CONVENTION_EVAL_LIMITS.killGraceMs).unref()
   }
-  const onDeadline = () => kill(EvalFailureReason.TimeLimit)
+  const onDeadline = () => kill(deadlineReason(context.deadline))
   context.deadline.addEventListener('abort', onDeadline, { once: true })
   if (context.deadline.aborted) onDeadline()
   const poll = setInterval(() => {

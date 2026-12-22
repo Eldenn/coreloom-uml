@@ -1237,6 +1237,23 @@ router
   .use([middleware.auth(), middleware.admin()])
 
 /*
+| The admin's Tasks page: every job of every queue, searched and filtered, and what the admin does
+| with them (stop a running one, retry a failed one, delete the others). An id holds colons, so it
+| travels in the body.
+*/
+const adminTasksController = () => import('#app/queue-jobs/controllers/admin-tasks-controller')
+router
+  .group(() => {
+    router.get('/', [adminTasksController, 'index']).as('index')
+    router.post('/stops', [adminTasksController, 'stop']).as('stop')
+    router.post('/retries', [adminTasksController, 'retry']).as('retry')
+    router.post('/removals', [adminTasksController, 'remove']).as('remove')
+  })
+  .prefix('/admin/tasks')
+  .as('admin.tasks')
+  .use([middleware.auth(), middleware.admin()])
+
+/*
 | Where the weekly search looks for skills: skills.sh (disabled, never deleted) and the GitHub
 | repositories the admin trusts. Writes rows only; the next run reads them. Other accounts get a 404.
 */

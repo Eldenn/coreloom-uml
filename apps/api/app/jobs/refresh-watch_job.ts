@@ -1,6 +1,7 @@
 import { Job } from '@nemoventures/adonis-jobs'
 import type { BullJobsOptions } from '@nemoventures/adonis-jobs/types'
 import ClassifySkillTopicsJob from '#app/jobs/classify-skill-topics_job'
+import { stoppable } from '#app/queue-jobs/services/job-stop'
 import { refreshWatch } from '#app/watch/services/watch-refresh'
 import { releaseWatchRefresh } from '#app/watch/services/watch-refresh-lock'
 
@@ -18,7 +19,7 @@ export default class RefreshWatchJob extends Job<RefreshWatchJobData, void> {
   }
 
   async process(): Promise<void> {
-    const report = await refreshWatch()
+    const report = await stoppable(this.job, (signal) => refreshWatch(new Date(), signal))
     this.logger.info({ report }, 'tech watch refreshed')
     if (report.added > 0) await ClassifySkillTopicsJob.dispatch({})
     await releaseWatchRefresh()
