@@ -5,7 +5,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { agentConfigKeys } from '@/lib/agent-configs'
-import type { PackageRegistry, ToolHeader, ToolKind } from '@/lib/agent-tool-fields'
+import type { CustomToolKind, PackageRegistry, ToolHeader } from '@/lib/agent-tool-fields'
 import { client, getErrorMessage } from '@/lib/client'
 
 export type CatalogTool = Awaited<ReturnType<typeof client.api.tools.index>>['data'][number]
@@ -56,7 +56,7 @@ export function useCatalogTools(search: string, enabled: boolean) {
 
 /** A tool the owner types, as the API takes it under `tool`. */
 export interface CustomToolFields {
-  kind: ToolKind
+  kind: CustomToolKind
   slug: string
   name: string
   instructions: string | null

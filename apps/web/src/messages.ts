@@ -1652,6 +1652,8 @@ export const en = {
     toolsField: 'Tools',
     toolsHint:
       'The convention’s tools this role may use. Without the network right, a role gets no remote server and no API.',
+    cliToolsHint: (names: string) =>
+      `A limit on a command line tool (${names}) is only an instruction to the agent: nothing enforces it.`,
     allTools: 'All the tools',
     allToolsHint: 'Those added later too.',
     toolNeedsNetwork: 'Needs the network right.',
@@ -1736,14 +1738,19 @@ export const en = {
   },
   tools: {
     title: 'Tools',
-    hint: 'MCP servers and HTTP APIs the coding agents use. Each one is declared in every coding tool’s settings at the next generation, already connected.',
+    hint: 'MCP servers, HTTP APIs and command line tools the coding agents use. The next generation declares MCP servers in every coding tool’s settings, already connected, and names the others in the agents’ instructions. A command line tool is installed in the development container only.',
     full: (max: number) => `This configuration holds the most tools it can (${max}).`,
-    empty: 'No tool yet. Add one from the catalog, Coreloom UML’s own server, or your own.',
+    empty: 'No tool yet. Add a built-in one, one from the catalog, or your own.',
     addFromCatalog: 'Add from the catalog',
     addCustom: 'Add your own tool',
     valuesHint:
       'Values (tokens, keys) are stored encrypted and never shown again: only their last characters are. They never go into a file. The CLI reads them when it starts a server, with a key that holds the Secrets ability alone.',
-    kinds: { 'mcp-stdio': 'Local MCP server', 'mcp-http': 'Remote MCP server', api: 'HTTP API' },
+    kinds: {
+      'mcp-stdio': 'Local MCP server',
+      'mcp-http': 'Remote MCP server',
+      api: 'HTTP API',
+      cli: 'Command line tool',
+    },
     sources: { registry: 'Catalog', builtin: 'Built in', custom: 'Your own · not verified' },
     sourceRegistryVersion: (version: string) => `Catalog · ${version}`,
     builtinLocation: 'Your Coreloom UML API (the CLI knows its address)',
@@ -1829,12 +1836,15 @@ export const en = {
     headerInvalid: (line: string) => `Not a header with a variable: ${line}`,
     envInvalid: 'Upper case letters, digits and _ only, not starting with a digit.',
     pickerTitle: 'Add a tool',
-    pickerDescription: 'Coreloom UML’s own server, or a server of the catalog an admin approved.',
+    pickerDescription: 'A built-in tool, or a server of the catalog an admin approved.',
     pickerSearch: 'Search the catalog…',
-    builtinGroup: 'Coreloom UML',
-    builtinName: 'Coreloom UML',
-    builtinDescription:
-      'Your diagrams, conventions and, with code maps, how the code matches them. Needs a key of your account with the Read ability.',
+    builtinGroup: 'Built in',
+    builtinDescriptions: {
+      'coreloom-uml':
+        'Your diagrams, conventions and, with code maps, how the code matches them. Needs a key of your account with the Read ability.',
+      'github-cli':
+        'Issues, pull requests and pushes on GitHub, in your name, from the development container. Needs your GitHub connected for your agents.',
+    },
     catalogGroup: 'Approved catalog',
     catalogLoading: 'Loading the catalog…',
     catalogFailed: 'The catalog could not be loaded.',
@@ -2412,6 +2422,69 @@ export const en = {
     callbackEmpty: 'GitHub sent nothing back. Start again from the Code tab of a project.',
     backToProjects: 'Back to projects',
   },
+  githubAgents: {
+    title: 'GitHub for your agents',
+    description:
+      'Lets your coding agents act on GitHub in your name. This connection is separate from the one of the code maps, which only reads.',
+    allows:
+      'An agent that holds a key, which you approve for one repository at a time, will be able, on that repository and in your name, to:',
+    kept: 'Coreloom UML keeps this authorization, encrypted, until you disconnect.',
+    loading: 'Loading the GitHub connection…',
+    loadFailed: 'The GitHub connection could not be loaded',
+    retry: 'Try again',
+    checkAgain: 'Check again',
+    unavailable: 'Not available on this server',
+    unavailableText:
+      'The server has no key to encrypt the authorization with. Its administrator sets AGENT_SECRETS_ENCRYPTION_KEYS.',
+    turnedOff:
+      'Your agents can no longer use GitHub here, but Coreloom UML still keeps your authorization, encrypted, until you disconnect.',
+    noApp: 'No GitHub App on this server',
+    noAppText:
+      'Connecting goes through a GitHub App. The administrator creates it in Settings, under “GitHub App” (shown while code maps are on), or sets the server’s GITHUB_APP_* variables.',
+    connectedAs: (login: string) => `Connected to GitHub as ${login}`,
+    connectAgain: 'Connect again',
+    rightsComplete: 'No right is missing where the GitHub App is installed.',
+    notChecked: 'Rights not checked',
+    problems: {
+      unreachable: 'GitHub does not answer. Check again in a moment.',
+      unavailable: 'GitHub refuses the App of this server. Ask its administrator to check it.',
+      refused: 'GitHub refuses this connection. Connect again.',
+      noApp:
+        'This server can no longer use GitHub for your agents: its GitHub App or its encryption key is gone. You can still disconnect.',
+    },
+    missing: 'Rights missing on GitHub',
+    missingText: 'The GitHub App may not yet do what your agents need:',
+    rightNames: {
+      'contents:write': 'Push code (Contents: Read and write)',
+      'issues:write': 'Write issues (Issues: Read and write)',
+      'pull_requests:write': 'Write pull requests (Pull requests: Read and write)',
+      'checks:read': 'Read whether checks passed (Checks: Read-only)',
+      'actions:read': 'Read GitHub Actions runs (Actions: Read-only)',
+      'metadata:read': 'Find the repository (Metadata: Read-only)',
+    },
+    changeRights:
+      'In the App’s settings on GitHub, under “Permissions & events”, give it these rights. If the App is not yours, ask the administrator of this server.',
+    openApps: 'Open the App’s settings',
+    acceptRights:
+      'Accept them on each installation of the App. For an organization, one of its owners does it in the organization’s settings.',
+    openInstallations: 'Open your installations',
+    disconnectTitle: 'Disconnect GitHub for your agents?',
+    disconnectText:
+      'Your agents lose access to GitHub at once and their keys are deleted. This may also end the GitHub connection of your code maps: in that case, make it again.',
+    cancel: 'Cancel',
+    disconnectFailed: 'GitHub could not be disconnected.',
+    unconfirmed: 'GitHub did not confirm',
+    unconfirmedText:
+      'Coreloom UML forgot the authorization and deleted your agents’ keys, but GitHub did not confirm that it ended. Check your authorized Apps there, and revoke this one if it is still listed.',
+    openAuthorizations: 'Open your authorized Apps',
+    callbackEmpty: 'GitHub sent nothing back. Start again from Settings.',
+    notConnected: 'GitHub is not connected',
+    attention: (login: string) => `Connected to GitHub as ${login}, but it needs your attention`,
+    connectInSettings: 'Connect GitHub in Settings',
+    openSettings: 'Open settings',
+    containerBefore: 'In the development container, run',
+    containerAfter: 'once per container, and again after 90 days.',
+  },
   cliLogin: {
     title: 'Connect the command line',
     description: (client: string) =>
@@ -2435,6 +2508,46 @@ export const en = {
       'The terminal gets its key now: you can close this page. The key is listed with your API keys in Settings, where you can revoke it.',
     denied: 'Login denied',
     deniedText: 'No key was made. The terminal says so.',
+    github: {
+      title: 'Let an agent act on GitHub',
+      description: (client: string) =>
+        `"coreloom-uml login --github", run on ${client}, asks for a key that lets the agents there act on GitHub in your name.`,
+      warningTitle: 'Deny a request you did not start',
+      warning:
+        'If you did not start this request yourself, or someone sent you this link, deny it: the access goes to the machine that asked, not to this browser.',
+      project: 'Project',
+      allows:
+        'On the repository you choose below, and no other, an agent will be able, in your name, to:',
+      rights: [
+        'read the code and push to any branch GitHub does not protect',
+        'create, change and comment on issues and pull requests',
+        'read checks and GitHub Actions runs',
+      ],
+      lasts:
+        'The key lasts 90 days and opens nothing else in your account. Revoke it in Settings: a GitHub token already given out still works for up to 8 hours, unless you disconnect GitHub.',
+      loading: 'Loading your repositories…',
+      loadFailed: 'Repositories not loaded',
+      retry: 'Try again',
+      notConnected: 'GitHub is not connected',
+      notConnectedText:
+        'Connect GitHub for your agents in Settings, then come back to this page before the code expires.',
+      noRepository: 'No repository to choose',
+      noRepositoryText:
+        'Your GitHub connection reaches no repository. Install the GitHub App on the one you want, from Settings.',
+      openSettings: 'Open settings',
+      notYours: 'Not one of your projects',
+      notYoursText:
+        'This request names a project that does not exist or is not yours. Check the project and the account you are signed in to, then run the command again.',
+      repository: 'Repository',
+      repositoryHint: 'The only one the key works for.',
+      repositoryPlaceholder: 'Choose a repository',
+      repositoryRequired: 'Choose a repository.',
+      gitName: 'Name on commits',
+      nameRequired: 'Enter a name, on one line.',
+      tooLong: (max: number) => `At most ${max} characters.`,
+      gitEmail: 'Email on commits',
+      gitEmailHint: 'Anyone who can read the repository sees it.',
+    },
   },
   githubApp: {
     title: 'GitHub App',
@@ -3059,6 +3172,9 @@ export const en = {
     scopeSecrets: 'Secrets',
     scopeSecretsHint:
       'Reads the values of your agent tools’ variables, for the CLI to start their servers. Given alone: never to an agent’s key.',
+    scopeGithub: 'GitHub',
+    apiTokenGithub: (project: string, repository: string) =>
+      `Project ${project}, repository ${repository}`,
     apiTokenCreateFailed: 'The key could not be created.',
     apiTokenRevoked: 'Key revoked.',
     apiTokenRevokeFailed: 'The key could not be revoked.',
@@ -5832,6 +5948,8 @@ export const fr: Messages = {
     toolsField: 'Outils',
     toolsHint:
       'Les outils de la convention que ce rôle peut utiliser. Sans le droit réseau, un rôle n’a ni serveur distant ni API.',
+    cliToolsHint: (names: string) =>
+      `Limiter un outil en ligne de commande (${names}) n’est qu’une consigne donnée à l’agent : rien ne l’impose.`,
     allTools: 'Tous les outils',
     allToolsHint: 'Y compris ceux ajoutés plus tard.',
     toolNeedsNetwork: 'Demande le droit réseau.',
@@ -5921,15 +6039,19 @@ export const fr: Messages = {
   },
   tools: {
     title: 'Outils',
-    hint: 'Les serveurs MCP et les API HTTP que les agents utilisent. Chacun est déclaré dans les réglages de chaque outil de code à la prochaine génération, déjà branché.',
+    hint: 'Les serveurs MCP, les API HTTP et les outils en ligne de commande que les agents utilisent. La prochaine génération déclare les serveurs MCP dans les réglages de chaque outil de code, déjà branchés, et nomme les autres dans les instructions des agents. Un outil en ligne de commande n’est installé que dans le conteneur de développement.',
     full: (max: number) => `Cette configuration a atteint son maximum d’outils (${max}).`,
-    empty:
-      'Aucun outil. Ajoutez-en un depuis le catalogue, le serveur de Coreloom UML, ou le vôtre.',
+    empty: 'Aucun outil. Ajoutez un outil intégré, un outil du catalogue, ou le vôtre.',
     addFromCatalog: 'Ajouter depuis le catalogue',
     addCustom: 'Ajouter votre outil',
     valuesHint:
       'Les valeurs (jetons, clés) sont chiffrées et ne sont plus jamais affichées : seuls leurs derniers caractères le sont. Elles ne vont dans aucun fichier. La CLI les lit au démarrage d’un serveur, avec une clé qui a la seule capacité « Secrets ».',
-    kinds: { 'mcp-stdio': 'Serveur MCP local', 'mcp-http': 'Serveur MCP distant', api: 'API HTTP' },
+    kinds: {
+      'mcp-stdio': 'Serveur MCP local',
+      'mcp-http': 'Serveur MCP distant',
+      api: 'API HTTP',
+      cli: 'Outil en ligne de commande',
+    },
     sources: { registry: 'Catalogue', builtin: 'Intégré', custom: 'Le vôtre · non vérifié' },
     sourceRegistryVersion: (version: string) => `Catalogue · ${version}`,
     builtinLocation: 'Votre API Coreloom UML (la CLI connaît son adresse)',
@@ -6017,12 +6139,15 @@ export const fr: Messages = {
     envInvalid: 'Majuscules, chiffres et _ uniquement, sans chiffre au début.',
     pickerTitle: 'Ajouter un outil',
     pickerDescription:
-      'Le serveur de Coreloom UML, ou un serveur du catalogue approuvé par un administrateur.',
+      'Un outil intégré, ou un serveur du catalogue approuvé par un administrateur.',
     pickerSearch: 'Chercher dans le catalogue…',
-    builtinGroup: 'Coreloom UML',
-    builtinName: 'Coreloom UML',
-    builtinDescription:
-      'Vos diagrammes, vos conventions et, avec les cartes du code, l’écart entre le code et eux. Demande une clé de votre compte avec la capacité « Lecture ».',
+    builtinGroup: 'Intégrés',
+    builtinDescriptions: {
+      'coreloom-uml':
+        'Vos diagrammes, vos conventions et, avec les cartes du code, l’écart entre le code et eux. Demande une clé de votre compte avec la capacité « Lecture ».',
+      'github-cli':
+        'Issues, pull requests et push sur GitHub, en votre nom, depuis le conteneur de développement. Demande que votre GitHub soit connecté pour vos agents.',
+    },
     catalogGroup: 'Catalogue approuvé',
     catalogLoading: 'Chargement du catalogue…',
     catalogFailed: 'Le catalogue n’a pas pu être chargé.',
@@ -6623,6 +6748,71 @@ export const fr: Messages = {
     callbackEmpty: 'GitHub n’a rien renvoyé. Recommencez depuis l’onglet Code d’un projet.',
     backToProjects: 'Retour aux projets',
   },
+  githubAgents: {
+    title: 'GitHub pour vos agents',
+    description:
+      'Permet à vos agents de code d’agir sur GitHub en votre nom. Cette connexion est distincte de celle des cartes de code, qui ne fait que lire.',
+    allows:
+      'Un agent muni d’une clé, que vous approuvez pour un dépôt à la fois, pourra, sur ce dépôt et en votre nom :',
+    kept: 'Coreloom UML garde cette autorisation, chiffrée, jusqu’à ce que vous vous déconnectiez.',
+    loading: 'Chargement de la connexion GitHub…',
+    loadFailed: 'La connexion GitHub n’a pas pu être chargée',
+    retry: 'Réessayer',
+    checkAgain: 'Vérifier à nouveau',
+    unavailable: 'Indisponible sur ce serveur',
+    unavailableText:
+      'Le serveur n’a pas de clé pour chiffrer l’autorisation. Son administrateur définit AGENT_SECRETS_ENCRYPTION_KEYS.',
+    turnedOff:
+      'Vos agents ne peuvent plus utiliser GitHub ici, mais Coreloom UML garde encore votre autorisation, chiffrée, jusqu’à ce que vous vous déconnectiez.',
+    noApp: 'Aucune application GitHub ici',
+    noAppText:
+      'La connexion passe par une application GitHub. L’administrateur la crée dans les Réglages, sous « Application GitHub » (affichée quand les cartes de code sont activées), ou définit les variables GITHUB_APP_* du serveur.',
+    connectedAs: (login: string) => `Connecté à GitHub en tant que ${login}`,
+    connectAgain: 'Reconnecter',
+    rightsComplete: 'Aucun droit ne manque là où l’application GitHub est installée.',
+    notChecked: 'Droits non vérifiés',
+    problems: {
+      unreachable: 'GitHub ne répond pas. Vérifiez à nouveau dans un instant.',
+      unavailable:
+        'GitHub refuse l’application de ce serveur. Demandez à son administrateur de la vérifier.',
+      refused: 'GitHub refuse cette connexion. Reconnectez-vous.',
+      noApp:
+        'Ce serveur ne peut plus utiliser GitHub pour vos agents : il n’a plus son application GitHub ou sa clé de chiffrement. Vous pouvez encore vous déconnecter.',
+    },
+    missing: 'Droits manquants sur GitHub',
+    missingText: 'L’application GitHub ne peut pas encore faire ce dont vos agents ont besoin :',
+    rightNames: {
+      'contents:write': 'Pousser du code (Contents: Read and write)',
+      'issues:write': 'Écrire des issues (Issues: Read and write)',
+      'pull_requests:write': 'Écrire des pull requests (Pull requests: Read and write)',
+      'checks:read': 'Lire si les checks ont réussi (Checks: Read-only)',
+      'actions:read': 'Lire les exécutions de GitHub Actions (Actions: Read-only)',
+      'metadata:read': 'Trouver le dépôt (Metadata: Read-only)',
+    },
+    changeRights:
+      'Dans les réglages de l’application sur GitHub, sous « Permissions & events », donnez-lui ces droits. Si elle n’est pas à vous, demandez à l’administrateur de ce serveur.',
+    openApps: 'Ouvrir les réglages de l’application',
+    acceptRights:
+      'Acceptez-les sur chaque installation de l’application. Pour une organisation, l’un de ses propriétaires le fait dans les réglages de l’organisation.',
+    openInstallations: 'Ouvrir vos installations',
+    disconnectTitle: 'Déconnecter GitHub pour vos agents ?',
+    disconnectText:
+      'Vos agents perdent aussitôt l’accès à GitHub et leurs clés sont supprimées. Cela peut aussi mettre fin à la connexion GitHub de vos cartes de code : dans ce cas, refaites-la.',
+    cancel: 'Annuler',
+    disconnectFailed: 'GitHub n’a pas pu être déconnecté.',
+    unconfirmed: 'GitHub n’a pas confirmé',
+    unconfirmedText:
+      'Coreloom UML a oublié l’autorisation et supprimé les clés de vos agents, mais GitHub n’a pas confirmé qu’elle a pris fin. Vérifiez-y vos applications autorisées, et révoquez celle-ci si elle y figure encore.',
+    openAuthorizations: 'Ouvrir vos applications autorisées',
+    callbackEmpty: 'GitHub n’a rien renvoyé. Recommencez depuis les Réglages.',
+    notConnected: 'GitHub n’est pas connecté',
+    attention: (login: string) =>
+      `Connecté à GitHub en tant que ${login}, mais la connexion demande votre attention`,
+    connectInSettings: 'Connecter GitHub dans les Réglages',
+    openSettings: 'Ouvrir les réglages',
+    containerBefore: 'Dans le conteneur de développement, lancez',
+    containerAfter: 'une fois par conteneur, puis à nouveau au bout de 90 jours.',
+  },
   cliLogin: {
     title: 'Connecter la ligne de commande',
     description: (client: string) =>
@@ -6646,6 +6836,46 @@ export const fr: Messages = {
       'Le terminal reçoit sa clé : vous pouvez fermer cette page. La clé figure parmi vos clés d’API dans les Réglages, où vous pouvez la révoquer.',
     denied: 'Connexion refusée',
     deniedText: 'Aucune clé n’a été créée. Le terminal l’indique.',
+    github: {
+      title: 'Laisser un agent agir sur GitHub',
+      description: (client: string) =>
+        `« coreloom-uml login --github », lancé sur ${client}, demande une clé qui permet aux agents de cette machine d’agir sur GitHub en votre nom.`,
+      warningTitle: 'Demande inattendue ? Refusez',
+      warning:
+        'Si vous n’avez pas lancé cette demande vous-même, ou si quelqu’un vous a envoyé ce lien, refusez : l’accès va à la machine qui l’a demandé, pas à ce navigateur.',
+      project: 'Projet',
+      allows:
+        'Sur le dépôt que vous choisissez ci-dessous, et aucun autre, un agent pourra, en votre nom :',
+      rights: [
+        'lire le code et pousser sur toute branche que GitHub ne protège pas',
+        'créer, modifier et commenter des issues et des pull requests',
+        'lire les checks et les exécutions de GitHub Actions',
+      ],
+      lasts:
+        'La clé dure 90 jours et n’ouvre rien d’autre dans votre compte. Révoquez-la dans les Réglages : un jeton GitHub déjà remis fonctionne encore 8 heures au plus, sauf si vous déconnectez GitHub.',
+      loading: 'Chargement de vos dépôts…',
+      loadFailed: 'Dépôts non chargés',
+      retry: 'Réessayer',
+      notConnected: 'GitHub n’est pas connecté',
+      notConnectedText:
+        'Connectez GitHub pour vos agents dans les Réglages, puis revenez sur cette page avant l’expiration du code.',
+      noRepository: 'Aucun dépôt à choisir',
+      noRepositoryText:
+        'Votre connexion GitHub n’atteint aucun dépôt. Installez l’application GitHub sur celui que vous voulez, depuis les Réglages.',
+      openSettings: 'Ouvrir les réglages',
+      notYours: 'Ce projet n’est pas à vous',
+      notYoursText:
+        'Cette demande nomme un projet qui n’existe pas ou ne vous appartient pas. Vérifiez le projet et le compte avec lequel vous êtes connecté, puis relancez la commande.',
+      repository: 'Dépôt',
+      repositoryHint: 'Le seul pour lequel la clé fonctionne.',
+      repositoryPlaceholder: 'Choisir un dépôt',
+      repositoryRequired: 'Choisissez un dépôt.',
+      gitName: 'Nom sur les commits',
+      nameRequired: 'Saisissez un nom, sur une seule ligne.',
+      tooLong: (max: number) => `${max} caractères au plus.`,
+      gitEmail: 'Email sur les commits',
+      gitEmailHint: 'Toute personne qui peut lire le dépôt le voit.',
+    },
   },
   githubApp: {
     title: 'Application GitHub',
@@ -7281,6 +7511,9 @@ export const fr: Messages = {
     scopeSecrets: 'Secrets',
     scopeSecretsHint:
       'Lit les valeurs des variables de vos outils d’agents, pour que la CLI démarre leurs serveurs. Seule : jamais sur la clé d’un agent.',
+    scopeGithub: 'GitHub',
+    apiTokenGithub: (project: string, repository: string) =>
+      `Projet ${project}, dépôt ${repository}`,
     apiTokenCreateFailed: 'La clé n’a pas pu être créée.',
     apiTokenRevoked: 'Clé révoquée.',
     apiTokenRevokeFailed: 'La clé n’a pas pu être révoquée.',

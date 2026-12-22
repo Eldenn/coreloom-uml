@@ -1,6 +1,6 @@
-// Attaching a tool: Coreloom UML's own MCP server first, then the tools of the approved catalog,
-// searched by the API (`GET /tools`). A tool whose slug the configuration already uses asks for
-// another one before it is attached.
+// Attaching a tool: the built-in ones first (Coreloom UML's own MCP server, the GitHub CLI), then
+// the tools of the approved catalog, searched by the API (`GET /tools`). A tool whose slug the
+// configuration already uses asks for another one before it is attached.
 import * as React from 'react'
 import { z } from 'zod'
 
@@ -26,7 +26,8 @@ import { toast } from '@/components/ui/sonner'
 import { Spinner } from '@/components/ui/spinner'
 import {
   type AgentToolItem,
-  BUILTIN_TOOL_SLUG,
+  type BuiltinTool,
+  builtinTools,
   TOOL_SLUG,
   TOOL_SLUG_MAX_LENGTH,
 } from '@/lib/agent-tool-fields'
@@ -37,6 +38,7 @@ import {
   useCatalogTools,
   useCreateTool,
 } from '@/lib/agent-tools'
+import { useFeature } from '@/lib/feature-flags'
 import { useT } from '@/lib/locale'
 
 /** cmdk keeps every item, in the order they come: the API already searched and ordered them. */
@@ -67,12 +69,12 @@ export function ToolPicker({
     onOpenChange(false)
   }
 
-  const addBuiltin = () => {
+  const addBuiltin = (tool: BuiltinTool) => {
     create.mutate(
-      { builtin: BUILTIN_TOOL_SLUG },
+      { builtin: tool.slug },
       {
         onSuccess: () => {
-          toast.success(t.added(t.builtinName))
+          toast.success(t.added(tool.name))
           close()
         },
         onError: (error) => toast.error(toolErrorMessage(error, t.failed)),
@@ -151,7 +153,7 @@ export function ToolPicker({
   )
 }
 
-/** Coreloom UML's own server (unless the search leaves it out), then the catalog's answer. */
+/** The built-in tools the search finds, then the catalog's answer. */
 function PickerItems({
   search,
   catalog,
@@ -166,35 +168,40 @@ function PickerItems({
   taken: Set<string>
   attached: Set<string>
   busy: boolean
-  onBuiltin: () => void
+  onBuiltin: (tool: BuiltinTool) => void
   onCatalog: (tool: CatalogTool) => void
 }) {
   const t = useT().tools
-  const builtinShown = search === '' || 'coreloom uml'.includes(search.toLowerCase())
+  const builtins = builtinTools(search, useFeature('agent-github'))
   const rows = catalog.data?.data ?? []
   return (
     <>
-      {builtinShown && (
+      {builtins.length > 0 && (
         <CommandGroup heading={t.builtinGroup}>
-          <CommandItem
-            value={BUILTIN_TOOL_SLUG}
-            disabled={taken.has(BUILTIN_TOOL_SLUG) || busy}
-            onSelect={onBuiltin}
-            className="flex-col items-start gap-0.5"
-          >
-            <span className="flex w-full flex-wrap items-center gap-2">
-              <span className="font-medium text-foreground">{t.builtinName}</span>
-              <Badge variant="outline">{t.kinds['mcp-http']}</Badge>
-              {taken.has(BUILTIN_TOOL_SLUG) && (
-                <Badge variant="secondary" className="ml-auto">
-                  {t.attached}
-                </Badge>
-              )}
-            </span>
-            <span className="line-clamp-2 text-[12.5px] text-muted-foreground">
-              {t.builtinDescription}
-            </span>
-          </CommandItem>
+          {builtins.map((tool) => (
+            <CommandItem
+              key={tool.slug}
+              value={tool.slug}
+              disabled={taken.has(tool.slug) || busy}
+              onSelect={() => {
+                onBuiltin(tool)
+              }}
+              className="flex-col items-start gap-0.5"
+            >
+              <span className="flex w-full flex-wrap items-center gap-2">
+                <span className="font-medium text-foreground">{tool.name}</span>
+                <Badge variant="outline">{t.kinds[tool.kind]}</Badge>
+                {taken.has(tool.slug) && (
+                  <Badge variant="secondary" className="ml-auto">
+                    {t.attached}
+                  </Badge>
+                )}
+              </span>
+              <span className="line-clamp-2 text-[12.5px] text-muted-foreground">
+                {t.builtinDescriptions[tool.slug]}
+              </span>
+            </CommandItem>
+          ))}
         </CommandGroup>
       )}
       <CommandGroup heading={t.catalogGroup}>

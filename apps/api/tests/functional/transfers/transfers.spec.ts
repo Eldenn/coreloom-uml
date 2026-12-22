@@ -1,4 +1,5 @@
 import {
+  BUILTIN_TOOLS,
   MARKER_PREFIX,
   type Role,
   RULE_PACKS,
@@ -12,6 +13,7 @@ import type { UmlSpec } from '@coreloom-uml/uml'
 import { test } from '@japa/runner'
 import type { TestContext } from '@japa/runner/core'
 import AgentConfig from '#app/agent-configs/models/agent-config'
+import AgentConfigTool from '#app/agent-configs/models/agent-config-tool'
 import { createTeam, setHead, teamsOf } from '#app/agent-configs/services/agent-teams'
 import Architecture from '#app/architectures/models/architecture'
 import Decision from '#app/decisions/models/decision'
@@ -457,6 +459,22 @@ test.group('Export and import', (group) => {
     })
     const project = await Project.query().where('userId', other.id).firstOrFail()
     assert.lengthOf(await Decision.query().where('projectId', project.id), 0)
+  })
+
+  test('no built-in tool travels, the GitHub CLI like the other', async ({ client, assert }) => {
+    const { user } = await setup()
+    const config = await AgentConfig.findByOrFail('user_id', user.id)
+    for (const tool of BUILTIN_TOOLS) {
+      await config.related('tools').create(AgentConfigTool.columnsOf(tool))
+    }
+
+    const bundle = (await client.post('/exports').headers(json).loginAs(user).json({})).body()
+    assert.notProperty(bundle.agentConfigs[0], 'tools')
+    assert.notInclude(JSON.stringify(bundle), 'github-cli')
+    const other = await makeUser()
+    ;(await upload(client, other, bundle)).assertStatus(201)
+    const copy = await AgentConfig.query().where('userId', other.id).preload('tools').firstOrFail()
+    assert.lengthOf(copy.tools, 0)
   })
 
   test('workflows travel with their drawing, without the tools they name', async ({

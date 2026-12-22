@@ -1,6 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { CORELOOM_UML_TOOL, needsValues, ToolKind } from '@coreloom-uml/catalog'
+import { CORELOOM_UML_TOOL, isMcpTool, needsValues, ToolKind } from '@coreloom-uml/catalog'
 import type { FetchLike } from './api.ts'
 import type { Io } from './io.ts'
 import { resolveSecretsKey } from './settings.ts'
@@ -79,8 +79,7 @@ export async function toolsStatus(options: {
   }
 
   const servers = tools.filter(
-    ({ tool }) =>
-      tool.kind !== ToolKind.Api && (needsValues(tool) || tool.slug === CORELOOM_UML_TOOL.slug),
+    ({ tool }) => isMcpTool(tool) && (needsValues(tool) || tool.slug === CORELOOM_UML_TOOL.slug),
   )
   const apis = tools.filter(({ tool }) => tool.kind === ToolKind.Api)
   io.log('\nTools:')
@@ -92,6 +91,11 @@ export async function toolsStatus(options: {
           ? `  ready         ${tool.slug} (API)`
           : `  not in env    ${tool.slug} (API): ${unset.map((variable) => variable.name).join(', ')}`,
       )
+      continue
+    }
+    if (tool.kind === ToolKind.Cli) {
+      // Not `ready`: whether it is installed and signed in is not known here.
+      io.log(`  command       ${tool.slug}`)
       continue
     }
     const missing = tool.env.filter(

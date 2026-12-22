@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import {
   type AgentTool,
   CORELOOM_UML_TOOL,
+  GITHUB_CLI_TOOL,
   RULE_PACKS,
   renderAgentContext,
 } from '@coreloom-uml/catalog'
@@ -143,6 +144,26 @@ describe('status and the tools', () => {
     await status({ cwd: dir.path, io: again.io, env, envExample: true })
     expect(again.output()).toContain('.env.example already lists every variable the APIs read.')
     expect(again.output()).not.toContain('No secrets key')
+  })
+
+  it('lists a command line tool as one: no server, no value, no variable to add', async () => {
+    api.current = generation(1, [file('AGENTS.md', 'a')])
+    await pull({
+      cwd: dir.path,
+      io: recordingIo().io,
+      env,
+      apiUrl: api.url,
+      config: '3',
+      yes: true,
+    })
+    api.tools = [listed(GITHUB_CLI_TOOL)]
+    const recorder = recordingIo()
+    await status({ cwd: dir.path, io: recorder.io, env, envExample: true })
+    const output = recorder.output()
+    expect(output).toMatch(/command\s+github-cli\n/)
+    expect(output).not.toMatch(/ready\s+github-cli/)
+    expect(output).not.toContain('No secrets key')
+    expect(output).toContain('No API reads a variable')
   })
 
   it('says nothing about tools when there are none', async () => {

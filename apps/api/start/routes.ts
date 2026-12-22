@@ -7,6 +7,7 @@ import {
   cliLoginThrottle,
   codeSourceViewHourlyThrottle,
   codeSourceViewThrottle,
+  githubAgentTokenThrottle,
   llmThrottle,
   requirementReviewOpenHourlyThrottle,
   requirementReviewOpenThrottle,
@@ -90,7 +91,8 @@ router
 |--------------------------------------------------------------------------
 |
 | The CLI starts a login and collects its key with no key of its own; the owner
-| answers it from the web page, with the session only.
+| answers it from the web page, with the session only. A login may ask instead for
+| a key that only gets GitHub tokens, for one project (`github-agent-keys.ts`).
 */
 const cliLoginsController = () => import('#app/cli-logins/controllers/cli-logins-controller')
 router
@@ -270,6 +272,35 @@ router
   .prefix('/github')
   .as('github')
   .use(middleware.auth())
+/*
+| `agent-connection` keeps the owner's GitHub authorization, sealed, so that their agents act in
+| their name (behind `agent-github` and `agent-tools`, but for seeing and ending what is stored).
+| Session only; no token is ever answered.
+| `agent-token` is where an agent gets one, narrowed to the repository of its `github` key: the
+| only route such a key opens, and the only one that answers a GitHub token.
+*/
+const githubAgentConnectionController = () =>
+  import('#app/github/controllers/github-agent-connection-controller')
+router
+  .group(() => {
+    router.get('/', [githubAgentConnectionController, 'show']).as('show')
+    router.post('/start', [githubAgentConnectionController, 'start']).as('start')
+    router.post('/', [githubAgentConnectionController, 'store']).as('store')
+    router
+      .get('/repositories', [githubAgentConnectionController, 'repositories'])
+      .as('repositories')
+    router.delete('/', [githubAgentConnectionController, 'destroy']).as('destroy')
+  })
+  .prefix('/github/agent-connection')
+  .as('github.agent_connection')
+  .use(middleware.auth())
+router
+  .post('/github/agent-token', [
+    () => import('#app/github/controllers/github-agent-token-controller'),
+    'store',
+  ])
+  .as('github.agent_token')
+  .use([middleware.auth({ guards: ['api'] }), githubAgentTokenThrottle])
 const adminGithubAppController = () => import('#app/github/controllers/admin-github-app-controller')
 router
   .group(() => {
