@@ -2,6 +2,7 @@ import app from '@adonisjs/core/services/app'
 import { Job } from '@nemoventures/adonis-jobs'
 import type { BullJobsOptions } from '@nemoventures/adonis-jobs/types'
 import ClassifySkillTopicsJob from '#app/jobs/classify-skill-topics_job'
+import { stoppable } from '#app/queue-jobs/services/job-stop'
 import { queueSkillScans } from '#app/skills/services/skill-scans'
 import { refreshCatalog } from '#app/skills/services/skills-catalog'
 import SkillsEvents from '#app/skills/services/skills-events'
@@ -24,7 +25,9 @@ export default class RefreshSkillsJob extends Job<RefreshSkillsJobData, void> {
   }
 
   async process(): Promise<void> {
-    const report = await refreshCatalog({ githubToken: env.get('SKILLS_GITHUB_TOKEN') })
+    const report = await stoppable(this.job, (signal) =>
+      refreshCatalog({ githubToken: env.get('SKILLS_GITHUB_TOKEN'), signal }),
+    )
     this.logger.info({ report }, `skills catalog refreshed: ${renderReport(report)}`)
     // The new copies, and those whose scan failed, are scanned by the skill-scanner worker.
     const scans = await queueSkillScans()

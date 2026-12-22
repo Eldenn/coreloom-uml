@@ -1152,6 +1152,30 @@ const routes = {
     tokens: [{"old":"/admin/jobs","type":0,"val":"admin","end":""},{"old":"/admin/jobs","type":0,"val":"jobs","end":""}],
     types: placeholder as Registry['admin.jobs.index']['types'],
   },
+  'admin.tasks.index': {
+    methods: ["GET","HEAD"],
+    pattern: '/admin/tasks',
+    tokens: [{"old":"/admin/tasks","type":0,"val":"admin","end":""},{"old":"/admin/tasks","type":0,"val":"tasks","end":""}],
+    types: placeholder as Registry['admin.tasks.index']['types'],
+  },
+  'admin.tasks.stop': {
+    methods: ["POST"],
+    pattern: '/admin/tasks/stops',
+    tokens: [{"old":"/admin/tasks/stops","type":0,"val":"admin","end":""},{"old":"/admin/tasks/stops","type":0,"val":"tasks","end":""},{"old":"/admin/tasks/stops","type":0,"val":"stops","end":""}],
+    types: placeholder as Registry['admin.tasks.stop']['types'],
+  },
+  'admin.tasks.retry': {
+    methods: ["POST"],
+    pattern: '/admin/tasks/retries',
+    tokens: [{"old":"/admin/tasks/retries","type":0,"val":"admin","end":""},{"old":"/admin/tasks/retries","type":0,"val":"tasks","end":""},{"old":"/admin/tasks/retries","type":0,"val":"retries","end":""}],
+    types: placeholder as Registry['admin.tasks.retry']['types'],
+  },
+  'admin.tasks.remove': {
+    methods: ["POST"],
+    pattern: '/admin/tasks/removals',
+    tokens: [{"old":"/admin/tasks/removals","type":0,"val":"admin","end":""},{"old":"/admin/tasks/removals","type":0,"val":"tasks","end":""},{"old":"/admin/tasks/removals","type":0,"val":"removals","end":""}],
+    types: placeholder as Registry['admin.tasks.remove']['types'],
+  },
   'admin.skill_sources.index': {
     methods: ["GET","HEAD"],
     pattern: '/admin/skill-sources',

@@ -132,7 +132,11 @@ export type ClassifyReport = {
  * the next run. Only the rows whose tags changed are written.
  */
 export async function classifySkillTopics(
-  options: { onProgress?: (message: string) => void; embedder?: SkillEmbedder } = {},
+  options: {
+    onProgress?: (message: string) => void
+    embedder?: SkillEmbedder
+    signal?: AbortSignal
+  } = {},
 ): Promise<ClassifyReport> {
   const report: ClassifyReport = { embedded: 0, labels: 0, tagged: 0, skipped: 0 }
   const skills = await CatalogSkill.query().orderBy('id')
@@ -157,6 +161,7 @@ export async function classifySkillTopics(
   if (todo.length > 0) {
     await withEmbedder(options.embedder, async (embedder) => {
       for (let start = 0; start < todo.length; start += SKILL_TOPIC_LIMITS.batch) {
+        options.signal?.throwIfAborted()
         const batch = todo.slice(start, start + SKILL_TOPIC_LIMITS.batch)
         const vectors = await embedder.embed(
           batch.map((item) => item.text),

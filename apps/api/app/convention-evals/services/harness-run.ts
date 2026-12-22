@@ -11,7 +11,12 @@ import {
   EvalFailureReason,
 } from '#app/convention-evals/constants/convention-evals'
 import { BASE_ENVS, SHELL } from '#app/convention-evals/services/eval-commands'
-import type { RunLedger, TrialOutcome, TrialSpec } from '#app/convention-evals/services/run-ledger'
+import {
+  deadlineReason,
+  type RunLedger,
+  type TrialOutcome,
+  type TrialSpec,
+} from '#app/convention-evals/services/run-ledger'
 import { captureWork, openFilesSandbox } from '#app/convention-evals/services/trial-sandbox'
 
 /**
@@ -51,7 +56,7 @@ export async function runHarness(context: HarnessContext): Promise<void> {
     ledger.stop(reason)
     stopAll.abort()
   }
-  const onDeadline = () => stop(EvalFailureReason.TimeLimit)
+  const onDeadline = () => stop(deadlineReason(context.deadline))
   context.deadline.addEventListener('abort', onDeadline, { once: true })
   if (context.deadline.aborted) onDeadline()
 

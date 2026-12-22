@@ -9,6 +9,7 @@ import {
   TARGETS,
 } from '@coreloom-uml/catalog'
 import { DateTime } from 'luxon'
+import { stoppableFetch } from '#app/queue-jobs/services/job-stop'
 import {
   SKILL_BLOCK_REASON_MAX_LENGTH,
   SKILL_SOURCE_LIMITS,
@@ -80,6 +81,8 @@ export type RefreshCatalogOptions = {
   githubToken?: string
   now?: DateTime
   onProgress?: (message: string) => void
+  /** Checked between two steps: once aborted, the run throws and stores nothing more. */
+  signal?: AbortSignal
 }
 
 /**
@@ -88,6 +91,9 @@ export type RefreshCatalogOptions = {
  * answered, and keeps a snapshot of every skill a source listed.
  */
 export async function refreshCatalog(options: RefreshCatalogOptions = {}): Promise<SearchReport> {
+  const fetchFn = options.signal
+    ? stoppableFetch(options.fetch ?? fetch, options.signal)
+    : (options.fetch ?? fetch)
   const now = options.now ?? DateTime.now()
   const rows = await CatalogSkill.all()
   const sources = await enabledSources()
@@ -102,7 +108,7 @@ export async function refreshCatalog(options: RefreshCatalogOptions = {}): Promi
     known,
     plan: SKILL_SEARCH_PLAN,
     sources: sources.map(toSearchSource),
-    fetch: options.fetch ?? fetch,
+    fetch: fetchFn,
     githubToken: options.githubToken,
     onProgress: options.onProgress,
     minInstalls: SKILLS_SEARCH_LIMITS.minInstalls,
@@ -111,6 +117,8 @@ export async function refreshCatalog(options: RefreshCatalogOptions = {}): Promi
       : SKILLS_SEARCH_LIMITS.githubChecksWithoutToken,
     pageDescriptions: SKILLS_SEARCH_LIMITS.pageDescriptions,
   })
+  // A search cut short reads as sources that failed: nothing of it is written.
+  options.signal?.throwIfAborted()
 
   const bySlug = new Map(rows.map((row) => [row.slug, row]))
   await db.transaction(async (trx) => {
@@ -136,9 +144,10 @@ export async function refreshCatalog(options: RefreshCatalogOptions = {}): Promi
   })
   // After the rows are written: a skill checked this run is copied at its new pin.
   const versions = await captureSkillVersions({
-    fetch: options.fetch,
+    fetch: fetchFn,
     githubToken: options.githubToken,
     onProgress: options.onProgress,
+    signal: options.signal,
   })
   report.copied = versions.captured
   report.warnings.push(...versions.warnings)

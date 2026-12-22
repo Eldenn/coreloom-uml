@@ -66,7 +66,7 @@ export type ArticleTopicsReport = {
  * (`articleTopics`).
  */
 export async function classifyWatchArticles(
-  options: { embedder?: SkillEmbedder } = {},
+  options: { embedder?: SkillEmbedder; signal?: AbortSignal } = {},
 ): Promise<ArticleTopicsReport> {
   const report: ArticleTopicsReport = { embedded: 0, labels: 0, tagged: 0 }
   const articles = await WatchArticle.query().orderBy('id')
@@ -87,6 +87,7 @@ export async function classifyWatchArticles(
   if (todo.length > 0) {
     await withEmbedder(options.embedder, async (embedder) => {
       for (let start = 0; start < todo.length; start += SKILL_TOPIC_LIMITS.batch) {
+        options.signal?.throwIfAborted()
         const batch = todo.slice(start, start + SKILL_TOPIC_LIMITS.batch)
         const vectors = await embedder.embed(
           batch.map((item) => item.text),
