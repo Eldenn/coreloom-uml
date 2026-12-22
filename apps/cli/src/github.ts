@@ -47,6 +47,12 @@ async function fetchGithubToken(env: NodeJS.ProcessEnv, doFetch: FetchLike): Pro
   }
   if (!response.ok) {
     const reason = response.status >= 400 ? errorMessage(body) : null
+    // What the API answers behind a feature flag that is off; its other 404s say what is missing.
+    if (response.status === 404 && reason === 'Not found') {
+      throw new CliError(
+        'GitHub for agents is turned off on this instance. Ask its administrator to turn it on.',
+      )
+    }
     throw reason ? new CliError(reason) : failure(response, body, apiUrl)
   }
   const token = isRecord(body) ? body.token : null

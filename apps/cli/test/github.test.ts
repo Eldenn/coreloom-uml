@@ -217,6 +217,11 @@ describe('github run', () => {
       expect(await refusal(githubRun(command))).toBe(`Reason ${status} [2J`)
     }
 
+    api.agentToken = { status: 404, body: { error: { message: 'Not found' } } }
+    expect(await refusal(githubRun(command))).toMatch(
+      /GitHub for agents is turned off on this instance/,
+    )
+
     api.agentToken = { status: 502, body: 'not an error body' }
     expect(await refusal(githubRun(command))).toMatch(/answered 502/)
   })

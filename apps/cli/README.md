@@ -93,10 +93,12 @@ environment it runs in (see `status --env-example`).
 **The GitHub CLI.** When the conventions hold it, the development container installs `gh` and this
 CLI, and signs `gh` and Git in through your instance: no `gh auth login`. Run `login --github` (below)
 once in the container, and again after 90 days; a rebuild keeps the sign-in, in a Docker volume of the
-repository. Git remotes must use HTTPS: the firewall refuses SSH. The agent can read the key and the
-tokens it gets, which open one repository only. When the instance does not answer, the container still
-starts, but `gh` and pushes to GitHub fail. With the network rule set to `none`, nothing of this is
-installed.
+repository. Git remotes must use HTTPS: the firewall refuses port 22 to every host, and the addresses
+`ssh.github.com` had when the container started. `gh` never prompts there (`GH_PROMPT_DISABLED`): pass
+every value it needs as a flag, such as `gh issue create --title … --body …`. The agent can read the
+key and the tokens it gets, which open one repository only. When the instance does not answer, the
+container still starts, but `gh` and pushes to GitHub fail. With the network rule set to `none`,
+nothing of this is installed.
 
 Requires Node.js 22 or newer.
 
@@ -459,7 +461,8 @@ It needs a key of its own, stored with `config set-key --secrets`.
 
 What `gh` is in the development container; you do not type it yourself. It asks the instance for a
 GitHub token (8 hours at most), starts the command with it in `GH_TOKEN`, for that process only, and
-answers its exit code. The arguments are passed on as they are. An inherited `GITHUB_TOKEN` is taken
+answers its exit code. `gh` never prompts (`GH_PROMPT_DISABLED`): a value it needs is passed as a flag.
+The arguments are passed on as they are. An inherited `GITHUB_TOKEN` is taken
 out. Nothing is written on disk, and each command asks for its own token.
 
 ### `github credential <operation>`
