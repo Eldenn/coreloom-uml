@@ -22,7 +22,7 @@ To let another host through (a private registry), add \`EXTRA_ALLOWED_DOMAINS="h
 
 - Git remotes must use HTTPS (\`git remote set-url origin https://github.com/<owner>/<repository>.git\`). The firewall refuses SSH to GitHub as far as addresses allow: port 22 to every host, and the addresses \`ssh.github.com\` had when the container started. The real protection is to keep no SSH key and no forwarded agent in the container.
 - When Coreloom UML does not answer, the container still starts, with a warning; \`gh\` and pushes to GitHub fail until it does.
-- The assistant can read the token \`gh\` uses. It lets it, in your name and on the repository you pick only, push to any branch, write issues and pull requests, and read checks and Actions; not change \`.github/workflows\`. Protect your main branch on GitHub. A token works 8 hours at most; disconnecting GitHub in Coreloom UML stops them all at once.
+- The assistant can read the token \`gh\` uses. It lets it, in your name and on the repository you pick only, push to any branch, write issues and pull requests, and read checks and Actions; not change \`.github/workflows\`. A pushed branch can start the workflows the repository already has, with the secrets they are given. Protect your main branch on GitHub. A token works 8 hours at most; disconnecting GitHub in Coreloom UML stops them all at once.
 
 **Credentials and prompts.** Nothing is passed in from your machine. In the container: for Claude Code, set \`ANTHROPIC_API_KEY\`, or run \`claude\` and sign in. To pass a key from your machine instead, add for example \`"remoteEnv": { "NAME": "\${localEnv:NAME}" }\` to \`.devcontainer/devcontainer.json\`.
 

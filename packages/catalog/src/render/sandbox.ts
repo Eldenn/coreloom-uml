@@ -398,7 +398,7 @@ function githubAdvice(input: SandboxInput): string {
           ]
         : []),
       '- When Coreloom UML does not answer, the container still starts, with a warning; `gh` and pushes to GitHub fail until it does.',
-      '- The assistant can read the token `gh` uses. It lets it, in your name and on the repository you pick only, push to any branch, write issues and pull requests, and read checks and Actions; not change `.github/workflows`. Protect your main branch on GitHub. A token works 8 hours at most; disconnecting GitHub in Coreloom UML stops them all at once.',
+      '- The assistant can read the token `gh` uses. It lets it, in your name and on the repository you pick only, push to any branch, write issues and pull requests, and read checks and Actions; not change `.github/workflows`. A pushed branch can start the workflows the repository already has, with the secrets they are given. Protect your main branch on GitHub. A token works 8 hours at most; disconnecting GitHub in Coreloom UML stops them all at once.',
     ].join('\n'),
   ].join('\n\n')
 }
