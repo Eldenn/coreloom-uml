@@ -69,7 +69,9 @@ confirmed first (or accepted with `--yes`).
 When the security rule for a sandboxed development container is held, the generation also
 holds `.devcontainer/devcontainer.json` (merged entry by entry like any JSON file, so it cannot hold
 comments) and `.devcontainer/init-firewall.sh`, the container's firewall. The script's block uses
-`#` markers: a line you add above it, such as `EXTRA_ALLOWED_DOMAINS="uml.example.com"`, is kept.
+`#` markers: a line you add above it, such as `EXTRA_ALLOWED_DOMAINS="registry.example.com"`, is kept.
+To run `pull` in the container, add your instance's host there too, unless the GitHub CLI is attached:
+the firewall then lets the instance through by itself.
 It is run with `bash`, so the CLI does not make it executable. Both files decide what runs in the
 container, so every change to them is shown and confirmed first too.
 
@@ -87,6 +89,16 @@ servers in each tool's settings: `.mcp.json` (Claude Code and GitHub Copilot), `
 declared as `coreloom-uml mcp run <slug>` (below), which reads its values from your instance each
 time it starts. An HTTP API is described in `AGENTS.md` only; the agent reads its token from the
 environment it runs in (see `status --env-example`).
+
+**The GitHub CLI.** When the conventions hold it, the development container installs `gh` and this
+CLI, and signs `gh` and Git in through your instance: no `gh auth login`. Run `login --github` (below)
+once in the container, and again after 90 days; a rebuild keeps the sign-in, in a Docker volume of the
+repository. Git remotes must use HTTPS: the firewall refuses port 22 to every host, and the addresses
+`ssh.github.com` had when the container started. `gh` never prompts there (`GH_PROMPT_DISABLED`): pass
+every value it needs as a flag, such as `gh issue create --title … --body …`. The agent can read the
+key and the tokens it gets, which open one repository only. When the instance does not answer, the
+container still starts, but `gh` and pushes to GitHub fail. With the network rule set to `none`,
+nothing of this is installed.
 
 Requires Node.js 22 or newer.
 
@@ -127,7 +139,24 @@ Either way it checks that the instance accepts the key, and stores it in the use
 for **that instance only**: the CLI never sends it to another. The instance becomes the default,
 used whenever neither a flag, `CORELOOM_UML_API_URL` nor a manifest names one. Log in to several
 instances to switch between them; the last one is the default. `logout [--api-url <url>]`
-forgets one instance's key (revoke it in the app too if it may have leaked).
+forgets one instance's keys, the one of `login --github` included (revoke them in the app too if they
+may have leaked). `login --github` makes no instance the default: when its key is the only one stored,
+name the instance with `--api-url` or `CORELOOM_UML_API_URL` (the container sets it when it can reach
+the instance).
+
+### `login --github [--api-url <url>]`
+
+Signs `gh` and Git in to GitHub, in your name, for one repository. Connect GitHub first in the app
+(**Settings → GitHub for your agents**), and run it in a repository whose `.coreloom-uml.json` names a
+project (`pull --project <id>`). It opens the same page as `login`, where you pick the repository and
+the name and email its commits carry. The instance's address comes from `--api-url` or
+`CORELOOM_UML_API_URL`, else it is asked: never from the manifest, which anyone who can commit could
+change. HTTPS only (or `localhost`, or `host.docker.internal` from a container on the same machine).
+
+The key opens GitHub tokens for that repository and nothing else, lasts 90 days, and is sent only to
+the instance it came from. It is stored in the user configuration file, next to the other keys, and the
+commit identity in a `gitconfig` beside it, which the development container's Git reads. For another
+repository, sign in again: the new key replaces the stored one (revoke the old one in the app).
 
 ### `init [--api-url <url>] [--dry-run] [--yes]`
 
@@ -428,6 +457,21 @@ coding tools show in their MCP logs. Every read is logged by the instance, varia
 
 It needs a key of its own, stored with `config set-key --secrets`.
 
+### `github run <command> [arguments]`
+
+What `gh` is in the development container; you do not type it yourself. It asks the instance for a
+GitHub token (8 hours at most), starts the command with it in `GH_TOKEN`, for that process only, and
+answers its exit code. `gh` never prompts (`GH_PROMPT_DISABLED`): a value it needs is passed as a flag.
+The arguments are passed on as they are. An inherited `GITHUB_TOKEN` is taken
+out. Nothing is written on disk, and each command asks for its own token.
+
+### `github credential <operation>`
+
+Git's credential helper in the development container; Git calls it, not you. It answers `get` for
+`https://github.com` only, with a token asked for in the same way, and stays silent for any other host
+or operation. Without a token it says why on standard error and stops Git, which would otherwise ask
+for a password.
+
 ### `config set-key [--secrets [--api-url <url>]]`
 
 Reads an API key (hidden in a terminal, or from standard input) and stores it in
@@ -450,6 +494,7 @@ mounted, the servers that need values do not start.
 | API URL  | `--api-url`, `CORELOOM_UML_API_URL`, `.coreloom-uml.json`, then the instance `login` made the default. |
 | API key  | `CORELOOM_UML_API_KEY`, then the key `login` stored for that instance, then the one `config set-key` stored for any. Never an argument. |
 | Secrets key | `mcp run` only: the config file (`config set-key --secrets`), never the environment. |
+| GitHub key | `github run` and `github credential` only: the config file (`login --github`), never the environment. |
 | Source   | `--config` or `--project`, then `.coreloom-uml.json`.                        |
 | Project  | `map push`, `check --requirements`, `check --conformance`: `--project`, then the manifest's project. |
 

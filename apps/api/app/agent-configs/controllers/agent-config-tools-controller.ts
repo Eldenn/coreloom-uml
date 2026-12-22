@@ -36,8 +36,8 @@ const AGENT_TOOL_VARIABLE_NOT_FOUND = {
 const AGENT_TOOL_VALUE_NOT_FOUND = { error: { message: 'No value saved' } } as const
 
 /**
- * Tools of a configuration: a built-in one (Coreloom UML's MCP server), one of the catalog (an
- * approved version of a server of the official MCP registry) or one the owner types,
+ * Tools of a configuration: a built-in one (Coreloom UML's MCP server, the GitHub CLI), one of the
+ * catalog (an approved version of a server of the official MCP registry) or one the owner types,
  * and the values of their variables, which the owner saves here and only the CLI reads back
  * (`AgentToolLaunchController`).
  */

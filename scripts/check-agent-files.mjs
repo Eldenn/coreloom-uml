@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Fail when a coding-agent instruction or settings file is tracked by git.
- * AGENTS.md (Authorship) keeps them out of this repository, but for the files
+ * They stay out of this repository, but for the files
  * Coreloom UML generates for it, which `.coreloom-uml.json` lists.
  * `packages/catalog` is exempt because it holds the templates the product
  * generates for its users (product data, not files this repository uses).
@@ -55,7 +55,7 @@ const offending = tracked.filter((path) => {
 })
 
 if (offending.length > 0) {
-  console.error('Coding-agent files must not be committed unless .coreloom-uml.json lists them (see AGENTS.md, Authorship):')
+  console.error('Coding-agent files must not be committed unless .coreloom-uml.json lists them:')
   for (const path of offending) console.error(`  ${path}`)
   process.exit(1)
 }

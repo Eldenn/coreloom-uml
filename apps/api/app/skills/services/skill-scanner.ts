@@ -19,7 +19,12 @@ export type SkillScannerRun = {
  * and never start the binary.
  */
 export default class SkillScanner {
-  run(folder: string, reportPath: string, workDir: string): Promise<SkillScannerRun> {
+  run(
+    folder: string,
+    reportPath: string,
+    workDir: string,
+    signal?: AbortSignal,
+  ): Promise<SkillScannerRun> {
     return new Promise((resolve) => {
       let settled = false
       const settle = (run: SkillScannerRun) => {
@@ -38,6 +43,7 @@ export default class SkillScanner {
             NO_COLOR: '1',
           },
           stdio: 'ignore',
+          signal,
           timeout: SKILL_SCAN_LIMITS.timeoutMs,
           killSignal: 'SIGKILL',
           windowsHide: true,

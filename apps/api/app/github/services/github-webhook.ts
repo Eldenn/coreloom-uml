@@ -1,8 +1,10 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
+import db from '@adonisjs/lucid/services/db'
 import GithubCodeMapFollow from '#app/code-maps/models/github-code-map-follow'
 import { isValidBranch } from '#app/code-maps/services/github-repository'
 import { GithubEvent } from '#app/github/constants/github'
 import GithubRepositoryGrant from '#app/github/models/github-repository-grant'
+import { dropAuthorizations } from '#app/github/services/github-user-token'
 import FollowGithubPushJob from '#app/jobs/follow-github-push_job'
 
 /**
@@ -61,7 +63,11 @@ export async function handleGithubDelivery(
       // The user revoked the App's authorization on GitHub: forget what they connected.
       const id = idOf(payload.sender)
       if (action !== 'revoked' || id === null) return 'ignored'
-      await GithubRepositoryGrant.query().where('githubUserId', id).delete()
+      await db.transaction(async (trx) => {
+        await GithubRepositoryGrant.query({ client: trx }).where('githubUserId', id).delete()
+        // Nothing to revoke: the authorization is already gone.
+        await dropAuthorizations(trx, (query) => query.where('githubUserId', id))
+      })
       return 'revoked'
     }
     default:

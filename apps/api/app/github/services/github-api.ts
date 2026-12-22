@@ -1,6 +1,8 @@
 import { createSign } from 'node:crypto'
 import logger from '@adonisjs/core/services/logger'
 import {
+  GITHUB_AGENT_PERMISSIONS,
+  GITHUB_AGENT_TOKEN,
   GITHUB_API_VERSION,
   GITHUB_LIMITS,
   GITHUB_SOURCE_LIMITS,
@@ -16,8 +18,8 @@ import type { GithubAppConfig } from '#app/github/services/github-app-config'
  * Every call the server makes to GitHub for the App. Resolved from the container, so tests swap
  * it (`app.container.swap(GithubApi, ...)`) and never reach GitHub.
  *
- * Tokens (the user's, an installation's) live only in the caller's memory: they are never stored,
- * logged, queued or put in an error. A failure is reduced to a `GithubFailure`.
+ * Nothing here stores, logs or queues a token, or puts one in an error: it is only the value of a
+ * call that succeeded. A failure is reduced to a `GithubFailure`.
  */
 
 export type GithubResult<T> = { ok: true; value: T } | { ok: false; failure: GithubFailure }
@@ -30,6 +32,21 @@ export type GithubRepositoryAccess = {
   name: string
   private: boolean
   defaultBranch: string
+}
+
+/** A user token of the App (8 hours) and the refresh token that gives the next pair (6 months). */
+export type GithubUserTokens = {
+  accessToken: string
+  expiresAt: Date
+  refreshToken: string
+  refreshExpiresAt: Date
+}
+
+/** A token of one repository, and the name GitHub gives that repository now. */
+export type GithubNarrowedToken = {
+  token: string
+  expiresAt: Date
+  repository: { owner: string; name: string }
 }
 
 export type GithubConnection = {
@@ -49,9 +66,17 @@ export type GithubCreatedApp = {
   credentials: GithubAppCredentials
 }
 
+/** Who connected GitHub for their agents, and what the App still lacks for them. */
+export type GithubAgentAccess = {
+  user: { id: number; login: string }
+  /** Rights of `GITHUB_AGENT_PERMISSIONS` an installation has not accepted: `contents:write`. */
+  missingPermissions: string[]
+}
+
 type InstallationJson = {
   id: number
   account?: { login?: string } | null
+  permissions?: unknown
   suspended_at?: string | null
 }
 type RepositoryJson = {
@@ -106,29 +131,14 @@ export default class GithubApi {
   /** Who the user is, and every repository of the App's installations they can read. */
   async readConnection(userToken: string): Promise<GithubResult<GithubConnection>> {
     const auth = { authorization: `Bearer ${userToken}` }
-    const user = await this.#api('/user', { headers: auth })
+    const user = await this.#user(auth)
     if (!user.ok) return user
-    const { id, login } = user.value as { id?: unknown; login?: unknown }
-    if (typeof id !== 'number' || typeof login !== 'string')
-      return { ok: false, failure: GithubFailure.Denied }
-
-    const installations: InstallationJson[] = []
-    for (let page = 1; installations.length < GITHUB_LIMITS.installations; page++) {
-      const answer = await this.#api(
-        `/user/installations?per_page=${String(GITHUB_LIMITS.perPage)}&page=${String(page)}`,
-        { headers: auth },
-      )
-      if (!answer.ok) return answer
-      const batch = (answer.value as { installations?: InstallationJson[] }).installations ?? []
-      installations.push(...batch)
-      if (batch.length < GITHUB_LIMITS.perPage) break
-    }
+    const installations = await this.#installations(auth)
+    if (!installations.ok) return installations
 
     const accounts: string[] = []
     const repositories: GithubRepositoryAccess[] = []
-    for (const installation of installations.slice(0, GITHUB_LIMITS.installations)) {
-      // A suspended installation gives no token: its repositories cannot be read.
-      if (installation.suspended_at) continue
+    for (const installation of installations.value) {
       if (installation.account?.login) accounts.push(installation.account.login)
       for (let page = 1; repositories.length < GITHUB_LIMITS.repositories; page++) {
         const answer = await this.#api(
@@ -144,16 +154,184 @@ export default class GithubApi {
         if (batch.length < GITHUB_LIMITS.perPage) break
       }
     }
-    return { ok: true, value: { user: { id, login }, accounts, repositories } }
+    return { ok: true, value: { user: user.value, accounts, repositories } }
+  }
+
+  /** Who the user is, and the agents' rights the App's installations have not accepted. */
+  async readAgentAccess(userToken: string): Promise<GithubResult<GithubAgentAccess>> {
+    const auth = { authorization: `Bearer ${userToken}` }
+    const user = await this.#user(auth)
+    if (!user.ok) return user
+    const installations = await this.#installations(auth)
+    if (!installations.ok) return installations
+    const missingPermissions = missingAgentPermissions(installations.value)
+    return { ok: true, value: { user: user.value, missingPermissions } }
+  }
+
+  async #user(
+    headers: Record<string, string>,
+  ): Promise<GithubResult<{ id: number; login: string }>> {
+    const answer = await this.#api('/user', { headers })
+    if (!answer.ok) return answer
+    const { id, login } = answer.value as { id?: unknown; login?: unknown }
+    if (typeof id !== 'number' || typeof login !== 'string') return DENIED
+    return { ok: true, value: { id, login } }
+  }
+
+  /** The App's installations the user reaches, without the suspended ones: they give no token. */
+  async #installations(headers: Record<string, string>): Promise<GithubResult<InstallationJson[]>> {
+    const installations: InstallationJson[] = []
+    for (let page = 1; installations.length < GITHUB_LIMITS.installations; page++) {
+      const answer = await this.#api(
+        `/user/installations?per_page=${String(GITHUB_LIMITS.perPage)}&page=${String(page)}`,
+        { headers },
+      )
+      if (!answer.ok) return answer
+      const batch = (answer.value as { installations?: InstallationJson[] }).installations ?? []
+      installations.push(...batch)
+      if (batch.length < GITHUB_LIMITS.perPage) break
+    }
+    const read = installations.slice(0, GITHUB_LIMITS.installations)
+    return { ok: true, value: read.filter((installation) => !installation.suspended_at) }
   }
 
   /** Revokes a user token once the connection is read: the server keeps none. */
   async revokeUserToken(config: GithubAppConfig, userToken: string): Promise<void> {
-    const basic = Buffer.from(`${config.clientId}:${config.clientSecret}`).toString('base64')
     await this.#api(`/applications/${encodeURIComponent(config.clientId)}/token`, {
       method: 'DELETE',
-      headers: { authorization: `Basic ${basic}`, 'content-type': 'application/json' },
+      headers: { authorization: basicAuth(config), 'content-type': 'application/json' },
       body: JSON.stringify({ access_token: userToken }),
+    })
+  }
+
+  /** Trades the `code` of a connection that is kept for a user token and its refresh token. */
+  exchangeCodeForTokens(
+    config: GithubAppConfig,
+    code: string,
+  ): Promise<GithubResult<GithubUserTokens>> {
+    return this.#userTokens(config, { code })
+  }
+
+  /**
+   * A new pair. The refresh token works once, and the access token it came with stops. `Denied`
+   * means the owner has to connect again; a refusal of the App itself is `Unavailable`.
+   */
+  refreshUserTokens(
+    config: GithubAppConfig,
+    refreshToken: string,
+  ): Promise<GithubResult<GithubUserTokens>> {
+    return this.#userTokens(config, { grant_type: 'refresh_token', refresh_token: refreshToken })
+  }
+
+  async #userTokens(
+    config: GithubAppConfig,
+    grant: Record<string, string>,
+  ): Promise<GithubResult<GithubUserTokens>> {
+    const askedAt = Date.now()
+    const answer = await this.#call(`${GITHUB_URLS.web}/login/oauth/access_token`, {
+      method: 'POST',
+      headers: { accept: 'application/json', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        client_id: config.clientId,
+        client_secret: config.clientSecret,
+        ...grant,
+      }),
+    })
+    if (grant.grant_type === 'refresh_token' && refusesTheApp(answer))
+      return { ok: false, failure: GithubFailure.Unavailable }
+    if (!answer.ok) return answer
+    // A used code or refresh token is a 200 with `error`; an App whose tokens never expire
+    // answers no refresh token, and its token is not one to keep.
+    const tokens = toUserTokens(answer.value, askedAt)
+    return tokens ? { ok: true, value: tokens } : DENIED
+  }
+
+  /**
+   * A copy of a user token limited to one repository and `GITHUB_AGENT_PERMISSIONS`. It leaves
+   * the server, so anything GitHub does not confirm (the rights, the end, the one repository and
+   * its owner) is `Denied`; a refusal of the App's own credentials is `Unavailable`.
+   */
+  async narrowUserToken(
+    config: GithubAppConfig,
+    accessToken: string,
+    repository: { id: number; owner: string },
+  ): Promise<GithubResult<GithubNarrowedToken>> {
+    const answer = await this.#api(
+      `/applications/${encodeURIComponent(config.clientId)}/token/scoped`,
+      {
+        method: 'POST',
+        headers: { authorization: basicAuth(config), 'content-type': 'application/json' },
+        body: JSON.stringify({
+          access_token: accessToken,
+          target: repository.owner,
+          repository_ids: [repository.id],
+          permissions: GITHUB_AGENT_PERMISSIONS,
+        }),
+      },
+      { unauthorized: GithubFailure.Unavailable },
+    )
+    if (!answer.ok) return answer
+    const narrowed = toNarrowedToken(answer.value, Date.now())
+    if (!narrowed) return DENIED
+    const only = await this.#onlyRepository(narrowed.token, repository.id)
+    if (!only.ok) return only
+    // Moved to another owner, it is no longer the repository the key was approved for.
+    if (only.value?.owner.toLowerCase() !== repository.owner.toLowerCase()) return DENIED
+    return { ok: true, value: { ...narrowed, repository: only.value } }
+  }
+
+  /**
+   * This repository as GitHub names it when a user token reaches it and no other, else null.
+   * Asked with that token: the answer that narrows it gives the rights but not the repositories.
+   * A list that is not whole is a no.
+   */
+  async #onlyRepository(
+    token: string,
+    repositoryId: number,
+  ): Promise<GithubResult<{ owner: string; name: string } | null>> {
+    const no = { ok: true, value: null } as const
+    const headers = { authorization: `Bearer ${token}` }
+    const answer = await this.#api(
+      `/user/installations?per_page=${String(GITHUB_LIMITS.perPage)}`,
+      { headers },
+    )
+    if (!answer.ok) return answer
+    const installations = wholeList(answer.value, 'installations')
+    if (!installations) return no
+
+    let reached: { owner: string; name: string } | null = null
+    for (const installation of installations) {
+      if (!isRecord(installation) || !Number.isSafeInteger(installation.id)) return no
+      // What the token reaches there cannot be listed, and the suspension can be lifted.
+      if (installation.suspended_at) return no
+      const listed = await this.#api(
+        `/user/installations/${String(installation.id)}/repositories?per_page=${String(GITHUB_LIMITS.perPage)}`,
+        { headers },
+      )
+      if (!listed.ok) return listed
+      const repositories = wholeList(listed.value, 'repositories')
+      if (!repositories) return no
+      for (const repository of repositories) {
+        if (!isRecord(repository) || repository.id !== repositoryId) return no
+        reached = toRepositoryName(repository)
+        if (!reached) return no
+      }
+    }
+    return { ok: true, value: reached }
+  }
+
+  /**
+   * Ends everything the user authorized the App for: every user token, those already given out
+   * included.
+   */
+  revokeAuthorization(
+    config: GithubAppConfig,
+    accessToken: string,
+  ): Promise<GithubResult<unknown>> {
+    return this.#api(`/applications/${encodeURIComponent(config.clientId)}/grant`, {
+      method: 'DELETE',
+      headers: { authorization: basicAuth(config), 'content-type': 'application/json' },
+      body: JSON.stringify({ access_token: accessToken }),
     })
   }
 
@@ -179,7 +357,7 @@ export default class GithubApi {
           permissions: { contents: 'read', metadata: 'read' },
         }),
       },
-      'GitHub refused an installation token',
+      { refusal: 'GitHub refused an installation token' },
     )
     if (!answer.ok) return answer
     const token = (answer.value as { token?: unknown }).token
@@ -230,7 +408,7 @@ export default class GithubApi {
     }
   }
 
-  #api(path: string, init: RequestInit, refusal?: string): Promise<GithubResult<unknown>> {
+  #api(path: string, init: RequestInit, options?: CallOptions): Promise<GithubResult<unknown>> {
     return this.#call(
       `${GITHUB_URLS.api}${path}`,
       {
@@ -241,7 +419,7 @@ export default class GithubApi {
           ...(init.headers as Record<string, string>),
         },
       },
-      refusal,
+      options,
     )
   }
 
@@ -250,7 +428,11 @@ export default class GithubApi {
    * sentence such as "The permissions requested are not granted to this installation."), never
    * the request: it carries the App's JWT or a token.
    */
-  async #call(url: string, init: RequestInit, refusal?: string): Promise<GithubResult<unknown>> {
+  async #call(
+    url: string,
+    init: RequestInit,
+    { refusal, unauthorized }: CallOptions = {},
+  ): Promise<GithubResult<unknown>> {
     const response = await this.#send(url, init)
     if (!response) return { ok: false, failure: GithubFailure.Unreachable }
     if (response.status === 204) return { ok: true, value: null }
@@ -258,7 +440,8 @@ export default class GithubApi {
       if (refusal)
         logger.warn({ status: response.status, message: await errorMessage(response) }, refusal)
       else await response.body?.cancel()
-      return { ok: false, failure: failureOf(response.status) }
+      const failure = response.status === 401 ? unauthorized : undefined
+      return { ok: false, failure: failure ?? failureOf(response.status) }
     }
     try {
       return { ok: true, value: await response.json() }
@@ -280,6 +463,104 @@ export default class GithubApi {
       return null
     }
   }
+}
+
+type CallOptions = {
+  /** Logs a refused call under this message. */
+  refusal?: string
+  /** What a 401 means, when it is not that the code or the token is refused. */
+  unauthorized?: GithubFailure
+}
+
+const DENIED = { ok: false, failure: GithubFailure.Denied } as const
+
+/** How the App itself signs in to the routes about its users' tokens. */
+function basicAuth(config: GithubAppConfig): string {
+  return `Basic ${Buffer.from(`${config.clientId}:${config.clientSecret}`).toString('base64')}`
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** The items of a list GitHub answered whole in one page; null when some may be missing. */
+function wholeList(value: unknown, key: string): unknown[] | null {
+  if (!isRecord(value)) return null
+  const items = value[key]
+  return Array.isArray(items) && value.total_count === items.length ? items : null
+}
+
+function toUserTokens(value: unknown, askedAt: number): GithubUserTokens | null {
+  if (!isRecord(value)) return null
+  const { access_token: accessToken, refresh_token: refreshToken } = value
+  if (typeof accessToken !== 'string' || accessToken === '') return null
+  if (typeof refreshToken !== 'string' || refreshToken === '') return null
+  const expiresAt = secondsAfter(askedAt, value.expires_in)
+  const refreshExpiresAt = secondsAfter(askedAt, value.refresh_token_expires_in)
+  if (!expiresAt || !refreshExpiresAt) return null
+  return { accessToken, expiresAt, refreshToken, refreshExpiresAt }
+}
+
+/**
+ * A refused refresh that is not about the refresh token, such as a wrong client secret: GitHub
+ * names a dead refresh token in a 200, never by a status.
+ */
+function refusesTheApp(answer: GithubResult<unknown>): boolean {
+  if (!answer.ok) return answer.failure === GithubFailure.Denied
+  const { value } = answer
+  return isRecord(value) && value.error !== undefined && value.error !== 'bad_refresh_token'
+}
+
+function secondsAfter(start: number, seconds: unknown): Date | null {
+  if (typeof seconds !== 'number' || !(seconds > 0)) return null
+  const date = new Date(start + seconds * 1000)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+function toNarrowedToken(value: unknown, now: number): { token: string; expiresAt: Date } | null {
+  if (!isRecord(value) || !isRecord(value.installation)) return null
+  const { token, expires_at: end } = value
+  if (typeof token !== 'string' || token === '' || typeof end !== 'string') return null
+  if (!withinAgentPermissions(value.installation.permissions)) return null
+  // A token for all repositories would also reach one added after the check of what it lists.
+  if (value.installation.repository_selection !== 'selected') return null
+  const expiresAt = new Date(end)
+  const lifetime = expiresAt.getTime() - now
+  const longest = GITHUB_AGENT_TOKEN.maxLifetimeMs + GITHUB_AGENT_TOKEN.clockDriftMs
+  // Written so that an end that is no date (NaN) is refused.
+  return lifetime > 0 && lifetime <= longest ? { token, expiresAt } : null
+}
+
+/** The rights at least one installation lacks. The names are ours, never GitHub's text. */
+function missingAgentPermissions(installations: InstallationJson[]): string[] {
+  return Object.entries(GITHUB_AGENT_PERMISSIONS)
+    .filter(([name, level]) =>
+      installations.some(({ permissions }) => {
+        const granted = isRecord(permissions) ? permissions[name] : undefined
+        return granted !== level && granted !== 'write' && granted !== 'admin'
+      }),
+    )
+    .map(([name, level]) => `${name}:${level}`)
+}
+
+/** Whether the rights GitHub gave are among those asked, none of them higher. */
+function withinAgentPermissions(granted: unknown): boolean {
+  if (!isRecord(granted)) return false
+  const asked = new Map<string, string>(Object.entries(GITHUB_AGENT_PERMISSIONS))
+  return Object.entries(granted).every(([name, level]) => {
+    const most = asked.get(name)
+    return most !== undefined && (level === most || (level === 'read' && most === 'write'))
+  })
+}
+
+/** The owner and the name of a repository GitHub listed, or null when one is not usable. */
+function toRepositoryName({
+  owner,
+  name,
+}: Record<string, unknown>): { owner: string; name: string } | null {
+  if (!isRecord(owner) || typeof owner.login !== 'string' || typeof name !== 'string') return null
+  const named = { owner: owner.login, name }
+  return isRepository(named) ? named : null
 }
 
 /** The base roles GitHub answers for someone who reads a repository. */

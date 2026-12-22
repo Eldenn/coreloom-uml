@@ -1,10 +1,11 @@
 import { z } from 'zod'
+import { CLI_COMMANDS, GITHUB_CLI_TOOL } from './cli-tools.ts'
 import { MARKER_PREFIX } from './render/markdown.ts'
 
 /**
  * A tool attached to an agent convention: an MCP server the coding tools start (`mcp-stdio`) or
- * connect to (`mcp-http`), or an HTTP API the agent calls itself (`api`), which only AGENTS.md
- * describes.
+ * connect to (`mcp-http`), an HTTP API the agent calls itself (`api`) or a command line tool it
+ * runs (`cli`, from the built-in list only); only AGENTS.md describes the last two.
  *
  * No value ever goes into a rendered file. A tool names the environment variables it needs
  * (`env`) and the headers built from them (`headers`); an MCP server that needs any is declared in
@@ -17,6 +18,7 @@ export const ToolKind = {
   McpStdio: 'mcp-stdio',
   McpHttp: 'mcp-http',
   Api: 'api',
+  Cli: 'cli',
 } as const
 
 export type ToolKind = (typeof ToolKind)[keyof typeof ToolKind]
@@ -88,6 +90,14 @@ export type AgentTool =
       openapiUrl: string | null
       headers: ToolHeader[]
     })
+  /** Its command and its install are the catalog's (`cli-tools.ts`); `env` is always empty. */
+  | (ToolBase & { kind: typeof ToolKind.Cli })
+
+/** A tool the coding tools start or connect to as an MCP server. */
+export type McpTool = Extract<
+  AgentTool,
+  { kind: typeof ToolKind.McpStdio | typeof ToolKind.McpHttp }
+>
 
 export const TOOL_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 export const TOOL_SLUG_MAX_LENGTH = 64
@@ -213,6 +223,9 @@ export const agentToolSchema: z.ZodType<AgentTool> = z
         headers,
       })
       .strict(),
+    z
+      .object({ ...base, kind: z.literal(ToolKind.Cli), env: z.array(toolEnvSchema).max(0) })
+      .strict(),
   ])
   .superRefine((tool, ctx) => {
     if (JSON.stringify(tool).includes(MARKER_PREFIX)) {
@@ -222,7 +235,7 @@ export const agentToolSchema: z.ZodType<AgentTool> = z
     if (new Set(names).size !== names.length) {
       ctx.addIssue({ code: 'custom', path: ['env'], message: 'A variable is listed twice' })
     }
-    if (tool.kind !== ToolKind.McpStdio) {
+    if ('headers' in tool) {
       for (const [index, header] of tool.headers.entries()) {
         if (!names.includes(header.env)) {
           ctx.addIssue({
@@ -248,8 +261,15 @@ export const agentToolSchema: z.ZodType<AgentTool> = z
     if (tool.kind === ToolKind.McpHttp && tool.url === null && tool.source !== ToolSource.Builtin) {
       ctx.addIssue({ code: 'custom', path: ['url'], message: 'A remote server has a URL' })
     }
-    if (tool.source === ToolSource.Builtin && tool.slug !== CORELOOM_UML_TOOL.slug) {
+    if (tool.source === ToolSource.Builtin && !isBuiltin(tool)) {
       ctx.addIssue({ code: 'custom', path: ['slug'], message: 'Not a built-in tool' })
+    }
+    if (tool.kind === ToolKind.Cli && tool.source !== ToolSource.Builtin) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['source'],
+        message: 'A command line tool is a built-in one',
+      })
     }
   })
 
@@ -281,6 +301,30 @@ export const CORELOOM_UML_TOOL: AgentTool = {
     },
   ],
   headers: [{ name: 'Authorization', env: CORELOOM_UML_KEY_ENV, prefix: 'Bearer ' }],
+}
+
+/** The tools attached by their slug, of which only the instructions change. */
+export const BUILTIN_TOOLS: readonly AgentTool[] = [CORELOOM_UML_TOOL, GITHUB_CLI_TOOL]
+
+const isBuiltin = (tool: AgentTool) =>
+  BUILTIN_TOOLS.some((builtin) => builtin.slug === tool.slug && builtin.kind === tool.kind)
+
+export const isMcpTool = (tool: AgentTool): tool is McpTool =>
+  tool.kind === ToolKind.McpStdio || tool.kind === ToolKind.McpHttp
+
+/** What a tool is, as the rendered files write it after its name. */
+export function toolNature(tool: AgentTool): string {
+  switch (tool.kind) {
+    case ToolKind.McpStdio:
+    case ToolKind.McpHttp:
+      return `MCP server \`${tool.slug}\``
+    case ToolKind.Api:
+      return 'HTTP API'
+    case ToolKind.Cli:
+      return `command \`${CLI_COMMANDS[tool.slug] ?? tool.slug}\``
+    default:
+      return tool satisfies never
+  }
 }
 
 /** How a coding tool starts or reaches an MCP server, whatever the tool's file format. */
@@ -333,12 +377,12 @@ export function serverCommand(
 
 /** Whether the server needs values: then only `coreloom-uml mcp run` starts it. */
 export const needsValues = (tool: AgentTool) =>
-  tool.env.length > 0 || (tool.kind !== ToolKind.McpStdio && tool.headers.length > 0)
+  tool.env.length > 0 || ('headers' in tool && tool.headers.length > 0)
 
-/** The MCP servers the tools become, in the tools' order; an API is no server. */
+/** The MCP servers the tools become, in the tools' order; an API or a command line tool is none. */
 export function mcpServers(tools: readonly AgentTool[]): McpServer[] {
   return tools.flatMap((tool): McpServer[] => {
-    if (tool.kind === ToolKind.Api) return []
+    if (!isMcpTool(tool)) return []
     if (needsValues(tool) || tool.source === ToolSource.Builtin) {
       return [
         {
@@ -364,14 +408,32 @@ const FIREWALL_HOST = /^[a-z0-9.-]+$/
 /**
  * The hosts the tools reach from the sandboxed container: remote servers, APIs and the registries
  * of the packages started there. An image (`oci`) is not pulled in the container, which has no
- * Docker, so it adds nothing.
+ * Docker, so it adds nothing. Neither does a command line tool: the firewall script lets GitHub's
+ * ranges through by itself. A tool served by `instance`, on its port, adds nothing either: the
+ * script has a rule for that port alone, while a host listed here is let through on every port and
+ * must resolve for the container to start.
  */
-export function toolHosts(tools: readonly AgentTool[]): string[] {
+export function toolHosts(
+  tools: readonly AgentTool[],
+  instance?: { host: string; port: number },
+): string[] {
   const hosts = tools.flatMap((tool) => {
-    if (tool.kind === ToolKind.McpStdio) {
-      return tool.package?.registryType === PackageRegistry.Pypi ? PYPI_HOSTS : []
+    switch (tool.kind) {
+      case ToolKind.McpStdio:
+        return tool.package?.registryType === PackageRegistry.Pypi ? PYPI_HOSTS : []
+      case ToolKind.McpHttp:
+      case ToolKind.Api: {
+        if (tool.url === null) return []
+        const { hostname, port } = new URL(tool.url)
+        // Only the loopback, left out below, is served over http: no port means 443.
+        const served = hostname === instance?.host && (Number(port) || 443) === instance.port
+        return served ? [] : [hostname]
+      }
+      case ToolKind.Cli:
+        return []
+      default:
+        return tool satisfies never
     }
-    return tool.url === null ? [] : [new URL(tool.url).hostname]
   })
   return [
     ...new Set(

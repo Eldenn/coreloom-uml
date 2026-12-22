@@ -3,6 +3,7 @@ import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import AgentConfig from '#app/agent-configs/models/agent-config'
 import { deleteCodeMapFiles } from '#app/code-maps/services/code-map-storage'
 import { deleteCodeMapRows } from '#app/code-maps/services/code-map-writes'
+import { deleteProjectAgentKeys } from '#app/github/services/github-agent-keys'
 import Project from '#app/projects/models/project'
 import {
   killReviewSandboxes,
@@ -42,8 +43,8 @@ export async function updateProject(
 /**
  * Deletes an owned project: its architectures go with it (cascade), and with them their diagrams
  * and share links; its code maps and the files generated for it too, and its requirement review
- * sessions, whose sandboxes are killed after the commit. Its agent conventions stay. The one code path of
- * `DELETE /projects/:id` and `delete_project`. It answers the deletion of the code maps' files,
+ * sessions, whose sandboxes are killed after the commit, and the GitHub keys made for it. Its agent
+ * conventions stay. The one code path of `DELETE /projects/:id` and `delete_project`. It answers the deletion of the code maps' files,
  * which the cascade cannot reach and nothing can roll back: run it once the row is gone for good
  * (after `client` commits).
  */
@@ -62,6 +63,7 @@ export async function deleteProject(
     const keys = await deleteCodeMapRows(trx, (query) => query.where('project_id', project.id))
     // The requirement reviews' sandboxes, as the rows the cascade deletes held them.
     const sandboxes = await reviewSandboxesOf([project.id], trx)
+    await deleteProjectAgentKeys(trx, project.id)
     project.useTransaction(trx)
     await project.delete()
     return { keys, sandboxes }

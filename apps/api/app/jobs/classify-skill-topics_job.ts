@@ -1,6 +1,7 @@
 import app from '@adonisjs/core/services/app'
 import { Job } from '@nemoventures/adonis-jobs'
 import type { BullJobsOptions } from '@nemoventures/adonis-jobs/types'
+import { stoppable } from '#app/queue-jobs/services/job-stop'
 import { SKILL_TOPICS_QUEUE } from '#app/skills/constants/skill-topics'
 import SkillEmbedder from '#app/skills/services/skill-embedder'
 import { scoreSkillRules } from '#app/skills/services/skill-rule-scores'
@@ -29,14 +30,18 @@ export default class ClassifySkillTopicsJob extends Job<ClassifySkillTopicsJobDa
   }
 
   async process(): Promise<void> {
+    await stoppable(this.job, (signal) => this.classify(signal))
+  }
+
+  private async classify(signal: AbortSignal): Promise<void> {
     const embedder = await app.container.make(SkillEmbedder)
     try {
-      const report = await classifySkillTopics({ embedder })
+      const report = await classifySkillTopics({ embedder, signal })
       this.logger.info({ report }, 'skills tagged')
-      const scores = await scoreSkillRules({ embedder })
+      const scores = await scoreSkillRules({ embedder, signal })
       this.logger.info({ report: scores }, 'skills scored against the rules')
       // The tech watch's articles are tagged by the same model, here only (see `watch-topics.ts`).
-      const articles = await classifyWatchArticles({ embedder })
+      const articles = await classifyWatchArticles({ embedder, signal })
       this.logger.info({ report: articles }, 'watch articles tagged')
       if (report.tagged > 0 || scores.embeddedSkills > 0 || scores.embeddedRules > 0) {
         await (await app.container.make(SkillsEvents)).publish('catalog.updated')

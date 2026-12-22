@@ -1,5 +1,5 @@
 import { RIGHTS, type Right, ROLE_LINE_MAX_LENGTH, type Role } from '../roles/role.ts'
-import { type AgentTool, ToolKind } from '../tools.ts'
+import { type AgentTool, ToolKind, toolNature } from '../tools.ts'
 import { blockMarkdown, inlineMarkdown, stripMarkers } from './markdown.ts'
 
 /** What a tool that reads files with commands adds to the two phrases that would forbid reading. */
@@ -25,8 +25,8 @@ const TOOL_NAME_MAX_LENGTH = 300
 function toolPhrase(tool: AgentTool): string {
   const name = inlineMarkdown(tool.name, TOOL_NAME_MAX_LENGTH) || tool.slug
   return tool.kind === ToolKind.Api
-    ? `call **${name}** (HTTP API at <${tool.url}>)`
-    : `use **${name}** (MCP server \`${tool.slug}\`)`
+    ? `call **${name}** (${toolNature(tool)} at <${tool.url}>)`
+    : `use **${name}** (${toolNature(tool)})`
 }
 
 /**
