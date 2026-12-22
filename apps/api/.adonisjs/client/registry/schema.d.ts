@@ -511,6 +511,66 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/github/controllers/github-connection-controller').default['destroy']>>>
     }
   }
+  'github.agent_connection.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/github/agent-connection'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/github/controllers/github-agent-connection-controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/github/controllers/github-agent-connection-controller').default['show']>>>
+    }
+  }
+  'github.agent_connection.start': {
+    methods: ["POST"]
+    pattern: '/github/agent-connection/start'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/github/validators/github-input').startGithubConnectionInput)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#app/github/validators/github-input').startGithubConnectionInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/github/controllers/github-agent-connection-controller').default['start']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/github/controllers/github-agent-connection-controller').default['start']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'github.agent_connection.store': {
+    methods: ["POST"]
+    pattern: '/github/agent-connection'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/github/validators/github-input').completeGithubConnectionInput)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#app/github/validators/github-input').completeGithubConnectionInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/github/controllers/github-agent-connection-controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/github/controllers/github-agent-connection-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'github.agent_connection.repositories': {
+    methods: ["GET","HEAD"]
+    pattern: '/github/agent-connection/repositories'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/github/controllers/github-agent-connection-controller').default['repositories']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/github/controllers/github-agent-connection-controller').default['repositories']>>>
+    }
+  }
+  'github.agent_connection.destroy': {
+    methods: ["DELETE"]
+    pattern: '/github/agent-connection'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/github/controllers/github-agent-connection-controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/github/controllers/github-agent-connection-controller').default['destroy']>>>
+    }
+  }
   'admin.github_app.show': {
     methods: ["GET","HEAD"]
     pattern: '/admin/github-app'

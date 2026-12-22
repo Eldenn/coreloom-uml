@@ -258,6 +258,36 @@ const routes = {
     tokens: [{"old":"/github/connection","type":0,"val":"github","end":""},{"old":"/github/connection","type":0,"val":"connection","end":""}],
     types: placeholder as Registry['github.connection.destroy']['types'],
   },
+  'github.agent_connection.show': {
+    methods: ["GET","HEAD"],
+    pattern: '/github/agent-connection',
+    tokens: [{"old":"/github/agent-connection","type":0,"val":"github","end":""},{"old":"/github/agent-connection","type":0,"val":"agent-connection","end":""}],
+    types: placeholder as Registry['github.agent_connection.show']['types'],
+  },
+  'github.agent_connection.start': {
+    methods: ["POST"],
+    pattern: '/github/agent-connection/start',
+    tokens: [{"old":"/github/agent-connection/start","type":0,"val":"github","end":""},{"old":"/github/agent-connection/start","type":0,"val":"agent-connection","end":""},{"old":"/github/agent-connection/start","type":0,"val":"start","end":""}],
+    types: placeholder as Registry['github.agent_connection.start']['types'],
+  },
+  'github.agent_connection.store': {
+    methods: ["POST"],
+    pattern: '/github/agent-connection',
+    tokens: [{"old":"/github/agent-connection","type":0,"val":"github","end":""},{"old":"/github/agent-connection","type":0,"val":"agent-connection","end":""}],
+    types: placeholder as Registry['github.agent_connection.store']['types'],
+  },
+  'github.agent_connection.repositories': {
+    methods: ["GET","HEAD"],
+    pattern: '/github/agent-connection/repositories',
+    tokens: [{"old":"/github/agent-connection/repositories","type":0,"val":"github","end":""},{"old":"/github/agent-connection/repositories","type":0,"val":"agent-connection","end":""},{"old":"/github/agent-connection/repositories","type":0,"val":"repositories","end":""}],
+    types: placeholder as Registry['github.agent_connection.repositories']['types'],
+  },
+  'github.agent_connection.destroy': {
+    methods: ["DELETE"],
+    pattern: '/github/agent-connection',
+    tokens: [{"old":"/github/agent-connection","type":0,"val":"github","end":""},{"old":"/github/agent-connection","type":0,"val":"agent-connection","end":""}],
+    types: placeholder as Registry['github.agent_connection.destroy']['types'],
+  },
   'admin.github_app.show': {
     methods: ["GET","HEAD"],
     pattern: '/admin/github-app',

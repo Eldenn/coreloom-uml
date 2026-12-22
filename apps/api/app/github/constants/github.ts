@@ -98,6 +98,24 @@ export const GITHUB_AGENT_TOKEN = {
   clockDriftMs: 60 * 1000,
 } as const
 
+/** The owner's user token, kept sealed and refreshed (`github-user-token.ts`). */
+export const GITHUB_USER_TOKEN = {
+  /** Refreshed this long before its end, so a call never leaves with a token about to stop. */
+  refreshMarginMs: 5 * 60 * 1000,
+  /** One refresh at a time per account: past GitHub's own timeout (`requestTimeoutMs`). */
+  lockTtlMs: 30_000,
+  lockWaitMs: 20_000,
+  lockRetryMs: 100,
+  /** Authorizations revoked at once when the App is removed. */
+  revocationsAtOnce: 10,
+} as const
+
+/**
+ * Starts the `state` of the agents' connection. It only tells the callback page, shared with the
+ * code maps' connection, which route to post to: the state's purpose is what is checked.
+ */
+export const GITHUB_AGENT_STATE_PREFIX = 'agent.'
+
 /** The App's creation from a manifest (GitHub's "manifest flow"). */
 export const GITHUB_APP_MANIFEST = {
   /** GitHub's code is good for one hour; the state lives as long. */
@@ -107,8 +125,14 @@ export const GITHUB_APP_MANIFEST = {
   /** The name suggested on GitHub's page, where the admin can change it. */
   name: 'Coreloom UML',
   description: 'Reads the repositories it is installed on to map their code in Coreloom UML.',
-  /** The most a token can be given; one that reads a repository asks for its contents only. */
-  permissions: GITHUB_AGENT_PERMISSIONS,
+  /** Read only: the contents to clone, the metadata GitHub always grants. */
+  permissions: { contents: 'read', metadata: 'read' },
+  /** Instead of the two above, while `agent-github` is on for the admin creating the App. */
+  agents: {
+    description:
+      "Reads the repositories it is installed on to map their code in Coreloom UML, and writes to them for their owner's coding agents.",
+    permissions: GITHUB_AGENT_PERMISSIONS,
+  },
   /** Installation events reach every App; push is the one it subscribes to. */
   events: ['push'],
 } as const

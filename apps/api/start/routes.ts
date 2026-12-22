@@ -270,6 +270,25 @@ router
   .prefix('/github')
   .as('github')
   .use(middleware.auth())
+/*
+| `agent-connection` keeps the owner's GitHub authorization, sealed, so that their agents act in
+| their name (behind `agent-github` and `agent-tools`). Session only; no token is ever answered.
+*/
+const githubAgentConnectionController = () =>
+  import('#app/github/controllers/github-agent-connection-controller')
+router
+  .group(() => {
+    router.get('/', [githubAgentConnectionController, 'show']).as('show')
+    router.post('/start', [githubAgentConnectionController, 'start']).as('start')
+    router.post('/', [githubAgentConnectionController, 'store']).as('store')
+    router
+      .get('/repositories', [githubAgentConnectionController, 'repositories'])
+      .as('repositories')
+    router.delete('/', [githubAgentConnectionController, 'destroy']).as('destroy')
+  })
+  .prefix('/github/agent-connection')
+  .as('github.agent_connection')
+  .use(middleware.auth())
 const adminGithubAppController = () => import('#app/github/controllers/admin-github-app-controller')
 router
   .group(() => {

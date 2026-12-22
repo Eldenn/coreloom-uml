@@ -333,8 +333,8 @@ App on, and a project can **follow** one: each push on its branch reads it into 
   `POST /github/connection` with the `state` it was given (encrypted, bound to the user, 10
   minutes). The API trades the code for a user token, lists the repositories the user reaches
   through the App's installations (`GET /user/installations/:id/repositories`), revokes the token
-  and keeps only that list (`github_repository_grants`). Nothing else is stored: no user token, no
-  installation token.
+  and keeps only that list (`github_repository_grants`). Nothing else is stored by this
+  connection: no user token, no installation token.
 - **Reading.** `POST /projects/:id/code-maps/github` is unchanged; when the owner has a grant on the
   repository, `ImportGithubCodeMapJob` makes an installation token for that repository only, with
   `contents: read`, hands it to the sandbox's clone (git gets it as an HTTP header through its
@@ -346,6 +346,14 @@ App on, and a project can **follow** one: each push on its branch reads it into 
   starts a new map unless the newest one is already at that commit or one is waiting; the
   `installation` (deleted), `installation_repositories` (removed) and `github_app_authorization`
   (revoked) events delete the grants GitHub took away.
+- **Agents.** Behind `agent-github` and `agent-tools`, `GET|POST|DELETE /github/agent-connection`
+  (session only) is a separate connection, the only one whose user token is kept: with its refresh
+  token, sealed with `AGENT_SECRETS_ENCRYPTION_KEYS` in `github_user_tokens`, one row per account.
+  It is never answered or logged. Disconnecting, deleting the account and removing the App delete
+  the row and the agents' keys, then revoke the whole authorization on GitHub; a revocation made on
+  GitHub (`github_app_authorization`) deletes them too. An App created from the settings while
+  `agent-github` is on for the admin asks for write access to contents, issues and pull requests,
+  and read access to checks and Actions.
 
 The simplest way to set it up is from the web app: **Settings → GitHub App → Create the GitHub
 App** (admin account only, `code-maps` flag on). The browser posts a manifest to GitHub (GitHub's

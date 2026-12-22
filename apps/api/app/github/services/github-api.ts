@@ -59,9 +59,17 @@ export type GithubCreatedApp = {
   credentials: GithubAppCredentials
 }
 
+/** Who connected GitHub for their agents, and what the App still lacks for them. */
+export type GithubAgentAccess = {
+  user: { id: number; login: string }
+  /** Rights of `GITHUB_AGENT_PERMISSIONS` an installation has not accepted: `contents:write`. */
+  missingPermissions: string[]
+}
+
 type InstallationJson = {
   id: number
   account?: { login?: string } | null
+  permissions?: unknown
   suspended_at?: string | null
 }
 type RepositoryJson = {
@@ -116,29 +124,14 @@ export default class GithubApi {
   /** Who the user is, and every repository of the App's installations they can read. */
   async readConnection(userToken: string): Promise<GithubResult<GithubConnection>> {
     const auth = { authorization: `Bearer ${userToken}` }
-    const user = await this.#api('/user', { headers: auth })
+    const user = await this.#user(auth)
     if (!user.ok) return user
-    const { id, login } = user.value as { id?: unknown; login?: unknown }
-    if (typeof id !== 'number' || typeof login !== 'string')
-      return { ok: false, failure: GithubFailure.Denied }
-
-    const installations: InstallationJson[] = []
-    for (let page = 1; installations.length < GITHUB_LIMITS.installations; page++) {
-      const answer = await this.#api(
-        `/user/installations?per_page=${String(GITHUB_LIMITS.perPage)}&page=${String(page)}`,
-        { headers: auth },
-      )
-      if (!answer.ok) return answer
-      const batch = (answer.value as { installations?: InstallationJson[] }).installations ?? []
-      installations.push(...batch)
-      if (batch.length < GITHUB_LIMITS.perPage) break
-    }
+    const installations = await this.#installations(auth)
+    if (!installations.ok) return installations
 
     const accounts: string[] = []
     const repositories: GithubRepositoryAccess[] = []
-    for (const installation of installations.slice(0, GITHUB_LIMITS.installations)) {
-      // A suspended installation gives no token: its repositories cannot be read.
-      if (installation.suspended_at) continue
+    for (const installation of installations.value) {
       if (installation.account?.login) accounts.push(installation.account.login)
       for (let page = 1; repositories.length < GITHUB_LIMITS.repositories; page++) {
         const answer = await this.#api(
@@ -154,7 +147,45 @@ export default class GithubApi {
         if (batch.length < GITHUB_LIMITS.perPage) break
       }
     }
-    return { ok: true, value: { user: { id, login }, accounts, repositories } }
+    return { ok: true, value: { user: user.value, accounts, repositories } }
+  }
+
+  /** Who the user is, and the agents' rights the App's installations have not accepted. */
+  async readAgentAccess(userToken: string): Promise<GithubResult<GithubAgentAccess>> {
+    const auth = { authorization: `Bearer ${userToken}` }
+    const user = await this.#user(auth)
+    if (!user.ok) return user
+    const installations = await this.#installations(auth)
+    if (!installations.ok) return installations
+    const missingPermissions = missingAgentPermissions(installations.value)
+    return { ok: true, value: { user: user.value, missingPermissions } }
+  }
+
+  async #user(
+    headers: Record<string, string>,
+  ): Promise<GithubResult<{ id: number; login: string }>> {
+    const answer = await this.#api('/user', { headers })
+    if (!answer.ok) return answer
+    const { id, login } = answer.value as { id?: unknown; login?: unknown }
+    if (typeof id !== 'number' || typeof login !== 'string') return DENIED
+    return { ok: true, value: { id, login } }
+  }
+
+  /** The App's installations the user reaches, without the suspended ones: they give no token. */
+  async #installations(headers: Record<string, string>): Promise<GithubResult<InstallationJson[]>> {
+    const installations: InstallationJson[] = []
+    for (let page = 1; installations.length < GITHUB_LIMITS.installations; page++) {
+      const answer = await this.#api(
+        `/user/installations?per_page=${String(GITHUB_LIMITS.perPage)}&page=${String(page)}`,
+        { headers },
+      )
+      if (!answer.ok) return answer
+      const batch = (answer.value as { installations?: InstallationJson[] }).installations ?? []
+      installations.push(...batch)
+      if (batch.length < GITHUB_LIMITS.perPage) break
+    }
+    const read = installations.slice(0, GITHUB_LIMITS.installations)
+    return { ok: true, value: read.filter((installation) => !installation.suspended_at) }
   }
 
   /** Revokes a user token once the connection is read: the server keeps none. */
@@ -471,6 +502,18 @@ function toNarrowedToken(value: unknown, now: number): { token: string; expiresA
   const longest = GITHUB_AGENT_TOKEN.maxLifetimeMs + GITHUB_AGENT_TOKEN.clockDriftMs
   // Written so that an end that is no date (NaN) is refused.
   return lifetime > 0 && lifetime <= longest ? { token, expiresAt } : null
+}
+
+/** The rights at least one installation lacks. The names are ours, never GitHub's text. */
+function missingAgentPermissions(installations: InstallationJson[]): string[] {
+  return Object.entries(GITHUB_AGENT_PERMISSIONS)
+    .filter(([name, level]) =>
+      installations.some(({ permissions }) => {
+        const granted = isRecord(permissions) ? permissions[name] : undefined
+        return granted !== level && granted !== 'write' && granted !== 'admin'
+      }),
+    )
+    .map(([name, level]) => `${name}:${level}`)
 }
 
 /** Whether the rights GitHub gave are among those asked, none of them higher. */

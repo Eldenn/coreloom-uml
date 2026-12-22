@@ -1,6 +1,8 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import app from '@adonisjs/core/services/app'
+import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import { CODE_MAPS_NOT_FOUND, codeMapsEnabled } from '#app/code-maps/services/code-maps-flag'
+import { isFeatureEnabled } from '#app/feature-flags/services/feature-flags'
 import { GithubFailure } from '#app/github/constants/github'
 import {
   GITHUB_DENIED,
@@ -70,7 +72,11 @@ export default class AdminGithubAppController {
     const input = await request.validateUsing(startGithubAppInput)
     const output: GithubAppManifestOutput = {
       url: manifestPageUrl(createManifestState(user), input.organization || undefined),
-      manifest: buildManifest({ apiUrl: apiUrl(request), public: input.public ?? false }),
+      manifest: buildManifest({
+        apiUrl: apiUrl(request),
+        public: input.public ?? false,
+        agents: await isFeatureEnabled(FeatureFlagKey.AgentGithub, user),
+      }),
     }
     return response.ok(output)
   }
@@ -97,7 +103,7 @@ export default class AdminGithubAppController {
 
   /**
    * `DELETE /admin/github-app`: forgets the App created here, and every user's repositories
-   * read through it. It stays on GitHub until deleted there (`settingsUrl`).
+   * read through it, and ends their agents' authorizations. It stays on GitHub until deleted there (`settingsUrl`).
    */
   async destroy({ auth, response }: HttpContext) {
     if (!(await codeMapsEnabled(auth.getUserOrFail())))

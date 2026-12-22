@@ -8,13 +8,15 @@ import { updateFlag } from '#app/feature-flags/services/feature-flags'
 import { GithubFailure } from '#app/github/constants/github'
 import GithubAppRegistration from '#app/github/models/github-app-registration'
 import GithubRepositoryGrant from '#app/github/models/github-repository-grant'
+import GithubUserToken from '#app/github/models/github-user-token'
 import GithubApi, {
   appJwt,
   type GithubCreatedApp,
   type GithubResult,
 } from '#app/github/services/github-api'
-import { githubAppConfig } from '#app/github/services/github-app-config'
+import { type GithubAppConfig, githubAppConfig } from '#app/github/services/github-app-config'
 import { createManifestState, reachable } from '#app/github/services/github-app-manifest'
+import { saveUserTokens } from '#app/github/services/github-user-token'
 import type {
   GithubAppManifestOutput,
   GithubAppStatusOutput,
@@ -67,6 +69,11 @@ class FakeGithubApi extends GithubApi {
   override async convertManifest(code: string) {
     this.calls.push(`convert:${code}`)
     return this.answer
+  }
+
+  override async revokeAuthorization(config: GithubAppConfig, token: string) {
+    this.calls.push(`revoke:${config.clientId}:${token}`)
+    return { ok: true, value: null } as const
   }
 }
 
@@ -168,14 +175,7 @@ test.group('GitHub App: created from the settings', (group) => {
       setup_url: 'http://localhost:5173/github/callback',
       setup_on_update: true,
       request_oauth_on_install: false,
-      default_permissions: {
-        contents: 'write',
-        issues: 'write',
-        pull_requests: 'write',
-        checks: 'read',
-        actions: 'read',
-        metadata: 'read',
-      },
+      default_permissions: { contents: 'read', metadata: 'read' },
       default_events: ['push'],
       hook_attributes: { url: 'https://api.uml.example.com/github/webhook', active: true },
     })
@@ -188,6 +188,33 @@ test.group('GitHub App: created from the settings', (group) => {
     const ownBody = own.body() as GithubAppManifestOutput
     assert.isTrue(ownBody.url.startsWith('https://github.com/settings/apps/new?state='))
     assert.isFalse(ownBody.manifest.public)
+  })
+
+  test('asks to write for the agents only while that is on for the admin', async ({
+    client,
+    assert,
+  }) => {
+    const user = await admin()
+    await updateFlag(FeatureFlagKey.AgentGithub, ON, user)
+    const response = await client
+      .post('/admin/github-app/manifest')
+      .headers(json)
+      .json({})
+      .loginAs(user)
+    response.assertStatus(200)
+    const { manifest } = response.body() as GithubAppManifestOutput
+    assert.deepEqual(manifest.default_permissions, {
+      contents: 'write',
+      issues: 'write',
+      pull_requests: 'write',
+      checks: 'read',
+      actions: 'read',
+      metadata: 'read',
+    })
+    assert.equal(
+      manifest.description,
+      "Reads the repositories it is installed on to map their code in Coreloom UML, and writes to them for their owner's coding agents.",
+    )
   })
 
   test('leaves the webhook out when GitHub cannot reach the API', async ({ client, assert }) => {
@@ -372,7 +399,7 @@ test.group('GitHub App: created from the settings', (group) => {
   })
 
   test('removing it forgets what every user read through it', async ({ client, assert }) => {
-    useFakeGithub()
+    const github = useFakeGithub()
     const user = await admin()
     await client
       .post('/admin/github-app')
@@ -400,8 +427,21 @@ test.group('GitHub App: created from the settings', (group) => {
       repositoryUrl: 'https://github.com/Acme/Shop',
       branch: null,
     })
+    const hour = 3_600_000
+    await saveUserTokens(
+      member,
+      { id: 501, login: 'octo' },
+      {
+        accessToken: 'ghu_member',
+        expiresAt: new Date(Date.now() + 8 * hour),
+        refreshToken: 'ghr_member',
+        refreshExpiresAt: new Date(Date.now() + 4000 * hour),
+      },
+    )
 
     ;(await client.delete('/admin/github-app').headers(json).loginAs(user)).assertStatus(204)
+    assert.lengthOf(await GithubUserToken.query().where('userId', member.id), 0)
+    assert.include(github.calls, `revoke:${CREATED.clientId}:ghu_member`)
     assert.isNull(await githubAppConfig())
     assert.lengthOf(await GithubRepositoryGrant.query().where('userId', member.id), 0)
     assert.lengthOf(await GithubCodeMapFollow.query().where('userId', member.id), 0)

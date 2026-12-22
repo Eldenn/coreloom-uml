@@ -25,6 +25,26 @@ export type GithubConnectionStartOutput = { url: string }
 /** `POST /github/connection`: the connection, and the web app's page to go back to. */
 export type GithubConnectionCompleteOutput = GithubConnectionOutput & { returnTo: string }
 
+/** `GET /github/agent-connection`: whether the user's agents can act on GitHub. */
+export type GithubAgentConnectionOutput = {
+  /** False when this server has no GitHub App. */
+  available: boolean
+  /** The connected GitHub account, null when there is none or it has to be connected again. */
+  login: string | null
+  /** Rights the App's installations have not accepted yet, such as `contents:write`. */
+  missingPermissions: string[]
+}
+
+/** `POST /github/agent-connection`: the connection, and the web app's page to go back to. */
+export type GithubAgentConnectionCompleteOutput = GithubAgentConnectionOutput & {
+  returnTo: string
+}
+
+/** `GET /github/agent-connection/repositories`: what a key for an agent can be made for. */
+export type GithubAgentRepositoriesOutput = {
+  data: { id: number; owner: string; name: string }[]
+}
+
 /** The GitHub App this server uses, as the admin sees it. No secret, ever. */
 export type GithubAppOutput = {
   appId: number

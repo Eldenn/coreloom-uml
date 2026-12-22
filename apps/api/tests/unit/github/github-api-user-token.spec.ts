@@ -338,6 +338,35 @@ test.group('GitHub - the user tokens kept for the agents', (group) => {
     assert.deepEqual(await new GithubApi().narrowUserToken(CONFIG, 'ghu_wide', REPOSITORY), DENIED)
   })
 
+  test('says which rights the installations have not accepted', async ({ assert }) => {
+    const stub = (installations: unknown[]) =>
+      stubFetch((url) =>
+        Response.json(url.endsWith('/user') ? { id: 501, login: 'octo' } : { installations }),
+      )
+    const missing = async (installations: unknown[]) => {
+      stub(installations)
+      const access = await new GithubApi().readAgentAccess('ghu')
+      restore()
+      return access.ok ? access.value : access.failure
+    }
+    const user = { id: 501, login: 'octo' }
+    const all = { ...GITHUB_AGENT_PERMISSIONS, checks: 'write', 'made-up': 'read' }
+    assert.deepEqual(await missing([{ id: 7, permissions: all }]), { user, missingPermissions: [] })
+    assert.deepEqual(
+      await missing([
+        { id: 7, permissions: all },
+        { id: 8, permissions: { ...all, contents: 'read', issues: '<b>' } },
+        { id: 9, permissions: {}, suspended_at: '2026-01-01T00:00:00Z' },
+      ]),
+      { user, missingPermissions: ['contents:write', 'issues:write'] },
+    )
+    const none = await missing([{ id: 7 }])
+    assert.deepEqual(none, {
+      user,
+      missingPermissions: Object.entries(GITHUB_AGENT_PERMISSIONS).map((right) => right.join(':')),
+    })
+  })
+
   test('revokes the whole authorization', async ({ assert }) => {
     const calls = stubFetch(() => new Response(null, { status: 204 }))
     assert.deepEqual(await new GithubApi().revokeAuthorization(CONFIG, 'ghu'), {

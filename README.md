@@ -143,6 +143,7 @@ from the **Feature flags** screen (for everyone, a share of accounts, or named a
 | `code-maps` | Code maps, conformance and reviews |
 | `mcp-server` | The MCP endpoint |
 | `agent-roles`, `agent-teams`, `agent-tools`, `convention-evals` | Roles, teams, tools and tests of agent conventions |
+| `agent-github` | Coding agents acting on GitHub in the owner's name (with `agent-tools`) |
 | `web-research`, `web-search`, `tech-watch` | Conventions from web pages, web search, the Watch page |
 | `llm-subscription-chatgpt`, `llm-subscription-claude` | Signing in with a subscription instead of an API key |
 | `computed-skill-affinities` | Skill suggestions from computed affinities |
