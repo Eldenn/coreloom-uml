@@ -6,6 +6,7 @@ import { expect, type Page, type Request, test } from '@playwright/test'
 
 import type { GithubAgentConnection } from '../src/lib/github'
 import { agentConfig, CONFIG_ID, githubCli } from './fixtures/agent-config'
+import { PROJECT_ID } from './fixtures/code-graph'
 import type { MockApi, MockReply } from './support/mock-api'
 import { openWorkspace } from './support/workspace'
 
@@ -180,11 +181,22 @@ test.describe('the settings', () => {
     const api = await openSettings(page, connection({ available: false, login: null }))
     const region = section(page)
     await expect(region.getByText('No GitHub App on this server')).toBeVisible()
+    await expect(region.getByText(/GITHUB_APP_\*/)).toBeVisible()
     await expect(region.getByRole('button', { name: 'Connect GitHub' })).toHaveCount(0)
     api.on('GET', CONNECTION, refusal(503, 'Not configured.'))
     await page.reload()
     await expect(region.getByText('Not available on this server')).toBeVisible()
+    // Asked once more by the reload, and not again: another try says the same, seconds later.
+    expect(reads(api, CONNECTION)).toBe(2)
     await expect(region.getByText(/AGENT_SECRETS_ENCRYPTION_KEYS/)).toBeVisible()
+    // The only way left to end an authorization made before the keys went away.
+    await expect(region.getByText(/end it on GitHub/)).toBeVisible()
+    await expect(region.getByRole('link', { name: 'Open your authorized Apps' })).toHaveAttribute(
+      'href',
+      'https://github.com/settings/apps/authorizations',
+    )
+    await expect(region.getByRole('button', { name: 'Disconnect' })).toHaveCount(0)
+    await expectNoViolation(page)
   })
 
   test('wait for the answer, then offer another try when it fails', async ({ page }) => {
@@ -224,7 +236,9 @@ test.describe('the settings', () => {
     await expect(region.getByText('Connecté à GitHub en tant que ada')).toBeVisible()
     await expect(region.getByText(/Pull requests: Read and write/)).toBeVisible()
     await region.getByRole('button', { name: 'Déconnecter' }).click()
-    await expect(page.getByRole('alertdialog')).toContainText('cartes de code')
+    await expect(page.getByRole('alertdialog')).toContainText(
+      'peut aussi mettre fin à la connexion GitHub de vos cartes de code',
+    )
     await expectNoViolation(page)
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -242,7 +256,7 @@ test.describe('disconnecting', () => {
     const dialog = page.getByRole('alertdialog')
     await expect(dialog).toContainText('lose access to GitHub at once')
     await expect(dialog).toContainText('keys are deleted')
-    await expect(dialog).toContainText('code maps')
+    await expect(dialog).toContainText('may also end the GitHub connection of your code maps')
     await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(dialog).toHaveCount(0)
@@ -265,6 +279,34 @@ test.describe('disconnecting', () => {
     await expect(section(page)).toBeFocused()
     await expect.poll(() => reads(api, '/account/api-tokens')).toBeGreaterThan(keys)
     await expect(section(page).getByRole('link', { name: 'authorized Apps' })).toHaveCount(0)
+  })
+
+  test("reads the code maps' connection again", async ({ page }) => {
+    const MAPS = '/github/connection'
+    const api = await openWorkspace(page, { flags: FLAGS })
+    api
+      .on('GET', CONNECTION, connection())
+      .on('GET', MAPS, { body: { available: true, login: 'ada', repositories: [] } })
+      .on('DELETE', CONNECTION, { body: { revoked: true } })
+    // Time stands still: an answer never goes stale by itself, only when it is invalidated.
+    await page.clock.setFixedTime(new Date('2026-12-22T09:00:00Z'))
+    await page.goto(`/projects/${String(PROJECT_ID)}?tab=code`)
+    const addMap = page.getByRole('button', { name: 'Add a map' })
+    await addMap.click()
+    await expect(page.getByText(/Connected to GitHub as ada/)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await addMap.click()
+    await expect(page.getByText(/Connected to GitHub as ada/)).toBeVisible()
+    expect(reads(api, MAPS)).toBe(1)
+    await page.keyboard.press('Escape')
+
+    await page.getByRole('link', { name: 'Settings' }).click()
+    await section(page).getByRole('button', { name: 'Disconnect' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Disconnect' }).click()
+    await expect(page.getByText('GitHub disconnected.')).toBeVisible()
+    await page.goBack()
+    await addMap.click()
+    await expect.poll(() => reads(api, MAPS)).toBe(2)
   })
 
   test('sends the owner to GitHub when it did not confirm', async ({ page }) => {
@@ -361,6 +403,69 @@ test.describe("GitHub's callback page", () => {
       expect(sent).toEqual([body])
     })
   }
+
+  for (const [codeMaps, name] of [
+    [false, 'comes back to the section after a changed installation, without code maps'],
+    [true, 'authorizes the code maps after a changed installation, with both flags on'],
+  ] as const) {
+    test(name, async ({ page }) => {
+      await stubGithub(page)
+      const api = await openWorkspace(page, { flags: FLAGS })
+      const flags = { 'code-maps': codeMaps, 'agent-github': true, 'agent-tools': true }
+      let release: (() => void) | undefined
+      const held = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      api
+        .on('GET', CONNECTION, connection())
+        .on('GET', '/features', async () => {
+          await held
+          return { body: { flags } }
+        })
+        .on('POST', `${MAPS}/start`, { body: { url: GITHUB } })
+      const posts = () => api.calls.filter((call) => call.startsWith('POST '))
+      await page.goto('/projects')
+      await page.goto('/github/callback?installation_id=5&setup_action=update')
+      await expect(page.getByText('Connecting GitHub…')).toBeVisible()
+      expect(posts()).toEqual([])
+      release?.()
+      if (codeMaps) {
+        await page.waitForURL(GITHUB)
+        expect(posts()).toEqual([`POST ${MAPS}/start`])
+        return
+      }
+      await expect(section(page).getByText('Connected to GitHub as ada')).toBeVisible()
+      expect(new URL(page.url()).pathname + new URL(page.url()).hash).toBe(SECTION)
+      expect(posts()).toEqual([])
+      expect(reads(api, CONNECTION)).toBe(1)
+      await page.goBack()
+      await page.waitForURL('**/projects')
+    })
+  }
+
+  test('keeps no used code or state after a failure for the agents', async ({ page }) => {
+    const api = await openWorkspace(page, { flags: FLAGS })
+    api.on('POST', CONNECTION, refusal(422, 'GitHub refused the connection. Try again.'))
+    await page.goto('/projects')
+    await page.goto('/github/callback?code=abc&state=agent.sealed')
+    await expect(page.getByRole('alert')).toContainText('GitHub refused the connection.')
+    await expect(page).not.toHaveURL(/abc|sealed/)
+    await expect(page.getByRole('link', { name: 'Back to settings' })).toBeVisible()
+    // Read again, the page sends nothing and still speaks of the agents' connection.
+    await page.reload()
+    await expect(page.getByRole('alert')).toContainText('Start again from Settings')
+    expect(api.calls.filter((call) => call === `POST ${CONNECTION}`)).toHaveLength(1)
+    await page.goBack()
+    await page.waitForURL('**/projects')
+  })
+
+  test('leaves the address of a failed code maps connection as it was', async ({ page }) => {
+    const api = await openWorkspace(page, { flags: FLAGS })
+    api.on('POST', MAPS, refusal(422, 'GitHub refused the connection. Try again.'))
+    await page.goto('/github/callback?code=abc&state=sealed')
+    await expect(page.getByRole('alert')).toContainText('GitHub refused the connection.')
+    await expect(page).toHaveURL(/code=abc&state=sealed/)
+  })
 
   test('sends back to the section when the connection fails', async ({ page }) => {
     const api = await openWorkspace(page, { flags: FLAGS })
@@ -465,6 +570,12 @@ test.describe('the conventions', () => {
     api.on('GET', CONNECTION, connection())
     await card(page).getByRole('button', { name: 'Try again' }).click()
     await expect(card(page).getByText('Connected to GitHub as ada')).toBeVisible()
+  })
+
+  test('offer no useless try when the server cannot keep a connection', async ({ page }) => {
+    await openTools(page, [githubCli], FLAGS, refusal(503, 'Not configured.'))
+    await expect(card(page).getByText('Not available on this server')).toBeVisible()
+    await expect(card(page).getByRole('button', { name: 'Try again' })).toHaveCount(0)
   })
 
   test('say that nothing enforces a limit on a command line tool', async ({ page }) => {

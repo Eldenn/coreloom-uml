@@ -4,7 +4,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { API_TOKENS_QUERY_KEY } from '@/lib/api-tokens'
-import { client } from '@/lib/client'
+import { client, TuyauError } from '@/lib/client'
 
 export type GithubConnection = Awaited<ReturnType<typeof client.api.github.connection.show>>
 export type GithubRepository = GithubConnection['repositories'][number]
@@ -21,10 +21,17 @@ export type GithubConnectionTarget = 'install' | 'authorize'
 
 /** The settings' section on the agents' connection: its id, and the page that lands on it. */
 export const GITHUB_AGENTS_SECTION = 'github-agents'
-const GITHUB_AGENTS_PATH = `/settings#${GITHUB_AGENTS_SECTION}`
+export const GITHUB_AGENTS_PATH = `/settings#${GITHUB_AGENTS_SECTION}`
 
+/** What the `state` of the agents' connection starts with, as the API writes it. */
+export const AGENT_STATE_PREFIX = 'agent.'
 /** Whether GitHub's callback page got the `state` of the agents' connection. */
-export const isAgentState = (state: string | undefined) => state?.startsWith('agent.') ?? false
+export const isAgentState = (state: string | undefined) =>
+  state?.startsWith(AGENT_STATE_PREFIX) ?? false
+
+/** The answer that says the server has no key to keep the agents' authorization with. */
+export const isAgentGithubUnavailable = (error: unknown) =>
+  error instanceof TuyauError && error.status === 503
 
 export const githubKeys = {
   connection: ['github', 'connection'] as const,
@@ -101,8 +108,8 @@ export function useDisconnectGithub() {
 export function useGithubAgentConnection() {
   return useQuery({
     queryKey: githubKeys.agentConnection,
-    queryFn: () => client.api.github.agentConnection.show({}),
-    // The server already waits for GitHub: a silent second try would double the wait.
+    queryFn: () => client.api.github.agentConnection.show({ retry: 0 }),
+    // Nor by the HTTP client (`retry: 0`): the server already waits for GitHub, and a 503 stays one.
     retry: false,
   })
 }
@@ -138,8 +145,8 @@ export function useCompleteGithubAgentConnection() {
 }
 
 /**
- * Ends the authorization and deletes the agents' keys. GitHub ends it as a whole, so the code maps'
- * connection goes with it: everything read from GitHub is read again.
+ * Ends the authorization and deletes the agents' keys. GitHub ends it as a whole, and may tell the
+ * server, which then forgets the code maps' repositories: everything read from GitHub is read again.
  */
 export function useDisconnectGithubAgents() {
   const queryClient = useQueryClient()

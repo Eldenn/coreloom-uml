@@ -2373,9 +2373,11 @@ export const en = {
     unavailable: 'Not available on this server',
     unavailableText:
       'The server has no key to encrypt the authorization with. Its administrator sets AGENT_SECRETS_ENCRYPTION_KEYS.',
+    endOnGithub:
+      'If you connected GitHub before, you can end it on GitHub, in your authorized Apps.',
     noApp: 'No GitHub App on this server',
     noAppText:
-      'Connecting goes through a GitHub App. The administrator creates it in Settings, under “GitHub App”.',
+      'Connecting goes through a GitHub App. The administrator creates it in Settings, under “GitHub App” (shown while code maps are on), or sets the server’s GITHUB_APP_* variables.',
     connectedAs: (login: string) => `Connected to GitHub as ${login}`,
     connectAgain: 'Connect again',
     rightsComplete: 'No right is missing where the GitHub App is installed.',
@@ -2405,7 +2407,7 @@ export const en = {
     openInstallations: 'Open your installations',
     disconnectTitle: 'Disconnect GitHub for your agents?',
     disconnectText:
-      'Your agents lose access to GitHub at once and their keys are deleted. The GitHub connection of your code maps ends on GitHub too: you will have to make it again.',
+      'Your agents lose access to GitHub at once and their keys are deleted. This may also end the GitHub connection of your code maps: in that case, make it again.',
     cancel: 'Cancel',
     disconnectFailed: 'GitHub could not be disconnected.',
     unconfirmed: 'GitHub did not confirm',
@@ -6630,9 +6632,11 @@ export const fr: Messages = {
     unavailable: 'Indisponible sur ce serveur',
     unavailableText:
       'Le serveur n’a pas de clé pour chiffrer l’autorisation. Son administrateur définit AGENT_SECRETS_ENCRYPTION_KEYS.',
+    endOnGithub:
+      'Si vous aviez connecté GitHub, vous pouvez y mettre fin sur GitHub, dans vos applications autorisées.',
     noApp: 'Aucune application GitHub ici',
     noAppText:
-      'La connexion passe par une application GitHub. L’administrateur la crée dans les Réglages, sous « Application GitHub ».',
+      'La connexion passe par une application GitHub. L’administrateur la crée dans les Réglages, sous « Application GitHub » (affichée quand les cartes de code sont activées), ou définit les variables GITHUB_APP_* du serveur.',
     connectedAs: (login: string) => `Connecté à GitHub en tant que ${login}`,
     connectAgain: 'Reconnecter',
     rightsComplete: 'Aucun droit ne manque là où l’application GitHub est installée.',
@@ -6663,7 +6667,7 @@ export const fr: Messages = {
     openInstallations: 'Ouvrir vos installations',
     disconnectTitle: 'Déconnecter GitHub pour vos agents ?',
     disconnectText:
-      'Vos agents perdent aussitôt l’accès à GitHub et leurs clés sont supprimées. La connexion GitHub de vos cartes de code prend fin sur GitHub elle aussi : il faudra la refaire.',
+      'Vos agents perdent aussitôt l’accès à GitHub et leurs clés sont supprimées. Cela peut aussi mettre fin à la connexion GitHub de vos cartes de code : dans ce cas, refaites-la.',
     cancel: 'Annuler',
     disconnectFailed: 'GitHub n’a pas pu être déconnecté.',
     unconfirmed: 'GitHub n’a pas confirmé',

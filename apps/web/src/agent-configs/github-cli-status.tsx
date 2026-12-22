@@ -4,7 +4,11 @@ import { Link } from '@tanstack/react-router'
 
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
-import { GITHUB_AGENTS_SECTION, useGithubAgentConnection } from '@/lib/github'
+import {
+  GITHUB_AGENTS_SECTION,
+  isAgentGithubUnavailable,
+  useGithubAgentConnection,
+} from '@/lib/github'
 import { useT } from '@/lib/locale'
 
 export function GithubCliStatus() {
@@ -32,6 +36,7 @@ function ConnectionLine() {
         <Spinner /> {t.loading}
       </p>
     )
+  if (isAgentGithubUnavailable(connection.error)) return <p className="m-0">{t.unavailable}</p>
   if (connection.isLoadingError)
     return (
       <div role="alert" className="flex flex-wrap items-center gap-2">

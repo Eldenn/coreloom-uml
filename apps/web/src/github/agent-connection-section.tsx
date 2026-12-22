@@ -23,12 +23,13 @@ import {
 import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/sonner'
 import { Spinner } from '@/components/ui/spinner'
-import { getErrorMessage, TuyauError } from '@/lib/client'
+import { getErrorMessage } from '@/lib/client'
 import { useFeature } from '@/lib/feature-flags'
 import {
   GITHUB_AGENTS_SECTION,
   type GithubAgentConnection,
   type GithubConnectionTarget,
+  isAgentGithubUnavailable,
   useDisconnectGithubAgents,
   useGithubAgentConnection,
   useStartGithubAgentConnection,
@@ -148,13 +149,20 @@ function Connection({
 
 function LoadFailed({ error, action }: { error: Error; action: React.ReactNode }) {
   const t = useT().githubAgents
-  // The one answer of the API that says the server cannot keep an authorization.
-  const unavailable = error instanceof TuyauError && error.status === 503
+  const unavailable = isAgentGithubUnavailable(error)
   return (
     <Alert variant={unavailable ? 'default' : 'destructive'}>
       <AlertTitle>{unavailable ? t.unavailable : t.loadFailed}</AlertTitle>
       <AlertDescription>
-        {unavailable ? t.unavailableText : getErrorMessage(error, t.loadFailed)}
+        {unavailable ? (
+          <>
+            <p className="m-0">{t.unavailableText}</p>
+            <p className="m-0">{t.endOnGithub}</p>
+            <AuthorizationsLink />
+          </>
+        ) : (
+          getErrorMessage(error, t.loadFailed)
+        )}
         {action}
       </AlertDescription>
     </Alert>
@@ -170,7 +178,7 @@ function Unconfirmed() {
       <AlertTitle>{t.unconfirmed}</AlertTitle>
       <AlertDescription>
         {t.unconfirmedText}
-        <GithubLink href={GITHUB_AUTHORIZATIONS_URL}>{t.openAuthorizations}</GithubLink>
+        <AuthorizationsLink />
       </AlertDescription>
     </Alert>
   )
@@ -253,6 +261,11 @@ function MissingRights({ missing, action }: { missing: string[]; action: React.R
       </AlertDescription>
     </Alert>
   )
+}
+
+function AuthorizationsLink() {
+  const t = useT().githubAgents
+  return <GithubLink href={GITHUB_AUTHORIZATIONS_URL}>{t.openAuthorizations}</GithubLink>
 }
 
 function GithubLink({ href, children }: { href: string; children: React.ReactNode }) {
