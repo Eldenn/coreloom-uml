@@ -76,10 +76,10 @@ revokeAuthorization(config: GithubAppConfig, accessToken: string): Promise<Githu
 export const GITHUB_AGENT_PERMISSIONS // the rights of Global Constraints
 ```
 
-- [ ] **Step 1:** Failing tests with `fetch` stubbed: an answer without `refresh_token` is `Denied` (an App whose tokens never expire is refused); `bad_refresh_token` in a 200 is `Denied`; a 503 is `Unreachable`; the narrowing body is exactly `{ access_token, target, repository_ids: [id], permissions: GITHUB_AGENT_PERMISSIONS }`; an answer whose `repositories` is not that one repository, whose `permissions` go beyond those asked, or whose `expires_at` is missing or more than 8 hours away is `Denied`.
-- [ ] **Step 2:** `cd apps/api && node ace test unit --files github-api-user-token` fails.
-- [ ] **Step 3:** Implement. `revokeAuthorization` calls `DELETE /applications/{client_id}/grant`. The manifest asks for `GITHUB_AGENT_PERMISSIONS`; `installationToken` keeps asking for `contents: read` only.
-- [ ] **Step 4:** Tests pass, `github-app-settings` too. Commit `feat(api): GitHub user tokens that can be refreshed and narrowed`.
+- [x] **Step 1:** Failing tests with `fetch` stubbed: an answer without `refresh_token` is `Denied` (an App whose tokens never expire is refused); `bad_refresh_token` in a 200 is `Denied`; a 503 is `Unreachable`; the narrowing body is exactly `{ access_token, target, repository_ids: [id], permissions: GITHUB_AGENT_PERMISSIONS }`; an answer whose `repositories` is not that one repository, whose `permissions` go beyond those asked, or whose `expires_at` is missing or more than 8 hours away is `Denied`.
+- [x] **Step 2:** `cd apps/api && node ace test unit --files github-api-user-token` fails.
+- [x] **Step 3:** Implement. `revokeAuthorization` calls `DELETE /applications/{client_id}/grant`. The manifest asks for `GITHUB_AGENT_PERMISSIONS`; `installationToken` keeps asking for `contents: read` only.
+- [x] **Step 4:** Tests pass, `github-app-settings` too. Commit `feat(api): GitHub user tokens that can be refreshed and narrowed`.
 
 ### Task 4: Keep and refresh the token, connect and disconnect
 
@@ -96,10 +96,10 @@ type GithubUserTokenProblem = { problem: 'not_connected' | 'reconnect' | 'unreac
 ```
 Routes, session only: `GET /github/agent-connection` → `{ available, login, missingPermissions: string[] }`; `POST …/start` → `{ url }`; `POST /github/agent-connection` `{ code, state }`; `GET …/repositories` → `{ data: { id, owner, name }[] }`; `DELETE`.
 
-- [ ] **Step 1:** Failing tests: flag off is 404 on each route; a `state` made for the code maps connection is refused here, and the reverse; no answer and no log line holds a token (`tests/helpers/leaks.ts`); a sealed row copied to another account does not open; two calls at once on an expired token refresh once; a refresh finishing after Disconnect leaves no row and revokes the new token; a refused refresh answers `reconnect`; an unreachable GitHub keeps the row; disconnecting, deleting the account, removing the App and the `github_app_authorization` webhook each remove it.
-- [ ] **Step 2:** They fail.
-- [ ] **Step 3:** Implement. Seal with `agentSecrets`, purpose `github-user-token:<userId>`; without its keys, 503. One refresh at a time through a Redis lock like `withClaudeLock`, then `UPDATE … WHERE version = <read>`. Refresh 5 minutes before the end. The `state` carries which connection it is for.
-- [ ] **Step 4:** Tests pass. Regenerate `apps/api/.adonisjs/client/registry`. Commit `feat(api): keep the owner's GitHub authorization for their agents`.
+- [x] **Step 1:** Failing tests: flag off is 404 on each route; a `state` made for the code maps connection is refused here, and the reverse; no answer and no log line holds a token (`tests/helpers/leaks.ts`); a sealed row copied to another account does not open; two calls at once on an expired token refresh once; a refresh finishing after Disconnect leaves no row and revokes the new token; a refused refresh answers `reconnect`; an unreachable GitHub keeps the row; disconnecting, deleting the account, removing the App and the `github_app_authorization` webhook each remove it.
+- [x] **Step 2:** They fail.
+- [x] **Step 3:** Implement. Seal with `agentSecrets`, purpose `github-user-token:<userId>`; without its keys, 503. One refresh at a time through a Redis lock like `withClaudeLock`, then `UPDATE … WHERE version = <read>`. Refresh 5 minutes before the end. The `state` carries which connection it is for.
+- [x] **Step 4:** Tests pass. Regenerate `apps/api/.adonisjs/client/registry`. Commit `feat(api): keep the owner's GitHub authorization for their agents`.
 
 ### Task 5: A key for one project and one repository
 
@@ -107,11 +107,11 @@ Routes, session only: `GET /github/agent-connection` → `{ available, login, mi
 
 **Interfaces — Produces:** `ApiTokenAbility.Github = 'github'`. `POST /cli/logins` takes optional `github: { projectId }`. `PUT /cli/logins/:userCode` takes `github: { repositoryId, gitName, gitEmail }` when it was asked for. `collect` answers `git: { name, email }` beside `secret`.
 
-- [ ] **Step 1:** Failing tests: `github` cannot be created by `POST /account/api-tokens` (422); a login for another account's project cannot be approved (404); a repository the connection does not reach is a 422; the key holds `['github']` alone and its `github_agent_keys` row; it gets 403 from `GET /projects` and `/mcp`; a name or email with a line break is a 422; an ordinary login is unchanged.
-- [ ] **Step 2:** They fail.
-- [ ] **Step 3:** Implement the API. The key and its row are made in one transaction. The Redis login holds ids, name and email, never a token.
-- [ ] **Step 4:** Implement the page: with a GitHub login it names the project, asks for the repository (`SelectField`), the commit name and email prefilled from the account, says what the agent will be able to do, and links to Settings when GitHub is not connected.
-- [ ] **Step 5:** Playwright spec `e2e/cli-login-github.spec.ts`: approve, not connected, error; axe clean. All pass. Commit `feat: approve a GitHub key for one project and repository`.
+- [x] **Step 1:** Failing tests: `github` cannot be created by `POST /account/api-tokens` (422); a login for another account's project cannot be approved (404); a repository the connection does not reach is a 422; the key holds `['github']` alone and its `github_agent_keys` row; it gets 403 from `GET /projects` and `/mcp`; a name or email with a line break is a 422; an ordinary login is unchanged.
+- [x] **Step 2:** They fail.
+- [x] **Step 3:** Implement the API. The key and its row are made in one transaction. The Redis login holds ids, name and email, never a token.
+- [x] **Step 4:** Implement the page: with a GitHub login it names the project, asks for the repository (`SelectField`), the commit name and email prefilled from the account, says what the agent will be able to do, and links to Settings when GitHub is not connected.
+- [x] **Step 5:** Playwright spec `e2e/cli-login-github.spec.ts`: approve, not connected, error; axe clean. All pass. Commit `feat: approve a GitHub key for one project and repository`.
 
 ### Task 6: Answer the narrowed token
 
@@ -119,10 +119,10 @@ Routes, session only: `GET /github/agent-connection` → `{ available, login, mi
 
 **Interfaces — Produces:** `POST /github/agent-token`, no body, API guard → `{ token, expiresAt, repository: 'owner/name' }`, `Cache-Control: no-store`.
 
-- [ ] **Step 1:** Failing tests: a session, or a `read`, `write` or `secrets` key, is refused; 404 when the project left its conventions, `github-cli` was detached, or a flag is off; 409 `reconnect` without a usable connection; 422 when GitHub no longer lets the repository be narrowed; 502 when GitHub is unreachable; 403 over plain HTTP but from a local host; 429 past 60 a minute per account; the project following another repository changes nothing; the log line holds ids only.
-- [ ] **Step 2:** They fail.
-- [ ] **Step 3:** Implement: `overTls`, `github_agent_keys` by the current token's id, `withUserToken` then `narrowUserToken`. Add `host.docker.internal` to `AGENT_TOOL_VALUES_LOCAL_HOSTS`.
-- [ ] **Step 4:** Pass. Regenerate the registry. Commit `feat(api): answer a GitHub token narrowed to one repository`.
+- [x] **Step 1:** Failing tests: a session, or a `read`, `write` or `secrets` key, is refused; 404 when the project left its conventions, `github-cli` was detached, or a flag is off; 409 `reconnect` without a usable connection; 422 when GitHub no longer lets the repository be narrowed; 502 when GitHub is unreachable; 403 over plain HTTP but from a local host; 429 past 60 a minute per account; the project following another repository changes nothing; the log line holds ids only.
+- [x] **Step 2:** They fail.
+- [x] **Step 3:** Implement: `overTls`, `github_agent_keys` by the current token's id, `withUserToken` then `narrowUserToken`. Add `host.docker.internal` to `AGENT_TOOL_VALUES_LOCAL_HOSTS`.
+- [x] **Step 4:** Pass. Regenerate the registry. Commit `feat(api): answer a GitHub token narrowed to one repository`.
 
 ### Task 7: The CLI commands
 
@@ -130,10 +130,10 @@ Routes, session only: `GET /github/agent-connection` → `{ available, login, mi
 
 **Interfaces — Produces:** `coreloom-uml login --github`, `coreloom-uml github run <command> [args…]`, `coreloom-uml github credential <get|store|erase>`. Configuration gains `githubKey`, `githubApiUrl`; `gitconfig` is written beside it, mode 0600.
 
-- [ ] **Step 1:** Failing tests, with the fixture server: `run` gives `GH_TOKEN` to the child only, removes an inherited `GITHUB_TOKEN`, passes arguments unchanged and answers its exit code; `credential get` for `host=github.com`, `protocol=https` prints `username=x-access-token` and `password=…`; any other host or protocol, `store` and `erase` print nothing and exit 0; the key goes only to `githubApiUrl`, whatever the manifest says; no message holds the key or token; `login --github` without a project in the manifest says to pull for one; the name and email reach `gitconfig` escaped.
-- [ ] **Step 2:** `pnpm --filter @coreloom-uml/cli test` fails.
-- [ ] **Step 3:** Implement. `isSecureUrl` accepts `host.docker.internal` too. Nothing is cached: each command asks for its token.
-- [ ] **Step 4:** Pass. Commit `feat(cli): run gh and Git with a token from Coreloom UML`.
+- [x] **Step 1:** Failing tests, with the fixture server: `run` gives `GH_TOKEN` to the child only, removes an inherited `GITHUB_TOKEN`, passes arguments unchanged and answers its exit code; `credential get` for `host=github.com`, `protocol=https` prints `username=x-access-token` and `password=…`; any other host or protocol, `store` and `erase` print nothing and exit 0; the key goes only to `githubApiUrl`, whatever the manifest says; no message holds the key or token; `login --github` without a project in the manifest says to pull for one; the name and email reach `gitconfig` escaped.
+- [x] **Step 2:** `pnpm --filter @coreloom-uml/cli test` fails.
+- [x] **Step 3:** Implement. `isSecureUrl` accepts `host.docker.internal` too. Nothing is cached: each command asks for its token.
+- [x] **Step 4:** Pass. Commit `feat(cli): run gh and Git with a token from Coreloom UML`.
 
 ### Task 8: The `cli` tool kind
 
@@ -148,10 +148,10 @@ CLI_INSTALLS: Readonly<Record<string, CliInstall>>   // by slug
 ```
 Instructions, exact: `Use gh for issues, pull requests and whether CI passed. In the development container it is already signed in, for this repository only: never run gh auth login. The logs of a CI job and changes to .github/workflows are out of reach there.`
 
-- [ ] **Step 1:** Failing tests: a `cli` tool of another source or an unknown slug is refused; `mcpServers` and `toolHosts` give nothing for it; the `Tools` section reads ``- **GitHub CLI** (command `gh`).`` then the instructions, and no MCP introduction when it is alone; a role's tool matrix shows it as an instruction, never enforced; `POST …/tools { builtin: 'github-cli' }` attaches it, 422 with `agent-github` off or without `API_URL`; typing a custom `cli` tool is a 422; `launch` answers 404 for it; an export and import keeps what it does for the other built-in tool.
-- [ ] **Step 2:** They fail.
-- [ ] **Step 3:** Implement. The built-in check becomes membership in the built-in list. Every `kind !== McpStdio` and `kind !== Api` test found by `git grep` is reread for the third case.
-- [ ] **Step 4:** Pass with `check-types` on every package. Commit `feat: a command line tool can be attached to agent conventions`.
+- [x] **Step 1:** Failing tests: a `cli` tool of another source or an unknown slug is refused; `mcpServers` and `toolHosts` give nothing for it; the `Tools` section reads ``- **GitHub CLI** (command `gh`).`` then the instructions, and no MCP introduction when it is alone; a role's tool matrix shows it as an instruction, never enforced; `POST …/tools { builtin: 'github-cli' }` attaches it, 422 with `agent-github` off or without `API_URL`; typing a custom `cli` tool is a 422; `launch` answers 404 for it; an export and import keeps what it does for the other built-in tool.
+- [x] **Step 2:** They fail.
+- [x] **Step 3:** Implement. The built-in check becomes membership in the built-in list. Every `kind !== McpStdio` and `kind !== Api` test found by `git grep` is reread for the third case.
+- [x] **Step 4:** Pass with `check-types` on every package. Commit `feat: a command line tool can be attached to agent conventions`.
 
 ### Task 9: The container
 
@@ -159,25 +159,25 @@ Instructions, exact: `Use gh for issues, pull requests and whether CI passed. In
 
 **Interfaces — Consumes:** `CLI_INSTALLS`. **Produces:** `SandboxInput` gains `cliTools?: readonly string[]` and `instance?: { host: string; port: number; url: string }`; the render input gains `apiUrl?: string`, stored in a generation only when the tool is attached.
 
-- [ ] **Step 1:** Failing tests: without the tool, both files are byte for byte today's; with it, `postCreateCommand` checks the SHA-256 of the machine's architecture before `dpkg -i`, installs `@coreloom-uml/cli` at `GITHUB_CLI_VERSION_NEEDED`, writes `/usr/local/bin/gh` as `exec coreloom-uml github run /usr/bin/gh "$@"`, and sets for `https://github.com` in the system Git configuration an empty helper then `!coreloom-uml github credential`, plus an `include.path` to the CLI's `gitconfig`; the named volume is on `/home/node/.config/coreloom-uml` and given to `node`; the instance is allowed on its port only; an instance on a loopback address becomes `host.docker.internal` with `--add-host=host.docker.internal:host-gateway` and `CORELOOM_UML_API_URL`; one that does not resolve warns and goes on; `network: none` installs nothing and the recommendation says so; an `apiUrl` that is not a plain host and port renders no rule.
-- [ ] **Step 2:** They fail.
-- [ ] **Step 3:** Implement. Bump `CATALOG_VERSION` and the package's version to 0.30.0. `GITHUB_CLI_VERSION_NEEDED` is the version the CLI's changeset gives (0.4.0; check it against PR #335 first).
-- [ ] **Step 4:** `pnpm --filter @coreloom-uml/catalog test` and `test:e2e` pass; `bash -n` accepts the script.
-- [ ] **Step 5:** Start a container from the rendered files, with the CLI from `pnpm pack` in place of npm's: "Firewall ready", `gh --version` is 2.108.0, `https://example.com` blocked, `sudo -n true` fails, and it starts with the instance stopped. Commit `feat(catalog): install the GitHub CLI in the development container`.
+- [x] **Step 1:** Failing tests: without the tool, both files are byte for byte today's; with it, `postCreateCommand` checks the SHA-256 of the machine's architecture before `dpkg -i`, installs `@coreloom-uml/cli` at `GITHUB_CLI_VERSION_NEEDED`, writes `/usr/local/bin/gh` as `exec coreloom-uml github run /usr/bin/gh "$@"`, and sets for `https://github.com` in the system Git configuration an empty helper then `!coreloom-uml github credential`, plus an `include.path` to the CLI's `gitconfig`; the named volume is on `/home/node/.config/coreloom-uml` and given to `node`; the instance is allowed on its port only; an instance on a loopback address becomes `host.docker.internal` with `--add-host=host.docker.internal:host-gateway` and `CORELOOM_UML_API_URL`; one that does not resolve warns and goes on; `network: none` installs nothing and the recommendation says so; an `apiUrl` that is not a plain host and port renders no rule.
+- [x] **Step 2:** They fail.
+- [x] **Step 3:** Implement. Bump `CATALOG_VERSION` and the package's version to 0.30.0. `GITHUB_CLI_VERSION_NEEDED` is the version the CLI's changeset gives (0.4.0; check it against PR #335 first).
+- [x] **Step 4:** `pnpm --filter @coreloom-uml/catalog test` and `test:e2e` pass; `bash -n` accepts the script.
+- [x] **Step 5:** Start a container from the rendered files, with the CLI from `pnpm pack` in place of npm's: "Firewall ready", `gh --version` is 2.108.0, `https://example.com` blocked, `sudo -n true` fails, and it starts with the instance stopped. Commit `feat(catalog): install the GitHub CLI in the development container`.
 
 ### Task 10: The web app
 
 **Files:** `agent-connection-section.tsx`, `apps/web/src/lib/github.ts`, `routes/` GitHub callback, `agent-config-tool-picker.tsx`, `agent-config-tools.tsx`, `lib/agent-tool-fields.ts`, `messages.ts`; tests `agent-tool-fields.test.ts`, `e2e/github-agent.spec.ts`
 
-- [ ] **Step 1:** Failing Playwright spec: the picker lists GitHub CLI and attaches it; it is absent with the flag off; the tool's card says to connect GitHub when it is not; Settings connects, shows the login, lists missing rights with a link to the App's page, and confirms Disconnect (saying that it also ends the code maps' GitHub connection); loading and error states; axe clean in both themes.
-- [ ] **Step 2:** It fails.
-- [ ] **Step 3:** Implement with coreloom-ui components and `messages.ts` in `en` and `fr`.
-- [ ] **Step 4:** Pass; check both screens in a browser at phone width too. Commit `feat(web): connect GitHub for agents and attach its CLI`.
+- [x] **Step 1:** Failing Playwright spec: the picker lists GitHub CLI and attaches it; it is absent with the flag off; the tool's card says to connect GitHub when it is not; Settings connects, shows the login, lists missing rights with a link to the App's page, and confirms Disconnect (saying that it also ends the code maps' GitHub connection); loading and error states; axe clean in both themes.
+- [x] **Step 2:** It fails.
+- [x] **Step 3:** Implement with coreloom-ui components and `messages.ts` in `en` and `fr`.
+- [x] **Step 4:** Pass; check both screens in a browser at phone width too. Commit `feat(web): connect GitHub for agents and attach its CLI`.
 
 ### Task 11: Documentation, generated files, whole check
 
-- [ ] **Step 1:** `docs/features.md`: the connection, the App's rights, and the rules the removed part of AGENTS.md held for these tokens. `docs/deploying.md`: `API_URL` is needed. `apps/cli/README.md`: the commands.
-- [ ] **Step 2:** `.changeset/github-cli-tool.md`: minor for the API, the web app and `@coreloom-uml/cli`.
+- [x] **Step 1:** `docs/features.md`: the connection, the App's rights, and the rules the removed part of AGENTS.md held for these tokens. `docs/deploying.md`: `API_URL` is needed. `apps/cli/README.md`: the commands.
+- [x] **Step 2:** `.changeset/github-cli-tool.md`: minor for the API, the web app and `@coreloom-uml/cli`.
 - [ ] **Step 3:** With the owner: turn the flag on, attach the tool to this repository's conventions, generate, `coreloom-uml pull`. AGENTS.md then holds the new block and nothing above it. Commit the files `.coreloom-uml.json` lists.
 - [ ] **Step 4:** With the owner, in the real container: `coreloom-uml login --github`, open an issue, push a branch, open a pull request, all in the owner's name; a push to another repository fails; a token already given out still works after a refresh; Disconnect stops `gh` at once.
 - [ ] **Step 5:** `pnpm lint && pnpm check-types && pnpm test`, then the web screens. Commit `docs: the GitHub CLI tool`.
