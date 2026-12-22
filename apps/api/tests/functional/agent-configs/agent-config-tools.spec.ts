@@ -6,6 +6,7 @@ import AgentConfig from '#app/agent-configs/models/agent-config'
 import AgentConfigGeneration from '#app/agent-configs/models/agent-config-generation'
 import AgentConfigTool from '#app/agent-configs/models/agent-config-tool'
 import AgentConfigToolValue from '#app/agent-configs/models/agent-config-tool-value'
+import { render } from '#app/agent-configs/services/agent-context'
 import { agentSecretsProblem } from '#app/agent-configs/services/agent-tool-secrets'
 import { agentToolsEnabled } from '#app/agent-configs/services/tools-flag'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
@@ -458,6 +459,37 @@ test.group('Agent configs - the GitHub CLI', (group) => {
     changed.assertStatus(200)
     assert.equal(changed.body().tool.instructions, 'Issues only.')
     assert.equal(changed.body().tool.kind, 'cli')
+  })
+
+  test('stores the address of the instance for the container, only while it is attached', async ({
+    client,
+    assert,
+  }) => {
+    const { user, configId } = await setupGithub(client)
+    const stored = async () => {
+      const generated = await generate(client, user, configId)
+      generated.assertStatus(201)
+      return AgentConfigGeneration.findOrFail(generated.body().generations[0].id)
+    }
+    // A tool of the owner's own under the same slug is not the GitHub CLI.
+    const namesake = await postTool(client, user, configId, { ...GITHUB_TOOL, slug: 'github-cli' })
+    namesake.assertStatus(201)
+    assert.notProperty((await stored()).inputs, 'apiUrl')
+    const typed = await AgentConfigTool.findOrFail(namesake.body().tool.id)
+    await typed.delete()
+
+    ;(await postTool(client, user, configId, { builtin: 'github-cli' })).assertStatus(201)
+    const generation = await stored()
+    assert.equal(generation.inputs.apiUrl, 'https://api.uml.example.com')
+
+    // Stored before the address was: it still renders, and only the container could differ.
+    const { apiUrl: _, ...older } = generation.inputs
+    assert.deepEqual(render(older).files, generation.files)
+    const container = [{ slot: 'security.sandbox', rule: 'container' }]
+    const paths = (inputs: typeof older) =>
+      render({ ...inputs, ready: container }).files.map((file) => file.path)
+    assert.include(paths(older), '.devcontainer/init-firewall.sh')
+    assert.deepEqual(paths(older), paths(generation.inputs))
   })
 
   test('is no server to launch', async ({ client }) => {

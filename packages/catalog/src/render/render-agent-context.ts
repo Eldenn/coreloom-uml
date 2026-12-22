@@ -40,7 +40,7 @@ import { type AgentContextModel, modelLines, proposalLines } from './architectur
 import { type GatesInput, renderGates } from './gates.ts'
 import { hashManagedBlock, wrapManagedBlock } from './managed-block.ts'
 import { blockMarkdown, inlineMarkdown, stripMarkers } from './markdown.ts'
-import { renderSandbox } from './sandbox.ts'
+import { renderSandbox, sandboxInstance } from './sandbox.ts'
 import { placeOf, renderTeams, WORKFLOWS_OF_MAIN } from './team.ts'
 import { renderWorkflow, workflowSkillName } from './workflow.ts'
 
@@ -103,6 +103,11 @@ export type AgentContextInput = {
    * inputs stored before tools existed.
    */
   tools?: readonly AgentTool[]
+  /**
+   * The public address of the instance's API, from its settings: only the development container
+   * reads it, for the GitHub CLI. Absent from inputs stored before that tool or without it.
+   */
+  apiUrl?: string
   /**
    * The workflows the agents follow, in the order they are listed in. One that does not fit
    * `workflowSchema`, has a problem (a draft) or has an earlier one's slug is left out. Absent
@@ -326,6 +331,8 @@ export function renderAgentContext(input: AgentContextInput): AgentContextOutput
       packageManager: heldRule(input, 'tooling.package-manager'),
       network: heldRule(input, 'security.network'),
       toolHosts: toolHosts(tools),
+      cliTools: tools.filter((tool) => tool.kind === ToolKind.Cli).map((tool) => tool.slug),
+      instance: sandboxInstance(input.apiUrl ?? ''),
     })
     for (const { path, content } of sandbox.files) {
       files.push({

@@ -41,8 +41,10 @@ import { parse as parseYaml } from 'yaml'
 import {
   type AcceptedRule,
   type AgentContextFile,
+  type AgentContextInput,
   type AgentTool,
   CORELOOM_UML_TOOL,
+  GITHUB_CLI_TOOL,
   type Role,
   RULE_PACKS,
   renderAgentContext,
@@ -871,8 +873,9 @@ describe('Gates', () => {
 describe('Development container', () => {
   const DEVCONTAINER = '.devcontainer/devcontainer.json'
   const FIREWALL = '.devcontainer/init-firewall.sh'
-  const render = (sandbox?: string) =>
+  const render = (sandbox?: string, more: Pick<AgentContextInput, 'tools' | 'apiUrl'> = {}) =>
     renderAgentContext({
+      ...more,
       project: { name: 'Shop', description: null, architectures: [] },
       packs: RULE_PACKS,
       ready: [
@@ -921,5 +924,19 @@ describe('Development container', () => {
     expect(status).toBe(0)
     writeFileSync(script, `${content(FIREWALL)}if then\n`)
     expect(spawnSync('bash', ['-n', script]).status).not.toBe(0)
+  })
+
+  it('renders shell bash and sh accept with the GitHub CLI attached', () => {
+    const files = render('container', {
+      tools: [GITHUB_CLI_TOOL],
+      apiUrl: 'https://uml.example.com',
+    })
+    const of = (path: string) => files.find((file) => file.path === path)?.content ?? ''
+    expect(of(FIREWALL)).toContain('INSTANCE_HOST="uml.example.com"')
+    expect(spawnSync('bash', ['-n', '-c', of(FIREWALL)], { encoding: 'utf8' }).stderr).toBe('')
+    const { postCreateCommand } = JSON.parse(of(DEVCONTAINER))
+    expect(postCreateCommand).toContain('sha256sum')
+    const parsed = spawnSync('sh', ['-n', '-c', postCreateCommand], { encoding: 'utf8' })
+    expect(parsed).toMatchObject({ status: 0, stderr: '' })
   })
 })

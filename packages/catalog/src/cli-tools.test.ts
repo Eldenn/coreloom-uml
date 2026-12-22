@@ -23,4 +23,14 @@ describe('command line tools', () => {
       expect(deb.amd64.sha256).not.toBe(deb.arm64.sha256)
     }
   })
+
+  it('hold the checksums GitHub publishes for gh 2.108.0', () => {
+    expect(CLI_INSTALLS['github-cli']).toMatchObject({
+      version: '2.108.0',
+      deb: {
+        amd64: { sha256: '76a64c047e63e296c7dc193ec56918dd852b6da8f1dbeeab5e60eb1faed01b7f' },
+        arm64: { sha256: 'dc79baf37de1cd59e48ea51176ab2e2f86822da14fc1f7aec7a9c5f6792843ac' },
+      },
+    })
+  })
 })

@@ -1,7 +1,9 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: shell and devcontainer.json variables.
+import { CLI_INSTALLS, type CliInstall, GITHUB_CLI_TOOL } from '../cli-tools.ts'
 import { TARGET_TEMPLATES } from '../targets/index.ts'
 import type { Recommendation } from '../targets/types.ts'
 import { TARGETS, Target } from '../targets.ts'
+import { GITHUB_CLI_VERSION_NEEDED } from '../version.ts'
 import { HASH_MARKERS, wrapManagedBlock } from './managed-block.ts'
 
 /**
@@ -22,6 +24,12 @@ import { HASH_MARKERS, wrapManagedBlock } from './managed-block.ts'
  * have the `machine` scope; whether it honours them from `devcontainer.json` is not documented,
  * so the recommendation asks for them in the user settings too. Nothing in the file can stop
  * the extension from forwarding a running SSH agent.
+ *
+ * With the GitHub CLI attached (verified 2026-12-22 the same way): `gh` and Coreloom UML's own CLI
+ * are installed as root in `/usr/local`, which every shell of the image and `sudo` have on their
+ * `PATH`, while npm's global folder belongs to `node`. Both copies of Git in the image read
+ * `/etc/gitconfig`. The key sits in a volume named after the container's id, which the Dev
+ * Containers tools derive from the repository's folder, since a key is bound to one project.
  */
 export const SANDBOX_SOURCES = [
   'https://containers.dev/implementors/json_reference/',
@@ -61,7 +69,81 @@ export type SandboxInput = {
    * and `toolHosts`, which hold nothing the script could read as anything but a name.
    */
   toolHosts?: readonly string[]
+  /** The slugs of the attached command line tools (`cli-tools.ts`). */
+  cliTools?: readonly string[]
+  /** Where the container reaches Coreloom UML's API (`sandboxInstance`). */
+  instance?: SandboxInstance
 }
+
+export type SandboxInstance = { host: string; port: number; url: string }
+
+/** This machine, as a container on it reaches it. */
+const DOCKER_HOST = 'host.docker.internal'
+const LOOPBACK = /^(localhost|127(\.\d+){3})$/
+const HOST_NAME = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/
+
+/**
+ * The instance as the container reaches it, from its public address; undefined for anything but a
+ * plain one, since the host and the port end in a script root runs. Plain http is for an instance
+ * on this machine only: the CLI sends a key there.
+ */
+export function sandboxInstance(apiUrl: string): SandboxInstance | undefined {
+  if (!URL.canParse(apiUrl)) return undefined
+  const { protocol, hostname, port, pathname, username, password, search, hash } = new URL(apiUrl)
+  const host = LOOPBACK.test(hostname) ? DOCKER_HOST : hostname
+  const secure = protocol === 'https:' || (protocol === 'http:' && host === DOCKER_HOST)
+  if (!secure || !HOST_NAME.test(host) || port === '0') return undefined
+  if (username || password || search || hash || !/^[\w./~-]*$/.test(pathname)) return undefined
+  return {
+    host,
+    port: Number(port) || (protocol === 'https:' ? 443 : 80),
+    url: `${protocol}//${host}${port && `:${port}`}${pathname.replace(/\/+$/, '')}`,
+  }
+}
+
+/** Where the CLI keeps its key and the commit identity. */
+const CLI_CONFIG = `/home/${USER}/.config/coreloom-uml`
+
+/** The command line tools to install: none while the assistant may never use the network. */
+const installedClis = ({ cliTools = [], network }: SandboxInput) =>
+  network === 'none' ? [] : cliTools
+
+const hasGithubCli = (input: SandboxInput) => installedClis(input).includes(GITHUB_CLI_TOOL.slug)
+
+/** The instance the container must reach: only the GitHub CLI's sign-in needs it. */
+const reachedInstance = (input: SandboxInput) => (hasGithubCli(input) ? input.instance : undefined)
+
+/** Installs a package as root, once its checksum is the one the catalog holds. */
+function debInstall(slug: string, { deb }: CliInstall): string[] {
+  const file = `/tmp/${slug}.deb`
+  const packages = Object.entries(deb).map(
+    ([architecture, { url, sha256 }]) => `${architecture}) url=${url} sum=${sha256};;`,
+  )
+  const stop = (problem: string) => `{ echo "ERROR: ${slug} ${problem}" >&2; exit 1; }`
+  return [
+    `case "$(dpkg --print-architecture)" in ${packages.join(' ')} *) ${stop('has no package for this processor')};; esac`,
+    `{ curl -fsSL -o ${file} "$url" || ${stop('could not be downloaded from $url')}; }`,
+    `{ echo "$sum  ${file}" | sha256sum -c - || ${stop('was not installed: the package downloaded is not the expected one (SHA-256)')}; }`,
+    `sudo dpkg -i ${file}`,
+  ]
+}
+
+const GITHUB_HELPER = 'credential.https://github.com.helper'
+
+/**
+ * Signs `gh` and Git in through Coreloom UML's CLI. No script of an npm package runs as root. Git
+ * tries the helpers in order: the empty one drops those set before, such as the editor's.
+ */
+const GITHUB_SIGN_IN = [
+  `sudo npm install -g --prefix /usr/local --ignore-scripts @coreloom-uml/cli@${GITHUB_CLI_VERSION_NEEDED}`,
+  `printf '%s\\n' '#!/bin/sh' 'exec coreloom-uml github run /usr/bin/gh "$@"' | sudo tee /usr/local/bin/gh >/dev/null`,
+  'sudo chmod 0755 /usr/local/bin/gh',
+  `sudo git config --system --replace-all ${GITHUB_HELPER} ''`,
+  `sudo git config --system --add ${GITHUB_HELPER} '!coreloom-uml github credential'`,
+  `sudo git config --system include.path ${CLI_CONFIG}/gitconfig`,
+  // `-h`: a link left in the volume must not hand a file of root to the user.
+  `sudo chown -hR ${USER}:${USER} ${CLI_CONFIG}`,
+]
 
 /**
  * The hosts the firewall lets through, by name: the package registry and the hosts of the
@@ -90,7 +172,12 @@ const sandboxTools = (targets: readonly Target[]) =>
  */
 function devcontainer(input: SandboxInput): string {
   const tools = sandboxTools(input.targets)
-  const env = Object.assign({}, ...tools.map((tool) => tool.env ?? {})) as Record<string, string>
+  const instance = reachedInstance(input)
+  const env = Object.assign(
+    {},
+    ...tools.map((tool) => tool.env ?? {}),
+    instance && { CORELOOM_UML_API_URL: instance.url },
+  ) as Record<string, string>
   const install = [
     'sudo apt-get update',
     'sudo apt-get install -y --no-install-recommends iptables ipset',
@@ -98,16 +185,28 @@ function devcontainer(input: SandboxInput): string {
     ...(tools.length > 0
       ? [`npm install -g ${tools.map((tool) => `${tool.package}@${tool.version}`).join(' ')}`]
       : []),
+    ...installedClis(input).flatMap((slug) => {
+      const install = CLI_INSTALLS[slug]
+      return install ? debInstall(slug, install) : []
+    }),
+    ...(hasGithubCli(input) ? GITHUB_SIGN_IN : []),
   ]
   return JSON.stringify(
     {
       image: IMAGE,
       remoteUser: USER,
-      runArgs: ['--cap-add=NET_ADMIN', '--cap-add=NET_RAW'],
+      runArgs: [
+        '--cap-add=NET_ADMIN',
+        '--cap-add=NET_RAW',
+        ...(instance?.host === DOCKER_HOST ? [`--add-host=${DOCKER_HOST}:host-gateway`] : []),
+      ],
       workspaceMount: 'source=${localWorkspaceFolder},target=/workspace,type=bind',
       workspaceFolder: '/workspace',
       mounts: [
         'source=${localWorkspaceFolder}/.devcontainer,target=/workspace/.devcontainer,type=bind,readonly',
+        ...(hasGithubCli(input)
+          ? [`source=coreloom-uml-\${devcontainerId},target=${CLI_CONFIG},type=volume`]
+          : []),
       ],
       ...(Object.keys(env).length > 0 && { containerEnv: env }),
       postCreateCommand: install.join(' && '),
@@ -128,12 +227,30 @@ function devcontainer(input: SandboxInput): string {
   )
 }
 
+/** The script's lines for Coreloom UML's API, which never stop the start. */
+const RESOLVE_INSTANCE = `# Coreloom UML's API, which gives gh its token: on its port only, so never in the list above.
+instance_addresses=$(getent ahostsv4 "$INSTANCE_HOST" | awk '{ print $1 }' | sort -u || true)
+
+`
+const ALLOW_INSTANCE = `  for address in $instance_addresses; do
+    echo "-A OUTPUT -d $address -p tcp --dport $INSTANCE_PORT -j ACCEPT"
+  done
+`
+const CHECK_INSTANCE = `# The work goes on without Coreloom UML: only gh and pushes to GitHub need it.
+if [ -z "$instance_addresses" ]; then
+  echo "WARNING: could not resolve $INSTANCE_HOST: gh cannot sign in until this script runs again" >&2
+elif ! timeout 5 bash -c "</dev/tcp/$INSTANCE_HOST/$INSTANCE_PORT" 2>/dev/null; then
+  echo "WARNING: Coreloom UML does not answer on $INSTANCE_HOST:$INSTANCE_PORT: gh cannot sign in" >&2
+fi
+`
+
 /**
  * The firewall script, in a managed block. Only names from fixed lists go in, never a rule's typed
  * text. It has no `#!` line (the block's marker comes first): it is always run with bash.
  */
 function firewall(input: SandboxInput): string {
   const { domains, github } = sandboxHosts(input)
+  const instance = reachedInstance(input)
   const body = `
 # Firewall of the development container: outgoing traffic is refused, except DNS to the
 # container's resolvers, the loopback interface and the hosts below. It runs as root each time
@@ -147,7 +264,7 @@ set -euo pipefail
 ALLOWED_DOMAINS="${domains.join(' ')}"
 ALLOW_GITHUB=${github ? 1 : 0}
 SANDBOX_USER=${USER}
-
+${instance ? `INSTANCE_HOST="${instance.host}"\nINSTANCE_PORT=${instance.port}\n` : ''}
 fail() {
   echo "ERROR: $*" >&2
   exit 1
@@ -180,7 +297,7 @@ if [ "$ALLOW_GITHUB" = 1 ]; then
   done
 fi
 
-ipset swap allowed-hosts-next allowed-hosts
+${instance ? RESOLVE_INSTANCE : ''}ipset swap allowed-hosts-next allowed-hosts
 ipset destroy allowed-hosts-next
 
 resolvers=$(awk '$1 == "nameserver" && $2 ~ /^[0-9.]+$/ { print $2 }' /etc/resolv.conf)
@@ -197,7 +314,7 @@ resolvers=$(awk '$1 == "nameserver" && $2 ~ /^[0-9.]+$/ { print $2 }' /etc/resol
     echo "-A OUTPUT -d $resolver -p udp --dport 53 -j ACCEPT"
     echo "-A OUTPUT -d $resolver -p tcp --dport 53 -j ACCEPT"
   done
-  echo '-A OUTPUT -m set --match-set allowed-hosts dst -j ACCEPT'
+${instance ? ALLOW_INSTANCE : ''}  echo '-A OUTPUT -m set --match-set allowed-hosts dst -j ACCEPT'
   echo '-A OUTPUT -j REJECT --reject-with icmp-admin-prohibited'
   echo 'COMMIT'
 } | iptables-restore
@@ -230,15 +347,45 @@ for domain in $ALLOWED_DOMAINS; do
     fail "the firewall blocks https://$domain, which it should let through"
   break
 done
-echo "Firewall ready: only the listed hosts can be reached."
+${instance ? CHECK_INSTANCE : ''}echo "Firewall ready: only the listed hosts can be reached."
 `
   return wrapManagedBlock(body, HASH_MARKERS)
+}
+
+function githubAdvice(input: SandboxInput): string {
+  if (!hasGithubCli(input)) {
+    return '**GitHub CLI.** `gh` is not installed: your rules keep the assistant off the network, so the firewall blocks GitHub.'
+  }
+  const instance = reachedInstance(input)
+  return [
+    `**GitHub CLI.** \`gh\` is installed. To sign it and Git in, run \`coreloom-uml login --github\` once in the container and approve it in your browser; run it again after 90 days, when the sign-in expires. A rebuild keeps it, in a Docker volume of this repository.`,
+    [
+      '- Git remotes must use HTTPS (`git remote set-url origin https://github.com/<owner>/<repository>.git`): the sign-in does not cover SSH.',
+      ...(instance
+        ? []
+        : [
+            '- The container cannot reach Coreloom UML: this instance gives no address the container can use. Set `API_URL` in its settings to an `https` address, or to `http://localhost:<port>` for an instance on this machine, then generate again.',
+          ]),
+      ...(instance?.host === DOCKER_HOST
+        ? [
+            `- Your instance runs on this machine: the container reaches it as \`${instance.host}\`, on port ${instance.port} only. It must listen on an address the container reaches (\`HOST=0.0.0.0\`, which also opens it to your local network), not on \`localhost\` alone.`,
+          ]
+        : []),
+      '- When Coreloom UML does not answer, the container still starts, with a warning; `gh` and pushes to GitHub fail until it does.',
+      '- The assistant can read the token `gh` uses. It lets it, in your name and on the repository you pick only, push to any branch, write issues and pull requests, and read checks and Actions; not change `.github/workflows`. Protect your main branch on GitHub. A token works 8 hours at most; disconnecting GitHub in Coreloom UML stops them all at once.',
+    ].join('\n'),
+  ].join('\n\n')
 }
 
 function recommendation(input: SandboxInput): Recommendation {
   const tools = sandboxTools(input.targets)
   const { domains, github } = sandboxHosts(input)
-  const reachable = [...domains, ...(github ? ['GitHub'] : [])]
+  const instance = reachedInstance(input)
+  const reachable = [
+    ...domains,
+    ...(github ? ['GitHub'] : []),
+    ...(instance ? [`${instance.host} on port ${instance.port}`] : []),
+  ]
   const other = TARGETS.filter(
     (target) =>
       target !== Target.Generic &&
@@ -264,8 +411,9 @@ function recommendation(input: SandboxInput): Recommendation {
       '- The rules live in the running container and are put back by its start command: start it from VS Code or with `devcontainer up`, never with `docker start`, which leaves the network open.',
       '- VS Code copies your Git configuration into a container and forwards your Git credential helper and a running SSH agent. The file turns the first two off (`dev.containers.copyGitConfig`, `dev.containers.gitCredentialHelperConfigLocation`), but VS Code may only read them from your own settings: set them there too (`false` and `"none"`). Nothing in the file stops the SSH agent from being forwarded: stop it or empty it (`ssh-add -D`) before opening the container, or use the Dev Containers CLI.',
     ].join('\n'),
-    `To let another host through (your Coreloom UML API for \`coreloom-uml pull\`, a private registry), add \`EXTRA_ALLOWED_DOMAINS="host.example.com"\` on a line above the managed block of \`${FIREWALL_FILE}\`, then rebuild the container. Do it from your machine: the assistant cannot.`,
+    `To let another host through (${instance ? '' : 'your Coreloom UML API for `coreloom-uml pull`, '}a private registry), add \`EXTRA_ALLOWED_DOMAINS="host.example.com"\` on a line above the managed block of \`${FIREWALL_FILE}\`, then rebuild the container. Do it from your machine: the assistant cannot.`,
   ]
+  if (input.cliTools?.includes(GITHUB_CLI_TOOL.slug)) paragraphs.push(githubAdvice(input))
   if (tools.length > 0) {
     paragraphs.push(
       [
