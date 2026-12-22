@@ -187,6 +187,8 @@ export const en = {
       DeliverWebhookJob: 'Webhook delivery',
       PruneWebhookDeliveriesJob: 'Cleanup of the webhook delivery logs',
       ComputeArchitectureDriftJob: 'Architecture drift of a code map',
+      ProposeCodeRulesJob: 'Search for rules in the code',
+      JudgeRequirementsJob: 'Review of the requirements in the code',
       PruneRequirementReviewSandboxesJob: 'Cleanup of the requirement review sandboxes',
       SendMailJob: 'Email',
     } as Record<string, string>,
@@ -381,47 +383,12 @@ export const en = {
     whoPays: (checkedOn: string) =>
       `Each verdict is one call of your own model, on your own key or subscription. A subscription is priced as its provider’s key would be, from prices checked on ${checkedOn}.`,
     start: 'Start review',
-    stop: 'Stop',
-    otherRunRunning:
-      'A search for rules in the code is running in this project’s review: wait for it to end.',
-    endsSearchSession: 'Starting ends the open search session.',
-    opening: 'Opening a sandbox at the map’s commit…',
-    judging: (index: number, total: number, statement: string) =>
-      `Judging ${enNumber(index)} of ${enNumber(total)}: ${statement}`,
+    otherRunRunning: 'A search for rules in the code is running: wait for it to end, or stop it.',
+    startText:
+      'Starting copies the repository at the commit of the newest code map into a sandbox cut off the network, then judges the requirements one after the other in the background: you can leave this page and come back.',
     progressLabel: 'Requirements judged',
-    spent: (spent: string, cap: string) => `${spent} spent of ${cap}`,
-    spentTokens: (spent: string, cap: string) => `${spent} of ${cap} tokens`,
-    done: (judged: number) =>
-      judged === 1 ? '1 requirement judged.' : `${enNumber(judged)} requirements judged.`,
-    skipped: (count: number) =>
-      count === 1
-        ? '1 requirement was passed over: nothing of its code could be read.'
-        : `${enNumber(count)} requirements were passed over: nothing of their code could be read.`,
-    stopped: {
-      stopped: 'You stopped the review.',
-      cap_reached:
-        'The cap is reached: the review stopped before a call that could pass it. Raise the cap to judge the rest.',
-      review_full: 'This review made as many verdicts as it may: start another one.',
-      passes_full: 'This review made as many rule passes as it may: start another one.',
-      ended: 'The review was ended elsewhere.',
-      map_gone: 'The code map this review read was deleted.',
-      sandbox_gone: 'The review’s sandbox could not be reopened.',
-      busy: 'Another verdict of this review was still running.',
-      provider: 'Your model could not be called.',
-      failed: 'The review stopped.',
-      not_opened: 'The review could not start.',
-      expired:
-        'The review was open for an hour, the longest one may last, and a new one could not be opened.',
-      provider_changed:
-        'The provider was changed in Settings since this review started: the review is ended. Start it again to judge with the new one.',
-      out_of_time: 'Your model had too little time to answer, twice: try again later.',
-      cap_below_call: 'The cap is below what one verdict may cost.',
-      opening_busy: 'Another review of your account is opening: wait for it, then start again.',
-      rate_limited:
-        'Too many reviews were started in a short time: wait a few minutes, then start again.',
-      too_many_reviews:
-        'Other reviews of your account are still running in other projects. They end by themselves within ten minutes of their last use, or you can stop them from their project; then start again.',
-    },
+    startFailed: 'The review could not start.',
+    capBelowCall: 'The cap is below what one verdict may cost.',
     capBelowCallMin: (min: string) => `Raise the cap to at least ${min}.`,
     unreadableTitle: 'Not judged',
     unreadableText:
@@ -452,21 +419,58 @@ export const en = {
     resolveFailed: 'The verdict could not be updated.',
     requirementGone: 'A requirement deleted since',
   },
+  aiRuns: {
+    status: {
+      queued: 'Waiting to start…',
+      running: 'Running…',
+      stopping: 'Stopping after the call under way…',
+      done: 'Done.',
+      cancelled: 'You stopped this run.',
+      failed: 'The run stopped.',
+    },
+    progress: (label: string, done: number, total: number) =>
+      `${label}: ${enNumber(done)} of ${enNumber(total)}`,
+    cap: (cap: string) => `Cap: ${cap}`,
+    spent: (spent: string, cap: string) => `${spent} spent of ${cap}`,
+    spentTokens: (spent: string, cap: string) => `${spent} of ${cap} tokens`,
+    runInProgress: 'A run of this project is waiting or running: wait for it, or stop it.',
+    leave: 'It runs in the background: you can leave this page and come back.',
+    stop: 'Stop',
+    stopFailed: 'The run could not be stopped.',
+    outcomes: {
+      interrupted: 'The run was interrupted before its end: start it again.',
+      time_limit: 'The run reached its two-hour limit and stopped.',
+      proposals_full:
+        'This project holds as many proposed rules as it may: accept or delete some, then start again.',
+      cap_reached:
+        'The cap is reached: the run stopped before a call that could pass it. Start again with a higher cap for the rest.',
+      provider_failed: 'Your model could not be called.',
+      provider_problem: 'Your LLM provider can no longer be used: check it in Settings.',
+      sandbox_unavailable:
+        'The repository could not be copied into a sandbox at the map’s commit: try again later.',
+      no_map: 'This project has no ready code map: import one from the Code tab.',
+      no_repository: 'The newest code map names no GitHub repository to read.',
+      no_commit: 'The newest code map has no commit to read.',
+      too_many_reviews:
+        'Too many runs of your account hold a sandbox at once: wait for one to end, then start again.',
+      busy: 'Another run of this project was still under way.',
+      error: 'The run failed on our side: start it again.',
+    },
+  },
   codeRules: {
     title: 'Rules found in the code',
     description:
-      'Your own model reads the validators, guards, routes and jobs of each business module, in a sandbox at the commit of the newest code map, and proposes the rules the code applies that no requirement states yet. Nothing is added until you accept it.',
+      'Your own model reads the validators, guards, routes and jobs of each business module, in a sandbox at the commit of the newest code map, and proposes the rules the code applies that no requirement states yet. The search runs in the background; what it proposes is kept until you accept or delete it.',
     noProvider:
       'Set your LLM provider in Settings first: each module read is a call of your own model.',
     loadFailed: 'The business modules could not be read.',
     noModule:
       'No business module of the newest code map has a validator, guard, route or job to read.',
     modules: 'Modules to read',
-    modulesHint: (left: number) =>
-      `Every module with something to read is picked, up to the ${enNumber(left)} ${enPlural(left, 'pass', 'passes')} this session has left.`,
+    modulesHint: (max: number) =>
+      `Every module with something to read is picked, up to the ${enNumber(max)} one search reads at most.`,
     pickAll: 'Pick all',
     pickNone: 'Pick none',
-    alreadyRead: 'read in this page',
     nodes: (nodes: { validators: number; guards: number; routes: number; jobs: number }) =>
       [
         `${enNumber(nodes.validators)} ${enPlural(nodes.validators, 'validator', 'validators')}`,
@@ -484,78 +488,35 @@ export const en = {
         ? 'This cap covers every module picked, at worst.'
         : `This cap covers at least ${enNumber(allowed)} of the ${enNumber(total)} modules picked, at worst.`,
     whoPays: (checkedOn: string) =>
-      `Each module read is one call of your own model, on your own key or subscription, in the same review session and under the same cap as the verdicts. A subscription is priced as its provider’s key would be, from prices checked on ${checkedOn}.`,
+      `Each module read is one call of your own model, on your own key or subscription, made in the background under this search’s cap. A subscription is priced as its provider’s key would be, from prices checked on ${checkedOn}.`,
     start: 'Find rules in the code',
-    stop: 'Stop',
-    otherRunRunning: 'A review of the requirements is running: wait for it to end.',
-    sessionClosed: {
-      none: 'A search runs in a review session of this project: open one to list the business modules of the newest code map.',
-      expired:
-        'The review session of this project is older than an hour, the longest one may last: open a new one.',
-      map_gone: 'The code map of this project’s review session was deleted: open a new session.',
+    otherRunRunning: 'A review of the requirements is running: wait for it to end, or stop it.',
+    capTokens: (tokens: string) =>
+      `This provider has no price table: the run stops before a call that could pass ${tokens} tokens.`,
+    startText:
+      'Starting copies the repository at the commit of the newest code map into a sandbox cut off the network, then reads the modules one after the other in the background: you can leave this page and come back.',
+    startFailed: 'The search could not start.',
+    startRefusals: {
+      cap_below_call: 'The cap is below what one module’s pass may cost.',
     },
-    openText:
-      'Opening a session copies the repository at the commit of the newest code map into a sandbox cut off the network; no model is called yet. It ends any other review session of this project.',
-    openSession: 'Open a review session',
-    openRefusals: {
-      no_map: 'This project has no ready code map: import one from the Code tab.',
-      no_repository: 'The newest code map names no GitHub repository to read.',
-      no_commit: 'The newest code map has no commit to read.',
-      sandbox_unavailable:
-        'The repository could not be copied into a sandbox at the map’s commit: try again later.',
-    },
-    sessionOpen: (commit: string, spent: string, made: number, max: number) =>
-      `Review session open at commit ${commit}: ${spent}, ${enNumber(made)} of ${enNumber(max)} module passes made.`,
-    sessionIdle: 'It ends by itself ten minutes after its last use.',
-    endSession: 'End the session',
-    opening: 'Opening a sandbox at the map’s commit…',
-    reading: (index: number, total: number, name: string) =>
-      `Reading module ${enNumber(index)} of ${enNumber(total)}: ${name}`,
     progressLabel: 'Modules read',
-    done: (passed: number) => `${enNumber(passed)} ${enPlural(passed, 'module', 'modules')} read.`,
-    skipped: (count: number) =>
-      `${enNumber(count)} ${enPlural(count, 'module was', 'modules were')} passed over: nothing of ${enPlural(count, 'its', 'their')} code could be read, or ${enPlural(count, 'it is', 'they are')} no longer in the map.`,
-    filesOmitted: (count: number) =>
-      `${enNumber(count)} ${enPlural(count, 'file was', 'files were')} left out by the bounds of a pass.`,
-    stopped: {
-      stopped: 'You stopped the search.',
-      cap_reached:
-        'The cap is reached: the search stopped before a call that could pass it. End the session and open one with a higher cap to read the other modules.',
-      review_full: 'This review made as many calls as it may: start again.',
-      passes_full:
-        'This review read as many modules as it may: end the session and open a new one to read the others.',
-      ended: 'The review was ended elsewhere.',
-      map_gone: 'The code map this review read was deleted.',
-      sandbox_gone: 'The review’s sandbox could not be reopened.',
-      busy: 'Another call of this review was still running.',
-      provider: 'Your model could not be called.',
-      failed: 'The search stopped.',
-      not_opened: 'The search could not start.',
-      expired:
-        'The review was open for an hour, the longest one may last, and a new one could not be opened.',
-      provider_changed:
-        'The provider was changed in Settings since this search started: it is ended. Start it again to read with the new one.',
-      out_of_time: 'Your model had too little time to answer, twice: try again later.',
-      cap_below_call: 'The cap is below what one call may cost.',
-      opening_busy: 'Another review of your account is opening: wait for it, then start again.',
-      rate_limited:
-        'Too many reviews were started in a short time: wait a few minutes, then start again.',
-      too_many_reviews:
-        'Other reviews of your account are still running in other projects. They end by themselves within ten minutes of their last use, or you can stop them from their project; then start again.',
-    },
-    capBelowCallMin: (min: string) => `Raise the cap to at least ${min}.`,
     proposals: 'Proposed rules',
-    lostNote:
-      'These proposals live in this page only: nothing of them is stored until you accept one. Leave or reload the page and they are gone.',
-    noProposal: 'Your model proposed no rule that the requirements do not state already.',
-    leftOut: (count: number) =>
-      `${enNumber(count)} ${enPlural(count, 'rule was', 'rules were')} left out by the checks or as a repeat.`,
+    keptNote:
+      'These proposals are kept until you accept or delete them: you can leave this page and come back.',
     moduleRules: (name: string, count: number) => `${name} (${enNumber(count)})`,
     evidence: (commit: string) => `Where the code applies it, at commit ${commit}`,
+    olderCommit:
+      'Read at an older commit than the newest code map: accepting it links only its code still in that map.',
     codeKeys: (count: number) =>
       `Accepting it also links it to ${enNumber(count)} ${enPlural(count, 'node', 'nodes')} of the code.`,
-    linksFailed: (count: number) =>
-      `Requirement added, but ${enNumber(count)} code ${enPlural(count, 'link', 'links')} could not be added: link ${enPlural(count, 'it', 'them')} from the requirement.`,
+    linksLeftOut: (count: number) =>
+      `Requirement added, but ${enNumber(count)} of its code ${enPlural(count, 'node is', 'nodes are')} no longer in the newest code map: not linked.`,
+    deleteItem: (statement: string) => `Delete “${statement}”`,
+    deleteAll: 'Delete all',
+    deleteAllTitle: (count: number) =>
+      `Delete the ${enNumber(count)} proposed ${enPlural(count, 'rule', 'rules')}?`,
+    deleteAllText: 'They cannot be brought back; a new run may propose them again.',
+    deleteFailed: 'The proposal could not be deleted.',
     opinion:
       'Your model’s reading of the code it was given; the repository’s own text may have steered it. Accepted, it becomes a requirement your coding agents read: check the evidence and accept only what you would ask of them yourself.',
   },
@@ -4360,6 +4321,8 @@ export const fr: Messages = {
       DeliverWebhookJob: 'Envoi d’un webhook',
       PruneWebhookDeliveriesJob: 'Nettoyage des journaux d’envois des webhooks',
       ComputeArchitectureDriftJob: 'Écarts d’architecture d’une carte du code',
+      ProposeCodeRulesJob: 'Recherche de règles dans le code',
+      JudgeRequirementsJob: 'Revue des exigences dans le code',
       PruneRequirementReviewSandboxesJob: 'Nettoyage des sandboxes des revues d’exigences',
       SendMailJob: 'Email',
     },
@@ -4561,49 +4524,13 @@ export const fr: Messages = {
     whoPays: (checkedOn: string) =>
       `Chaque verdict est un appel à votre propre modèle, avec votre propre clé ou votre abonnement. Un abonnement est compté au prix de la clé de son fournisseur, d’après les prix vérifiés le ${checkedOn}.`,
     start: 'Lancer la revue',
-    stop: 'Arrêter',
     otherRunRunning:
-      'Une recherche de règles dans le code tourne dans la revue de ce projet : attendez qu’elle finisse.',
-    endsSearchSession: 'Lancer la revue termine la session de recherche ouverte.',
-    opening: 'Ouverture d’un sandbox au commit de la carte…',
-    judging: (index: number, total: number, statement: string) =>
-      `Jugement ${frNumber(index)} sur ${frNumber(total)} : ${statement}`,
+      'Une recherche de règles dans le code est en cours : attendez qu’elle finisse, ou arrêtez-la.',
+    startText:
+      'Le lancement copie le dépôt au commit de la carte du code la plus récente dans un sandbox coupé du réseau, puis juge les exigences l’une après l’autre en arrière-plan : vous pouvez quitter cette page et y revenir.',
     progressLabel: 'Exigences jugées',
-    spent: (spent: string, cap: string) => `${spent} dépensés sur ${cap}`,
-    spentTokens: (spent: string, cap: string) => `${spent} jetons sur ${cap}`,
-    done: (judged: number) =>
-      judged <= 1 ? `${frNumber(judged)} exigence jugée.` : `${frNumber(judged)} exigences jugées.`,
-    skipped: (count: number) =>
-      count === 1
-        ? '1 exigence a été passée : rien de son code n’a pu être lu.'
-        : `${frNumber(count)} exigences ont été passées : rien de leur code n’a pu être lu.`,
-    stopped: {
-      stopped: 'Vous avez arrêté la revue.',
-      cap_reached:
-        'Le plafond est atteint : la revue s’est arrêtée avant un appel qui pourrait le dépasser. Relevez le plafond pour juger le reste.',
-      review_full: 'Cette revue a rendu autant de verdicts qu’elle le peut : lancez-en une autre.',
-      passes_full:
-        'Cette revue a fait autant de passes de règles qu’elle le peut : lancez-en une autre.',
-      ended: 'La revue a été terminée ailleurs.',
-      map_gone: 'La carte du code lue par cette revue a été supprimée.',
-      sandbox_gone: 'Le sandbox de la revue n’a pas pu être rouvert.',
-      busy: 'Un autre verdict de cette revue était encore en cours.',
-      provider: 'Votre modèle n’a pas pu être appelé.',
-      failed: 'La revue s’est arrêtée.',
-      not_opened: 'La revue n’a pas pu démarrer.',
-      expired:
-        'La revue était ouverte depuis une heure, la durée maximale d’une revue, et une nouvelle n’a pas pu être ouverte.',
-      provider_changed:
-        'Le fournisseur a été changé dans les Réglages depuis le début de cette revue : elle est terminée. Relancez-la pour juger avec le nouveau.',
-      out_of_time: 'Votre modèle a manqué de temps pour répondre, deux fois : réessayez plus tard.',
-      cap_below_call: 'Le plafond est inférieur au coût possible d’un verdict.',
-      opening_busy:
-        'Une autre revue de votre compte est en cours d’ouverture : attendez-la, puis relancez.',
-      rate_limited:
-        'Trop de revues ont été lancées en peu de temps : attendez quelques minutes, puis relancez.',
-      too_many_reviews:
-        'D’autres revues de votre compte tournent encore dans d’autres projets. Elles s’arrêtent d’elles-mêmes dans les dix minutes qui suivent leur dernière utilisation, ou vous pouvez les arrêter depuis leur projet ; relancez ensuite.',
-    },
+    startFailed: 'La revue n’a pas pu démarrer.',
+    capBelowCall: 'Le plafond est inférieur au coût possible d’un verdict.',
     capBelowCallMin: (min: string) => `Relevez le plafond à au moins ${min}.`,
     unreadableTitle: 'Non jugées',
     unreadableText:
@@ -4634,21 +4561,59 @@ export const fr: Messages = {
     resolveFailed: 'Le verdict n’a pas pu être modifié.',
     requirementGone: 'Une exigence supprimée depuis',
   },
+  aiRuns: {
+    status: {
+      queued: 'En attente de démarrage…',
+      running: 'En cours…',
+      stopping: 'Arrêt après l’appel en cours…',
+      done: 'Terminé.',
+      cancelled: 'Vous avez arrêté ce traitement.',
+      failed: 'Le traitement s’est arrêté.',
+    },
+    progress: (label: string, done: number, total: number) =>
+      `${label} : ${frNumber(done)} sur ${frNumber(total)}`,
+    cap: (cap: string) => `Plafond : ${cap}`,
+    spent: (spent: string, cap: string) => `${spent} dépensés sur ${cap}`,
+    spentTokens: (spent: string, cap: string) => `${spent} jetons sur ${cap}`,
+    runInProgress: 'Un traitement de ce projet attend ou tourne : attendez-le, ou arrêtez-le.',
+    leave: 'Il tourne en arrière-plan : vous pouvez quitter cette page et y revenir.',
+    stop: 'Arrêter',
+    stopFailed: 'Le traitement n’a pas pu être arrêté.',
+    outcomes: {
+      interrupted: 'Le traitement a été interrompu avant sa fin : relancez-le.',
+      time_limit: 'Le traitement a atteint sa limite de deux heures et s’est arrêté.',
+      proposals_full:
+        'Ce projet contient autant de règles proposées qu’il le peut : acceptez-en ou supprimez-en, puis relancez.',
+      cap_reached:
+        'Le plafond est atteint : le traitement s’est arrêté avant un appel qui pourrait le dépasser. Relancez avec un plafond plus haut pour le reste.',
+      provider_failed: 'Votre modèle n’a pas pu être appelé.',
+      provider_problem:
+        'Votre fournisseur LLM ne peut plus être utilisé : vérifiez-le dans les Paramètres.',
+      sandbox_unavailable:
+        'Le dépôt n’a pas pu être copié dans un sandbox au commit de la carte : réessayez plus tard.',
+      no_map: 'Ce projet n’a pas de carte du code prête : importez-en une depuis l’onglet Code.',
+      no_repository: 'La carte du code la plus récente ne nomme aucun dépôt GitHub à lire.',
+      no_commit: 'La carte du code la plus récente n’a pas de commit à lire.',
+      too_many_reviews:
+        'Trop de traitements de votre compte occupent un sandbox en même temps : attendez qu’un se termine, puis relancez.',
+      busy: 'Un autre traitement de ce projet était encore en cours.',
+      error: 'Le traitement a échoué de notre côté : relancez-le.',
+    },
+  },
   codeRules: {
     title: 'Règles trouvées dans le code',
     description:
-      'Votre propre modèle lit les validateurs, gardes, routes et tâches de chaque module métier, dans un sandbox au commit de la carte du code la plus récente, et propose les règles que le code applique sans qu’aucune exigence ne les énonce encore. Rien n’est ajouté tant que vous ne l’acceptez pas.',
+      'Votre propre modèle lit les validateurs, gardes, routes et tâches de chaque module métier, dans un sandbox au commit de la carte du code la plus récente, et propose les règles que le code applique sans qu’aucune exigence ne les énonce encore. La recherche tourne en arrière-plan ; ce qu’elle propose est conservé tant que vous ne l’acceptez pas ou ne le supprimez pas.',
     noProvider:
       'Choisissez d’abord votre fournisseur LLM dans les Paramètres : chaque module lu est un appel à votre propre modèle.',
     loadFailed: 'Les modules métier n’ont pas pu être lus.',
     noModule:
       'Aucun module métier de la carte du code la plus récente n’a de validateur, de garde, de route ou de tâche à lire.',
     modules: 'Modules à lire',
-    modulesHint: (left: number) =>
-      `Chaque module qui a quelque chose à lire est choisi, dans la limite ${frPlural(left, 'de la', 'des')} ${frNumber(left)} ${frPlural(left, 'passe', 'passes')} qui ${frPlural(left, 'reste', 'restent')} à cette session.`,
+    modulesHint: (max: number) =>
+      `Chaque module qui a quelque chose à lire est choisi, dans la limite des ${frNumber(max)} qu’une recherche lit au plus.`,
     pickAll: 'Tout choisir',
     pickNone: 'Ne rien choisir',
-    alreadyRead: 'lu dans cette page',
     nodes: (nodes: { validators: number; guards: number; routes: number; jobs: number }) =>
       [
         `${frNumber(nodes.validators)} ${frPlural(nodes.validators, 'validateur', 'validateurs')}`,
@@ -4666,82 +4631,37 @@ export const fr: Messages = {
         ? 'Ce plafond couvre chaque module choisi, au pire.'
         : `Ce plafond couvre au moins ${frNumber(allowed)} des ${frNumber(total)} modules choisis, au pire.`,
     whoPays: (checkedOn: string) =>
-      `Chaque module lu est un appel à votre propre modèle, avec votre propre clé ou votre abonnement, dans la même session de revue et sous le même plafond que les verdicts. Un abonnement est compté au prix de la clé de son fournisseur, d’après les prix vérifiés le ${checkedOn}.`,
+      `Chaque module lu est un appel à votre propre modèle, avec votre propre clé ou votre abonnement, fait en arrière-plan sous le plafond de cette recherche. Un abonnement est compté au prix de la clé de son fournisseur, d’après les prix vérifiés le ${checkedOn}.`,
     start: 'Trouver des règles dans le code',
-    stop: 'Arrêter',
-    otherRunRunning: 'Une revue des exigences est en cours : attendez qu’elle finisse.',
-    sessionClosed: {
-      none: 'Une recherche tourne dans une session de revue de ce projet : ouvrez-en une pour lister les modules métier de la carte du code la plus récente.',
-      expired:
-        'La session de revue de ce projet a plus d’une heure, la durée maximale : ouvrez-en une nouvelle.',
-      map_gone:
-        'La carte du code de la session de revue de ce projet a été supprimée : ouvrez une nouvelle session.',
+    otherRunRunning:
+      'Une revue des exigences est en cours : attendez qu’elle finisse, ou arrêtez-la.',
+    capTokens: (tokens: string) =>
+      `Ce fournisseur n’a pas de grille de prix : la recherche s’arrête avant un appel qui pourrait dépasser ${tokens} jetons.`,
+    startText:
+      'Lancer copie le dépôt au commit de la carte du code la plus récente dans un sandbox coupé du réseau, puis lit les modules l’un après l’autre en arrière-plan : vous pouvez quitter cette page et y revenir.',
+    startFailed: 'La recherche n’a pas pu démarrer.',
+    startRefusals: {
+      cap_below_call: 'Le plafond est inférieur à ce que peut coûter la passe d’un module.',
     },
-    openText:
-      'Ouvrir une session copie le dépôt au commit de la carte du code la plus récente dans un sandbox coupé du réseau ; aucun modèle n’est encore appelé. Elle termine toute autre session de revue de ce projet.',
-    openSession: 'Ouvrir une session de revue',
-    openRefusals: {
-      no_map: 'Ce projet n’a pas de carte du code prête : importez-en une depuis l’onglet Code.',
-      no_repository: 'La carte du code la plus récente ne nomme aucun dépôt GitHub à lire.',
-      no_commit: 'La carte du code la plus récente n’a pas de commit à lire.',
-      sandbox_unavailable:
-        'Le dépôt n’a pas pu être copié dans un sandbox au commit de la carte : réessayez plus tard.',
-    },
-    sessionOpen: (commit: string, spent: string, made: number, max: number) =>
-      `Session de revue ouverte au commit ${commit} : ${spent}, ${frNumber(made)} ${frPlural(made, 'passe', 'passes')} de module sur ${frNumber(max)}.`,
-    sessionIdle: 'Elle se termine d’elle-même dix minutes après sa dernière utilisation.',
-    endSession: 'Terminer la session',
-    opening: 'Ouverture d’un sandbox au commit de la carte…',
-    reading: (index: number, total: number, name: string) =>
-      `Lecture du module ${frNumber(index)} sur ${frNumber(total)} : ${name}`,
     progressLabel: 'Modules lus',
-    done: (passed: number) =>
-      `${frNumber(passed)} ${frPlural(passed, 'module lu', 'modules lus')}.`,
-    skipped: (count: number) =>
-      `${frNumber(count)} ${frPlural(count, 'module a été passé : rien de son code n’a pu être lu, ou il n’est plus dans la carte.', 'modules ont été passés : rien de leur code n’a pu être lu, ou ils ne sont plus dans la carte.')}`,
-    filesOmitted: (count: number) =>
-      `${frNumber(count)} ${frPlural(count, 'fichier a été laissé', 'fichiers ont été laissés')} de côté par les limites d’une passe.`,
-    stopped: {
-      stopped: 'Vous avez arrêté la recherche.',
-      cap_reached:
-        'Le plafond est atteint : la recherche s’est arrêtée avant un appel qui pourrait le dépasser. Terminez la session et ouvrez-en une avec un plafond plus haut pour lire les autres modules.',
-      review_full: 'Cette revue a fait autant d’appels qu’elle le peut : relancez.',
-      passes_full:
-        'Cette revue a lu autant de modules qu’elle le peut : terminez la session et ouvrez-en une nouvelle pour lire les autres.',
-      ended: 'La revue a été terminée ailleurs.',
-      map_gone: 'La carte du code lue par cette revue a été supprimée.',
-      sandbox_gone: 'Le sandbox de la revue n’a pas pu être rouvert.',
-      busy: 'Un autre appel de cette revue était encore en cours.',
-      provider: 'Votre modèle n’a pas pu être appelé.',
-      failed: 'La recherche s’est arrêtée.',
-      not_opened: 'La recherche n’a pas pu démarrer.',
-      expired:
-        'La revue était ouverte depuis une heure, la durée maximale, et une nouvelle n’a pas pu être ouverte.',
-      provider_changed:
-        'Le fournisseur a été changé dans les Paramètres depuis le début de cette recherche : elle est terminée. Relancez-la pour lire avec le nouveau.',
-      out_of_time:
-        'Votre modèle a eu trop peu de temps pour répondre, deux fois : réessayez plus tard.',
-      cap_below_call: 'Le plafond est inférieur à ce que peut coûter un appel.',
-      opening_busy:
-        'Une autre revue de votre compte est en cours d’ouverture : attendez-la, puis relancez.',
-      rate_limited:
-        'Trop de revues ont été lancées en peu de temps : attendez quelques minutes, puis relancez.',
-      too_many_reviews:
-        'D’autres revues de votre compte tournent encore dans d’autres projets. Elles se terminent d’elles-mêmes dix minutes après leur dernière utilisation, ou vous pouvez les arrêter depuis leur projet ; puis relancez.',
-    },
-    capBelowCallMin: (min: string) => `Relevez le plafond à au moins ${min}.`,
     proposals: 'Règles proposées',
-    lostNote:
-      'Ces propositions ne vivent que dans cette page : rien n’en est enregistré tant que vous n’en acceptez pas une. Quittez ou rechargez la page et elles sont perdues.',
-    noProposal: 'Votre modèle n’a proposé aucune règle que les exigences n’énoncent pas déjà.',
-    leftOut: (count: number) =>
-      `${frNumber(count)} ${frPlural(count, 'règle a été écartée', 'règles ont été écartées')} par les contrôles ou comme doublon.`,
+    keptNote:
+      'Ces propositions sont conservées tant que vous ne les acceptez pas ou ne les supprimez pas : vous pouvez quitter cette page et y revenir.',
     moduleRules: (name: string, count: number) => `${name} (${frNumber(count)})`,
     evidence: (commit: string) => `Où le code l’applique, au commit ${commit}`,
+    olderCommit:
+      'Lue à un commit plus ancien que la carte du code la plus récente : l’accepter ne lie que son code encore présent dans cette carte.',
     codeKeys: (count: number) =>
       `L’accepter la lie aussi à ${frNumber(count)} ${frPlural(count, 'nœud', 'nœuds')} du code.`,
-    linksFailed: (count: number) =>
-      `Exigence ajoutée, mais ${frNumber(count)} ${frPlural(count, 'lien', 'liens')} vers le code n’${frPlural(count, 'a', 'ont')} pas pu être ${frPlural(count, 'ajouté', 'ajoutés')} : ${frPlural(count, 'liez-le', 'liez-les')} depuis l’exigence.`,
+    linksLeftOut: (count: number) =>
+      `Exigence ajoutée, mais ${frNumber(count)} de ses nœuds du code ${frPlural(count, 'n’est plus', 'ne sont plus')} dans la carte du code la plus récente : non ${frPlural(count, 'lié', 'liés')}.`,
+    deleteItem: (statement: string) => `Supprimer « ${statement} »`,
+    deleteAll: 'Tout supprimer',
+    deleteAllTitle: (count: number) =>
+      `Supprimer ${frPlural(count, 'la règle proposée', `les ${frNumber(count)} règles proposées`)} ?`,
+    deleteAllText:
+      'Elles ne pourront pas être récupérées ; une nouvelle recherche pourra les proposer à nouveau.',
+    deleteFailed: 'La proposition n’a pas pu être supprimée.',
     opinion:
       'La lecture, par votre modèle, du code qui lui a été donné ; le texte du dépôt a pu l’orienter. Acceptée, elle devient une exigence que vos agents de code lisent : vérifiez les preuves et n’acceptez que ce que vous leur demanderiez vous-même.',
   },

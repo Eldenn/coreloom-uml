@@ -1,3 +1,5 @@
+import { AiRunStatus } from '#app/ai-runs/constants/ai-runs'
+import { finishRun } from '#app/ai-runs/services/ai-runs'
 import { CodeMapStatus, GITHUB_IMPORT_FAILURES } from '#app/code-maps/constants/code-map'
 import CodeMap from '#app/code-maps/models/code-map'
 import { EvalFailureReason, EvalRunStatus } from '#app/convention-evals/constants/convention-evals'
@@ -11,6 +13,8 @@ import FollowGithubPushJob from '#app/jobs/follow-github-push_job'
 import ImportGithubCodeMapJob, {
   type ImportGithubCodeMapJobData,
 } from '#app/jobs/import-github-code-map_job'
+import JudgeRequirementsJob from '#app/jobs/judge-requirements_job'
+import ProposeCodeRulesJob from '#app/jobs/propose-code-rules_job'
 import PruneAssistantSandboxesJob from '#app/jobs/prune-assistant-sandboxes_job'
 import PruneConventionEvalSandboxesJob from '#app/jobs/prune-convention-eval-sandboxes_job'
 import PruneRequirementReviewSandboxesJob from '#app/jobs/prune-requirement-review-sandboxes_job'
@@ -69,10 +73,12 @@ const CONTROLS: Readonly<Record<string, JobControl>> = {
   [PruneRequirementReviewSandboxesJob.jobName]: { retryable: true },
   [PruneWebhookDeliveriesJob.jobName]: { retryable: true },
   [SendMailJob.jobName]: { retryable: true },
-  // The three below end their row with the job: it is launched again from its own screen.
+  // The ones below end their row with the job: it is launched again from its own screen.
   [ImportGithubCodeMapJob.jobName]: { stoppable: true, abandon: abandonImport },
   [RunConventionEvalJob.jobName]: { stoppable: true, abandon: abandonEval },
   [DeliverWebhookJob.jobName]: { abandon: abandonDelivery },
+  [ProposeCodeRulesJob.jobName]: { abandon: abandonRun },
+  [JudgeRequirementsJob.jobName]: { abandon: abandonRun },
 }
 
 export function controlOf(name: string): JobControl {
@@ -95,6 +101,11 @@ async function abandonEval(data: { runId: number }): Promise<void> {
     endedAt: new Date(),
   })
   await releaseEvalLock(run.userId, String(run.id))
+}
+
+/** An active run left without its job would keep its project from starting another. */
+async function abandonRun(data: { runId: number }): Promise<void> {
+  await finishRun(data.runId, AiRunStatus.Cancelled)
 }
 
 /** Counts nothing against the endpoint: it was not called, or not for the last time. */

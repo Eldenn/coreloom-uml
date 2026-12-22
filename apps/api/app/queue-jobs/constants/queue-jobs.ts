@@ -1,3 +1,4 @@
+import { AI_QUEUE } from '#app/ai-runs/constants/ai-runs'
 import { CODE_MAPS_QUEUE } from '#app/code-maps/constants/code-map'
 import { CONVENTION_EVALS_QUEUE } from '#app/convention-evals/constants/queue'
 import { SKILL_SCANS_QUEUE } from '#app/skills/constants/skill-scan'
@@ -12,6 +13,7 @@ export const WATCHED_QUEUES = [
   SKILL_TOPICS_QUEUE,
   CONVENTION_EVALS_QUEUE,
   WEBHOOKS_QUEUE,
+  AI_QUEUE,
 ] as const
 
 /** What the admin's view says of a job (BullMQ's waiting, delayed and prioritized are all `queued`). */

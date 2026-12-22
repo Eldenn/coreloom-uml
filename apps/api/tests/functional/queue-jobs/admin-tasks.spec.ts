@@ -5,6 +5,8 @@ import redis from '@adonisjs/redis/services/main'
 import { test } from '@japa/runner'
 import queue from '@nemoventures/adonis-jobs/services/main'
 import { type Job as BullJob, Worker } from 'bullmq'
+import { AI_QUEUE, AiRunKind, AiRunStatus } from '#app/ai-runs/constants/ai-runs'
+import AiRun from '#app/ai-runs/models/ai-run'
 import { CLONE } from '#app/assistant/services/repository-commands'
 import RepositorySandbox from '#app/assistant/services/repository-sandbox'
 import { CODE_MAPS_QUEUE, CodeMapStatus } from '#app/code-maps/constants/code-map'
@@ -13,6 +15,8 @@ import { mapRepository } from '#app/code-maps/services/code-map-extraction'
 import { deadlineReason } from '#app/convention-evals/services/run-ledger'
 import FollowGithubPushJob from '#app/jobs/follow-github-push_job'
 import ImportGithubCodeMapJob from '#app/jobs/import-github-code-map_job'
+import JudgeRequirementsJob from '#app/jobs/judge-requirements_job'
+import ProposeCodeRulesJob from '#app/jobs/propose-code-rules_job'
 import RefreshWatchJob from '#app/jobs/refresh-watch_job'
 import ScanSkillVersionJob from '#app/jobs/scan-skill-version_job'
 import SendMailJob from '#app/jobs/send-mail_job'
@@ -161,6 +165,41 @@ test.group('Admin tasks', (group) => {
     assert.equal(codeMap.status, CodeMapStatus.Failed)
     assert.include(codeMap.failureReason, 'stopped')
   })
+
+  for (const [kind, name] of [
+    [AiRunKind.CodeRules, ProposeCodeRulesJob.jobName],
+    [AiRunKind.RequirementVerdicts, JudgeRequirementsJob.jobName],
+  ] as const) {
+    test(`deleting a waiting ${kind} run cancels it, so its project can start another`, async ({
+      assert,
+      client,
+    }) => {
+      const project = await Project.create({ userId: admin.id, name: 'Tasks' })
+      const run = await AiRun.create({
+        projectId: project.id,
+        userId: admin.id,
+        kind,
+        status: AiRunStatus.Queued,
+        providerKind: 'anthropic',
+        providerModel: 'a-model',
+        capUsd: null,
+        params: {},
+        progressDone: 0,
+        progressTotal: 0,
+        outcome: null,
+      })
+      const added = await queue.useQueue(AI_QUEUE).add(name, { runId: run.id }, LATER)
+      const response = await client
+        .post('/admin/tasks/removals')
+        .headers(json)
+        .json({ ids: [`${AI_QUEUE}:${added.id}`] })
+        .loginAs(admin)
+      response.assertBody({ removed: 1, refused: [] })
+      await run.refresh()
+      assert.equal(run.status, AiRunStatus.Cancelled)
+      assert.isNotNull(run.endedAt)
+    })
+  }
 
   test('deleting a waiting refresh gives its slot back', async ({ assert, client, cleanup }) => {
     await releaseWatchRefresh()

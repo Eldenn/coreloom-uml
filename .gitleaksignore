@@ -1,0 +1,15 @@
+# Findings read one by one: test fixtures, the access-code alphabet and a documentation
+# example, no real secret. One exact fingerprint per line.
+2d5ea7283cdff02d900e14ef60d1728c270f306c:apps/api/app/sharing/constants/sharing.ts:generic-api-key:2
+60da17ff0ccc7252575ab31bda3fb7574bae0672:apps/api/tests/functional/agent-configs/agent-config-research.spec.ts:generic-api-key:26
+369977f2eab657f80f34f65aa42e22eabf1e72fd:apps/api/tests/functional/llm-connections/llm-api-keys.spec.ts:generic-api-key:15
+369977f2eab657f80f34f65aa42e22eabf1e72fd:apps/api/tests/helpers/llm-key.ts:generic-api-key:8
+6d07383be8e1b0c3d55d4e41dc14a827fa8af319:apps/api/tests/unit/assistant/repository-commands.spec.ts:generic-api-key:451
+6d07383be8e1b0c3d55d4e41dc14a827fa8af319:apps/api/tests/unit/assistant/repository-commands.spec.ts:github-app-token:451
+6d07383be8e1b0c3d55d4e41dc14a827fa8af319:apps/api/tests/unit/assistant/repository-sandbox.spec.ts:generic-api-key:23
+6d07383be8e1b0c3d55d4e41dc14a827fa8af319:apps/api/tests/unit/assistant/repository-sandbox.spec.ts:github-app-token:23
+ca8f4b253e2f121c592a2b1a3a2b0641fbe5367e:apps/web/src/routes/s.$token.tsx:generic-api-key:24
+827e4e4f204f538e179135672b496018f125cf19:infra/evals/coreloom_harbor/tests/test_chain.py:generic-api-key:29
+150bd90bfe44c0001677f1ea95615d26ac66be91:packages/catalog/src/roles/presets/agency-agents.ts:curl-auth-user:57912
+9f0d9edf3f788e7c175821f2f64026c206c44f0f:packages/uml/src/uml-model-change-secrets.test.ts:generic-api-key:53
+6508a4df9ecb9543d7c2a2ec7551fd013a3fd6fa:packages/uml/src/uml-model-change-secrets.test.ts:generic-api-key:60

@@ -6,13 +6,16 @@ import { useQuery } from '@tanstack/react-query'
 import * as React from 'react'
 
 import { toolKeys } from '@/lib/agent-tools'
+import { aiRunKeys, codeRuleProposalKeys } from '@/lib/ai-runs'
 import { proposalKeys } from '@/lib/architecture-proposals'
 import { assistantKeys } from '@/lib/assistant'
 import { client } from '@/lib/client'
 import { codeMapKeys } from '@/lib/code-maps'
+import { designRecordKeys } from '@/lib/design-records'
 import { githubKeys } from '@/lib/github'
 import { projectKeys } from '@/lib/projects'
 import { queryClient } from '@/lib/query'
+import { requirementReviewKeys } from '@/lib/requirement-verdicts'
 import { skillKeys, skillSourceKeys } from '@/lib/skills'
 import { watchKeys } from '@/lib/watch'
 import { webhookKeys } from '@/lib/webhooks'
@@ -53,6 +56,13 @@ export function refreshedBy(name: string): readonly (readonly unknown[])[] {
     // A drift stores a code proposal, or supersedes the older one of its branch.
     case 'ComputeArchitectureDriftJob':
       return [proposalKeys.all]
+    // A run stores proposed rules module after module, and its own state.
+    case 'ProposeCodeRulesJob':
+      return [aiRunKeys.all, codeRuleProposalKeys.all]
+    // A run stores verdicts one requirement after the other; the estimate, the links' panel and
+    // the design review read them.
+    case 'JudgeRequirementsJob':
+      return [aiRunKeys.all, requirementReviewKeys.root, designRecordKeys.allDecisions]
     default:
       return []
   }

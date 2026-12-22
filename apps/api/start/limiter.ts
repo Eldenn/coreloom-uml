@@ -124,11 +124,11 @@ export const codeSourceViewHourlyThrottle = limiter.define('code_source_view_hou
 })
 
 /**
- * Per-account throttles on opening and reopening a requirement review session, a minute's and
- * an hour's: each makes a GitHub installation token for a private repository, starts a sandbox
- * and clones a commit. One at a time per account besides (`acquireOpening`). Only a request the
- * controller would answer counts: while the feature is off for the account it reads 404 without
- * spending anything.
+ * Per-account throttles on starting a run that opens a requirement review session (verdicts,
+ * rules found in the code), a minute's and an hour's: its job makes a GitHub installation token
+ * for a private repository, starts a sandbox and clones a commit. One opening at a time per
+ * account besides (`acquireOpening`). Only a request the controller would answer counts: while
+ * the feature is off for the account it reads 404 without spending anything.
  */
 function requirementReviewOpenLimit(name: string, requests: number, every: '1 minute' | '1 hour') {
   return limiter.define(name, async (ctx) => {

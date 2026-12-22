@@ -68,8 +68,12 @@ export const DESIGN_LIMITS = {
 
 const keys = {
   requirements: (projectId: number) => ['requirements', projectId] as const,
+  /** Every project's decisions and design review. */
+  allDecisions: ['decisions'] as const,
   decisions: (projectId: number) => ['decisions', projectId] as const,
 }
+/** The records' query keys, for the writes of other domains that create one. */
+export const designRecordKeys = keys
 
 export function useRequirements(projectId: number, enabled = true) {
   return useQuery({
