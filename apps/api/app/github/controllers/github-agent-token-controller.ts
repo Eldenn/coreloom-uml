@@ -1,13 +1,12 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import logger from '@adonisjs/core/services/logger'
-import { overTls } from '#app/agent-configs/controllers/agent-tool-launch-controller'
 import { ApiTokenAbility } from '#app/api-tokens/constants/api-token'
 import { GithubFailure } from '#app/github/constants/github'
-import GithubAgentKey from '#app/github/models/github-agent-key'
 import { AGENT_GITHUB_NOT_FOUND, agentGithubEnabled } from '#app/github/services/agent-github-flag'
 import { narrowedAgentToken } from '#app/github/services/github-agent-keys'
 import { AGENT_GITHUB_UNAVAILABLE, answerGithubRefusal } from '#app/github/services/github-refusal'
 import type { GithubAgentTokenOutput } from '#app/github/validators/github-output'
+import { overTls } from '#app/shared/http/over-tls'
 
 const GITHUB_ABILITY_NEEDED = {
   error: { message: `This API token does not have the "${ApiTokenAbility.Github}" ability.` },
@@ -56,14 +55,11 @@ export default class GithubAgentTokenController {
       refuse('plain_http')
       return response.forbidden(PLAIN_HTTP_REFUSED)
     }
-    const key = await GithubAgentKey.findBy('tokenId', tokenId)
-    if (!key) {
-      refuse('key_unbound')
-      return response.forbidden(KEY_ENDED)
-    }
 
-    const ids = { projectId: key.projectId, repositoryId: key.repositoryId }
-    const answer = await narrowedAgentToken(user, key)
+    const answer = await narrowedAgentToken(user, tokenId)
+    const ids = answer.key
+      ? { projectId: answer.key.projectId, repositoryId: answer.key.repositoryId }
+      : {}
     if (answer.status === 'refused') {
       refuse(answer.reason, ids)
       switch (answer.reason) {

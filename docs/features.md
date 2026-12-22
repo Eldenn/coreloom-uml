@@ -368,10 +368,11 @@ App on, and a project can **follow** one: each push on its branch reads it into 
   the only one that answers a GitHub token: `{ token, expiresAt, repository }`, narrowed by GitHub to
   the key's repository and to the rights above, for 8 hours at most. The project must still follow
   conventions that hold the GitHub CLI (404 otherwise); what it follows on GitHub changes nothing.
-  409 when GitHub has to be connected again, 422 when GitHub does not confirm that the token is
-  limited to that repository, 502 or 503 when it does not answer or the App is not set up. HTTPS
-  only, but from `localhost` or a container on the same machine (`host.docker.internal`); 60 a
-  minute per account; each answer is logged by ids only.
+  `repository` is its current name, so a rename changes nothing else. 409 when GitHub has to be
+  connected again, 422 when GitHub does not confirm that the token is limited to that repository
+  (removed from the App, or moved to another owner), 502 when it does not answer, 503 when the App
+  is not set up or GitHub refuses it. HTTPS only, but from `localhost` or a container on the same
+  machine (`host.docker.internal`); 60 a minute per account; each answer is logged by ids only.
 
 The simplest way to set it up is from the web app: **Settings → GitHub App → Create the GitHub
 App** (admin account only, `code-maps` flag on). The browser posts a manifest to GitHub (GitHub's

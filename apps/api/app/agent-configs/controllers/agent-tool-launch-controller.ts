@@ -1,7 +1,6 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import logger from '@adonisjs/core/services/logger'
 import { isMcpTool, parseTools } from '@coreloom-uml/catalog'
-import { AGENT_TOOL_VALUES_LOCAL_HOSTS } from '#app/agent-configs/constants/agent-tools'
 import AgentConfigGeneration from '#app/agent-configs/models/agent-config-generation'
 import {
   AGENT_SECRETS_UNAVAILABLE,
@@ -18,6 +17,7 @@ import { AGENT_TOOLS_NOT_FOUND, agentToolsEnabled } from '#app/agent-configs/ser
 import type { AgentToolLaunchOutput } from '#app/agent-configs/validators/agent-configs-output'
 import { ApiTokenAbility } from '#app/api-tokens/constants/api-token'
 import { findOwnedProject } from '#app/projects/services/owned-project'
+import { overTls } from '#app/shared/http/over-tls'
 
 const SECRETS_ABILITY_NEEDED = {
   error: { message: `This API token does not have the "${ApiTokenAbility.Secrets}" ability.` },
@@ -34,19 +34,6 @@ const TOOL_DETACHED = {
 const PROJECT_LEFT = {
   error: { message: 'This project no longer follows these conventions' },
 } as const
-
-/**
- * Whether the request reached us over TLS: directly, through the proxy in front of the API (its
- * `X-Forwarded-Proto`), or from the developer's own machine or a container on it.
- */
-export function overTls(protocol: string, forwardedProto: string | undefined, host: string) {
-  const hostname = host.replace(/:\d+$/, '')
-  return (
-    protocol === 'https' ||
-    forwardedProto?.split(',')[0]?.trim() === 'https' ||
-    (AGENT_TOOL_VALUES_LOCAL_HOSTS as readonly string[]).includes(hostname)
-  )
-}
 
 /**
  * What `coreloom-uml mcp run <slug>` reads each time it starts a server: the server as the

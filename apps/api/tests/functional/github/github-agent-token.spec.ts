@@ -14,6 +14,7 @@ import GithubAgentKey from '#app/github/models/github-agent-key'
 import GithubAppRegistration from '#app/github/models/github-app-registration'
 import GithubUserToken from '#app/github/models/github-user-token'
 import GithubApi, {
+  type GithubNarrowedToken,
   type GithubResult,
   type GithubUserTokens,
 } from '#app/github/services/github-api'
@@ -56,15 +57,24 @@ const pair = (name: string, hours = 8): GithubUserTokens => ({
 
 const failed = (failure: GithubFailure) => ({ ok: false, failure }) as const
 
+const narrowedTo = (name: string) =>
+  ({
+    ok: true,
+    value: {
+      token: NARROWED,
+      expiresAt: EXPIRES_AT,
+      repository: { owner: REPOSITORY.owner, name },
+    },
+  }) as const
+
 class FakeGithubApi extends GithubApi {
   /** What was narrowed, and for which repository. */
   asked: { token: string; repository: { id: number; owner: string } }[] = []
   /** The single tokens ended. */
   ended: string[] = []
-  narrowed: GithubResult<{ token: string; expiresAt: Date }> = {
-    ok: true,
-    value: { token: NARROWED, expiresAt: EXPIRES_AT },
-  }
+  /** The whole authorizations ended, by one of their tokens. */
+  authorizationsEnded: string[] = []
+  narrowed: GithubResult<GithubNarrowedToken> = narrowedTo('Shop')
   refreshed: GithubResult<GithubUserTokens> = { ok: true, value: pair('refreshed') }
   /** What happens here while GitHub is answering. */
   duringNarrowing: () => Promise<void> = async () => {}
@@ -81,7 +91,8 @@ class FakeGithubApi extends GithubApi {
   override async refreshUserTokens() {
     return this.refreshed
   }
-  override async revokeAuthorization() {
+  override async revokeAuthorization(_config: GithubAppConfig, token: string) {
+    this.authorizationsEnded.push(token)
     return { ok: true, value: null } as const
   }
   override async revokeUserToken(_config: GithubAppConfig, token: string) {
@@ -96,6 +107,16 @@ async function attach(config: AgentConfig, tool: AgentTool) {
 }
 
 const bearer = (secret: string) => ({ ...json, authorization: `Bearer ${secret}` })
+
+/** Binds an API key to the project and the repository, as the approval of a login does. */
+const bind = (tokenId: number, project: Project) =>
+  GithubAgentKey.create({
+    tokenId,
+    projectId: project.id,
+    repositoryId: REPOSITORY.id,
+    repositoryOwner: REPOSITORY.owner,
+    repositoryName: REPOSITORY.name,
+  })
 
 async function makeKey(user: User, abilities: string[]) {
   const token = await User.accessTokens.create(user, abilities)
@@ -136,13 +157,7 @@ async function setup() {
   )
   await saveUserTokens(user, OCTO, pair('owner'))
   const key = await makeKey(user, ['github'])
-  await GithubAgentKey.create({
-    tokenId: key.id,
-    projectId: project.id,
-    repositoryId: REPOSITORY.id,
-    repositoryOwner: REPOSITORY.owner,
-    repositoryName: REPOSITORY.name,
-  })
+  await bind(key.id, project)
   return { user, config, tool, project, key }
 }
 
@@ -180,12 +195,14 @@ test.group('GitHub token for an agent', (group) => {
     client,
     assert,
   }) => {
-    const { user } = await setup()
+    const { user, project } = await setup()
     const session = await client.post('/github/agent-token').headers(json).loginAs(user)
     session.assertStatus(401)
     ;(await client.post('/github/agent-token').headers(json)).assertStatus(401)
     for (const abilities of [['read'], ['write'], ['read', 'write'], ['secrets']]) {
-      const { headers } = await makeKey(user, abilities)
+      const { id, headers } = await makeKey(user, abilities)
+      // Bound like an agent's key, so that only its ability is in the way.
+      await bind(id, project)
       ;(await ask(client, headers)).assertStatus(403)
     }
     assert.isEmpty(github.asked)
@@ -308,25 +325,63 @@ test.group('GitHub token for an agent', (group) => {
     assert.isNotNull(await GithubAgentKey.findBy('tokenId', key.id))
   })
 
-  test('a key that went while GitHub answered gets no token, and that token is ended', async ({
+  test('a renamed repository is answered by its current name', async ({ client, assert }) => {
+    const { key } = await setup()
+    github.narrowed = narrowedTo('Boutique')
+    const response = await ask(client, key.headers)
+    response.assertStatus(200)
+    assert.equal(response.body().repository, 'Acme/Boutique')
+  })
+
+  test('gives no token to a key whose authorization went while GitHub answered', async ({
     client,
     assert,
   }) => {
     for (const change of [
-      (user: User) => forgetUserTokens(user),
+      async (user: User) => {
+        await forgetUserTokens(user)
+      },
       // Another GitHub account: its token must never serve a key made under the first.
       (user: User) => saveUserTokens(user, HUBOT, pair('hubot')),
-      (_user: User, id: number) => ApiToken.query().where('id', id).delete(),
     ]) {
       const { user, key } = await setup()
-      github.ended = []
-      github.duringNarrowing = async () => {
-        await change(user, key.id)
-      }
+      github.duringNarrowing = () => change(user)
       const response = await ask(client, key.headers)
       response.assertStatus(403)
       assert.notInclude(JSON.stringify(response.body()), NARROWED)
-      assert.deepEqual(github.ended, [NARROWED])
+    }
+  })
+
+  test('a key revoked while GitHub answered gets no token, and the connection stays', async ({
+    client,
+    assert,
+  }) => {
+    const { user, key } = await setup()
+    github.duringNarrowing = async () => {
+      await ApiToken.query().where('id', key.id).delete()
+    }
+    const response = await ask(client, key.headers)
+    response.assertStatus(403)
+    assert.notInclude(JSON.stringify(response.body()), NARROWED)
+    assert.isNotNull(await GithubUserToken.findBy('userId', user.id))
+    assert.isEmpty(github.ended)
+    assert.isEmpty(github.authorizationsEnded)
+  })
+
+  test('gives no token when the project or the tool left while GitHub answered', async ({
+    client,
+    assert,
+  }) => {
+    for (const change of ['project', 'tool'] as const) {
+      const { project, tool, key } = await setup()
+      github.duringNarrowing = async () => {
+        if (change === 'tool') await tool.delete()
+        else await project.merge({ agentConfigId: null }).save()
+      }
+      const response = await ask(client, key.headers)
+      response.assertStatus(404)
+      response.assertBodyContains(NOT_HELD)
+      assert.notInclude(JSON.stringify(response.body()), NARROWED)
     }
   })
 
@@ -346,13 +401,7 @@ test.group('GitHub token for an agent', (group) => {
   test('429 past 60 a minute for the account, whatever the key', async ({ client, assert }) => {
     const { user, project, key } = await setup()
     const second = await makeKey(user, ['github'])
-    await GithubAgentKey.create({
-      tokenId: second.id,
-      projectId: project.id,
-      repositoryId: REPOSITORY.id,
-      repositoryOwner: REPOSITORY.owner,
-      repositoryName: REPOSITORY.name,
-    })
+    await bind(second.id, project)
     for (let count = 0; count < PER_MINUTE; count += 1) {
       ;(await ask(client, count % 2 ? key.headers : second.headers)).assertStatus(200)
     }

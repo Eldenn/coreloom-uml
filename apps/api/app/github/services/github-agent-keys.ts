@@ -8,7 +8,7 @@ import ApiToken from '#app/api-tokens/models/api-token'
 import { mintApiToken } from '#app/api-tokens/services/mint-api-token'
 import type { GithubFailure } from '#app/github/constants/github'
 import GithubAgentKey from '#app/github/models/github-agent-key'
-import GithubApi from '#app/github/services/github-api'
+import GithubApi, { type GithubNarrowedToken } from '#app/github/services/github-api'
 import { githubAppConfig } from '#app/github/services/github-app-config'
 import {
   type GithubUserTokenProblem,
@@ -93,48 +93,66 @@ export async function mintGithubAgentKey(
   })
 }
 
-type AgentToken =
-  | { status: 'given'; token: string; expiresAt: Date; repository: AgentRepository }
-  | {
-      status: 'refused'
-      reason:
-        | 'tool_not_held'
-        | 'not_configured'
-        | 'key_ended'
-        | GithubFailure
-        | GithubUserTokenProblem['problem']
-    }
+type Closed = {
+  status: 'closed'
+  reason: 'key_ended' | 'tool_not_held'
+  key: GithubAgentKey | null
+}
 
-const refusedFor = (reason: Extract<AgentToken, { status: 'refused' }>['reason']) =>
-  ({ status: 'refused', reason }) as const
+/** Why an agent's key gives no token; `key` is null when nothing binds it. */
+type RefusedToken = {
+  status: 'refused'
+  reason: Closed['reason'] | 'not_configured' | GithubFailure | GithubUserTokenProblem['problem']
+  key: GithubAgentKey | null
+}
+
+type AgentToken = ({ status: 'given'; key: GithubAgentKey } & GithubNarrowedToken) | RefusedToken
 
 /**
- * A GitHub token for the one repository of an agent's key, while its project still follows
- * conventions that hold the GitHub CLI. Nothing the caller sends, nor what the project follows,
- * changes the repository. Never in a transaction.
+ * What binds an agent's key, while its project still follows conventions that hold the GitHub
+ * CLI. A key goes with the authorization it was made under, so one still there proves that no
+ * other GitHub account was connected since.
  */
-export async function narrowedAgentToken(user: User, key: GithubAgentKey): Promise<AgentToken> {
+async function openKey(
+  user: User,
+  tokenId: number,
+): Promise<{ status: 'open'; key: GithubAgentKey } | Closed> {
+  const key = await GithubAgentKey.findBy('tokenId', tokenId)
+  if (!key) return { status: 'closed', reason: 'key_ended', key }
   const project = await findOwnedProject(key.projectId, user)
-  if (!project?.agentConfigId || !(await holdsGithubCli(project.agentConfigId))) {
-    return refusedFor('tool_not_held')
-  }
+  return project?.agentConfigId && (await holdsGithubCli(project.agentConfigId))
+    ? { status: 'open', key }
+    : { status: 'closed', reason: 'tool_not_held', key }
+}
+
+/**
+ * A GitHub token for the one repository of an agent's key. Nothing the caller sends, nor what the
+ * project follows on GitHub, changes the repository. Never in a transaction.
+ */
+export async function narrowedAgentToken(user: User, tokenId: number): Promise<AgentToken> {
+  const opened = await openKey(user, tokenId)
+  if (opened.status === 'closed') return { ...opened, status: 'refused' }
+  const { key } = opened
+  const refusedFor = (reason: RefusedToken['reason']): RefusedToken => ({
+    status: 'refused',
+    reason,
+    key,
+  })
   const config = await githubAppConfig()
   if (!config || !agentSecretsAvailable()) return refusedFor('not_configured')
 
   const github = await app.container.make(GithubApi)
-  const repository = { id: key.repositoryId, owner: key.repositoryOwner, name: key.repositoryName }
+  const repository = { id: key.repositoryId, owner: key.repositoryOwner }
   const narrowed = await withUserToken(user, (token) =>
     github.narrowUserToken(config, token, repository),
   )
   if ('problem' in narrowed) return refusedFor(narrowed.problem)
   if (!narrowed.ok) return refusedFor(narrowed.failure)
-  // A key goes with the authorization it was made under: one still there proves that the token
-  // does not come from another GitHub account, connected while GitHub answered.
-  if (!(await GithubAgentKey.find(key.id))) {
-    await github.revokeUserToken(config, narrowed.value.token)
-    return refusedFor('key_ended')
-  }
-  return { status: 'given', ...narrowed.value, repository }
+  // Any of it may have changed while GitHub answered. The token is forgotten, not ended: GitHub
+  // does not say whether ending it would spare the authorization it comes from.
+  const still = await openKey(user, tokenId)
+  if (still.status === 'closed') return refusedFor(still.reason)
+  return { status: 'given', key, ...narrowed.value }
 }
 
 /**

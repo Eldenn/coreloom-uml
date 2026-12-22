@@ -24,6 +24,9 @@ const CONFIG: GithubAppConfig = {
 }
 const BASIC = `Basic ${Buffer.from('Iv1.client:client-secret').toString('base64')}`
 const REPOSITORY = { id: 42, owner: 'acme' }
+/** The repository a token was asked for, and another, as GitHub lists them. */
+const SHOP = { id: 42, name: 'shop', owner: { login: 'acme' } }
+const BLOG = { id: 43, name: 'blog', owner: { login: 'acme' } }
 const DENIED = { ok: false, failure: GithubFailure.Denied } as const
 const UNREACHABLE = { ok: false, failure: GithubFailure.Unreachable } as const
 const HOUR_MS = 3_600_000
@@ -90,9 +93,7 @@ function stubNarrowing(
       })
     }
     if (url.includes('/repositories?')) {
-      return toResponse(
-        options.repositories?.(url) ?? { total_count: 1, repositories: [{ id: 42 }] },
-      )
+      return toResponse(options.repositories?.(url) ?? { total_count: 1, repositories: [SHOP] })
     }
     return toResponse(options.installations?.() ?? { total_count: 1, installations: [{ id: 7 }] })
   })
@@ -191,7 +192,11 @@ test.group('GitHub - the user tokens kept for the agents', (group) => {
     const calls = stubNarrowing({ scoped: { expires_at: expiresAt } })
     assert.deepEqual(await new GithubApi().narrowUserToken(CONFIG, 'ghu_wide', REPOSITORY), {
       ok: true,
-      value: { token: 'ghu_narrow', expiresAt: new Date(expiresAt) },
+      value: {
+        token: 'ghu_narrow',
+        expiresAt: new Date(expiresAt),
+        repository: { owner: 'acme', name: 'shop' },
+      },
     })
     assert.deepEqual(sent(calls[0]), {
       url: `${GITHUB_URLS.api}/applications/Iv1.client/token/scoped`,
@@ -258,11 +263,11 @@ test.group('GitHub - the user tokens kept for the agents', (group) => {
     const two = { total_count: 2, installations: [{ id: 7 }, { id: 8 }] }
     for (const answers of [
       { repositories: () => ({ total_count: 0, repositories: [] }) },
-      { repositories: () => ({ total_count: 1, repositories: [{ id: 43 }] }) },
-      { repositories: () => ({ total_count: 2, repositories: [{ id: 42 }, { id: 43 }] }) },
+      { repositories: () => ({ total_count: 1, repositories: [BLOG] }) },
+      { repositories: () => ({ total_count: 2, repositories: [SHOP, BLOG] }) },
       // More repositories than the page shows.
-      { repositories: () => ({ total_count: 9, repositories: [{ id: 42 }] }) },
-      { repositories: () => ({ repositories: [{ id: 42 }] }) },
+      { repositories: () => ({ total_count: 9, repositories: [SHOP] }) },
+      { repositories: () => ({ repositories: [SHOP] }) },
       { repositories: () => ({ total_count: 1 }) },
       { repositories: () => ({ total_count: 1, repositories: [null] }) },
       { installations: () => ({ total_count: 0, installations: [] }) },
@@ -274,7 +279,7 @@ test.group('GitHub - the user tokens kept for the agents', (group) => {
         installations: () => two,
         repositories: (url: string) => ({
           total_count: 1,
-          repositories: [{ id: url.includes('/7/') ? 42 : 43 }],
+          repositories: [url.includes('/7/') ? SHOP : BLOG],
         }),
       },
     ]) {
@@ -285,6 +290,60 @@ test.group('GitHub - the user tokens kept for the agents', (group) => {
       )
       restore()
     }
+  })
+
+  test('answers the name GitHub gives the repository now', async ({ assert }) => {
+    stubNarrowing({
+      repositories: () => ({
+        total_count: 1,
+        repositories: [{ id: 42, name: 'store', owner: { login: 'Acme' } }],
+      }),
+    })
+    const result = await new GithubApi().narrowUserToken(CONFIG, 'ghu_wide', REPOSITORY)
+    if (!result.ok) return assert.fail('GitHub answered a token')
+    assert.deepEqual(result.value.repository, { owner: 'Acme', name: 'store' })
+  })
+
+  test('refuses a repository moved to another owner, or without a usable name', async ({
+    assert,
+  }) => {
+    for (const repository of [
+      { ...SHOP, owner: { login: 'globex' } },
+      { id: 42 },
+      { ...SHOP, owner: null },
+      { ...SHOP, owner: { login: 7 } },
+      { ...SHOP, name: undefined },
+      { ...SHOP, name: '..' },
+      { ...SHOP, name: 'shop/../blog' },
+    ]) {
+      stubNarrowing({ repositories: () => ({ total_count: 1, repositories: [repository] }) })
+      assert.deepEqual(
+        await new GithubApi().narrowUserToken(CONFIG, 'ghu_wide', REPOSITORY),
+        DENIED,
+        JSON.stringify(repository),
+      )
+      restore()
+    }
+  })
+
+  test('tells a refusal of the App itself from one of the repository', async ({ assert }) => {
+    for (const [status, failure] of [
+      [401, GithubFailure.Unavailable],
+      [403, GithubFailure.Denied],
+      [404, GithubFailure.Denied],
+      [422, GithubFailure.Denied],
+    ] as const) {
+      const calls = stubFetch(() => new Response('no', { status }))
+      assert.deepEqual(await new GithubApi().narrowUserToken(CONFIG, 'ghu_wide', REPOSITORY), {
+        ok: false,
+        failure,
+      })
+      assert.lengthOf(calls, 1)
+      restore()
+    }
+    // The narrowed token refused, not the App.
+    stubNarrowing({ installations: () => new Response('no', { status: 401 }) })
+    assert.deepEqual(await new GithubApi().narrowUserToken(CONFIG, 'ghu_wide', REPOSITORY), DENIED)
   })
 
   test('accepts an end up to a minute past 8 hours, for clocks that differ', async ({ assert }) => {
@@ -317,7 +376,7 @@ test.group('GitHub - the user tokens kept for the agents', (group) => {
       }),
       repositories: (url) =>
         url.includes('/7/')
-          ? { total_count: 1, repositories: [{ id: 42 }] }
+          ? { total_count: 1, repositories: [SHOP] }
           : { total_count: 0, repositories: [] },
     })
     const result = await new GithubApi().narrowUserToken(CONFIG, 'ghu_wide', REPOSITORY)
@@ -332,7 +391,7 @@ test.group('GitHub - the user tokens kept for the agents', (group) => {
       }),
       repositories: (url) =>
         url.includes('/7/')
-          ? { total_count: 1, repositories: [{ id: 42 }] }
+          ? { total_count: 1, repositories: [SHOP] }
           : { total_count: 0, repositories: [] },
     })
     assert.deepEqual(await new GithubApi().narrowUserToken(CONFIG, 'ghu_wide', REPOSITORY), DENIED)

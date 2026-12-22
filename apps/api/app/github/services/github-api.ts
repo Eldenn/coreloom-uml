@@ -42,6 +42,13 @@ export type GithubUserTokens = {
   refreshExpiresAt: Date
 }
 
+/** A token of one repository, and the name GitHub gives that repository now. */
+export type GithubNarrowedToken = {
+  token: string
+  expiresAt: Date
+  repository: { owner: string; name: string }
+}
+
 export type GithubConnection = {
   user: { id: number; login: string }
   /** The accounts the App is installed on that the user reaches (`login`). */
@@ -241,14 +248,14 @@ export default class GithubApi {
 
   /**
    * A copy of a user token limited to one repository and `GITHUB_AGENT_PERMISSIONS`. It leaves
-   * the server, so anything GitHub does not confirm (the rights, the end, the one repository) is
-   * a refusal.
+   * the server, so anything GitHub does not confirm (the rights, the end, the one repository and
+   * its owner) is `Denied`; a refusal of the App's own credentials is `Unavailable`.
    */
   async narrowUserToken(
     config: GithubAppConfig,
     accessToken: string,
     repository: { id: number; owner: string },
-  ): Promise<GithubResult<{ token: string; expiresAt: Date }>> {
+  ): Promise<GithubResult<GithubNarrowedToken>> {
     const answer = await this.#api(
       `/applications/${encodeURIComponent(config.clientId)}/token/scoped`,
       {
@@ -261,21 +268,28 @@ export default class GithubApi {
           permissions: GITHUB_AGENT_PERMISSIONS,
         }),
       },
+      { unauthorized: GithubFailure.Unavailable },
     )
     if (!answer.ok) return answer
     const narrowed = toNarrowedToken(answer.value, Date.now())
     if (!narrowed) return DENIED
-    const only = await this.#reachesOnly(narrowed.token, repository.id)
+    const only = await this.#onlyRepository(narrowed.token, repository.id)
     if (!only.ok) return only
-    return only.value ? { ok: true, value: narrowed } : DENIED
+    // Moved to another owner, it is no longer the repository the key was approved for.
+    if (only.value?.owner.toLowerCase() !== repository.owner.toLowerCase()) return DENIED
+    return { ok: true, value: { ...narrowed, repository: only.value } }
   }
 
   /**
-   * Whether a user token reaches this repository and no other, asked with that token: the answer
-   * that narrows it gives the rights but not the repositories. A list that is not whole is a no.
+   * This repository as GitHub names it when a user token reaches it and no other, else null.
+   * Asked with that token: the answer that narrows it gives the rights but not the repositories.
+   * A list that is not whole is a no.
    */
-  async #reachesOnly(token: string, repositoryId: number): Promise<GithubResult<boolean>> {
-    const no = { ok: true, value: false } as const
+  async #onlyRepository(
+    token: string,
+    repositoryId: number,
+  ): Promise<GithubResult<{ owner: string; name: string } | null>> {
+    const no = { ok: true, value: null } as const
     const headers = { authorization: `Bearer ${token}` }
     const answer = await this.#api(
       `/user/installations?per_page=${String(GITHUB_LIMITS.perPage)}`,
@@ -285,7 +299,7 @@ export default class GithubApi {
     const installations = wholeList(answer.value, 'installations')
     if (!installations) return no
 
-    let reached = false
+    let reached: { owner: string; name: string } | null = null
     for (const installation of installations) {
       if (!isRecord(installation) || !Number.isSafeInteger(installation.id)) return no
       // What the token reaches there cannot be listed, and the suspension can be lifted.
@@ -299,7 +313,8 @@ export default class GithubApi {
       if (!repositories) return no
       for (const repository of repositories) {
         if (!isRecord(repository) || repository.id !== repositoryId) return no
-        reached = true
+        reached = toRepositoryName(repository)
+        if (!reached) return no
       }
     }
     return { ok: true, value: reached }
@@ -342,7 +357,7 @@ export default class GithubApi {
           permissions: { contents: 'read', metadata: 'read' },
         }),
       },
-      'GitHub refused an installation token',
+      { refusal: 'GitHub refused an installation token' },
     )
     if (!answer.ok) return answer
     const token = (answer.value as { token?: unknown }).token
@@ -393,7 +408,7 @@ export default class GithubApi {
     }
   }
 
-  #api(path: string, init: RequestInit, refusal?: string): Promise<GithubResult<unknown>> {
+  #api(path: string, init: RequestInit, options?: CallOptions): Promise<GithubResult<unknown>> {
     return this.#call(
       `${GITHUB_URLS.api}${path}`,
       {
@@ -404,7 +419,7 @@ export default class GithubApi {
           ...(init.headers as Record<string, string>),
         },
       },
-      refusal,
+      options,
     )
   }
 
@@ -413,7 +428,11 @@ export default class GithubApi {
    * sentence such as "The permissions requested are not granted to this installation."), never
    * the request: it carries the App's JWT or a token.
    */
-  async #call(url: string, init: RequestInit, refusal?: string): Promise<GithubResult<unknown>> {
+  async #call(
+    url: string,
+    init: RequestInit,
+    { refusal, unauthorized }: CallOptions = {},
+  ): Promise<GithubResult<unknown>> {
     const response = await this.#send(url, init)
     if (!response) return { ok: false, failure: GithubFailure.Unreachable }
     if (response.status === 204) return { ok: true, value: null }
@@ -421,7 +440,8 @@ export default class GithubApi {
       if (refusal)
         logger.warn({ status: response.status, message: await errorMessage(response) }, refusal)
       else await response.body?.cancel()
-      return { ok: false, failure: failureOf(response.status) }
+      const failure = response.status === 401 ? unauthorized : undefined
+      return { ok: false, failure: failure ?? failureOf(response.status) }
     }
     try {
       return { ok: true, value: await response.json() }
@@ -443,6 +463,13 @@ export default class GithubApi {
       return null
     }
   }
+}
+
+type CallOptions = {
+  /** Logs a refused call under this message. */
+  refusal?: string
+  /** What a 401 means, when it is not that the code or the token is refused. */
+  unauthorized?: GithubFailure
 }
 
 const DENIED = { ok: false, failure: GithubFailure.Denied } as const
@@ -524,6 +551,16 @@ function withinAgentPermissions(granted: unknown): boolean {
     const most = asked.get(name)
     return most !== undefined && (level === most || (level === 'read' && most === 'write'))
   })
+}
+
+/** The owner and the name of a repository GitHub listed, or null when one is not usable. */
+function toRepositoryName({
+  owner,
+  name,
+}: Record<string, unknown>): { owner: string; name: string } | null {
+  if (!isRecord(owner) || typeof owner.login !== 'string' || typeof name !== 'string') return null
+  const named = { owner: owner.login, name }
+  return isRepository(named) ? named : null
 }
 
 /** The base roles GitHub answers for someone who reads a repository. */

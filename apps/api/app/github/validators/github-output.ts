@@ -60,7 +60,7 @@ export type GithubAgentRepositoriesOutput = {
 export type GithubAgentTokenOutput = {
   token: string
   expiresAt: string
-  /** `owner/name`, as GitHub named it when the key was approved. */
+  /** `owner/name`, as GitHub names it now: a rename does not end the key. */
   repository: string
 }
 
