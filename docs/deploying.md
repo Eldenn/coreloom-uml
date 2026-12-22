@@ -121,9 +121,12 @@ turning it on:
 2. **`AGENT_SECRETS_ENCRYPTION_KEYS` on the `api` service**: it seals the owners' GitHub
    authorizations as well as the values of agent tools. In production, connecting answers 503 without
    it. The first key seals and all of them open: rotate by putting the new one first. Owners whose
-   authorization was sealed with a key you remove have to connect again.
+   authorization was sealed with a key you remove have to connect again. Without any key, owners can
+   still disconnect, but have to end the authorization on GitHub themselves.
 3. **A GitHub App with the agents' rights.** One made before keeps its read-only rights:
-   [give it the new ones](features.md#github-app-private-repositories-pushes) on GitHub.
+   [give it the new ones](features.md#github-app-private-repositories-pushes) on GitHub. Its user
+   access tokens must also expire: that is an option in the App's settings on GitHub. An App whose
+   user tokens never expire gets no refresh token, and cannot be connected for agents (422).
 4. **`@coreloom-uml/cli` on npm, at the version the container installs**
    (`GITHUB_CLI_VERSION_NEEDED` in `packages/catalog/src/version.ts`, 0.4.0 today). Until it is
    published, creating a container with the tool fails: check with
