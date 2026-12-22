@@ -78,6 +78,26 @@ export const GithubAppOwnerType = {
 } as const
 export type GithubAppOwnerType = (typeof GithubAppOwnerType)[keyof typeof GithubAppOwnerType]
 
+/**
+ * What a coding agent may do on the one repository its token is narrowed to. Never `workflows`:
+ * GitHub then refuses a push that changes `.github/workflows`.
+ */
+export const GITHUB_AGENT_PERMISSIONS = {
+  contents: 'write',
+  issues: 'write',
+  pull_requests: 'write',
+  checks: 'read',
+  actions: 'read',
+  metadata: 'read',
+} as const
+
+/** How long the token given to an agent may live. */
+export const GITHUB_AGENT_TOKEN = {
+  maxLifetimeMs: 8 * 60 * 60 * 1000,
+  /** GitHub gives 8 hours by its own clock, which may be a little ahead of this one. */
+  clockDriftMs: 60 * 1000,
+} as const
+
 /** The App's creation from a manifest (GitHub's "manifest flow"). */
 export const GITHUB_APP_MANIFEST = {
   /** GitHub's code is good for one hour; the state lives as long. */
@@ -87,8 +107,8 @@ export const GITHUB_APP_MANIFEST = {
   /** The name suggested on GitHub's page, where the admin can change it. */
   name: 'Coreloom UML',
   description: 'Reads the repositories it is installed on to map their code in Coreloom UML.',
-  /** Read only: the contents to clone, the metadata GitHub always grants. */
-  permissions: { contents: 'read', metadata: 'read' },
+  /** The most a token can be given; one that reads a repository asks for its contents only. */
+  permissions: GITHUB_AGENT_PERMISSIONS,
   /** Installation events reach every App; push is the one it subscribes to. */
   events: ['push'],
 } as const

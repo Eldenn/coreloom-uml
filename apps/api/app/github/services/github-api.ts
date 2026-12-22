@@ -1,6 +1,8 @@
 import { createSign } from 'node:crypto'
 import logger from '@adonisjs/core/services/logger'
 import {
+  GITHUB_AGENT_PERMISSIONS,
+  GITHUB_AGENT_TOKEN,
   GITHUB_API_VERSION,
   GITHUB_LIMITS,
   GITHUB_SOURCE_LIMITS,
@@ -16,8 +18,8 @@ import type { GithubAppConfig } from '#app/github/services/github-app-config'
  * Every call the server makes to GitHub for the App. Resolved from the container, so tests swap
  * it (`app.container.swap(GithubApi, ...)`) and never reach GitHub.
  *
- * Tokens (the user's, an installation's) live only in the caller's memory: they are never stored,
- * logged, queued or put in an error. A failure is reduced to a `GithubFailure`.
+ * Nothing here stores, logs or queues a token, or puts one in an error: it is only the value of a
+ * call that succeeded. A failure is reduced to a `GithubFailure`.
  */
 
 export type GithubResult<T> = { ok: true; value: T } | { ok: false; failure: GithubFailure }
@@ -30,6 +32,14 @@ export type GithubRepositoryAccess = {
   name: string
   private: boolean
   defaultBranch: string
+}
+
+/** A user token of the App (8 hours) and the refresh token that gives the next pair (6 months). */
+export type GithubUserTokens = {
+  accessToken: string
+  expiresAt: Date
+  refreshToken: string
+  refreshExpiresAt: Date
 }
 
 export type GithubConnection = {
@@ -149,11 +159,128 @@ export default class GithubApi {
 
   /** Revokes a user token once the connection is read: the server keeps none. */
   async revokeUserToken(config: GithubAppConfig, userToken: string): Promise<void> {
-    const basic = Buffer.from(`${config.clientId}:${config.clientSecret}`).toString('base64')
     await this.#api(`/applications/${encodeURIComponent(config.clientId)}/token`, {
       method: 'DELETE',
-      headers: { authorization: `Basic ${basic}`, 'content-type': 'application/json' },
+      headers: { authorization: basicAuth(config), 'content-type': 'application/json' },
       body: JSON.stringify({ access_token: userToken }),
+    })
+  }
+
+  /** Trades the `code` of a connection that is kept for a user token and its refresh token. */
+  exchangeCodeForTokens(
+    config: GithubAppConfig,
+    code: string,
+  ): Promise<GithubResult<GithubUserTokens>> {
+    return this.#userTokens(config, { code })
+  }
+
+  /** A new pair. The refresh token works once, and the access token it came with stops. */
+  refreshUserTokens(
+    config: GithubAppConfig,
+    refreshToken: string,
+  ): Promise<GithubResult<GithubUserTokens>> {
+    return this.#userTokens(config, { grant_type: 'refresh_token', refresh_token: refreshToken })
+  }
+
+  async #userTokens(
+    config: GithubAppConfig,
+    grant: Record<string, string>,
+  ): Promise<GithubResult<GithubUserTokens>> {
+    const askedAt = Date.now()
+    const answer = await this.#call(`${GITHUB_URLS.web}/login/oauth/access_token`, {
+      method: 'POST',
+      headers: { accept: 'application/json', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        client_id: config.clientId,
+        client_secret: config.clientSecret,
+        ...grant,
+      }),
+    })
+    if (!answer.ok) return answer
+    // A used code or refresh token is a 200 with `error`; an App whose tokens never expire
+    // answers no refresh token, and its token is not one to keep.
+    const tokens = toUserTokens(answer.value, askedAt)
+    return tokens ? { ok: true, value: tokens } : DENIED
+  }
+
+  /**
+   * A copy of a user token limited to one repository and `GITHUB_AGENT_PERMISSIONS`. It leaves
+   * the server, so anything GitHub does not confirm (the rights, the end, the one repository) is
+   * a refusal.
+   */
+  async narrowUserToken(
+    config: GithubAppConfig,
+    accessToken: string,
+    repository: { id: number; owner: string },
+  ): Promise<GithubResult<{ token: string; expiresAt: Date }>> {
+    const answer = await this.#api(
+      `/applications/${encodeURIComponent(config.clientId)}/token/scoped`,
+      {
+        method: 'POST',
+        headers: { authorization: basicAuth(config), 'content-type': 'application/json' },
+        body: JSON.stringify({
+          access_token: accessToken,
+          target: repository.owner,
+          repository_ids: [repository.id],
+          permissions: GITHUB_AGENT_PERMISSIONS,
+        }),
+      },
+    )
+    if (!answer.ok) return answer
+    const narrowed = toNarrowedToken(answer.value, Date.now())
+    if (!narrowed) return DENIED
+    const only = await this.#reachesOnly(narrowed.token, repository.id)
+    if (!only.ok) return only
+    return only.value ? { ok: true, value: narrowed } : DENIED
+  }
+
+  /**
+   * Whether a user token reaches this repository and no other, asked with that token: the answer
+   * that narrows it gives the rights but not the repositories. A list that is not whole is a no.
+   */
+  async #reachesOnly(token: string, repositoryId: number): Promise<GithubResult<boolean>> {
+    const no = { ok: true, value: false } as const
+    const headers = { authorization: `Bearer ${token}` }
+    const answer = await this.#api(
+      `/user/installations?per_page=${String(GITHUB_LIMITS.perPage)}`,
+      { headers },
+    )
+    if (!answer.ok) return answer
+    const installations = wholeList(answer.value, 'installations')
+    if (!installations) return no
+
+    let reached = false
+    for (const installation of installations) {
+      if (!isRecord(installation) || !Number.isSafeInteger(installation.id)) return no
+      // A suspended installation gives access to nothing, and refuses to be listed.
+      if (installation.suspended_at) continue
+      const listed = await this.#api(
+        `/user/installations/${String(installation.id)}/repositories?per_page=${String(GITHUB_LIMITS.perPage)}`,
+        { headers },
+      )
+      if (!listed.ok) return listed
+      const repositories = wholeList(listed.value, 'repositories')
+      if (!repositories) return no
+      for (const repository of repositories) {
+        if (!isRecord(repository) || repository.id !== repositoryId) return no
+        reached = true
+      }
+    }
+    return { ok: true, value: reached }
+  }
+
+  /**
+   * Ends everything the user authorized the App for: every user token, those already given out
+   * included.
+   */
+  revokeAuthorization(
+    config: GithubAppConfig,
+    accessToken: string,
+  ): Promise<GithubResult<unknown>> {
+    return this.#api(`/applications/${encodeURIComponent(config.clientId)}/grant`, {
+      method: 'DELETE',
+      headers: { authorization: basicAuth(config), 'content-type': 'application/json' },
+      body: JSON.stringify({ access_token: accessToken }),
     })
   }
 
@@ -280,6 +407,63 @@ export default class GithubApi {
       return null
     }
   }
+}
+
+const DENIED = { ok: false, failure: GithubFailure.Denied } as const
+
+/** How the App itself signs in to the routes about its users' tokens. */
+function basicAuth(config: GithubAppConfig): string {
+  return `Basic ${Buffer.from(`${config.clientId}:${config.clientSecret}`).toString('base64')}`
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** The items of a list GitHub answered whole in one page; null when some may be missing. */
+function wholeList(value: unknown, key: string): unknown[] | null {
+  if (!isRecord(value)) return null
+  const items = value[key]
+  return Array.isArray(items) && value.total_count === items.length ? items : null
+}
+
+function toUserTokens(value: unknown, askedAt: number): GithubUserTokens | null {
+  if (!isRecord(value)) return null
+  const { access_token: accessToken, refresh_token: refreshToken } = value
+  if (typeof accessToken !== 'string' || accessToken === '') return null
+  if (typeof refreshToken !== 'string' || refreshToken === '') return null
+  const expiresAt = secondsAfter(askedAt, value.expires_in)
+  const refreshExpiresAt = secondsAfter(askedAt, value.refresh_token_expires_in)
+  if (!expiresAt || !refreshExpiresAt) return null
+  return { accessToken, expiresAt, refreshToken, refreshExpiresAt }
+}
+
+function secondsAfter(start: number, seconds: unknown): Date | null {
+  if (typeof seconds !== 'number' || !(seconds > 0)) return null
+  const date = new Date(start + seconds * 1000)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+function toNarrowedToken(value: unknown, now: number): { token: string; expiresAt: Date } | null {
+  if (!isRecord(value) || !isRecord(value.installation)) return null
+  const { token, expires_at: end } = value
+  if (typeof token !== 'string' || token === '' || typeof end !== 'string') return null
+  if (!withinAgentPermissions(value.installation.permissions)) return null
+  const expiresAt = new Date(end)
+  const lifetime = expiresAt.getTime() - now
+  const longest = GITHUB_AGENT_TOKEN.maxLifetimeMs + GITHUB_AGENT_TOKEN.clockDriftMs
+  // Written so that an end that is no date (NaN) is refused.
+  return lifetime > 0 && lifetime <= longest ? { token, expiresAt } : null
+}
+
+/** Whether the rights GitHub gave are among those asked, none of them higher. */
+function withinAgentPermissions(granted: unknown): boolean {
+  if (!isRecord(granted)) return false
+  const asked = new Map<string, string>(Object.entries(GITHUB_AGENT_PERMISSIONS))
+  return Object.entries(granted).every(([name, level]) => {
+    const most = asked.get(name)
+    return most !== undefined && (level === most || (level === 'read' && most === 'write'))
+  })
 }
 
 /** The base roles GitHub answers for someone who reads a repository. */

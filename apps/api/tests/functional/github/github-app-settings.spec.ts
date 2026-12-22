@@ -168,7 +168,14 @@ test.group('GitHub App: created from the settings', (group) => {
       setup_url: 'http://localhost:5173/github/callback',
       setup_on_update: true,
       request_oauth_on_install: false,
-      default_permissions: { contents: 'read', metadata: 'read' },
+      default_permissions: {
+        contents: 'write',
+        issues: 'write',
+        pull_requests: 'write',
+        checks: 'read',
+        actions: 'read',
+        metadata: 'read',
+      },
       default_events: ['push'],
       hook_attributes: { url: 'https://api.uml.example.com/github/webhook', active: true },
     })

@@ -1,0 +1,296 @@
+import { generateKeyPairSync } from 'node:crypto'
+import { test } from '@japa/runner'
+import {
+  GITHUB_AGENT_PERMISSIONS,
+  GITHUB_URLS,
+  GithubAppSource,
+  GithubFailure,
+} from '#app/github/constants/github'
+import GithubApi from '#app/github/services/github-api'
+import type { GithubAppConfig } from '#app/github/services/github-app-config'
+
+type Call = { url: string; init: RequestInit }
+
+const CONFIG: GithubAppConfig = {
+  source: GithubAppSource.Settings,
+  appId: '1',
+  slug: 'coreloom-uml',
+  name: 'Coreloom UML',
+  clientId: 'Iv1.client',
+  clientSecret: 'client-secret',
+  privateKey: generateKeyPairSync('ed25519').privateKey,
+  webhookSecret: null,
+  owner: null,
+}
+const BASIC = `Basic ${Buffer.from('Iv1.client:client-secret').toString('base64')}`
+const REPOSITORY = { id: 42, owner: 'acme' }
+const DENIED = { ok: false, failure: GithubFailure.Denied } as const
+const UNREACHABLE = { ok: false, failure: GithubFailure.Unreachable } as const
+const HOUR_MS = 3_600_000
+
+const TOKENS = {
+  access_token: 'ghu_new',
+  expires_in: 28_800,
+  refresh_token: 'ghr_new',
+  refresh_token_expires_in: 15_897_600,
+}
+
+let restore = () => {}
+
+/** Replaces `fetch` for one test: every call is recorded and answered by `answer`. */
+function stubFetch(answer: (url: string) => Response): Call[] {
+  const calls: Call[] = []
+  const original = globalThis.fetch
+  globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input)
+    calls.push({ url, init: init ?? {} })
+    return answer(url)
+  }
+  restore = () => {
+    globalThis.fetch = original
+  }
+  return calls
+}
+
+function sent(call: Call | undefined) {
+  return {
+    url: call?.url,
+    method: call?.init.method,
+    authorization: new Headers(call?.init.headers).get('authorization'),
+    body: JSON.parse(String(call?.init.body)),
+  }
+}
+
+function inHours(hours: number): string {
+  return new Date(Date.now() + hours * HOUR_MS).toISOString()
+}
+
+/** GitHub narrowing a token, then answering what that token reaches. */
+function stubNarrowing(
+  options: {
+    scoped?: Record<string, unknown>
+    installations?: unknown
+    repositories?: (url: string) => unknown
+  } = {},
+): Call[] {
+  return stubFetch((url) => {
+    if (url.endsWith('/token/scoped')) {
+      return Response.json({
+        token: 'ghu_narrow',
+        expires_at: inHours(7),
+        installation: { permissions: { ...GITHUB_AGENT_PERMISSIONS } },
+        ...options.scoped,
+      })
+    }
+    if (url.includes('/repositories?')) {
+      return Response.json(
+        options.repositories?.(url) ?? { total_count: 1, repositories: [{ id: 42 }] },
+      )
+    }
+    return Response.json(options.installations ?? { total_count: 1, installations: [{ id: 7 }] })
+  })
+}
+
+test.group('GitHub - the user tokens kept for the agents', (group) => {
+  group.each.teardown(() => {
+    restore()
+    restore = () => {}
+  })
+
+  test('trades a code for a token and its refresh token, with their ends', async ({ assert }) => {
+    const calls = stubFetch(() => Response.json(TOKENS))
+    const before = Date.now()
+    const result = await new GithubApi().exchangeCodeForTokens(CONFIG, 'the-code')
+    if (!result.ok) return assert.fail('GitHub answered a pair')
+
+    assert.equal(result.value.accessToken, 'ghu_new')
+    assert.equal(result.value.refreshToken, 'ghr_new')
+    assert.closeTo(result.value.expiresAt.getTime(), before + 28_800_000, 2000)
+    assert.closeTo(result.value.refreshExpiresAt.getTime(), before + 15_897_600_000, 2000)
+    assert.equal(calls[0]?.url, `${GITHUB_URLS.web}/login/oauth/access_token`)
+    assert.deepEqual(sent(calls[0]).body, {
+      client_id: 'Iv1.client',
+      client_secret: 'client-secret',
+      code: 'the-code',
+    })
+  })
+
+  test('refreshes a pair with its refresh token', async ({ assert }) => {
+    const calls = stubFetch(() => Response.json(TOKENS))
+    const result = await new GithubApi().refreshUserTokens(CONFIG, 'ghr_old')
+    assert.isTrue(result.ok)
+    assert.equal(calls[0]?.url, `${GITHUB_URLS.web}/login/oauth/access_token`)
+    assert.deepEqual(sent(calls[0]).body, {
+      client_id: 'Iv1.client',
+      client_secret: 'client-secret',
+      grant_type: 'refresh_token',
+      refresh_token: 'ghr_old',
+    })
+  })
+
+  test('refuses an answer that is not a whole pair', async ({ assert }) => {
+    const github = new GithubApi()
+    // The first is an App whose tokens never expire.
+    for (const answer of [
+      { access_token: 'ghu_new' },
+      { ...TOKENS, access_token: '' },
+      { ...TOKENS, refresh_token: undefined },
+      { ...TOKENS, expires_in: undefined },
+      { ...TOKENS, expires_in: 0 },
+      { ...TOKENS, refresh_token_expires_in: '15897600' },
+      { ...TOKENS, refresh_token_expires_in: Number.MAX_SAFE_INTEGER },
+      { error: 'bad_refresh_token' },
+      null,
+    ]) {
+      stubFetch(() => Response.json(answer))
+      assert.deepEqual(await github.exchangeCodeForTokens(CONFIG, 'c'), DENIED)
+      restore()
+      stubFetch(() => Response.json(answer))
+      assert.deepEqual(await github.refreshUserTokens(CONFIG, 'r'), DENIED)
+      restore()
+    }
+  })
+
+  test('says GitHub is unreachable on a 503', async ({ assert }) => {
+    const github = new GithubApi()
+    stubFetch(() => new Response('later', { status: 503 }))
+    assert.deepEqual(await github.exchangeCodeForTokens(CONFIG, 'c'), UNREACHABLE)
+    assert.deepEqual(await github.refreshUserTokens(CONFIG, 'r'), UNREACHABLE)
+    assert.deepEqual(await github.narrowUserToken(CONFIG, 'ghu', REPOSITORY), UNREACHABLE)
+    assert.deepEqual(await github.revokeAuthorization(CONFIG, 'ghu'), UNREACHABLE)
+  })
+
+  test('narrows a token to one repository and the rights of the agents', async ({ assert }) => {
+    const expiresAt = inHours(7)
+    const calls = stubNarrowing({ scoped: { expires_at: expiresAt } })
+    assert.deepEqual(await new GithubApi().narrowUserToken(CONFIG, 'ghu_wide', REPOSITORY), {
+      ok: true,
+      value: { token: 'ghu_narrow', expiresAt: new Date(expiresAt) },
+    })
+    assert.deepEqual(sent(calls[0]), {
+      url: `${GITHUB_URLS.api}/applications/Iv1.client/token/scoped`,
+      method: 'POST',
+      authorization: BASIC,
+      body: {
+        access_token: 'ghu_wide',
+        target: 'acme',
+        repository_ids: [42],
+        permissions: GITHUB_AGENT_PERMISSIONS,
+      },
+    })
+    // What the narrowed token reaches is asked with that token, never with the wide one.
+    assert.lengthOf(calls, 3)
+    for (const call of calls.slice(1)) {
+      assert.equal(new Headers(call.init.headers).get('authorization'), 'Bearer ghu_narrow')
+    }
+  })
+
+  test('never asks for the rights to change workflows', ({ assert }) => {
+    assert.deepEqual(GITHUB_AGENT_PERMISSIONS, {
+      contents: 'write',
+      issues: 'write',
+      pull_requests: 'write',
+      checks: 'read',
+      actions: 'read',
+      metadata: 'read',
+    })
+  })
+
+  test('refuses a narrowed token whose rights or end are not those asked', async ({ assert }) => {
+    const permissions = { ...GITHUB_AGENT_PERMISSIONS }
+    for (const scoped of [
+      { token: undefined },
+      { token: '' },
+      { expires_at: null },
+      { expires_at: undefined },
+      { expires_at: 'soon' },
+      { expires_at: inHours(-1) },
+      { expires_at: inHours(8.1) },
+      { installation: null },
+      { installation: {} },
+      { installation: { permissions: null } },
+      { installation: { permissions: { ...permissions, workflows: 'write' } } },
+      { installation: { permissions: { ...permissions, administration: 'read' } } },
+      { installation: { permissions: { ...permissions, checks: 'write' } } },
+      { installation: { permissions: { ...permissions, contents: 'admin' } } },
+      { installation: { permissions: { ...permissions, constructor: 'read' } } },
+    ]) {
+      stubNarrowing({ scoped })
+      assert.deepEqual(
+        await new GithubApi().narrowUserToken(CONFIG, 'ghu_wide', REPOSITORY),
+        DENIED,
+        JSON.stringify(scoped),
+      )
+      restore()
+    }
+  })
+
+  test('refuses a narrowed token that does not reach that repository only', async ({ assert }) => {
+    const two = { total_count: 2, installations: [{ id: 7 }, { id: 8 }] }
+    for (const answers of [
+      { repositories: () => ({ total_count: 0, repositories: [] }) },
+      { repositories: () => ({ total_count: 1, repositories: [{ id: 43 }] }) },
+      { repositories: () => ({ total_count: 2, repositories: [{ id: 42 }, { id: 43 }] }) },
+      // More repositories than the page shows.
+      { repositories: () => ({ total_count: 9, repositories: [{ id: 42 }] }) },
+      { repositories: () => ({ repositories: [{ id: 42 }] }) },
+      { repositories: () => ({ total_count: 1 }) },
+      { repositories: () => ({ total_count: 1, repositories: [null] }) },
+      { installations: { total_count: 0, installations: [] } },
+      { installations: { total_count: 2, installations: [{ id: 7 }] } },
+      { installations: { total_count: 1 } },
+      { installations: { total_count: 1, installations: [{ id: '7/../8' }] } },
+      // The other installation still gives a repository.
+      {
+        installations: two,
+        repositories: (url: string) => ({
+          total_count: 1,
+          repositories: [{ id: url.includes('/7/') ? 42 : 43 }],
+        }),
+      },
+    ]) {
+      stubNarrowing(answers)
+      assert.deepEqual(
+        await new GithubApi().narrowUserToken(CONFIG, 'ghu_wide', REPOSITORY),
+        DENIED,
+      )
+      restore()
+    }
+  })
+
+  test('accepts other installations that give the token nothing', async ({ assert }) => {
+    stubNarrowing({
+      installations: {
+        total_count: 3,
+        installations: [
+          { id: 7, suspended_at: null },
+          { id: 8 },
+          { id: 9, suspended_at: '2026-01-01T00:00:00Z' },
+        ],
+      },
+      repositories: (url) => {
+        // GitHub gives no repository of a suspended installation.
+        assert.notInclude(url, '/9/')
+        return url.includes('/7/')
+          ? { total_count: 1, repositories: [{ id: 42 }] }
+          : { total_count: 0, repositories: [] }
+      },
+    })
+    const result = await new GithubApi().narrowUserToken(CONFIG, 'ghu_wide', REPOSITORY)
+    assert.isTrue(result.ok)
+  })
+
+  test('revokes the whole authorization', async ({ assert }) => {
+    const calls = stubFetch(() => new Response(null, { status: 204 }))
+    assert.deepEqual(await new GithubApi().revokeAuthorization(CONFIG, 'ghu'), {
+      ok: true,
+      value: null,
+    })
+    assert.deepEqual(sent(calls[0]), {
+      url: `${GITHUB_URLS.api}/applications/Iv1.client/grant`,
+      method: 'DELETE',
+      authorization: BASIC,
+      body: { access_token: 'ghu' },
+    })
+  })
+})
