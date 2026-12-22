@@ -306,6 +306,12 @@ describe('the GitHub CLI in the development container', () => {
   it('does not tell the reader to list the instance the script already lets through', () => {
     expect(rendered({ apiUrl: PUBLIC }).script).not.toContain('the Coreloom UML API')
     expect(rendered().script).toContain('the Coreloom UML API')
+    expect(rendered({ apiUrl: PUBLIC }).script).toContain(
+      '#   EXTRA_ALLOWED_DOMAINS="registry.example.com"\n',
+    )
+    expect(rendered().script).toContain(
+      '#   EXTRA_ALLOWED_DOMAINS="uml.example.com registry.example.com"\n',
+    )
   })
 
   it('leaves an attached server on the port of the instance to its rule', () => {

@@ -66,7 +66,7 @@ Running without permission prompts (\`claude --dangerously-skip-permissions\`) i
       "path": ".devcontainer/devcontainer.json",
     },
     {
-      "blockHash": "sha256:f773b0f2b99ed969ffd50977c525986339ec6855bd150a6cbd1597ac1ed7c64e",
+      "blockHash": "sha256:088dea04ea9bafb8ab7c2d85a9498399fa9557cdbf3021e16c1156209f6a9fd4",
       "content": "# coreloom-uml:begin · managed block, edits inside it are replaced on the next pull
 # Firewall of the development container: outgoing traffic is refused, except DNS to the
 # container's resolvers, the loopback interface and the hosts below. It runs as root each time
@@ -74,7 +74,7 @@ Running without permission prompts (\`claude --dangerously-skip-permissions\`) i
 # (/usr/local/sbin/init-firewall.sh): rebuild the container after changing this file.
 # To let more hosts through (a private registry), add a line ABOVE this
 # block, where a pull leaves it alone:
-#   EXTRA_ALLOWED_DOMAINS="uml.example.com registry.example.com"
+#   EXTRA_ALLOWED_DOMAINS="registry.example.com"
 set -euo pipefail
 
 ALLOWED_DOMAINS="registry.npmjs.org api.anthropic.com platform.claude.com"

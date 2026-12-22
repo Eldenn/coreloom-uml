@@ -491,8 +491,9 @@ an MCP server or an HTTP API, typed by the owner (`{ tool }`), built in (`{ buil
 every generation writes it into each target's MCP settings. The second built-in tool, `{ builtin:
 'github-cli' }`, is a command line tool: AGENTS.md names it, and the development container installs
 it with the CLI that signs `gh` and Git in, unless the network rule is `none`; its firewall lets the
-instance (`API_URL`) through on its port only and refuses SSH. Attaching it needs `agent-github` on and `API_URL`
-set (422 otherwise); configurations that hold it keep it when the flag goes off.
+instance (`API_URL`) through on its port only, and refuses port 22 and the addresses of
+`ssh.github.com`. Attaching it needs `agent-github` on and `API_URL` set (422 otherwise);
+configurations that hold it keep it when the flag goes off.
 Command line tools come from a list in the catalog (`cli-tools.ts`), with their pinned installs, and
 are never typed by the owner.
 `PUT|DELETE …/tools/:toolId/values/:name` (session only) saves the value of one of its variables,

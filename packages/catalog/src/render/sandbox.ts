@@ -284,7 +284,7 @@ function firewall(input: SandboxInput): string {
 # (${INSTALLED_SCRIPT}): rebuild the container after changing this file.
 # To let more hosts through (${instance ? '' : 'the Coreloom UML API, '}a private registry), add a line ABOVE this
 # block, where a pull leaves it alone:
-#   EXTRA_ALLOWED_DOMAINS="uml.example.com registry.example.com"
+#   EXTRA_ALLOWED_DOMAINS="${instance ? '' : 'uml.example.com '}registry.example.com"
 set -euo pipefail
 
 ALLOWED_DOMAINS="${domains.join(' ')}"
