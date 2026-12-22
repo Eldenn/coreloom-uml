@@ -61,8 +61,17 @@ export default class RequirementReview extends BaseModel {
   @column(count)
   declare outputTokens: number
 
+  /** Verdict calls: settled ones, plus one under way. */
   @column()
   declare calls: number
+
+  /** Rule passes (`RULE_PASS_LIMITS.modulesPerReview` at most): settled, plus one under way. */
+  @column()
+  declare rulePasses: number
+
+  /** The run this session belongs to (`ai_runs`); null for a session the browser opened. */
+  @column()
+  declare aiRunId: number | null
 
   @column()
   declare sandboxId: string | null

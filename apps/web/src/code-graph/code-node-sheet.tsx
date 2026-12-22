@@ -30,6 +30,7 @@ import {
   githubFileUrl,
   type GraphEntry,
   isFilePath,
+  nodeFolder,
   pathLine,
   type StepTree,
   stepTree,
@@ -56,6 +57,8 @@ export function CodeNodeSheet({
   text,
   kindLabel,
   onClose,
+  onCloseAutoFocus,
+  children,
 }: {
   mapId: number
   origin: MapOrigin
@@ -65,6 +68,10 @@ export function CodeNodeSheet({
   text: CodeGraphText | undefined
   kindLabel: string
   onClose: () => void
+  /** Radix's focus back on close: prevented when a choice in the panel moves the focus itself. */
+  onCloseAutoFocus?: (event: Event) => void
+  /** What another layer says of the node (its requirements), under its sentence. */
+  children?: React.ReactNode
 }) {
   const name = text?.name ?? entry?.node?.name ?? entry?.process?.name ?? nodeKey ?? ''
   return (
@@ -74,7 +81,11 @@ export function CodeNodeSheet({
         if (!open) onClose()
       }}
     >
-      <SheetContent className="w-full overflow-y-auto sm:max-w-2xl">
+      <SheetContent
+        data-code-node-panel=""
+        className="w-full overflow-y-auto sm:max-w-2xl"
+        {...(onCloseAutoFocus ? { onCloseAutoFocus } : {})}
+      >
         {nodeKey !== null && (
           <NodePanel
             key={nodeKey}
@@ -85,7 +96,9 @@ export function CodeNodeSheet({
             text={text}
             name={name}
             kindLabel={kindLabel}
-          />
+          >
+            {children}
+          </NodePanel>
         )}
       </SheetContent>
     </Sheet>
@@ -100,6 +113,7 @@ function NodePanel({
   text,
   name,
   kindLabel,
+  children,
 }: {
   mapId: number
   origin: MapOrigin
@@ -108,6 +122,7 @@ function NodePanel({
   text: CodeGraphText | undefined
   name: string
   kindLabel: string
+  children?: React.ReactNode
 }) {
   const t = useT().codeGraph.panel
   const [target, setTarget] = React.useState<CodeTarget | null>(null)
@@ -130,6 +145,7 @@ function NodePanel({
       </SheetHeader>
       <div className="flex flex-col gap-6 px-4 pb-6">
         <SentenceSection mapId={mapId} text={text} />
+        {children}
         <NodeDetails
           mapId={mapId}
           origin={origin}
@@ -245,7 +261,7 @@ function CodeLinks({
   onShowCode: (target: CodeTarget) => void
 }) {
   const t = useT().codeGraph.panel
-  const folder = node?.path !== undefined && !isFilePath(node.path) ? node.path : null
+  const folder = node ? nodeFolder(node) : null
   return (
     <Section title={t.links}>
       {targets.length === 0 && folder === null ? (
@@ -286,11 +302,13 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 /** The files a node or a process is in, each once: the node's own, then each step's. */
 function codeTargets(
-  node: { path?: string; line?: number } | undefined,
+  node: { kind: string; path?: string; line?: number } | undefined,
   process: CodeGraphProcess | undefined,
 ): CodeTarget[] {
-  const all = [node, ...(process?.steps ?? [])].flatMap((item) =>
-    item?.path !== undefined && isFilePath(item.path)
+  // A node that stands for a folder has no file to show (the API answers 404 for one).
+  const own = node && nodeFolder(node) === null ? [node] : []
+  const all = [...own, ...(process?.steps ?? [])].flatMap((item) =>
+    item.path !== undefined && isFilePath(item.path)
       ? [{ path: item.path, ...(item.line ? { line: item.line } : {}) }]
       : [],
   )

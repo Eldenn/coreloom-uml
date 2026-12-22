@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import app from '@adonisjs/core/services/app'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
+import { DateTime } from 'luxon'
+import { AI_RUN_LIMITS } from '#app/ai-runs/constants/ai-runs'
 import type { OpenRepositorySandbox } from '#app/assistant/services/repository-sandbox'
 import RepositorySandbox from '#app/assistant/services/repository-sandbox'
 import { cloneAtCommit, type SourceCommit } from '#app/code-maps/services/code-source'
@@ -51,7 +53,19 @@ export async function liveSandboxCount(
     .whereNotNull('sandboxId')
     .whereNull('endedAt')
     .where('sandboxUsedAt', '>=', new Date(now - REQUIREMENT_REVIEW_LIMITS.idleMs))
-    .where('createdAt', '>=', new Date(now - REQUIREMENT_REVIEW_LIMITS.maxAgeMs))
+    .where((young) =>
+      young
+        .where((own) =>
+          own
+            .whereNull('aiRunId')
+            .where('createdAt', '>=', new Date(now - REQUIREMENT_REVIEW_LIMITS.maxAgeMs)),
+        )
+        .orWhere((ofRun) =>
+          ofRun
+            .whereNotNull('aiRunId')
+            .where('createdAt', '>=', new Date(now - AI_RUN_LIMITS.hardLimitMs)),
+        ),
+    )
   if (except.reviewId !== undefined) query.whereNot('id', except.reviewId)
   if (except.projectId !== undefined) query.whereNot('projectId', except.projectId)
   return (await query.select('id')).length
@@ -152,4 +166,32 @@ export async function resumeReviewSandbox(
     return null
   }
   return sandbox
+}
+
+/**
+ * Runs `read` in the session's sandbox: marks it used (before the resume, so the sweep never kills
+ * a sandbox a request is waking), resumes it and cuts it off again (`resumeReviewSandbox`), reads,
+ * then lets it rest `idleMs` (killed rather than left paused when E2B refuses the delay, and then
+ * forgotten at once). `sandbox_gone` when it is gone or not confirmed cut off before anything was
+ * read, or when `read` answers `gone` (it is killed and forgotten).
+ */
+export async function readInReviewSandbox<T>(
+  review: RequirementReview,
+  read: (sandbox: OpenRepositorySandbox) => Promise<T | 'gone'>,
+): Promise<T | 'sandbox_gone'> {
+  await RequirementReview.query()
+    .where('id', review.id)
+    .update({ sandboxUsedAt: new Date(), updatedAt: new Date() })
+  review.sandboxUsedAt = DateTime.now()
+  const sandbox = await resumeReviewSandbox(review)
+  if (!sandbox) return 'sandbox_gone'
+  const result = await read(sandbox)
+  if (result === 'gone') {
+    await killReviewSandbox(review)
+    return 'sandbox_gone'
+  }
+  if ((await sandbox.rest(REQUIREMENT_REVIEW_LIMITS.idleMs, 'kill')) === 'killed') {
+    await killReviewSandbox(review)
+  }
+  return result
 }

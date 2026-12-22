@@ -14,7 +14,7 @@ import { type AgentConfigView } from '@/agent-configs/agent-config-tab'
 import { AGENT_CONFIG_SECTIONS } from '@/agent-configs/catalog'
 import { ProjectAgentConfig } from '@/agent-configs/project-agent-config'
 import { ArchitectureList, CreateArchitectureDialog } from '@/architectures/architecture-list'
-import { CodeGraphTab } from '@/code-graph/code-graph-tab'
+import { CodeGraphTab, type SpecUrlState } from '@/code-graph/code-graph-tab'
 import { CodeTab } from '@/code-maps/code-tab'
 import { ConformanceBadge } from '@/code-maps/conformance-badge'
 import { PageHeader } from '@/components/app-shell'
@@ -52,7 +52,9 @@ export const Route = createFileRoute('/_authed/projects/$projectId')({
   // `?new=true` opens the "New architecture" dialog; `?tab=agents` shows the agent conventions,
   // with `step=rules` for the catalog of ready-made rules (and `pack=<id>`, `group=<slot>`) and
   // `generation=<id>` for generated files, `workflow=<id>` for a workflow and `section=<id>` for a section of the summary;
-  // `?tab=code` shows the code maps, with `view`, `map=<id>`, `diagram=<id>` and `review=<id>`;
+  // `?tab=code` shows the code maps, with `view`, `map=<id>`, `diagram=<id>` and `review=<id>`
+  // (the code graph instead with `code-graph`, with `requirement=<id>` for a requirement shown on
+  // it and `pick=true` to link a node to it by choosing it in the graph);
   // `?tab=design` shows the requirements and decisions; `?tab=model` the architecture model, with
   // `element=<id>` for an element's sheet; `?tab=settings` the project's settings.
   validateSearch: z.object({
@@ -69,6 +71,8 @@ export const Route = createFileRoute('/_authed/projects/$projectId')({
     diagram: z.coerce.number().int().positive().optional().catch(undefined),
     review: z.coerce.number().int().positive().optional().catch(undefined),
     element: z.coerce.number().int().positive().optional().catch(undefined),
+    requirement: z.coerce.number().int().positive().optional().catch(undefined),
+    pick: z.boolean().optional().catch(undefined),
   }),
   // The project's name, for the breadcrumbs; the page shows its own error if it can't load.
   loader: ({ context: { queryClient }, params: { projectId } }) =>
@@ -115,6 +119,8 @@ function ProjectView({ project }: { project: Project }) {
     map,
     diagram,
     review,
+    requirement,
+    pick,
   } = Route.useSearch()
   const codeMaps = useFeature('code-maps')
   const designRecords = useFeature('design-records')
@@ -140,7 +146,7 @@ function ProjectView({ project }: { project: Project }) {
       search: isProjectTab(next) && next !== 'architectures' ? { tab: next } : {},
       replace: true,
     })
-  const setCodeState = (state: CodeTabState) =>
+  const setCodeState = (state: CodeTabState | SpecUrlState) =>
     void navigate({ search: { tab: 'code', ...state }, replace: true })
   const setAgentView = (view: AgentConfigView) =>
     void navigate({ search: { tab: 'agents', ...view } })
@@ -213,6 +219,8 @@ function ProjectView({ project }: { project: Project }) {
               projectId={project.id}
               state={{ view, map, diagram, review }}
               onStateChange={setCodeState}
+              spec={{ requirement, pick }}
+              onSpecChange={setCodeState}
             />
           </TabsContent>
         )}
@@ -355,13 +363,18 @@ function ProjectCode({
   projectId,
   state,
   onStateChange,
+  spec,
+  onSpecChange,
 }: {
   projectId: number
   state: CodeTabState
   onStateChange: (state: CodeTabState) => void
+  spec: SpecUrlState
+  onSpecChange: (state: SpecUrlState) => void
 }) {
   const codeGraph = useFeature('code-graph')
-  if (codeGraph) return <CodeGraphTab projectId={projectId} />
+  if (codeGraph)
+    return <CodeGraphTab projectId={projectId} spec={spec} onSpecChange={onSpecChange} />
   return <CodeTab projectId={projectId} state={state} onStateChange={onStateChange} />
 }
 

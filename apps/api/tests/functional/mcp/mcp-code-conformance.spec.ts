@@ -6,12 +6,15 @@ import { test } from '@japa/runner'
 import type { TestContext } from '@japa/runner/core'
 import type { CreatedApiTokenOutput } from '#app/api-tokens/validators/api-tokens-output'
 import Architecture from '#app/architectures/models/architecture'
+import { CONFORMANCE_DEPRECATION } from '#app/code-maps/constants/conformance-deprecation'
 import type {
   CodeMapOutput,
   CodeMapProcessesOutput,
 } from '#app/code-maps/validators/code-maps-output'
 import CodeReview from '#app/code-reviews/models/code-review'
 import CodeReviewFinding from '#app/code-reviews/models/code-review-finding'
+import { DeprecatedSurface } from '#app/deprecated-calls/constants/deprecated-surface'
+import DeprecatedApiCall from '#app/deprecated-calls/models/deprecated-api-call'
 import Diagram from '#app/diagrams/models/diagram'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
 import { McpTool } from '#app/mcp/constants/mcp'
@@ -265,4 +268,84 @@ test.group('MCP server - code conformance', (group) => {
     const body = response.body()
     assert.isTrue(body.error !== undefined || body.result?.isError === true)
   })
+
+  test('says neither tool is deprecated while requirement-verdicts is off, and counts calls', async ({
+    client,
+    assert,
+  }) => {
+    const { user, secret, project } = await setup(client)
+    await uploadMap(client, user, project.id)
+
+    const tools = await listTools(client, secret)
+    for (const name of [McpTool.GetCodeConformance, McpTool.ListUndocumentedProcesses]) {
+      assert.notMatch(tools.get(name) ?? '', /^Deprecated:/)
+    }
+    const conformance = await callTool(client, secret, McpTool.GetCodeConformance, {
+      projectId: project.id,
+    })
+    const processes = await callTool(client, secret, McpTool.ListUndocumentedProcesses, {
+      projectId: project.id,
+    })
+    assert.notProperty(JSON.parse(conformance.content[0]?.text ?? ''), 'deprecation')
+    assert.notProperty(JSON.parse(processes.content[0]?.text ?? ''), 'deprecation')
+    const calls = await DeprecatedApiCall.query().where('userId', user.id).orderBy('surface')
+    assert.deepEqual(
+      calls.map(({ surface, calls: count }) => [surface, count]),
+      [
+        [DeprecatedSurface.McpGetCodeConformance, 1],
+        [DeprecatedSurface.McpListUndocumentedProcesses, 1],
+      ],
+    )
+  })
+
+  test('marks both tools deprecated while requirement-verdicts is on', async ({
+    client,
+    assert,
+  }) => {
+    const { user, secret, project } = await setup(client)
+    await updateFlag(FeatureFlagKey.DesignRecords, ON, user)
+    await updateFlag(FeatureFlagKey.RequirementVerdicts, ON, user)
+    const codeMap = await uploadMap(client, user, project.id)
+
+    const tools = await listTools(client, secret)
+    assert.match(
+      tools.get(McpTool.GetCodeConformance) ?? '',
+      /^Deprecated: get_code_conformance is deprecated .* use list_requirement_status/,
+    )
+    assert.match(
+      tools.get(McpTool.ListUndocumentedProcesses) ?? '',
+      /^Deprecated: list_undocumented_processes is deprecated .* use list_processes/,
+    )
+    const conformance = JSON.parse(
+      (await callTool(client, secret, McpTool.GetCodeConformance, { projectId: project.id }))
+        .content[0]?.text ?? '',
+    )
+    const processes = JSON.parse(
+      (await callTool(client, secret, McpTool.ListUndocumentedProcesses, { projectId: project.id }))
+        .content[0]?.text ?? '',
+    )
+    // The usual result, plus `deprecation`.
+    assert.equal(conformance.codeMap.id, codeMap.id)
+    assert.equal(processes.codeMapId, codeMap.id)
+    assert.deepInclude(conformance.deprecation, {
+      replacement: 'list_requirement_status',
+      sunset: CONFORMANCE_DEPRECATION.sunset,
+    })
+    assert.deepInclude(processes.deprecation, {
+      replacement: 'list_processes',
+      sunset: CONFORMANCE_DEPRECATION.sunset,
+    })
+  })
 })
+
+/** The tools listed to `secret`, by name, with their descriptions. */
+async function listTools(client: Client, secret: string): Promise<Map<string, string>> {
+  const response = await client
+    .post('/mcp')
+    .header('accept', 'application/json, text/event-stream')
+    .header('authorization', `Bearer ${secret}`)
+    .json({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
+  response.assertStatus(200)
+  const tools = response.body().result.tools as { name: string; description: string }[]
+  return new Map(tools.map((tool) => [tool.name, tool.description]))
+}

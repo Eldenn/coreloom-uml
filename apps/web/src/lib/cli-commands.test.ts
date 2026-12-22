@@ -33,7 +33,11 @@ describe('CLI commands', () => {
   })
 
   it('builds the project, skill and connection commands', () => {
-    expect(codeMapCommands(API, 7).map((c) => c.command)).toContain(
+    const requirements = codeMapCommands(API, 7, { requirements: true }).map((c) => c.command)
+    expect(requirements).toContain(`${CLI} check --requirements --api-url ${API} --project 7`)
+    // The deprecated check is never offered beside its replacement, and stays without it.
+    expect(requirements.some((command) => command.includes('--conformance'))).toBe(false)
+    expect(codeMapCommands(API, 7, { requirements: false }).map((c) => c.command)).toContain(
       `${CLI} check --conformance --api-url ${API} --project 7`,
     )
     expect(skillCommands(API, 'c4-docs')[0]?.command).toMatch(/skills add c4-docs --api-url /)
@@ -43,7 +47,8 @@ describe('CLI commands', () => {
   it('never puts a key in a command line', () => {
     const all = [
       ...agentConfigCommands(API, 1, { tools: true }),
-      ...codeMapCommands(API, 1),
+      ...codeMapCommands(API, 1, { requirements: true }),
+      ...codeMapCommands(API, 1, { requirements: false }),
       ...connectCommands(API, { secrets: true }),
     ]
     for (const { command } of all) expect(command).not.toMatch(/clu_|API_KEY=/)

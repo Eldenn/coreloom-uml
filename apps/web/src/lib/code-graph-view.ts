@@ -225,15 +225,26 @@ export function isFilePath(path: string): boolean {
   return path !== '' && !path.endsWith('/')
 }
 
+/** The graph's kinds whose `path` is their folder, written without a trailing `/`. */
+const FOLDER_KINDS: ReadonlySet<string> = new Set(['application', 'library', 'domain', 'module'])
+
+/** The folder a node stands for, or null when its path (if any) is a file the panel can show. */
+export function nodeFolder(node: { kind: string; path?: string }): string | null {
+  if (node.path === undefined) return null
+  return FOLDER_KINDS.has(node.kind) || !isFilePath(node.path) ? node.path : null
+}
+
 /** `path:line`, or the path alone. */
 export function pathLine(path: string, line?: number): string {
   return line ? `${path}:${line}` : path
 }
 
-/** A file of the map, and the line a node starts at in it. */
+/** A file of the map, and the line a node starts at in it (to `toLine`, for a verdict's evidence). */
 export interface CodeTarget {
   path: string
   line?: number
+  /** The last line of a range to mark, from `line` on. */
+  toLine?: number
 }
 
 /** A range of lines, 1-based and inclusive. */
@@ -257,7 +268,17 @@ export const LINES_AROUND = 200
 export function firstWindow(target: CodeTarget): LineWindow {
   if (!target.line) return { from: 1, to: CODE_SOURCE_RANGE_MAX }
   const from = Math.max(1, target.line - LINES_BEFORE)
-  return { from, to: from + LINES_AROUND - 1 }
+  // A range to mark is read whole when it fits in one read, never past it.
+  const last = Math.min(target.toLine ?? target.line, from + CODE_SOURCE_RANGE_MAX - 1)
+  return { from, to: Math.max(from + LINES_AROUND - 1, last) }
+}
+
+/** The lines a target marks: its line, or its range, cut to the end of the first window read. */
+export function markedLines(target: CodeTarget): number[] {
+  const { line } = target
+  if (!line) return []
+  const last = Math.min(Math.max(target.toLine ?? line, line), firstWindow(target).to)
+  return Array.from({ length: last - line + 1 }, (_, index) => line + index)
 }
 
 /**

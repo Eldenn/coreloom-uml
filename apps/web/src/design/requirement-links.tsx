@@ -3,7 +3,14 @@
 // linked by hand by code key, each confirmed, dismissed or removed by the owner. Only confirmed
 // links are read when a review judges the requirement.
 import { Link } from '@tanstack/react-router'
-import { CheckIcon, ChevronDownIcon, EyeOffIcon, SparklesIcon, XIcon } from 'lucide-react'
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  EyeOffIcon,
+  SparklesIcon,
+  WaypointsIcon,
+  XIcon,
+} from 'lucide-react'
 import * as React from 'react'
 import { z } from 'zod'
 
@@ -16,6 +23,7 @@ import { toast } from '@/components/ui/sonner'
 import { Spinner } from '@/components/ui/spinner'
 import { getErrorMessage } from '@/lib/client'
 import type { Requirement } from '@/lib/design-records'
+import { useFeature } from '@/lib/feature-flags'
 import { providerCallFailure, useStoredProvider } from '@/lib/llm-provider'
 import { useT } from '@/lib/locale'
 import { linkPlace, sortLinks } from '@/lib/requirement-review'
@@ -44,6 +52,9 @@ export function RequirementLinks({
   requirement: Requirement
 }) {
   const t = useT().requirementVerdicts
+  const tLayer = useT().specLayer
+  // Choosing the node in the graph needs the Code tab's graph.
+  const codeGraph = useFeature('code-graph')
   const query = useRequirementLinks(projectId, true)
   const [open, setOpen] = React.useState(false)
   const contentId = React.useId()
@@ -97,6 +108,17 @@ export function RequirementLinks({
             )}
             <ProposeLinks projectId={projectId} requirementId={requirement.id} />
             <AddLinkForm projectId={projectId} requirementId={requirement.id} />
+            {codeGraph && (
+              <Button variant="outline" size="sm" className="w-fit" asChild>
+                <Link
+                  to="/projects/$projectId"
+                  params={{ projectId }}
+                  search={{ tab: 'code', requirement: requirement.id, pick: true }}
+                >
+                  <WaypointsIcon aria-hidden /> {tLayer.pickInGraph}
+                </Link>
+              </Button>
+            )}
           </>
         )}
       </CollapsibleContent>

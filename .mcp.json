@@ -1,0 +1,22 @@
+{
+  "mcpServers": {
+    "context7": {
+      "type": "stdio",
+      "command": "coreloom-uml",
+      "args": [
+        "mcp",
+        "run",
+        "context7"
+      ]
+    },
+    "coreloom-uml": {
+      "type": "stdio",
+      "command": "coreloom-uml",
+      "args": [
+        "mcp",
+        "run",
+        "coreloom-uml"
+      ]
+    }
+  }
+}

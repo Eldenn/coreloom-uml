@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { gunzipSync, gzipSync } from 'node:zlib'
+import type { Logger } from '@adonisjs/core/logger'
 import app from '@adonisjs/core/services/app'
+import logger from '@adonisjs/core/services/logger'
 import drive from '@adonisjs/drive/services/main'
 import db from '@adonisjs/lucid/services/db'
 import {
@@ -13,9 +15,15 @@ import { failingModel, MockLanguageModelV4 } from '@coreloom-uml/llm/testing'
 import { test } from '@japa/runner'
 import type { TestContext } from '@japa/runner/core'
 import { DateTime } from 'luxon'
+import { AI_RUN_LIMITS, AiRunKind, AiRunOutcome, AiRunStatus } from '#app/ai-runs/constants/ai-runs'
+import AiRun from '#app/ai-runs/models/ai-run'
+import { finishRun, requestCancel } from '#app/ai-runs/services/ai-runs'
+import type { AiRunOutput, AiRunsOutput } from '#app/ai-runs/validators/ai-runs-output'
 import RepositorySandbox from '#app/assistant/services/repository-sandbox'
 import type { CodeMapOutput } from '#app/code-maps/validators/code-maps-output'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
+import JudgeRequirementsJob from '#app/jobs/judge-requirements_job'
+import ProposeCodeRulesJob from '#app/jobs/propose-code-rules_job'
 import PruneRequirementReviewSandboxesJob from '#app/jobs/prune-requirement-review-sandboxes_job'
 import LanguageModels from '#app/llm/services/language-models'
 import Project from '#app/projects/models/project'
@@ -25,6 +33,7 @@ import {
   REQUIREMENT_REVIEW_SANDBOX_METADATA,
 } from '#app/requirement-verdicts/constants/requirement-reviews'
 import RequirementReview from '#app/requirement-verdicts/models/requirement-review'
+import { judgeInReview } from '#app/requirement-verdicts/services/judge-in-review'
 import {
   acquireOpening,
   acquireReview,
@@ -32,19 +41,25 @@ import {
   releaseReview,
 } from '#app/requirement-verdicts/services/requirement-review-lock'
 import { reviewSandboxMetadata } from '#app/requirement-verdicts/services/requirement-review-session'
-import { callBoundUsd } from '#app/requirement-verdicts/services/review-cost'
+import { endReview } from '#app/requirement-verdicts/services/requirement-reviews'
+import {
+  callBoundUsd,
+  runCapUsd,
+  VERDICT_CALL,
+} from '#app/requirement-verdicts/services/review-cost'
 import { reserveCall } from '#app/requirement-verdicts/services/review-spend'
 import type {
   RequirementReviewEstimateOutput,
-  RequirementReviewOutput,
-  RequirementVerdictJudgedOutput,
   RequirementVerdictsOutput,
 } from '#app/requirement-verdicts/validators/requirement-reviews-output'
+import Requirement from '#app/requirements/models/requirement'
 import User from '#app/users/models/user'
 import { type FakeSourceSandboxes, useFakeSourceSandbox } from '#tests/helpers/fake-source-sandbox'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
 import { captureLogs } from '#tests/helpers/leaks'
 import { saveTestLlmKey } from '#tests/helpers/llm-key'
+import { openSession, tryOpenSession } from '#tests/helpers/requirement-reviews'
+import { stubDispatch } from '#tests/helpers/webhooks'
 
 type Client = TestContext['client']
 
@@ -132,11 +147,18 @@ const USAGE = {
 }
 
 /** A model that echoes the sentinel everywhere it may, and counts its calls. */
-function echoingModel() {
+function echoingModel({
+  usage = USAGE,
+  onCall,
+}: {
+  usage?: typeof USAGE
+  onCall?: () => Promise<void>
+} = {}) {
   const calls: string[] = []
   const model = new MockLanguageModelV4({
     doGenerate: async (options) => {
       calls.push(JSON.stringify(options.prompt))
+      await onCall?.()
       const path = TARGETS.process.path
       const answer = {
         verdict: 'partial',
@@ -151,7 +173,7 @@ function echoingModel() {
       return {
         content: [{ type: 'text', text: JSON.stringify(answer) }],
         finishReason: { unified: 'stop', raw: 'stop' },
-        usage: USAGE,
+        usage,
         warnings: [],
       }
     },
@@ -233,32 +255,86 @@ async function linkedRequirement(client: Client, user: User, projectId: number, 
   return id
 }
 
-function open(client: Client, user: User, projectId: number, body: object = {}) {
-  return client
-    .post(`/projects/${projectId}/requirement-reviews`)
-    .headers(json)
-    .loginAs(user)
-    .json({ provider: PROVIDER, ...body })
-}
-
-async function openReview(client: Client, user: User, projectId: number, capUsd?: number) {
-  const response = await open(client, user, projectId, capUsd !== undefined ? { capUsd } : {})
-  response.assertStatus(201)
-  return (response.body() as { review: RequirementReviewOutput }).review
-}
-
-function judge(
+function start(
   client: Client,
   user: User,
-  reviewId: number,
+  projectId: number,
+  body: { requirementIds?: number[]; capUsd?: number; provider?: object } = {},
+) {
+  return client
+    .post(`/projects/${projectId}/verdict-runs`)
+    .headers(json)
+    .loginAs(user)
+    .json({ provider: PROVIDER, locale: 'en', ...body })
+}
+
+/** Runs the job of a queued run in this process, logging through the application's logger. */
+async function runJob(runId: number) {
+  const job = new JudgeRequirementsJob()
+  job.data = { runId }
+  job.logger = logger as unknown as Logger
+  await job.process()
+}
+
+/** Starts a run through the route, runs its job, and answers the run as it ended. */
+async function run(
+  client: Client,
+  user: User,
+  projectId: number,
+  body: { requirementIds?: number[]; capUsd?: number } = {},
+) {
+  const started = await start(client, user, projectId, body)
+  started.assertStatus(201)
+  const { id } = started.body() as AiRunOutput
+  await runJob(id)
+  return AiRun.findOrFail(id)
+}
+
+/** The review session a run opened. */
+const reviewOf = (runId: number) => RequirementReview.query().where('aiRunId', runId).firstOrFail()
+
+/** One verdict in a session opened for no run, as the job asks for one. */
+async function judgeIn(
+  review: RequirementReview,
+  user: User,
   requirementId: number,
   provider: { kind: string; model: string } = PROVIDER,
 ) {
-  return client
-    .post(`/requirement-reviews/${reviewId}/verdicts`)
-    .headers(json)
-    .loginAs(user)
-    .json({ requirementId, provider, locale: 'en' })
+  return judgeInReview({
+    review,
+    requirement: await Requirement.findOrFail(requirementId),
+    provider,
+    locale: 'en',
+    user,
+    startedAt: performance.now(),
+  })
+}
+
+const refusalOf = (outcome: Awaited<ReturnType<typeof judgeIn>>) =>
+  outcome.kind === 'refused' ? outcome.refusal : outcome.kind
+
+async function runningRun(userId: number, projectId: number) {
+  return AiRun.create({
+    userId,
+    projectId,
+    kind: AiRunKind.CodeRules,
+    status: AiRunStatus.Running,
+    providerKind: PROVIDER.kind,
+    providerModel: PROVIDER.model,
+    capUsd: 1,
+    params: {},
+    progressDone: 0,
+    progressTotal: 1,
+    outcome: null,
+  })
+}
+
+const ago = (ms: number) => DateTime.now().minus({ milliseconds: ms }).toJSDate()
+
+async function sweep() {
+  const job = new PruneRequirementReviewSandboxesJob()
+  ;(job as unknown as { logger: { info: () => void } }).logger = { info: () => {} }
+  await job.process()
 }
 
 async function verdicts(client: Client, user: User, projectId: number) {
@@ -274,17 +350,22 @@ const codeOf = (response: { body(): unknown }) =>
   (response.body() as { error: { code: string } }).error.code
 
 test.group('Requirement verdicts', (group) => {
+  let queued: ReturnType<typeof stubDispatch>
   group.each.setup(() => withDefaultFlags())
   group.each.setup(() => {
     drive.fake()
-    return () => drive.restore()
+    queued = stubDispatch(JudgeRequirementsJob)
+    return () => {
+      queued.restore()
+      drive.restore()
+    }
   })
   group.each.teardown(() => {
     app.container.restore(LanguageModels)
     app.container.restore(RepositorySandbox)
   })
 
-  test('a session clones once, cut off; a verdict is stored without a word of the source anywhere', async ({
+  test('a verdict run judges each requirement and stores its verdict', async ({
     client,
     assert,
   }) => {
@@ -293,16 +374,30 @@ test.group('Requirement verdicts', (group) => {
     useModel(model)
     const { user, project } = await owner(client)
     const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    const entity = await linkedRequirement(client, user, project.id, TARGETS.entity.key)
 
     const logs = captureLogs()
-    let response: Awaited<ReturnType<typeof judge>>
-    let review: RequirementReviewOutput
+    let started: Awaited<ReturnType<typeof start>>
     try {
-      review = await openReview(client, user, project.id)
-      response = await judge(client, user, review.id, requirementId)
+      started = await start(client, user, project.id, { requirementIds: [requirementId, entity] })
+      started.assertStatus(201)
+      await runJob((started.body() as AiRunOutput).id)
     } finally {
       logs.restore()
     }
+    const answer = started.body() as AiRunOutput
+    assert.equal(answer.kind, AiRunKind.RequirementVerdicts)
+    assert.equal(answer.status, 'queued')
+    assert.deepEqual(answer.params, { requirementIds: [requirementId, entity], locale: 'en' })
+    // The job's data hold the run's id and nothing else.
+    assert.deepEqual(queued.sent, [{ runId: answer.id }])
+
+    const ended = await AiRun.findOrFail(answer.id)
+    assert.equal(ended.status, 'done')
+    assert.isNull(ended.outcome)
+    assert.equal(ended.progressTotal, 2)
+    assert.equal(ended.progressDone, 2)
+
     assert.deepEqual(sandboxes.created, [
       {
         timeoutMs: REQUIREMENT_REVIEW_LIMITS.idleMs,
@@ -310,14 +405,11 @@ test.group('Requirement verdicts', (group) => {
         metadata: reviewSandboxMetadata(),
       },
     ])
-    assert.equal(review.capUsd, REQUIREMENT_REVIEW_CAP.defaultUsd)
-    assert.isTrue(review.sandboxHeld)
-    assert.isFalse(review.expired)
     // One clone; cut off right after it, and again on resume before any read; killed, not
     // paused, should E2B refuse the next delay.
     assert.lengthOf(sandboxes.fetches, 1)
     assert.equal(sandboxes.fetches[0]?.REPO_COMMIT, COMMIT)
-    assert.deepEqual(sandboxes.events, [
+    assert.deepEqual(sandboxes.events.slice(0, 6), [
       'fetch',
       'isolate',
       'resume',
@@ -331,13 +423,25 @@ test.group('Requirement verdicts', (group) => {
       requestTimeoutMs: REQUIREMENT_REVIEW_LIMITS.resumeTimeoutMs,
     })
     assert.deepEqual(sandboxes.refusedWrites, [])
+    // The session is the run's, ended with it, its sandbox killed.
+    const review = await reviewOf(answer.id)
+    assert.equal(review.capUsd, REQUIREMENT_REVIEW_CAP.defaultUsd)
+    assert.isNotNull(review.endedAt)
+    assert.isNull(review.sandboxId)
+    assert.deepEqual(sandboxes.killedIds, ['sbx-source'])
 
-    response.assertStatus(200)
-    const body = response.body() as RequirementVerdictJudgedOutput
-    assert.equal(calls.length, 1)
+    assert.equal(calls.length, 2)
     assert.include(calls[0], SENTINEL, 'the model read the source')
-    assert.equal(body.verdict.verdict, 'partial')
-    assert.deepEqual(body.verdict.evidence, [
+    const stored = await verdicts(client, user, project.id)
+    assert.deepEqual(
+      stored.map((verdict) => verdict.requirementId),
+      [requirementId, entity],
+    )
+    const [verdict] = stored
+    assert.equal(verdict?.verdict, 'partial')
+    assert.equal(verdict?.reviewId, review.id)
+    // The evidence naming lines or a path that were not sent is dropped.
+    assert.deepEqual(verdict?.evidence, [
       {
         path: TARGETS.process.path,
         fromLine: 6,
@@ -345,22 +449,39 @@ test.group('Requirement verdicts', (group) => {
         url: `${REPOSITORY}/blob/${COMMIT}/${TARGETS.process.path}#L6-L8`,
       },
     ])
-    assert.equal(body.dropped.evidence, 2)
-    assert.equal(body.verdict.comment, 'The handler checks the account first.')
-    assert.deepEqual(body.verdict.missing, ['No audit trail of deletions.'])
-    assert.isFalse(body.verdict.stale)
-    assert.equal(body.review.calls, 1)
-    // The reservation was settled: what was measured, priced.
-    assert.deepEqual(body.review.tokens, {
-      input: 1000,
-      cachedInput: 0,
-      cacheWrite: 0,
-      output: 100,
-    })
-    assert.isAbove(body.review.spentUsd, 0)
-    assert.isBelow(body.review.spentUsd, callBoundUsd(PROVIDER.kind, PROVIDER.model) ?? 0)
+    assert.equal(verdict?.comment, 'The handler checks the account first.')
+    assert.deepEqual(verdict?.missing, ['No audit trail of deletions.'])
+    assert.isFalse(verdict?.stale)
+    // The reservations were settled: what was measured, priced.
+    assert.equal(review.calls, 2)
+    assert.equal(review.inputTokens, 2000)
+    assert.equal(review.outputTokens, 200)
+    assert.isAbove(review.spentUsd, 0)
+    assert.isBelow(review.spentUsd, 2 * (callBoundUsd(PROVIDER.kind, PROVIDER.model) ?? 0))
 
-    for (const table of ['requirement_code_links', 'requirement_reviews', 'requirement_verdicts']) {
+    // The owner reads what the run spent from the run itself.
+    const listed = await client
+      .get(`/projects/${project.id}/ai-runs`)
+      .qs({ kind: AiRunKind.RequirementVerdicts })
+      .headers(json)
+      .loginAs(user)
+    listed.assertStatus(200)
+    const [answered] = (listed.body() as AiRunsOutput).data
+    assert.equal(answered?.id, answer.id)
+    assert.equal(answered?.capUsd, REQUIREMENT_REVIEW_CAP.defaultUsd)
+    assert.isNull(answered?.capTokens)
+    assert.isAbove(answered?.spentUsd ?? 0, 0)
+    assert.deepEqual(answered?.tokens, { input: 2000, cachedInput: 0, cacheWrite: 0, output: 200 })
+    // Queued, it had no session yet.
+    assert.isNull(answer.spentUsd)
+    assert.isNull(answer.tokens)
+
+    for (const table of [
+      'requirement_code_links',
+      'requirement_reviews',
+      'requirement_verdicts',
+      'ai_runs',
+    ]) {
       const rows = await db.from(table).select('*')
       assert.isAbove(rows.length, 0, table)
       assert.notInclude(JSON.stringify(rows), SENTINEL, table)
@@ -368,9 +489,151 @@ test.group('Requirement verdicts', (group) => {
     }
     const logged = logs.lines.join('\n')
     assert.include(logged, 'requirement verdict')
+    assert.include(logged, 'requirement verdicts run')
     assert.notInclude(logged, SENTINEL)
     assert.notInclude(logged, TARGETS.process.path)
     assert.notInclude(logged, TARGETS.process.key)
+  })
+
+  test('without ids a run judges the requirements the estimate counts', async ({
+    client,
+    assert,
+  }) => {
+    useSandboxes()
+    const { model, calls } = echoingModel()
+    useModel(model)
+    const { user, project } = await owner(client)
+    const readable = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    await linkedRequirement(client, user, project.id, TARGETS.folder)
+    const ended = await run(client, user, project.id)
+    assert.deepEqual(ended.params, { requirementIds: [readable], locale: 'en' })
+    assert.equal(ended.status, 'done')
+    assert.equal(ended.progressDone, 1)
+    assert.equal(calls.length, 1)
+  })
+
+  test('ids that are not the project’s are refused, and so is a run with nothing to judge', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    useModel(echoingModel().model)
+    const { user, project } = await owner(client)
+    const other = await Project.create({ userId: user.id, name: 'Other', description: null })
+    await upload(client, user, other.id, changedMap(COMMIT))
+    const foreign = await linkedRequirement(client, user, other.id, TARGETS.process.key)
+    const stranger = await start(client, user, project.id, { requirementIds: [foreign] })
+    stranger.assertStatus(422)
+    ;(await start(client, user, project.id, { requirementIds: [foreign, foreign] })).assertStatus(
+      422,
+    )
+    const tooMany = await start(client, user, project.id, {
+      requirementIds: Array.from(
+        { length: REQUIREMENT_REVIEW_LIMITS.requirementsPerReview + 1 },
+        (_, i) => i + 1,
+      ),
+    })
+    tooMany.assertStatus(422)
+
+    // No requirement of the project is linked to a file: nothing to judge.
+    const nothing = await start(client, user, project.id)
+    nothing.assertStatus(409)
+    assert.equal(codeOf(nothing), 'nothing_to_judge')
+    const empty = await start(client, user, project.id, { requirementIds: [] })
+    empty.assertStatus(409)
+    assert.equal(codeOf(empty), 'nothing_to_judge')
+
+    const bare = await Project.create({ userId: user.id, name: 'Bare', description: null })
+    const noMap = await start(client, user, bare.id)
+    noMap.assertStatus(409)
+    assert.equal(codeOf(noMap), 'no_map')
+
+    assert.deepEqual(queued.sent, [])
+    assert.isNull(await AiRun.query().where('userId', user.id).first())
+    assert.lengthOf(sandboxes.created, 0)
+  })
+
+  test('cancel stops before the next requirement', async ({ client, assert }) => {
+    const sandboxes = useSandboxes()
+    const { user, project } = await owner(client)
+    const first = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    const second = await linkedRequirement(client, user, project.id, TARGETS.entity.key)
+    const { model, calls } = echoingModel({
+      onCall: async () => {
+        const active = await AiRun.query().where('projectId', project.id).firstOrFail()
+        await requestCancel(active)
+      },
+    })
+    useModel(model)
+    const ended = await run(client, user, project.id, { requirementIds: [first, second] })
+    assert.equal(ended.status, 'cancelled')
+    assert.isNull(ended.outcome)
+    assert.equal(calls.length, 1, 'the second requirement never started')
+    assert.equal(ended.progressDone, 1)
+    assert.equal(ended.progressTotal, 2)
+    // What the call under way judged is kept.
+    assert.deepEqual(
+      (await verdicts(client, user, project.id)).map((verdict) => verdict.requirementId),
+      [first],
+    )
+    assert.deepEqual(sandboxes.killedIds, ['sbx-source'])
+    assert.isNotNull((await reviewOf(ended.id)).endedAt)
+  })
+
+  test('a run cancelled before its job starts opens no sandbox', async ({ client, assert }) => {
+    const sandboxes = useSandboxes()
+    const { model, calls } = echoingModel()
+    useModel(model)
+    const { user, project } = await owner(client)
+    await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    const started = await start(client, user, project.id)
+    started.assertStatus(201)
+    const { id } = started.body() as AiRunOutput
+    await requestCancel(await AiRun.findOrFail(id))
+    await runJob(id)
+    assert.equal((await AiRun.findOrFail(id)).status, 'cancelled')
+    assert.lengthOf(sandboxes.created, 0)
+    assert.equal(calls.length, 0)
+    // An ended run is left as it ended: its job run again does nothing.
+    await runJob(id)
+    assert.lengthOf(sandboxes.created, 0)
+  })
+
+  test('a run and a rules run cannot run at once in a project', async ({ client, assert }) => {
+    useSandboxes()
+    useModel(echoingModel().model)
+    const { user, project } = await owner(client)
+    await updateFlag(FeatureFlagKey.CodeGraph, ON, user)
+    await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    const rules = stubDispatch(ProposeCodeRulesJob)
+    const startRules = () =>
+      client
+        .post(`/projects/${project.id}/code-rule-runs`)
+        .headers(json)
+        .loginAs(user)
+        .json({ moduleKeys: [TARGETS.folder], provider: PROVIDER })
+    try {
+      const first = await start(client, user, project.id)
+      first.assertStatus(201)
+      const refusedRules = await startRules()
+      refusedRules.assertStatus(409)
+      assert.equal(codeOf(refusedRules), 'run_in_progress')
+      const again = await start(client, user, project.id)
+      again.assertStatus(409)
+      assert.equal(codeOf(again), 'run_in_progress')
+      assert.deepEqual(rules.sent, [])
+      assert.lengthOf(queued.sent, 1)
+
+      // Once it ended, the other kind may start, and then holds the project in its turn.
+      await runJob((first.body() as AiRunOutput).id)
+      ;(await startRules()).assertStatus(201)
+      const refused = await start(client, user, project.id)
+      refused.assertStatus(409)
+      assert.equal(codeOf(refused), 'run_in_progress')
+      assert.lengthOf(queued.sent, 1)
+    } finally {
+      rules.restore()
+    }
   })
 
   test('staleness: a changed model or a changed neighbour makes the verdict stale', async ({
@@ -382,9 +645,7 @@ test.group('Requirement verdicts', (group) => {
     const { user, project } = await owner(client)
     const processed = await linkedRequirement(client, user, project.id, TARGETS.process.key)
     const entity = await linkedRequirement(client, user, project.id, TARGETS.entity.key)
-    const review = await openReview(client, user, project.id)
-    ;(await judge(client, user, review.id, processed)).assertStatus(200)
-    ;(await judge(client, user, review.id, entity)).assertStatus(200)
+    await run(client, user, project.id, { requirementIds: [processed, entity] })
     const stored = await db.from('requirement_verdicts').select('requirement_id', 'read_nodes')
     const readOf = new Map(
       stored.map((row) => [
@@ -429,8 +690,10 @@ test.group('Requirement verdicts', (group) => {
     useModel(echoingModel().model)
     const { user, project } = await owner(client)
     const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
-    const review = await openReview(client, user, project.id)
-    ;(await judge(client, user, review.id, requirementId)).assertStatus(200)
+    assert.equal(
+      (await run(client, user, project.id, { requirementIds: [requirementId] })).status,
+      'done',
+    )
     await upload(client, user, project.id, changedMap(COMMIT, { noHashes: true }))
     assert.isFalse((await verdicts(client, user, project.id))[0]?.stale)
     // Another commit without hashes cannot tell the code unchanged.
@@ -447,7 +710,7 @@ test.group('Requirement verdicts', (group) => {
     const { user, project } = await owner(client)
     const processed = await linkedRequirement(client, user, project.id, TARGETS.process.key)
     const entity = await linkedRequirement(client, user, project.id, TARGETS.entity.key)
-    const review = await openReview(client, user, project.id)
+    const review = await openSession(project, user, PROVIDER)
     // A newer map, of another commit, where only the entity's model changed.
     await upload(
       client,
@@ -455,42 +718,74 @@ test.group('Requirement verdicts', (group) => {
       project.id,
       changedMap(OTHER_COMMIT, { rehash: [TARGETS.entity.model] }),
     )
-    const same = await judge(client, user, review.id, processed)
-    same.assertStatus(200)
-    assert.isFalse((same.body() as RequirementVerdictJudgedOutput).verdict.stale)
-    const changed = await judge(client, user, review.id, entity)
-    changed.assertStatus(200)
-    assert.isTrue((changed.body() as RequirementVerdictJudgedOutput).verdict.stale)
+    assert.equal((await judgeIn(review, user, processed)).kind, 'judged')
+    assert.equal((await judgeIn(review, user, entity)).kind, 'judged')
+    const staleOf = Object.fromEntries(
+      (await verdicts(client, user, project.id)).map((v) => [v.requirementId, v.stale]),
+    )
+    assert.deepEqual(staleOf, { [processed]: false, [entity]: true })
   })
 
-  test('the cap: a call that still fits passes, the next one is refused before any read or call', async ({
+  test('the cap stops the run done with cap_reached, before any read or call', async ({
     client,
     assert,
   }) => {
     const sandboxes = useSandboxes()
-    const { model, calls } = echoingModel()
+    // One verdict that costs more than the whole cap.
+    const { model, calls } = echoingModel({
+      usage: {
+        ...USAGE,
+        inputTokens: { ...USAGE.inputTokens, total: 200_000_000, noCache: 200_000_000 },
+      },
+    })
     useModel(model)
     const { user, project } = await owner(client)
     const first = await linkedRequirement(client, user, project.id, TARGETS.process.key)
     const second = await linkedRequirement(client, user, project.id, TARGETS.entity.key)
-    const review = await openReview(client, user, project.id, 1)
-    ;(await judge(client, user, review.id, first)).assertStatus(200)
+    const ended = await run(client, user, project.id, {
+      requirementIds: [first, second],
+      capUsd: 1,
+    })
+    assert.equal(ended.status, 'done')
+    assert.equal(ended.outcome, 'cap_reached')
+    assert.equal(ended.capUsd, 1)
+    assert.equal(ended.progressDone, 1)
+    assert.equal(calls.length, 1, 'no second model call')
+    assert.lengthOf(
+      sandboxes.events.filter((event) => event === 'resume'),
+      1,
+      'nothing read for the second',
+    )
+    const review = await reviewOf(ended.id)
+    assert.equal(review.capUsd, 1)
+    assert.equal(review.calls, 1)
+    assert.deepEqual(
+      (await verdicts(client, user, project.id)).map((verdict) => verdict.requirementId),
+      [first],
+    )
+    assert.deepEqual(sandboxes.killedIds, ['sbx-source'])
+  })
+
+  test('the cap: a call that still fits passes, the next one is refused', async ({
+    client,
+    assert,
+  }) => {
+    useSandboxes()
+    const { model, calls } = echoingModel()
+    useModel(model)
+    const { user, project } = await owner(client)
+    const first = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    const review = await openSession(project, user, PROVIDER, 1)
     // What was spent so far leaves exactly one call's bound under the cap.
     const bound = callBoundUsd(PROVIDER.kind, PROVIDER.model) ?? 0
     await RequirementReview.query()
       .where('id', review.id)
       .update({ spentUsd: Math.round((1 - bound) * 1e6) / 1e6 })
-    ;(await judge(client, user, review.id, second)).assertStatus(200)
-    assert.equal(calls.length, 2)
-
-    const reads = sandboxes.runs.length
-    const refused = await judge(client, user, review.id, first)
-    refused.assertStatus(409)
-    assert.equal(codeOf(refused), 'cap_reached')
-    assert.equal(calls.length, 2, 'no model call')
-    assert.equal(sandboxes.runs.length, reads, 'nothing read')
+    assert.equal((await judgeIn(review, user, first)).kind, 'judged')
+    assert.equal(refusalOf(await judgeIn(review, user, first)), 'cap_reached')
+    assert.equal(calls.length, 1, 'no model call')
     const row = await RequirementReview.findOrFail(review.id)
-    assert.equal(row.calls, 2)
+    assert.equal(row.calls, 1)
     assert.isAtMost(row.spentUsd, 1)
   })
 
@@ -500,67 +795,92 @@ test.group('Requirement verdicts', (group) => {
   }) => {
     useSandboxes()
     const { user, project } = await owner(client)
-    const review = await openReview(client, user, project.id, 1)
+    const review = await openSession(project, user, PROVIDER, 1)
     const bound = callBoundUsd(PROVIDER.kind, PROVIDER.model) ?? 0
     await RequirementReview.query()
       .where('id', review.id)
       .update({ spentUsd: Math.round((1 - bound * 1.5) * 1e6) / 1e6 })
-    const answers = await Promise.all([reserveCall(review.id), reserveCall(review.id)])
+    const answers = await Promise.all([
+      reserveCall(review.id, VERDICT_CALL),
+      reserveCall(review.id, VERDICT_CALL),
+    ])
     assert.sameMembers(
       answers.map((answer) => ('refused' in answer ? answer.refused : 'reserved')),
       ['reserved', 'cap_reached'],
     )
   })
 
-  test('failures count: a provider error, a timeout and an answer that is not the object', async ({
+  test('failures count: a provider error, a timeout and an answer that is not the object end the run failed', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    const { user, project } = await owner(client)
+    const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    const second = await linkedRequirement(client, user, project.id, TARGETS.entity.key)
+    const failedRun = async () => {
+      const ended = await run(client, user, project.id, { requirementIds: [requirementId, second] })
+      assert.equal(ended.status, 'failed')
+      assert.equal(ended.outcome, 'provider_failed')
+      assert.equal(ended.progressDone, 0)
+      const row = await reviewOf(ended.id)
+      assert.equal(row.calls, 1, 'the run stopped at the first failure')
+      assert.isNotNull(row.endedAt)
+      return row
+    }
+
+    useModel(failingModel(new Error('provider down')))
+    const down = await failedRun()
+    assert.isAbove(down.inputTokens, 0)
+    assert.equal(down.outputTokens, REQUIREMENT_REVIEW_LIMITS.outputTokens)
+
+    useModel(failingModel(Object.assign(new Error('slow'), { name: 'TimeoutError' })))
+    const slow = await failedRun()
+    assert.equal(slow.outputTokens, REQUIREMENT_REVIEW_LIMITS.outputTokens)
+
+    useModel(invalidModel())
+    const invalid = await failedRun()
+    assert.equal(invalid.outputTokens, 100)
+    assert.deepEqual(await verdicts(client, user, project.id), [])
+    assert.lengthOf(sandboxes.killedIds, 3)
+  })
+
+  test('a requirement with no link or nothing to read is passed over, its reservation given back', async ({
     client,
     assert,
   }) => {
     useSandboxes()
+    const { model, calls } = echoingModel()
+    useModel(model)
     const { user, project } = await owner(client)
-    const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
-    const review = await openReview(client, user, project.id)
-
-    useModel(failingModel(new Error('provider down')))
-    const down = await judge(client, user, review.id, requirementId)
-    down.assertStatus(502)
-    assert.properties(down.body() as object, ['reason'])
-    let row = await RequirementReview.findOrFail(review.id)
+    const folder = await linkedRequirement(client, user, project.id, TARGETS.folder)
+    const readable = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    const unlinked = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    await db.from('requirement_code_links').where('requirement_id', unlinked).delete()
+    const deleted = await linkedRequirement(client, user, project.id, TARGETS.entity.key)
+    const started = await start(client, user, project.id, {
+      requirementIds: [folder, unlinked, deleted, readable],
+    })
+    started.assertStatus(201)
+    const { id } = started.body() as AiRunOutput
+    // Deleted between the start and the job: passed over too.
+    await Requirement.query().where('id', deleted).delete()
+    await runJob(id)
+    const ended = await AiRun.findOrFail(id)
+    assert.equal(ended.status, 'done')
+    assert.isNull(ended.outcome)
+    assert.equal(ended.progressDone, 4)
+    assert.equal(calls.length, 1)
+    const row = await reviewOf(id)
     assert.equal(row.calls, 1)
-    assert.isAbove(row.inputTokens, 0)
-    assert.equal(row.outputTokens, REQUIREMENT_REVIEW_LIMITS.outputTokens)
-
-    useModel(failingModel(Object.assign(new Error('slow'), { name: 'TimeoutError' })))
-    const slow = await judge(client, user, review.id, requirementId)
-    slow.assertStatus(502)
-    assert.equal((slow.body() as { reason: string }).reason, 'timeout')
-    row = await RequirementReview.findOrFail(review.id)
-    assert.equal(row.calls, 2)
-
-    useModel(invalidModel())
-    const invalid = await judge(client, user, review.id, requirementId)
-    invalid.assertStatus(502)
-    row = await RequirementReview.findOrFail(review.id)
-    assert.equal(row.calls, 3)
-    assert.equal(row.outputTokens, 2 * REQUIREMENT_REVIEW_LIMITS.outputTokens + 100)
-    assert.deepEqual(await verdicts(client, user, project.id), [])
+    assert.equal(row.inputTokens, 1000)
+    assert.deepEqual(
+      (await verdicts(client, user, project.id)).map((verdict) => verdict.requirementId),
+      [readable],
+    )
   })
 
-  test('a refusal before the call gives the reservation back', async ({ client, assert }) => {
-    useSandboxes()
-    const { user, project } = await owner(client)
-    const linked = await linkedRequirement(client, user, project.id, TARGETS.folder)
-    const review = await openReview(client, user, project.id)
-    const response = await judge(client, user, review.id, linked)
-    response.assertStatus(422)
-    assert.equal(codeOf(response), 'nothing_read')
-    const row = await RequirementReview.findOrFail(review.id)
-    assert.equal(row.calls, 0)
-    assert.equal(row.inputTokens, 0)
-    assert.equal(row.spentUsd, 0)
-  })
-
-  test('the provider sent must be the session’s, and an old session is refused', async ({
+  test('the provider must be the session’s, and an old session is refused', async ({
     client,
     assert,
   }) => {
@@ -568,13 +888,12 @@ test.group('Requirement verdicts', (group) => {
     useModel(echoingModel().model)
     const { user, project } = await owner(client)
     const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
-    const review = await openReview(client, user, project.id)
-    const other = await judge(client, user, review.id, requirementId, {
+    const review = await openSession(project, user, PROVIDER)
+    const other = await judgeIn(review, user, requirementId, {
       kind: 'mistral',
       model: 'mistral-large-latest',
     })
-    other.assertStatus(409)
-    assert.equal(codeOf(other), 'provider_changed')
+    assert.equal(refusalOf(other), 'provider_changed')
 
     await RequirementReview.query()
       .where('id', review.id)
@@ -583,79 +902,119 @@ test.group('Requirement verdicts', (group) => {
           .minus({ milliseconds: REQUIREMENT_REVIEW_LIMITS.maxAgeMs + 1000 })
           .toJSDate(),
       })
-    const old = await judge(client, user, review.id, requirementId)
-    old.assertStatus(409)
-    assert.equal(codeOf(old), 'expired')
-    const reopened = await client
-      .post(`/projects/${project.id}/requirement-reviews/${review.id}/sandbox`)
-      .headers(json)
-      .loginAs(user)
-    reopened.assertStatus(409)
-    assert.equal(codeOf(reopened), 'expired')
+    await review.refresh()
+    assert.equal(refusalOf(await judgeIn(review, user, requirementId)), 'expired')
     // The sweep kills an expired session's sandbox.
-    const job = new PruneRequirementReviewSandboxesJob()
-    ;(job as unknown as { logger: { info: () => void } }).logger = { info: () => {} }
-    await job.process()
+    await sweep()
     assert.include(sandboxes.killedIds, 'sbx-source')
   })
 
-  test('a gone sandbox answers 409 sandbox_gone; reopening clones again and the verdict runs', async ({
+  test('a gone sandbox is opened again once and the requirement judged', async ({
     client,
     assert,
   }) => {
+    // The first sandbox stops answering; the one opened in its place reads.
+    const sandboxes: FakeSourceSandboxes = useFakeSourceSandbox((read) =>
+      sandboxes.created.length === 1 ? 'gone' : sourceOf(read.path),
+    )
+    const { model, calls } = echoingModel()
+    useModel(model)
+    const { user, project } = await owner(client)
+    const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    const ended = await run(client, user, project.id, { requirementIds: [requirementId] })
+    assert.equal(ended.status, 'done')
+    assert.lengthOf(sandboxes.created, 2)
+    assert.lengthOf(sandboxes.fetches, 2)
+    assert.equal(calls.length, 1)
+    // The call that read nothing gave its reservation back.
+    assert.equal((await reviewOf(ended.id)).calls, 1)
+    assert.lengthOf(await verdicts(client, user, project.id), 1)
+    assert.sameMembers(sandboxes.killedIds, ['sbx-source', 'sbx-source-2'])
+  })
+
+  test('a sandbox that stays gone ends the run failed, sandbox_unavailable', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useFakeSourceSandbox(() => 'gone')
+    const { model, calls } = echoingModel()
+    useModel(model)
+    const { user, project } = await owner(client)
+    const first = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    const second = await linkedRequirement(client, user, project.id, TARGETS.entity.key)
+    const ended = await run(client, user, project.id, { requirementIds: [first, second] })
+    assert.equal(ended.status, 'failed')
+    assert.equal(ended.outcome, 'sandbox_unavailable')
+    assert.equal(calls.length, 0)
+    assert.lengthOf(sandboxes.created, 2, 'one new sandbox, no more')
+    const review = await reviewOf(ended.id)
+    assert.equal(review.calls, 0)
+    assert.equal(review.spentUsd, 0)
+    assert.isNotNull(review.endedAt)
+  })
+
+  test('a sandbox that cannot be opened ends the run failed; an error ends it failed, error', async ({
+    client,
+    assert,
+  }) => {
+    let broke = false
+    const sandboxes = useFakeSourceSandbox((read) => {
+      if (broke) throw new Error(`E2B said ${SENTINEL}`)
+      return sourceOf(read.path)
+    })
+    const { model, calls } = echoingModel()
+    useModel(model)
+    const { user, project } = await owner(client)
+    const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    sandboxes.available = false
+    const closed = await run(client, user, project.id, { requirementIds: [requirementId] })
+    assert.equal(closed.status, 'failed')
+    assert.equal(closed.outcome, 'sandbox_unavailable')
+
+    sandboxes.available = true
+    broke = true
+    const logs = captureLogs()
+    let broken: AiRun
+    try {
+      broken = await run(client, user, project.id, { requirementIds: [requirementId] })
+    } finally {
+      logs.restore()
+    }
+    assert.equal(broken.status, 'failed')
+    assert.equal(broken.outcome, 'error')
+    assert.notInclude(logs.lines.join('\n'), SENTINEL, 'logged by its error name only')
+    assert.equal(calls.length, 0)
+    // Whatever happened, the session is ended, its reservation given back and its sandbox killed.
+    const review = await reviewOf(broken.id)
+    assert.isNotNull(review.endedAt)
+    assert.equal(review.calls, 0)
+    assert.isFalse(sandboxes.isAlive('sbx-source'))
+  })
+
+  test('one at a time: a call per session, an opening per account', async ({ client, assert }) => {
     const sandboxes = useSandboxes()
     useModel(echoingModel().model)
     const { user, project } = await owner(client)
     const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
-    const review = await openReview(client, user, project.id)
-    sandboxes.expire('sbx-source')
-
-    const gone = await judge(client, user, review.id, requirementId)
-    gone.assertStatus(409)
-    assert.equal(codeOf(gone), 'sandbox_gone')
-    assert.isNull((await RequirementReview.findOrFail(review.id)).sandboxId)
-    assert.equal((await RequirementReview.findOrFail(review.id)).calls, 0)
-
-    const reopened = await client
-      .post(`/projects/${project.id}/requirement-reviews/${review.id}/sandbox`)
-      .headers(json)
-      .loginAs(user)
-    reopened.assertStatus(200)
-    assert.lengthOf(sandboxes.fetches, 2)
-    ;(await judge(client, user, review.id, requirementId)).assertStatus(200)
-  })
-
-  test('one at a time: a verdict or reopening per session, an opening per account', async ({
-    client,
-    assert,
-  }) => {
-    useSandboxes()
-    useModel(echoingModel().model)
-    const { user, project } = await owner(client)
-    const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
-    const review = await openReview(client, user, project.id)
+    const review = await openSession(project, user, PROVIDER)
     const slot = await acquireReview(review.id)
     try {
-      const busy = await judge(client, user, review.id, requirementId)
-      busy.assertStatus(409)
-      assert.equal(codeOf(busy), 'busy')
-      const reopen = await client
-        .post(`/projects/${project.id}/requirement-reviews/${review.id}/sandbox`)
-        .headers(json)
-        .loginAs(user)
-      reopen.assertStatus(409)
-      assert.equal(codeOf(reopen), 'busy')
+      assert.equal(refusalOf(await judgeIn(review, user, requirementId)), 'busy')
     } finally {
       if (slot) await releaseReview(review.id, slot)
     }
+    // Another opening of the account runs: the run's session is not opened, and the run fails.
+    const created = sandboxes.created.length
     const opening = await acquireOpening(user.id)
+    let ended: AiRun
     try {
-      const busy = await open(client, user, project.id)
-      busy.assertStatus(409)
-      assert.equal(codeOf(busy), 'busy')
+      ended = await run(client, user, project.id, { requirementIds: [requirementId] })
     } finally {
       if (opening) await releaseOpening(user.id, opening)
     }
+    assert.equal(ended.status, 'failed')
+    assert.equal(ended.outcome, 'busy')
+    assert.equal(sandboxes.created.length, created, 'no sandbox started')
   })
 
   test('one open session per project: a new one ends the last, and the database holds it', async ({
@@ -664,8 +1023,8 @@ test.group('Requirement verdicts', (group) => {
   }) => {
     const sandboxes = useSandboxes()
     const { user, project } = await owner(client)
-    const first = await openReview(client, user, project.id)
-    const second = await openReview(client, user, project.id)
+    const first = await openSession(project, user, PROVIDER)
+    const second = await openSession(project, user, PROVIDER)
     const firstRow = await RequirementReview.findOrFail(first.id)
     assert.isNotNull(firstRow.endedAt)
     assert.isNull(firstRow.sandboxId)
@@ -696,13 +1055,18 @@ test.group('Requirement verdicts', (group) => {
     )
   })
 
-  test('a cap below one call is refused, and the estimate says so', async ({ client, assert }) => {
+  test('a cap below one call or a provider that cannot be used is refused before anything is queued', async ({
+    client,
+    assert,
+  }) => {
     useSandboxes()
     const { user, project } = await owner(client)
+    const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
     const expensive = { kind: 'anthropic', model: 'an-unlisted-model' }
     const bound = callBoundUsd(expensive.kind, expensive.model) ?? 0
     assert.isAbove(bound, REQUIREMENT_REVIEW_CAP.minUsd)
-    const refused = await open(client, user, project.id, {
+    const refused = await start(client, user, project.id, {
+      requirementIds: [requirementId],
       provider: expensive,
       capUsd: REQUIREMENT_REVIEW_CAP.minUsd,
     })
@@ -715,6 +1079,20 @@ test.group('Requirement verdicts', (group) => {
       .loginAs(user)
     estimate.assertStatus(200)
     assert.equal((estimate.body() as RequirementReviewEstimateOutput).minCapUsd, bound)
+    // The cap checked is the one the run takes: the default when none is asked, none in dollars
+    // for a provider with no price table.
+    assert.equal(runCapUsd(expensive.kind, expensive.model), REQUIREMENT_REVIEW_CAP.defaultUsd)
+    assert.equal(runCapUsd(expensive.kind, expensive.model, 7), 7)
+    assert.isUndefined(runCapUsd('ollama', 'llama3'))
+
+    // No key saved for this kind.
+    const unusable = await start(client, user, project.id, {
+      requirementIds: [requirementId],
+      provider: { kind: 'openai', model: 'gpt-5' },
+    })
+    assert.include([404, 422], unusable.status())
+    assert.deepEqual(queued.sent, [])
+    assert.isNull(await AiRun.query().where('projectId', project.id).first())
   })
 
   test('the estimate counts the requirements a verdict can read, and what a cap allows', async ({
@@ -759,10 +1137,10 @@ test.group('Requirement verdicts', (group) => {
   }) => {
     const sandboxes = useSandboxes()
     const { user, project } = await owner(client)
-    const review = await openReview(client, user, project.id)
+    const review = await openSession(project, user, PROVIDER)
     // A kill E2B does not answer: the row keeps the sandbox for the sweep.
     sandboxes.killFails = true
-    ;(await client.delete(`/requirement-reviews/${review.id}`).loginAs(user)).assertStatus(204)
+    await endReview(review)
     let row = await RequirementReview.findOrFail(review.id)
     assert.isNotNull(row.endedAt)
     assert.equal(row.sandboxId, 'sbx-source')
@@ -776,14 +1154,171 @@ test.group('Requirement verdicts', (group) => {
         metadata: { ...REQUIREMENT_REVIEW_SANDBOX_METADATA, instance: 'another' },
       },
     ]
-    const job = new PruneRequirementReviewSandboxesJob()
-    ;(job as unknown as { logger: { info: () => void } }).logger = { info: () => {} }
-    await job.process()
+    await sweep()
     row = await RequirementReview.findOrFail(review.id)
     assert.isNull(row.sandboxId)
     assert.includeMembers(sandboxes.killedIds, ['sbx-source', 'sbx-orphan'])
     assert.notInclude(sandboxes.killedIds, 'sbx-other-instance')
     assert.match(reviewSandboxMetadata().instance ?? '', /^[0-9a-f]{12}$/)
+  })
+
+  test('a running run’s session older than maxAgeMs keeps its sandbox', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    const { user, project } = await owner(client)
+    const review = await openSession(project, user, PROVIDER)
+    const run = await runningRun(user.id, project.id)
+    await RequirementReview.query()
+      .where('id', review.id)
+      .update({
+        aiRunId: run.id,
+        createdAt: DateTime.now()
+          .minus({ milliseconds: REQUIREMENT_REVIEW_LIMITS.maxAgeMs + 1000 })
+          .toJSDate(),
+      })
+    await sweep()
+    assert.notInclude(sandboxes.killedIds, 'sbx-source')
+    assert.equal((await RequirementReview.findOrFail(review.id)).sandboxId, 'sbx-source')
+    assert.equal((await AiRun.findOrFail(run.id)).status, AiRunStatus.Running)
+  })
+
+  test('a run past the hard limit is ended interrupted and its sandbox killed', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    const { user, project } = await owner(client)
+    const review = await openSession(project, user, PROVIDER)
+    const run = await runningRun(user.id, project.id)
+    await RequirementReview.query().where('id', review.id).update({ aiRunId: run.id })
+    await AiRun.query()
+      .where('id', run.id)
+      .update({ startedAt: ago(AI_RUN_LIMITS.hardLimitMs + AI_RUN_LIMITS.sweepMarginMs + 1000) })
+    await sweep()
+    const ended = await AiRun.findOrFail(run.id)
+    assert.equal(ended.status, AiRunStatus.Failed)
+    assert.equal(ended.outcome, AiRunOutcome.Interrupted)
+    assert.include(sandboxes.killedIds, 'sbx-source')
+    const session = await RequirementReview.findOrFail(review.id)
+    assert.isNull(session.sandboxId)
+    assert.isNotNull(session.endedAt)
+  })
+
+  test('a run that waited long in the queue and started 20 minutes ago is not interrupted', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    const { user, project } = await owner(client)
+    const review = await openSession(project, user, PROVIDER)
+    const run = await runningRun(user.id, project.id)
+    await RequirementReview.query().where('id', review.id).update({ aiRunId: run.id })
+    await AiRun.query()
+      .where('id', run.id)
+      .update({
+        createdAt: ago(AI_RUN_LIMITS.hardLimitMs + 3_600_000),
+        startedAt: ago(20 * 60_000),
+      })
+    await sweep()
+    assert.equal((await AiRun.findOrFail(run.id)).status, AiRunStatus.Running)
+    assert.notInclude(sandboxes.killedIds, 'sbx-source')
+    assert.isNull((await RequirementReview.findOrFail(review.id)).endedAt)
+
+    // One that never started is aged from when it was asked for.
+    await AiRun.query().where('id', run.id).update({ status: AiRunStatus.Queued, startedAt: null })
+    await sweep()
+    const ended = await AiRun.findOrFail(run.id)
+    assert.equal(ended.status, AiRunStatus.Failed)
+    assert.equal(ended.outcome, AiRunOutcome.Interrupted)
+  })
+
+  test('a run’s session past the hard limit loses its sandbox while its run is still active', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    const { user, project } = await owner(client)
+    const review = await openSession(project, user, PROVIDER)
+    const run = await runningRun(user.id, project.id)
+    // Past the limit, within the sweep's margin: the run is its job's to end.
+    await AiRun.query()
+      .where('id', run.id)
+      .update({ startedAt: ago(AI_RUN_LIMITS.hardLimitMs + 2000) })
+    await RequirementReview.query()
+      .where('id', review.id)
+      .update({ aiRunId: run.id, createdAt: ago(AI_RUN_LIMITS.hardLimitMs + 1000) })
+    await sweep()
+    assert.equal((await AiRun.findOrFail(run.id)).status, AiRunStatus.Running)
+    assert.include(sandboxes.killedIds, 'sbx-source')
+    assert.isNull((await RequirementReview.findOrFail(review.id)).sandboxId)
+  })
+
+  test('a dead worker’s run: silent for 15 minutes it is interrupted, asked to stop it is cancelled', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    const { user, project } = await owner(client)
+    const review = await openSession(project, user, PROVIDER)
+    const run = await runningRun(user.id, project.id)
+    await RequirementReview.query().where('id', review.id).update({ aiRunId: run.id })
+
+    // Its job wrote the row five minutes ago: alive.
+    await AiRun.query()
+      .where('id', run.id)
+      .update({ updatedAt: ago(5 * 60_000) })
+    await sweep()
+    assert.equal((await AiRun.findOrFail(run.id)).status, AiRunStatus.Running)
+    assert.notInclude(sandboxes.killedIds, 'sbx-source')
+
+    await AiRun.query()
+      .where('id', run.id)
+      .update({ updatedAt: ago(AI_RUN_LIMITS.staleMs + 1000) })
+    await sweep()
+    const silent = await AiRun.findOrFail(run.id)
+    assert.equal(silent.status, AiRunStatus.Failed)
+    assert.equal(silent.outcome, AiRunOutcome.Interrupted)
+    assert.isNotNull(silent.endedAt)
+    const session = await RequirementReview.findOrFail(review.id)
+    assert.isNotNull(session.endedAt)
+    assert.isNull(session.sandboxId)
+    assert.include(sandboxes.killedIds, 'sbx-source')
+
+    // The owner pressed Stop and no job answered: cancelled, the project free again.
+    const stopped = await runningRun(user.id, project.id)
+    await AiRun.query()
+      .where('id', stopped.id)
+      .update({ cancelRequestedAt: ago(AI_RUN_LIMITS.staleMs + 1000) })
+    const asked = await runningRun(user.id, (await owner(client)).project.id)
+    await AiRun.query()
+      .where('id', asked.id)
+      .update({ cancelRequestedAt: ago(60_000) })
+    await sweep()
+    const cancelled = await AiRun.findOrFail(stopped.id)
+    assert.equal(cancelled.status, AiRunStatus.Cancelled)
+    assert.isNull(cancelled.outcome)
+    assert.equal((await AiRun.findOrFail(asked.id)).status, AiRunStatus.Running)
+  })
+
+  test('flags turned off since the run was queued end it failed, with no sandbox', async ({
+    client,
+    assert,
+  }) => {
+    const sandboxes = useSandboxes()
+    const { user, project } = await owner(client)
+    const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    const started = await start(client, user, project.id, { requirementIds: [requirementId] })
+    started.assertStatus(201)
+    const { id, capUsd } = started.body() as AiRunOutput
+    assert.equal(capUsd, REQUIREMENT_REVIEW_CAP.defaultUsd, 'the default cap is the run’s')
+    await updateFlag(FeatureFlagKey.RequirementVerdicts, OFF, user)
+    await runJob(id)
+    const ended = await AiRun.findOrFail(id)
+    assert.equal(ended.status, AiRunStatus.Failed)
+    assert.equal(ended.outcome, AiRunOutcome.Error)
+    assert.lengthOf(sandboxes.created, 0)
   })
 
   test('deleting the project or the account kills the sessions’ sandboxes', async ({
@@ -792,14 +1327,12 @@ test.group('Requirement verdicts', (group) => {
   }) => {
     const sandboxes = useSandboxes()
     const { user, project } = await owner(client)
-    await openReview(client, user, project.id)
+    await openSession(project, user, PROVIDER)
     ;(await client.delete(`/projects/${project.id}`).headers(json).loginAs(user)).assertStatus(204)
     assert.include(sandboxes.killedIds, 'sbx-source')
 
     const other = await owner(client)
-    await openReview(client, other.user, other.project.id)
-    const held = (await RequirementReview.query().where('userId', other.user.id).firstOrFail())
-      .sandboxId as string
+    const held = (await openSession(other.project, other.user, PROVIDER)).sandboxId as string
     ;(
       await client.delete('/account').headers(json).loginAs(other.user).json({ password: PASSWORD })
     ).assertStatus(204)
@@ -808,13 +1341,13 @@ test.group('Requirement verdicts', (group) => {
 
   test('each flag off answers 404 on every route; another account, flags on, reads 404', async ({
     client,
+    assert,
   }) => {
     useSandboxes()
     useModel(echoingModel().model)
     const { user, project } = await owner(client)
     const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
-    const review = await openReview(client, user, project.id)
-    ;(await judge(client, user, review.id, requirementId)).assertStatus(200)
+    await run(client, user, project.id, { requirementIds: [requirementId] })
     const [verdict] = await verdicts(client, user, project.id)
     const stranger = await account(`stranger-${unique()}@example.com`)
     const routes = (who: User) => [
@@ -823,24 +1356,13 @@ test.group('Requirement verdicts', (group) => {
         .qs(PROVIDER)
         .headers(json)
         .loginAs(who),
-      client
-        .post(`/projects/${project.id}/requirement-reviews`)
-        .headers(json)
-        .loginAs(who)
-        .json({ provider: PROVIDER }),
-      client
-        .post(`/projects/${project.id}/requirement-reviews/${review.id}/sandbox`)
-        .headers(json)
-        .loginAs(who),
-      client.get(`/requirement-reviews/${review.id}`).headers(json).loginAs(who),
-      judge(client, who, review.id, requirementId),
+      start(client, who, project.id, { requirementIds: [requirementId] }),
       client.get(`/projects/${project.id}/requirement-verdicts`).headers(json).loginAs(who),
       client
         .patch(`/requirement-verdicts/${verdict?.id}`)
         .headers(json)
         .loginAs(who)
         .json({ resolution: 'done' }),
-      client.delete(`/requirement-reviews/${review.id}`).headers(json).loginAs(who),
     ]
     for (const request of routes(stranger)) (await request).assertStatus(404)
 
@@ -849,20 +1371,21 @@ test.group('Requirement verdicts', (group) => {
       for (const request of routes(user)) (await request).assertStatus(404)
       await updateFlag(flag, ON, user)
     }
+    assert.lengthOf(queued.sent, 1)
   })
 
-  test('an account opens at most so many sessions a minute', async ({ client, assert }) => {
+  test('an account starts at most so many runs a minute', async ({ client, assert }) => {
     useSandboxes()
     const { user, project } = await owner(client)
+    const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
     for (let i = 0; i < REQUIREMENT_REVIEW_LIMITS.opensPerMinute; i += 1) {
-      ;(await open(client, user, project.id)).assertStatus(201)
+      const started = await start(client, user, project.id, { requirementIds: [requirementId] })
+      started.assertStatus(201)
+      await finishRun((started.body() as AiRunOutput).id, AiRunStatus.Cancelled)
     }
-    const throttled = await open(client, user, project.id)
+    const throttled = await start(client, user, project.id, { requirementIds: [requirementId] })
     throttled.assertStatus(429)
-    assert.equal(
-      (await RequirementReview.query().where('projectId', project.id).whereNull('endedAt')).length,
-      1,
-    )
+    assert.lengthOf(queued.sent, REQUIREMENT_REVIEW_LIMITS.opensPerMinute)
   })
 
   test('an account holds at most so many sessions with a live sandbox', async ({
@@ -870,21 +1393,27 @@ test.group('Requirement verdicts', (group) => {
     assert,
   }) => {
     const sandboxes = useSandboxes()
+    useModel(echoingModel().model)
     const { user, project } = await owner(client)
-    const reviews = [await openReview(client, user, project.id)]
+    const reviews = [await openSession(project, user, PROVIDER)]
     for (let i = 1; i < REQUIREMENT_REVIEW_LIMITS.sandboxesPerAccount; i += 1) {
       const other = await Project.create({ userId: user.id, name: `P${i}`, description: null })
       await upload(client, user, other.id, changedMap(COMMIT))
-      reviews.push(await openReview(client, user, other.id))
+      reviews.push(await openSession(other, user, PROVIDER))
     }
     // A new session of a project that has one ends it: it does not count against the cap.
-    ;(await open(client, user, project.id)).assertStatus(201)
+    await openSession(project, user, PROVIDER)
     const fourth = await Project.create({ userId: user.id, name: 'Fourth', description: null })
     await upload(client, user, fourth.id, changedMap(COMMIT))
+    const requirementId = await linkedRequirement(client, user, fourth.id, TARGETS.process.key)
     const created = sandboxes.created.length
-    const refused = await open(client, user, fourth.id)
-    refused.assertStatus(409)
-    assert.equal(codeOf(refused), 'too_many_reviews')
+    assert.deepEqual(await tryOpenSession(fourth, user, PROVIDER), {
+      refused: 'too_many_reviews',
+    })
+    // A run refused the same way ends failed, with the reason.
+    const refused = await run(client, user, fourth.id, { requirementIds: [requirementId] })
+    assert.equal(refused.status, 'failed')
+    assert.equal(refused.outcome, 'too_many_reviews')
     assert.equal(sandboxes.created.length, created, 'no sandbox started')
     // Once one is idle past `idleMs`, it no longer counts.
     await RequirementReview.query()
@@ -894,7 +1423,10 @@ test.group('Requirement verdicts', (group) => {
           .minus({ milliseconds: REQUIREMENT_REVIEW_LIMITS.idleMs + 1000 })
           .toJSDate(),
       })
-    ;(await open(client, user, fourth.id)).assertStatus(201)
+    assert.equal(
+      (await run(client, user, fourth.id, { requirementIds: [requirementId] })).status,
+      'done',
+    )
   })
 
   test('a sandbox E2B killed when it refused the delay is forgotten at once', async ({
@@ -905,9 +1437,9 @@ test.group('Requirement verdicts', (group) => {
     useModel(echoingModel().model)
     const { user, project } = await owner(client)
     const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
-    const review = await openReview(client, user, project.id)
+    const review = await openSession(project, user, PROVIDER)
     sandboxes.restRefused = true
-    ;(await judge(client, user, review.id, requirementId)).assertStatus(200)
+    assert.equal((await judgeIn(review, user, requirementId)).kind, 'judged')
     assert.isNull((await RequirementReview.findOrFail(review.id)).sandboxId)
     assert.include(sandboxes.killedIds, 'sbx-source')
   })
@@ -917,8 +1449,7 @@ test.group('Requirement verdicts', (group) => {
     useModel(echoingModel().model)
     const { user, project } = await owner(client)
     const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
-    const review = await openReview(client, user, project.id)
-    ;(await judge(client, user, review.id, requirementId)).assertStatus(200)
+    await run(client, user, project.id, { requirementIds: [requirementId] })
     const [verdict] = await verdicts(client, user, project.id)
     assert.equal(verdict?.resolution, 'open')
     const response = await client

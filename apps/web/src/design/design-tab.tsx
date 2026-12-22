@@ -28,7 +28,9 @@ import { Popconfirm } from '@/components/ui/popconfirm'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/components/ui/sonner'
 import { AgentProposals } from '@/design/agent-proposals'
+import { CodeRules } from '@/design/code-rules'
 import { DecisionElements, DecisionParts } from '@/design/decision-parts'
+import { DeprecatedCallsNotice } from '@/design/deprecated-calls-notice'
 import { DesignBrief } from '@/design/design-brief'
 import { DecisionForm, RequirementForm } from '@/design/design-forms'
 import { DesignReview } from '@/design/design-review'
@@ -57,6 +59,39 @@ const STATUS_VARIANT = {
   accepted: 'success',
   superseded: 'secondary',
 } as const
+
+/**
+ * The requirement review and, with `code-graph`, the search for rules in the code: both are runs
+ * of the owner's model, and a project has one run at a time.
+ */
+function ReviewPanels({
+  projectId,
+  requirements,
+}: {
+  projectId: number
+  requirements: readonly Requirement[]
+}) {
+  const codeGraph = useFeature('code-graph')
+  const [verdictsRunning, setVerdictsRunning] = React.useState(false)
+  const [rulesRunning, setRulesRunning] = React.useState(false)
+  return (
+    <>
+      <RequirementReview
+        projectId={projectId}
+        requirements={requirements}
+        blocked={codeGraph && rulesRunning}
+        onRunningChange={setVerdictsRunning}
+      />
+      {codeGraph && (
+        <CodeRules
+          projectId={projectId}
+          blocked={verdictsRunning}
+          onRunningChange={setRulesRunning}
+        />
+      )}
+    </>
+  )
+}
 
 export function DesignTab({ projectId }: { projectId: number }) {
   const t = useT()
@@ -96,6 +131,7 @@ export function DesignTab({ projectId }: { projectId: number }) {
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 max-w-prose text-sm text-muted-foreground">{t.design.intro}</p>
+      <DeprecatedCallsNotice enabled={verdictsOn} />
       <DesignBrief projectId={projectId} />
       <DesignReview projectId={projectId} />
       <Section
@@ -123,7 +159,7 @@ export function DesignTab({ projectId }: { projectId: number }) {
           />
         ))}
       </Section>
-      {verdictsOn && <RequirementReview projectId={projectId} requirements={requirements.data} />}
+      {verdictsOn && <ReviewPanels projectId={projectId} requirements={requirements.data} />}
       <AgentProposals
         projectId={projectId}
         proposals={decisions.data.filter(awaitsReview)}

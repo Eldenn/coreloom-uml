@@ -1,5 +1,8 @@
 import { REQUIREMENT_VERDICT_LIMITS, REQUIREMENT_VERDICTS } from '@coreloom-uml/llm'
-import { REQUIREMENT_LIMITS } from '#app/requirements/constants/requirement'
+import {
+  REQUIREMENT_LIMITS,
+  type RequirementPriority,
+} from '#app/requirements/constants/requirement'
 
 /**
  * Bounds of a requirement review session. PENDING THE OWNER'S DECISION: every figure here is a
@@ -17,12 +20,12 @@ import { REQUIREMENT_LIMITS } from '#app/requirements/constants/requirement'
  * - `outputTokens`: what one call may answer at most.
  * - `deadlineMs`: what one verdict request may take from its start, under the proxy's 100 s; the
  *   model's timeout is what is left of it minus `postCallMs` (the writes after the call; 70 s at
- *   most), and no call starts with less than `minCallMs` for it (503 `out_of_time`).
+ *   most), and no call starts with less than `minCallMs` for it (`out_of_time`).
  *   `resumeTimeoutMs` and `readTimeoutMs` bound the sandbox's steps on that path.
- * - `opensPerMinute`, `opensPerHour`: sessions an account opens or reopens (each a GitHub token,
- *   a sandbox and a clone), one at a time.
+ * - `opensPerMinute`, `opensPerHour`: runs an account starts, each opening a session (a GitHub
+ *   token, a sandbox and a clone), one opening at a time.
  * - `sandboxesPerAccount`: sessions of one account holding a live sandbox (used within `idleMs`)
- *   at once; opening or reopening one more answers 409 `too_many_reviews`.
+ *   at once; opening or reopening one more is refused (`too_many_reviews`).
  */
 export const REQUIREMENT_REVIEW_LIMITS = {
   idleMs: 600_000,
@@ -52,6 +55,48 @@ export const VERDICT_PROMPT_BOUNDS = {
   sourceBytes: REQUIREMENT_REVIEW_LIMITS.bytesPerRequirement,
   files: REQUIREMENT_REVIEW_LIMITS.filesPerRequirement,
 } as const
+
+/**
+ * Bounds of a pass that proposes the rules one business module's code applies (one call of the
+ * owner's model, in a review session, under its cap). PENDING THE OWNER'S DECISION, like the
+ * figures above.
+ * - `files`, `bytes`: the source one pass reads at most (the module's validators, guards, routes
+ *   and jobs, numbered lines as sent, gap markers included).
+ * - `nodes`: nodes of the module named in the prompt (those of a file sent) at most.
+ * - `rules`: rules kept from one answer; `statementLength`: the longest the creation route takes.
+ * - `outputTokens`: what one call may answer at most.
+ * - `modulesPerReview`: rule passes one session makes at most, counted apart from its verdicts
+ *   (`rule_passes`; past it a pass is refused `passes_full`, which ends its run `failed`,
+ *   `error`: a run names at most that many modules), under the same cap.
+ */
+export const RULE_PASS_LIMITS = {
+  files: 8,
+  bytes: 64_000,
+  nodes: 30,
+  rules: 15,
+  statementLength: REQUIREMENT_LIMITS.statementLength,
+  outputTokens: 4_000,
+  modulesPerReview: 60,
+} as const
+
+/**
+ * The rules found in the code that wait for the owner (`code_rule_proposals`): a project keeps
+ * at most `perProject`; a run stops storing past it.
+ */
+export const CODE_RULE_PROPOSAL_LIMITS = { perProject: 500 } as const
+
+/** What one pass may send, from which its bound is derived (`RULE_PASS_CALL_BOUND`). */
+export const RULE_PASS_PROMPT_BOUNDS = {
+  sourceBytes: RULE_PASS_LIMITS.bytes,
+  files: RULE_PASS_LIMITS.files,
+  nodes: RULE_PASS_LIMITS.nodes,
+} as const
+
+/** When each priority applies to a rule read in code, as the model that proposes them is told. */
+export const RULE_PRIORITY_MEANINGS = {
+  must: 'the code enforces it: it refuses, rejects or always does it',
+  should: 'the code only defaults to it, warns about it or lets it be bypassed',
+} as const satisfies Record<RequirementPriority, string>
 
 /**
  * What a session may spend. PENDING THE OWNER'S DECISION. A priced provider (`priceOf` of the
@@ -109,7 +154,10 @@ export type RequirementVerdictResolution =
   (typeof RequirementVerdictResolution)[keyof typeof RequirementVerdictResolution]
 export const REQUIREMENT_VERDICT_RESOLUTIONS = Object.values(RequirementVerdictResolution)
 
-/** Why a review route refuses (the `code` of the error). */
+/**
+ * Why a review session, or a route that starts a run, refuses. A route answers its own as the
+ * `code` of the error (`RunStartRefusal`); a job turns a session's into the run's outcome.
+ */
 export const RequirementReviewRefusal = {
   /** The project has no ready code map. */
   NoMap: 'no_map',
@@ -131,6 +179,8 @@ export const RequirementReviewRefusal = {
   CapBelowCall: 'cap_below_call',
   /** The session made `requirementsPerReview` calls. */
   ReviewFull: 'review_full',
+  /** The session made `RULE_PASS_LIMITS.modulesPerReview` rule passes. */
+  PassesFull: 'passes_full',
   /** The session is ended. */
   Ended: 'ended',
   /** The session is older than `maxAgeMs`: open a new one. */
@@ -145,6 +195,14 @@ export const RequirementReviewRefusal = {
   NoLinks: 'no_links',
   /** No file of its linked nodes could be read at the commit. */
   NothingRead: 'nothing_read',
+  /** The module asked for is not a business module of the session's map (404). */
+  ModuleNotFound: 'module_not_found',
+  /** No requirement of the project has a confirmed link a verdict can read. */
+  NothingToJudge: 'nothing_to_judge',
+  /** A run of the project (`ai_runs`) is queued or running: it holds the project's session. */
+  RunInProgress: 'run_in_progress',
+  /** The project holds `CODE_RULE_PROPOSAL_LIMITS.perProject` rule proposals: a run could keep none. */
+  ProposalsFull: 'proposals_full',
 } as const
 export type RequirementReviewRefusal =
   (typeof RequirementReviewRefusal)[keyof typeof RequirementReviewRefusal]

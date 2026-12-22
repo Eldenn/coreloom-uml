@@ -14,6 +14,7 @@ import {
   FlagIcon,
   FolderIcon,
   LanguagesIcon,
+  ListChecksIcon,
   MessagesSquareIcon,
   NetworkIcon,
   NewspaperIcon,
@@ -44,6 +45,7 @@ import { apiBaseUrl } from '@/lib/client'
 import { useFeature } from '@/lib/feature-flags'
 import { type Locale, useLocale, useT } from '@/lib/locale'
 import { LegacyKeyOffer } from '@/llm/legacy-key-offer'
+import type { Messages } from '@/messages'
 import { RunningJobs } from '@/queue-jobs/running-jobs'
 
 export const Route = createFileRoute('/_authed')({
@@ -152,6 +154,11 @@ function useCommands(isAdmin: boolean) {
                 icon: WrenchIcon,
                 onSelect: () => void navigate({ to: '/tools' }),
               },
+              {
+                label: t.nav.tasks,
+                icon: ListChecksIcon,
+                onSelect: () => void navigate({ to: '/tasks' }),
+              },
             ]
           : []),
         ...(assistant
@@ -194,6 +201,30 @@ function useCommands(isAdmin: boolean) {
           onSelect: () => void navigate({ to: '/agent-configs', search: { new: true } }),
         },
       ],
+    },
+  ]
+}
+
+/** The admin's own pages, at the end of the menu. */
+function adminPages(t: Messages, isActive: (path: string) => boolean) {
+  return [
+    {
+      title: t.nav.featureFlags,
+      url: '/feature-flags',
+      icon: FlagIcon,
+      isActive: isActive('/feature-flags'),
+    },
+    {
+      title: t.nav.tools,
+      url: '/tools',
+      icon: WrenchIcon,
+      isActive: isActive('/tools'),
+    },
+    {
+      title: t.nav.tasks,
+      url: '/tasks',
+      icon: ListChecksIcon,
+      isActive: isActive('/tasks'),
     },
   ]
 }
@@ -305,22 +336,7 @@ function AuthedLayout() {
                     },
                   ]
                 : []),
-              ...(user.isAdmin
-                ? [
-                    {
-                      title: t.nav.featureFlags,
-                      url: '/feature-flags',
-                      icon: FlagIcon,
-                      isActive: isActive('/feature-flags'),
-                    },
-                    {
-                      title: t.nav.tools,
-                      url: '/tools',
-                      icon: WrenchIcon,
-                      isActive: isActive('/tools'),
-                    },
-                  ]
-                : []),
+              ...(user.isAdmin ? adminPages(t, isActive) : []),
               {
                 title: t.nav.cli,
                 url: '/cli',

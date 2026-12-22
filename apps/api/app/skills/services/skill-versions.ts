@@ -36,6 +36,8 @@ export type CaptureOptions = {
   fetch?: typeof fetch
   githubToken?: string
   onProgress?: (message: string) => void
+  /** Checked between two steps: once aborted, the run throws and stores nothing more. */
+  signal?: AbortSignal
 }
 
 export type CaptureReport = { captured: string[]; warnings: string[] }
@@ -67,6 +69,7 @@ export async function captureSkillVersions(options: CaptureOptions = {}): Promis
 
   for (const skill of skills) {
     if (report.captured.length >= SKILL_VERSION_LIMITS.capturesPerRun) break
+    options.signal?.throwIfAborted()
     try {
       const captured = await captureOne(skill, http)
       if (captured) {

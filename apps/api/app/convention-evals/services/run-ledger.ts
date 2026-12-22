@@ -16,6 +16,7 @@ import {
   trialTokens,
 } from '#app/convention-evals/services/eval-cost'
 import type { SecretFilter } from '#app/convention-evals/services/output-filter'
+import { JobStopped } from '#app/queue-jobs/services/job-stop'
 
 /** One trial to run: a task in a condition, its attempt (from 1). */
 export type TrialSpec = {
@@ -197,4 +198,11 @@ export class RunLedger {
     this.run.costUsd = spent === null ? null : roundUsd(spent)
     await this.run.save()
   }
+}
+
+/** Why the run's deadline was aborted: the admin stopped its job, or its hard limit was reached. */
+export function deadlineReason(deadline: AbortSignal): EvalFailureReason {
+  return deadline.reason instanceof JobStopped
+    ? EvalFailureReason.Stopped
+    : EvalFailureReason.TimeLimit
 }

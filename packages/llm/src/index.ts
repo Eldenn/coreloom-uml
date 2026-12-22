@@ -87,6 +87,26 @@ export {
   writeCodeTexts,
 } from './code-graph-texts.ts'
 export {
+  CODE_RULE_LIMITS,
+  CODE_RULE_NODE_KINDS,
+  CODE_RULES_INSTRUCTIONS,
+  CODE_RULES_TIMEOUT_MS,
+  type CodeRuleDrops,
+  type CodeRuleNode,
+  type CodeRuleNodeKind,
+  type CodeRulePromptBounds,
+  CodeRulesError,
+  type CodeRulesResult,
+  type CodeRulesSource,
+  cleanCodeRules,
+  codeRuleExcerpts,
+  codeRulesCallBound,
+  codeRulesInstructions,
+  codeRulesPrompt,
+  type ProposedCodeRule,
+  proposeCodeRules,
+} from './code-rules.ts'
+export {
   CODEX_OAUTH,
   CODEX_OAUTH_TIMEOUT_MS,
   type CodexCredential,
@@ -280,6 +300,7 @@ export {
   type RequirementExtractionResult,
   type RequirementExtractionSource,
   requirementExtractionPrompt,
+  requirementStatementKey,
   withoutInvisibleCharacters,
 } from './requirement-extraction.ts'
 export {

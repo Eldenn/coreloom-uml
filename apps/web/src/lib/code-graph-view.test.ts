@@ -12,8 +12,11 @@ import {
   firstWindow,
   githubFileUrl,
   KEPT_POSITIONS_MAX,
+  LINES_BEFORE,
+  markedLines,
   mergePositions,
   nextWindow,
+  nodeFolder,
   readPositions,
   stepTree,
   textBatches,
@@ -199,6 +202,24 @@ describe('code windows', () => {
     expect(firstWindow({ path: 'a.ts' })).toEqual({ from: 1, to: CODE_SOURCE_RANGE_MAX })
   })
 
+  it('reads a range to mark whole when it fits in one read, and marks its lines', () => {
+    expect(firstWindow({ path: 'a.ts', line: 48, toLine: 60 })).toEqual({ from: 38, to: 237 })
+    expect(firstWindow({ path: 'a.ts', line: 48, toLine: 400 })).toEqual({ from: 38, to: 400 })
+    expect(firstWindow({ path: 'a.ts', line: 48, toLine: 9000 })).toEqual({
+      from: 38,
+      to: 38 + CODE_SOURCE_RANGE_MAX - 1,
+    })
+    expect(markedLines({ path: 'a.ts', line: 4, toLine: 6 })).toEqual([4, 5, 6])
+    expect(markedLines({ path: 'a.ts', line: 4 })).toEqual([4])
+    expect(markedLines({ path: 'a.ts', line: 4, toLine: 2 })).toEqual([4])
+    expect(markedLines({ path: 'a.ts' })).toEqual([])
+    expect(markedLines({ path: 'a.ts', line: 1, toLine: 9000 })).toHaveLength(CODE_SOURCE_RANGE_MAX)
+    // Cut where the window read ends (it starts LINES_BEFORE above the line), never past it.
+    const late = { path: 'a.ts', line: 20, toLine: 9000 }
+    expect(markedLines(late).at(-1)).toBe(firstWindow(late).to)
+    expect(markedLines(late)).toHaveLength(CODE_SOURCE_RANGE_MAX - LINES_BEFORE)
+  })
+
   it('reads the lines just before or after, never those already shown', () => {
     const shown = { from: 38, to: 237 }
     expect(nextWindow(shown, 200, 1000, 'after')).toEqual({ from: 238, to: 437 })
@@ -239,5 +260,18 @@ describe('positions', () => {
     expect(merged.k0).toEqual({ x: -1, y: -1 })
     expect(merged.fresh).toEqual({ x: 5, y: 5 })
     expect(merged.k1).toBeUndefined()
+  })
+})
+
+describe('nodeFolder', () => {
+  it('reads the folder of an application, a library, a domain or a module, written without a slash', () => {
+    for (const kind of ['application', 'library', 'domain', 'module'])
+      expect(nodeFolder({ kind, path: 'apps/api/app/account' })).toBe('apps/api/app/account')
+  })
+
+  it('leaves the file of an entity to the code panel, and reads a path ending in a slash as a folder', () => {
+    expect(nodeFolder({ kind: 'entity', path: 'apps/api/app/users/models/user.ts' })).toBeNull()
+    expect(nodeFolder({ kind: 'entity', path: 'apps/api/app/users/' })).toBe('apps/api/app/users/')
+    expect(nodeFolder({ kind: 'store' })).toBeNull()
   })
 })

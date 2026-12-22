@@ -2,7 +2,6 @@ import db from '@adonisjs/lucid/services/db'
 import { DateTime } from 'luxon'
 import type CodeMap from '#app/code-maps/models/code-map'
 import type { SourceCommit } from '#app/code-maps/services/code-source'
-import { findOwnedProject } from '#app/projects/services/owned-project'
 import { RequirementLinkState } from '#app/requirement-verdicts/constants/requirement-code-links'
 import {
   REQUIREMENT_REVIEW_CAP,
@@ -28,46 +27,9 @@ import {
   lockProjectVerdicts,
   readableNodes,
 } from '#app/requirement-verdicts/services/requirement-verdicts'
-import { reviewPrice, roundSpent } from '#app/requirement-verdicts/services/review-cost'
+import { reviewPrice } from '#app/requirement-verdicts/services/review-cost'
 import { reviewExpired } from '#app/requirement-verdicts/services/review-spend'
-import type { RequirementReviewOutput } from '#app/requirement-verdicts/validators/requirement-reviews-output'
 import type User from '#app/users/models/user'
-
-export const REQUIREMENT_REVIEW_NOT_FOUND = {
-  error: { message: 'Requirement review not found' },
-} as const
-
-/** The one way a session leaves the API: what it spent, its cap, whether it holds a sandbox. */
-export function serializeReview(review: RequirementReview): RequirementReviewOutput {
-  return {
-    id: review.id,
-    projectId: review.projectId,
-    codeMapId: review.codeMapId,
-    commit: review.commit,
-    provider: { kind: review.providerKind, model: review.providerModel },
-    capUsd: review.capUsd,
-    capTokens: review.capTokens,
-    spentUsd: roundSpent(review.spentUsd),
-    tokens: {
-      input: review.inputTokens,
-      cachedInput: review.cachedInputTokens,
-      cacheWrite: review.cacheWriteTokens,
-      output: review.outputTokens,
-    },
-    calls: review.calls,
-    sandboxHeld: review.sandboxId !== null,
-    ended: review.endedAt !== null,
-    expired: reviewExpired(review),
-    createdAt: review.createdAt.toISO() ?? '',
-  }
-}
-
-/** The session with this id if `user` owns its project, else null: callers answer 404. */
-export async function findOwnedReview(id: number, user: User): Promise<RequirementReview | null> {
-  const review = await RequirementReview.find(id)
-  if (!review) return null
-  return (await findOwnedProject(review.projectId, user)) ? review : null
-}
 
 /**
  * Ends a session (a targeted update: a session ended once stays ended whatever another request
@@ -95,7 +57,7 @@ export type OpeningRefusal =
  * then the sandbox (cloned and cut off, outside any database lock), then, under the project's
  * verdict lock, the project's open session ended and the new one stored (the partial unique index
  * holds the rule too). The ended session's sandbox is killed after the commit. A sandbox that
- * could not be recorded is killed.
+ * could not be recorded is killed. `aiRunId` is the run the session is opened for, if any.
  */
 export async function openReview(
   project: { id: number; userId: number },
@@ -104,6 +66,7 @@ export async function openReview(
   provider: { kind: string; model: string },
   capUsd: number | undefined,
   user: User,
+  aiRunId?: number,
 ): Promise<{ review: RequirementReview } | { refused: OpeningRefusal }> {
   const holder = await acquireOpening(user.id)
   if (!holder) return { refused: RequirementReviewRefusal.Busy }
@@ -139,6 +102,7 @@ export async function openReview(
           {
             projectId: project.id,
             userId: project.userId,
+            aiRunId: aiRunId ?? null,
             codeMapId: codeMap.id,
             repositoryUrl: target.repository.url,
             commit: target.commit,

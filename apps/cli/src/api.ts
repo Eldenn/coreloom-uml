@@ -1,5 +1,6 @@
 import type { AgentContextFile, Recommendation } from '@coreloom-uml/catalog'
 import { CliError } from './errors.ts'
+import { printable } from './printable.ts'
 
 /**
  * A skill as the API lists it (`SkillSuggestion` in the catalog), reduced to what the CLI prints.
@@ -85,10 +86,10 @@ function latestGenerationUrl(apiUrl: string, source: Source): string {
     : `${apiUrl}/projects/${source.projectId}/agent-config/generations/latest`
 }
 
-/** The message of an `{ error: { message } }` body, if the API sent one. */
+/** The message of an API error body, made safe for a terminal (`printable`), or null. */
 export function errorMessage(body: unknown): string | null {
   const message = (body as { error?: { message?: unknown } } | null)?.error?.message
-  return typeof message === 'string' ? message : null
+  return typeof message === 'string' ? printable(message) : null
 }
 
 /** The strings of a list the API sent, nothing else. */
