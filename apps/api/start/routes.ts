@@ -90,7 +90,8 @@ router
 |--------------------------------------------------------------------------
 |
 | The CLI starts a login and collects its key with no key of its own; the owner
-| answers it from the web page, with the session only.
+| answers it from the web page, with the session only. A login may ask instead for
+| a key that only gets GitHub tokens, for one project (`github-agent-keys.ts`).
 */
 const cliLoginsController = () => import('#app/cli-logins/controllers/cli-logins-controller')
 router

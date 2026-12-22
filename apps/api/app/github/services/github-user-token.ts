@@ -104,15 +104,36 @@ export async function saveUserTokens(
 
 /**
  * Calls `use` with a user token that has at least a few minutes left, refreshed first when
- * needed, or says why there is none. A refusal `use` meets never ends the connection: only a
- * refused refresh proves that the authorization is gone.
+ * needed, or says why there is none. `connectionId` is the row it came from. A refusal `use` meets
+ * never ends the connection: only a refused refresh proves that the authorization is gone.
  */
 export async function withUserToken<T>(
   user: Owner,
-  use: (accessToken: string) => Promise<T>,
+  use: (accessToken: string, connectionId: number) => Promise<T>,
 ): Promise<T | GithubUserTokenProblem> {
   const usable = await usableToken(user)
-  return usable.status === 'usable' ? use(usable.accessToken) : { problem: usable.problem }
+  return usable.status === 'usable'
+    ? use(usable.accessToken, usable.connectionId)
+    : { problem: usable.problem }
+}
+
+/**
+ * Locks the account, then its connection, until `trx` ends; whether that connection is still the
+ * one of this id. Another GitHub account, or a disconnection in between, makes another id.
+ */
+export async function holdConnection(
+  trx: TransactionClientContract,
+  user: Owner,
+  connectionId: number,
+): Promise<boolean> {
+  await lockAccount(trx, user)
+  const row = await GithubUserToken.query({ client: trx })
+    .where('id', connectionId)
+    .where('userId', user.id)
+    .select('id')
+    .forUpdate()
+    .first()
+  return row !== null
 }
 
 /** The connected GitHub account, whether or not its token still works; null when there is none. */
@@ -235,7 +256,7 @@ async function deleteAgentKeys(
     .delete()
 }
 
-type Usable = { status: 'usable'; accessToken: string }
+type Usable = { status: 'usable'; accessToken: string; connectionId: number }
 type Unusable = { status: 'problem'; problem: GithubUserTokenProblem['problem'] }
 type Ending = { status: 'ending'; row: GithubUserToken; tokens: GithubUserTokens }
 
@@ -248,7 +269,7 @@ async function readToken(user: Owner): Promise<Usable | Ending | Unusable> {
   if (!tokens) return problem('reconnect')
   return isEnding(tokens)
     ? { status: 'ending', row, tokens }
-    : { status: 'usable', accessToken: tokens.accessToken }
+    : { status: 'usable', accessToken: tokens.accessToken, connectionId: row.id }
 }
 
 async function usableToken(user: Owner): Promise<Usable | Unusable> {
@@ -285,7 +306,11 @@ async function refresh(config: GithubAppConfig, { row, tokens }: Ending) {
     return dropped.length > 0 ? problem('reconnect') : tokenWrittenMeanwhile(row)
   }
   if (await writeOver(row, answer.value)) {
-    return { status: 'usable', accessToken: answer.value.accessToken } as const
+    return {
+      status: 'usable',
+      accessToken: answer.value.accessToken,
+      connectionId: row.id,
+    } as const
   }
   await endOrphan(config, row, answer.value)
   return tokenWrittenMeanwhile(row)

@@ -196,7 +196,9 @@ hashed in `auth_access_tokens`; the secret is shown once, at creation.
   1 to 365 days or never. `GET` needs `read`, every other method `write`
   (403 otherwise). A key with the `secrets` ability (given alone, never with
   another) reads the values of the agent tools' variables and nothing else: it
-  is the CLI's key for `coreloom-uml mcp run`.
+  is the CLI's key for `coreloom-uml mcp run`. A key with the `github` ability,
+  alone too, is never made here but by a GitHub login (see **Agents** below):
+  the list shows its project and repository.
 - Only the `/projects`, `/agent-configs`, `/architectures`, `/rule-packs`, `/role-presets`,
   `/code-maps`, `/code-map-suggestions` and `GET /skills…` routes, and `/mcp`, accept a key
   (`middleware.auth({ guards: ['web', 'api'] })` + `middleware.tokenAbility()`).
@@ -356,6 +358,12 @@ App on, and a project can **follow** one: each push on its branch reads it into 
   GitHub (`github_app_authorization`) deletes them too. An App created from the settings while
   `agent-github` is on for the admin asks for write access to contents, issues and pull requests,
   and read access to checks and Actions.
+- **Agents' keys.** `POST /cli/logins` with `github: { projectId }` asks for a key that only gets
+  GitHub tokens, lasts 90 days and answers 403 on every other route. The owner approves it on
+  `/cli/login` with one repository of that connection, checked with GitHub again, and the name and
+  email its commits carry, which the CLI collects with the key and the server then forgets. The key
+  and its `github_agent_keys` row (project, repository) are made together, only while the connection
+  it was approved with is there; disconnecting or deleting the project deletes the key.
 
 The simplest way to set it up is from the web app: **Settings → GitHub App → Create the GitHub
 App** (admin account only, `code-maps` flag on). The browser posts a manifest to GitHub (GitHub's

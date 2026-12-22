@@ -185,7 +185,8 @@ async function readAccess(
   return { missingPermissions: access.value.missingPermissions, problem: null }
 }
 
-function refused(
+/** Why the owner's connection could not be used, as every route that uses it says it. */
+export function refused(
   response: HttpContext['response'],
   reason: GithubFailure | GithubUserTokenProblem['problem'],
 ) {

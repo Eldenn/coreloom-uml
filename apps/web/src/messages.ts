@@ -2377,6 +2377,45 @@ export const en = {
       'The terminal gets its key now: you can close this page. The key is listed with your API keys in Settings, where you can revoke it.',
     denied: 'Login denied',
     deniedText: 'No key was made. The terminal says so.',
+    github: {
+      title: 'Let an agent act on GitHub',
+      description: (client: string) =>
+        `"coreloom-uml login --github", run on ${client}, asks for a key that lets the agents there act on GitHub in your name.`,
+      warningTitle: 'Deny a request you did not start',
+      warning:
+        'If you did not start this request yourself, or someone sent you this link, deny it: the access goes to the machine that asked, not to this browser.',
+      project: 'Project',
+      allows:
+        'On the repository you choose below, and no other, an agent will be able, in your name, to:',
+      rights: [
+        'read the code and push to any branch GitHub does not protect',
+        'create, change and comment on issues and pull requests',
+        'read checks and GitHub Actions runs',
+      ],
+      lasts:
+        'The key lasts 90 days and opens nothing else in your account. Revoke it in Settings: a GitHub token already given out still works for up to 8 hours, unless you disconnect GitHub.',
+      loading: 'Loading your repositories…',
+      loadFailed: 'Repositories not loaded',
+      retry: 'Try again',
+      notConnected: 'GitHub is not connected',
+      notConnectedText:
+        'Connect GitHub for your agents in Settings, then come back to this page before the code expires.',
+      noRepository: 'No repository to choose',
+      noRepositoryText:
+        'Your GitHub connection reaches no repository. Install the GitHub App on the one you want, from Settings.',
+      openSettings: 'Open settings',
+      notYours: 'Not one of your projects',
+      notYoursText:
+        'This request names a project that does not exist or is not yours. Check the project and the account you are signed in to, then run the command again.',
+      repository: 'Repository',
+      repositoryHint: 'The only one the key works for.',
+      repositoryPlaceholder: 'Choose a repository',
+      repositoryRequired: 'Choose a repository.',
+      gitName: 'Name on commits',
+      nameRequired: 'Enter a name, on one line.',
+      gitEmail: 'Email on commits',
+      gitEmailHint: 'Anyone who can read the repository sees it.',
+    },
   },
   githubApp: {
     title: 'GitHub App',
@@ -3000,6 +3039,9 @@ export const en = {
     scopeSecrets: 'Secrets',
     scopeSecretsHint:
       'Reads the values of your agent tools’ variables, for the CLI to start their servers. Given alone: never to an agent’s key.',
+    scopeGithub: 'GitHub',
+    apiTokenGithub: (project: string, repository: string) =>
+      `Project ${project}, repository ${repository}`,
     apiTokenCreateFailed: 'The key could not be created.',
     apiTokenRevoked: 'Key revoked.',
     apiTokenRevokeFailed: 'The key could not be revoked.',
@@ -6526,6 +6568,45 @@ export const fr: Messages = {
       'Le terminal reçoit sa clé : vous pouvez fermer cette page. La clé figure parmi vos clés d’API dans les Réglages, où vous pouvez la révoquer.',
     denied: 'Connexion refusée',
     deniedText: 'Aucune clé n’a été créée. Le terminal l’indique.',
+    github: {
+      title: 'Laisser un agent agir sur GitHub',
+      description: (client: string) =>
+        `« coreloom-uml login --github », lancé sur ${client}, demande une clé qui permet aux agents de cette machine d’agir sur GitHub en votre nom.`,
+      warningTitle: 'Demande inattendue ? Refusez',
+      warning:
+        'Si vous n’avez pas lancé cette demande vous-même, ou si quelqu’un vous a envoyé ce lien, refusez : l’accès va à la machine qui l’a demandé, pas à ce navigateur.',
+      project: 'Projet',
+      allows:
+        'Sur le dépôt que vous choisissez ci-dessous, et aucun autre, un agent pourra, en votre nom :',
+      rights: [
+        'lire le code et pousser sur toute branche que GitHub ne protège pas',
+        'créer, modifier et commenter des issues et des pull requests',
+        'lire les checks et les exécutions de GitHub Actions',
+      ],
+      lasts:
+        'La clé dure 90 jours et n’ouvre rien d’autre dans votre compte. Révoquez-la dans les Réglages : un jeton GitHub déjà remis fonctionne encore 8 heures au plus, sauf si vous déconnectez GitHub.',
+      loading: 'Chargement de vos dépôts…',
+      loadFailed: 'Dépôts non chargés',
+      retry: 'Réessayer',
+      notConnected: 'GitHub n’est pas connecté',
+      notConnectedText:
+        'Connectez GitHub pour vos agents dans les Réglages, puis revenez sur cette page avant l’expiration du code.',
+      noRepository: 'Aucun dépôt à choisir',
+      noRepositoryText:
+        'Votre connexion GitHub n’atteint aucun dépôt. Installez l’application GitHub sur celui que vous voulez, depuis les Réglages.',
+      openSettings: 'Ouvrir les réglages',
+      notYours: 'Ce projet n’est pas à vous',
+      notYoursText:
+        'Cette demande nomme un projet qui n’existe pas ou ne vous appartient pas. Vérifiez le projet et le compte avec lequel vous êtes connecté, puis relancez la commande.',
+      repository: 'Dépôt',
+      repositoryHint: 'Le seul pour lequel la clé fonctionne.',
+      repositoryPlaceholder: 'Choisir un dépôt',
+      repositoryRequired: 'Choisissez un dépôt.',
+      gitName: 'Nom sur les commits',
+      nameRequired: 'Saisissez un nom, sur une seule ligne.',
+      gitEmail: 'Email sur les commits',
+      gitEmailHint: 'Toute personne qui peut lire le dépôt le voit.',
+    },
   },
   githubApp: {
     title: 'Application GitHub',
@@ -7160,6 +7241,9 @@ export const fr: Messages = {
     scopeSecrets: 'Secrets',
     scopeSecretsHint:
       'Lit les valeurs des variables de vos outils d’agents, pour que la CLI démarre leurs serveurs. Seule : jamais sur la clé d’un agent.',
+    scopeGithub: 'GitHub',
+    apiTokenGithub: (project: string, repository: string) =>
+      `Projet ${project}, dépôt ${repository}`,
     apiTokenCreateFailed: 'La clé n’a pas pu être créée.',
     apiTokenRevoked: 'Clé révoquée.',
     apiTokenRevokeFailed: 'La clé n’a pas pu être révoquée.',

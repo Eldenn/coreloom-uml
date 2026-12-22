@@ -9,10 +9,14 @@ export type GithubRepository = GithubConnection['repositories'][number]
 export type GithubFollow = NonNullable<
   Awaited<ReturnType<typeof client.api.projects.codeMaps.follow.show>>['follow']
 >
+export type GithubAgentRepository = Awaited<
+  ReturnType<typeof client.api.github.agentConnection.repositories>
+>['data'][number]
 export type GithubConnectionTarget = 'install' | 'authorize'
 
 export const githubKeys = {
   connection: ['github', 'connection'] as const,
+  agentRepositories: ['github', 'agent-connection', 'repositories'] as const,
   follows: ['github', 'follow'] as const,
   follow: (projectId: number) => ['github', 'follow', projectId] as const,
 }
@@ -22,6 +26,17 @@ export function useGithubConnection() {
   return useQuery({
     queryKey: githubKeys.connection,
     queryFn: () => client.api.github.connection.show({}),
+  })
+}
+
+/** The repositories an agent's key can be made for: those the owner's connection for agents reaches. */
+export function useGithubAgentRepositories() {
+  return useQuery({
+    queryKey: githubKeys.agentRepositories,
+    queryFn: async () => (await client.api.github.agentConnection.repositories({})).data,
+    // Read again when the owner comes back from connecting GitHub in another tab.
+    staleTime: 0,
+    retry: false,
   })
 }
 

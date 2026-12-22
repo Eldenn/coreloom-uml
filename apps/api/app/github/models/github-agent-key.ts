@@ -1,4 +1,6 @@
-import { BaseModel, column } from '@adonisjs/lucid/orm'
+import { BaseModel, belongsTo, column } from '@adonisjs/lucid/orm'
+import type { BelongsTo } from '@adonisjs/lucid/types/relations'
+import Project from '#app/projects/models/project'
 
 /** Postgres answers `bigint` as a string; GitHub's ids fit a JS number. */
 const bigint = { consume: (value: string | number) => Number(value) }
@@ -23,4 +25,7 @@ export default class GithubAgentKey extends BaseModel {
 
   @column()
   declare repositoryName: string
+
+  @belongsTo(() => Project)
+  declare project: BelongsTo<typeof Project>
 }

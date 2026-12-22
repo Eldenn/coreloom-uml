@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto'
 import redis from '@adonisjs/redis/services/main'
-import type { ApiTokenAbility } from '#app/api-tokens/constants/api-token'
+import { ApiTokenAbility } from '#app/api-tokens/constants/api-token'
 import { mintApiToken } from '#app/api-tokens/services/mint-api-token'
 import {
   CLI_LOGIN_TOKEN_DAYS,
@@ -9,28 +9,41 @@ import {
   USER_CODE_ALPHABET,
   USER_CODE_LENGTH,
 } from '#app/cli-logins/constants/cli-login'
+import { type GithubAgentGrant, mintGithubAgentKey } from '#app/github/services/github-agent-keys'
 import User from '#app/users/models/user'
 
-/** The abilities a login may give: never `secrets`, which is given alone and by hand. */
-export type CliLoginAbilities = [typeof ApiTokenAbility.Read] | ['read', 'write']
+/** The name and email the machine's commits carry. */
+export type GitIdentity = { name: string; email: string }
+
+/**
+ * What an approved login gives: a key to the account (never `secrets`, which is given alone and
+ * by hand), or one that only gets GitHub tokens for one project and repository.
+ */
+export type CliLoginGrant =
+  | { kind: 'account'; abilities: [typeof ApiTokenAbility.Read] | ['read', 'write'] }
+  | ({ kind: 'github'; git: GitIdentity } & GithubAgentGrant)
 
 /**
  * A login waiting in Redis under its user code. It holds the hash of the device code, never the
- * code itself, and never a token: the token is created when the CLI collects it.
+ * code itself, and never a token: the token is created when the CLI collects it. The email of a
+ * GitHub login is personal data: it is nowhere else, and goes with the login.
  */
 type StoredLogin = {
   device: string
   client: string
-  status:
-    | typeof CliLoginStatus.Pending
-    | typeof CliLoginStatus.Approved
-    | typeof CliLoginStatus.Denied
-  userId?: number
-  abilities?: CliLoginAbilities
   expiresAt: string
-}
+  /** Set for a GitHub login, by a machine nobody signed in: its owner is checked on approval. */
+  projectId?: number
+} & (
+  | { status: typeof CliLoginStatus.Pending | typeof CliLoginStatus.Denied }
+  | { status: typeof CliLoginStatus.Approved; userId: number; grant: CliLoginGrant }
+)
 
-export type CliLogin = Pick<StoredLogin, 'client' | 'status' | 'expiresAt'> & { userCode: string }
+export type CliLogin = Pick<StoredLogin, 'client' | 'status' | 'expiresAt'> & {
+  userCode: string
+  /** The project a GitHub login names, null for any other login. */
+  projectId: number | null
+}
 
 const codeKey = (userCode: string) => `cli-login:code:${userCode}`
 const deviceKey = (hash: string) => `cli-login:device:${hash}`
@@ -50,11 +63,17 @@ async function read(userCode: string): Promise<StoredLogin | null> {
 }
 
 /** A new login: the device code goes to the CLI alone, the user code to the page too. */
-export async function startCliLogin(client: string) {
+export async function startCliLogin(client: string, github?: { projectId: number }) {
   const deviceCode = randomBytes(32).toString('base64url')
   const device = hashOf(deviceCode)
   const expiresAt = new Date(Date.now() + CLI_LOGIN_TTL_SECONDS * 1000).toISOString()
-  const login: StoredLogin = { device, client, status: CliLoginStatus.Pending, expiresAt }
+  const login: StoredLogin = {
+    device,
+    client,
+    status: CliLoginStatus.Pending,
+    expiresAt,
+    projectId: github?.projectId,
+  }
   // Two logins drawing the same code at once: the second draws again.
   for (;;) {
     const userCode = newUserCode()
@@ -75,17 +94,23 @@ export async function startCliLogin(client: string) {
 export async function findCliLogin(userCode: string): Promise<CliLogin | null> {
   const login = await read(userCode)
   return (
-    login && { userCode, client: login.client, status: login.status, expiresAt: login.expiresAt }
+    login && {
+      userCode,
+      client: login.client,
+      status: login.status,
+      expiresAt: login.expiresAt,
+      projectId: login.projectId ?? null,
+    }
   )
 }
 
 /**
  * The owner's answer, for a login still waiting (false otherwise). Approving records who approved
- * and with which abilities; the token itself is created when the CLI collects it.
+ * and what for; the token itself is created when the CLI collects it.
  */
 export async function answerCliLogin(
   userCode: string,
-  answer: { approved: true; user: User; abilities: CliLoginAbilities } | { approved: false },
+  answer: { approved: true; user: User; grant: CliLoginGrant } | { approved: false },
 ): Promise<boolean> {
   const login = await read(userCode)
   if (!login || login.status !== CliLoginStatus.Pending) return false
@@ -94,7 +119,7 @@ export async function answerCliLogin(
         ...login,
         status: CliLoginStatus.Approved,
         userId: answer.user.id,
-        abilities: answer.abilities,
+        grant: answer.grant,
       }
     : { ...login, status: CliLoginStatus.Denied }
   return (await redis.set(codeKey(userCode), JSON.stringify(next), 'KEEPTTL', 'XX')) === 'OK'
@@ -107,7 +132,13 @@ export type CollectedLogin =
         | typeof CliLoginStatus.Denied
         | typeof CliLoginStatus.Expired
     }
-  | { status: typeof CliLoginStatus.Approved; secret: string; abilities: CliLoginAbilities }
+  | {
+      status: typeof CliLoginStatus.Approved
+      secret: string
+      abilities: ApiTokenAbility[]
+      /** For a GitHub login only. */
+      git?: GitIdentity
+    }
   | { status: 'limit' }
 
 /**
@@ -123,15 +154,28 @@ export async function collectCliLogin(deviceCode: string): Promise<CollectedLogi
 
   if ((await redis.getdel(deviceKey(device))) === null) return { status: CliLoginStatus.Expired }
   await redis.del(codeKey(userCode))
-  if (login.status === CliLoginStatus.Denied) return { status: CliLoginStatus.Denied }
+  if (login.status !== CliLoginStatus.Approved) return { status: CliLoginStatus.Denied }
 
-  const user = login.userId ? await User.find(login.userId) : null
-  if (!user || !login.abilities) return { status: CliLoginStatus.Expired }
+  const user = await User.find(login.userId)
+  if (!user) return { status: CliLoginStatus.Expired }
+  const { grant } = login
+  if (grant.kind === 'github') {
+    const key = { name: `GitHub CLI on ${login.client}`, expiresInDays: CLI_LOGIN_TOKEN_DAYS }
+    const minted = await mintGithubAgentKey(user, key, grant)
+    if (minted.status === 'gone') return { status: CliLoginStatus.Expired }
+    if (minted.status === 'limit') return { status: 'limit' }
+    return {
+      status: CliLoginStatus.Approved,
+      secret: minted.secret,
+      abilities: [ApiTokenAbility.Github],
+      git: grant.git,
+    }
+  }
   const minted = await mintApiToken(user, {
     name: `CLI on ${login.client}`,
-    abilities: login.abilities,
+    abilities: grant.abilities,
     expiresInDays: CLI_LOGIN_TOKEN_DAYS,
   })
   if (!minted) return { status: 'limit' }
-  return { status: CliLoginStatus.Approved, secret: minted.secret, abilities: login.abilities }
+  return { status: CliLoginStatus.Approved, secret: minted.secret, abilities: grant.abilities }
 }

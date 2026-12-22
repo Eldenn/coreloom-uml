@@ -222,7 +222,16 @@ function ApiTokensSection() {
         name: token.name,
         prefix: token.prefix,
         last4: token.hint,
-        scopes: token.abilities,
+        // Not among the form's scopes: `coreloom-uml login --github` makes these keys.
+        scopes: token.abilities.map((ability) =>
+          ability === 'github' ? t.settings.scopeGithub : ability,
+        ),
+        detail: token.github
+          ? t.settings.apiTokenGithub(
+              token.github.project.name,
+              `${token.github.repository.owner}/${token.github.repository.name}`,
+            )
+          : undefined,
         createdAt: new Date(token.createdAt),
         lastUsedAt: token.lastUsedAt ? new Date(token.lastUsedAt) : undefined,
         expiresAt: token.expiresAt ? new Date(token.expiresAt) : undefined,
