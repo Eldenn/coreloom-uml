@@ -324,6 +324,23 @@ test.group('GitHub for agents', (group) => {
     start.assertStatus(404)
   })
 
+  test('says when the API listens on localhost only, where a container may not reach it', async ({
+    client,
+    assert,
+  }) => {
+    const user = await makeUser()
+    const read = () => client.get('/github/agent-connection').headers(json).loginAs(user)
+    const restore = withEnv({ API_URL: 'http://localhost:3333', HOST: 'localhost' })
+    const local = await read()
+    env.set('HOST', '0.0.0.0')
+    const open = await read()
+    restore()
+    local.assertStatus(200)
+    assert.isTrue(local.body().localhostOnly)
+    open.assertStatus(200)
+    assert.notProperty(open.body(), 'localhostOnly')
+  })
+
   test('starts on GitHub with a state that comes back here', async ({ client, assert }) => {
     const user = await makeUser()
     const start = async (body: object) => {

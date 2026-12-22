@@ -13,6 +13,7 @@ import { useT } from '@/lib/locale'
 
 export function GithubCliStatus() {
   const t = useT().githubAgents
+  const connection = useGithubAgentConnection()
   return (
     <div className="flex flex-col items-start gap-1.5 text-[13px] text-muted-foreground">
       <ConnectionLine />
@@ -23,6 +24,7 @@ export function GithubCliStatus() {
         </code>{' '}
         {t.containerAfter}
       </p>
+      {connection.data?.localhostOnly && <p className="m-0 text-warning">{t.localhostOnly}</p>}
     </div>
   )
 }

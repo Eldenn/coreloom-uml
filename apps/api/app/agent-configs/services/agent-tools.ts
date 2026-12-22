@@ -23,9 +23,9 @@ import {
 } from '#app/agent-configs/services/owned-agent-config'
 import { isFeatureEnabled } from '#app/feature-flags/services/feature-flags'
 import { PgErrorCode } from '#app/shared/database/pg-error'
+import { publicApiUrl } from '#app/shared/http/public-api-url'
 import { attachableTool } from '#app/tools/services/tools-catalog'
 import type User from '#app/users/models/user'
-import env from '#start/env'
 
 /*
  * The writes of the tool routes: each runs in one transaction with the configuration locked (a
@@ -94,7 +94,7 @@ export const GITHUB_CLI_NEEDS_API_URL = {
  */
 async function githubCliRefusal(user: User): Promise<Refusal | null> {
   if (!(await isFeatureEnabled(FeatureFlagKey.AgentGithub, user))) return GITHUB_CLI_OFF
-  return env.get('API_URL')?.trim() ? null : GITHUB_CLI_NEEDS_API_URL
+  return publicApiUrl() ? null : GITHUB_CLI_NEEDS_API_URL
 }
 
 /** The fields every tool has, then those of each kind. */
