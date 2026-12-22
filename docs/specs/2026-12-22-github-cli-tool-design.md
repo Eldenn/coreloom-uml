@@ -1,6 +1,6 @@
 # GitHub CLI as an attachable tool, signed in by Coreloom UML
 
-Status: draft, waiting for the owner's approval.
+Status: approved by the owner on 2026-12-22.
 
 Each choice is marked **[owner]** (decided by the owner) or **[proposed]** (a call made in this
 document, open to correction).
@@ -143,8 +143,9 @@ Everything is behind a new feature flag, `agent-github`, on top of `agent-tools`
   it expires, 8 hours at most. Disconnecting GitHub stops everything at once.
 - Write access to contents allows a push to any branch. Protecting `main` is GitHub's job.
 - The owner cannot approve these pull requests: they are the owner's.
-- This changes two rules of AGENTS.md: the server stores no GitHub token, and the App only reads.
-  Both are rewritten in the same change, with these exceptions stated.
+- This changes two rules held so far: the server stores no GitHub token, and the App only reads.
+  They sat in the hand-written part of AGENTS.md, which the same pull request removes **[owner]**:
+  the new rules are written in `docs/features.md` and beside the code they bind.
 
 ## To prove first
 
