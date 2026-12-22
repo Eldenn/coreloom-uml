@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   type C4Diagram,
-  drawsKey,
   type LinkedRelationRef,
   type ModelElementKind,
   ModelRemoveError,
@@ -61,16 +60,6 @@ const deepFrozen = <T>(value: T): T => {
   }
   return value
 }
-
-describe('drawsKey', () => {
-  it('finds C4 elements and boundaries and sequence participants only', () => {
-    expect(drawsKey(C4, 'orders')).toBe(true)
-    expect(drawsKey(C4, 'internals')).toBe(true)
-    expect(drawsKey(C4, 'nope')).toBe(false)
-    expect(drawsKey(SEQUENCE, 'idle')).toBe(true)
-    expect(drawsKey({ kind: 'class', classes: [], relations: [] } as UmlSpec, 'idle')).toBe(false)
-  })
-})
 
 describe('removeElementFromView', () => {
   it('removes a C4 element, its relations and its layout entry', () => {

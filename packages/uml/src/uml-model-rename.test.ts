@@ -99,6 +99,23 @@ describe('renameKeyInView', () => {
     expect(renameKeyInView(other, 'api', 'backend')).toBe(other)
   })
 
+  it('given the kind of the element, rewrites only a view that links it', () => {
+    // The box `api` is a container here: the model's system `api` is another thing.
+    expect(renameKeyInView(C4, 'api', 'backend', 'system')).toBe(C4)
+    expect(renameKeyInView(C4, 'api', 'backend', 'container')).toEqual(
+      renameKeyInView(C4, 'api', 'backend'),
+    )
+    // Left alone, so the new key being taken in that view refuses nothing.
+    expect(renameKeyInView(C4, 'api', 'orders', 'system')).toBe(C4)
+    expect(() => renameKeyInView(C4, 'api', 'orders', 'container')).toThrow(
+      expect.objectContaining({ code: 'key_in_use' }),
+    )
+    // A participant has no kind of the model: its id alone links it.
+    expect(renameKeyInView(SEQUENCE, 'api', 'backend', 'system')).toEqual(
+      renameKeyInView(SEQUENCE, 'api', 'backend'),
+    )
+  })
+
   it('refuses a key another box of the view already has, or that is not a key', () => {
     expect(() => renameKeyInView(C4, 'api', 'orders')).toThrow(ModelRenameError)
     expect(() => renameKeyInView(SEQUENCE, 'api', 'db')).toThrow(

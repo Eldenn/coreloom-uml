@@ -2,8 +2,8 @@ import type { HttpContext } from '@adonisjs/core/http'
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import {
-  drawsKey,
   type LinkedRelationRef,
+  linkedKeys,
   type ModelProblem,
   ModelRemoveError,
   relabelRelationInView,
@@ -351,7 +351,9 @@ export async function elementImpact(
       codeLinks: codeLinks.map(({ id, codeKeyPattern, match }) => ({ id, codeKeyPattern, match })),
     },
     keyChange: {
-      views: views.filter((view) => drawsKey(view.content, element.key)).map(impactView),
+      views: views
+        .filter((view) => linkedKeys(view.content, { elements: [element] }).has(element.key))
+        .map(impactView),
     },
   }
 }
