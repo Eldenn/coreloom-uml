@@ -78,6 +78,46 @@ export const GithubAppOwnerType = {
 } as const
 export type GithubAppOwnerType = (typeof GithubAppOwnerType)[keyof typeof GithubAppOwnerType]
 
+/**
+ * What a coding agent may do on the one repository its token is narrowed to. Never `workflows`:
+ * GitHub then refuses a push that changes `.github/workflows`.
+ */
+export const GITHUB_AGENT_PERMISSIONS = {
+  contents: 'write',
+  issues: 'write',
+  pull_requests: 'write',
+  checks: 'read',
+  actions: 'read',
+  metadata: 'read',
+} as const
+
+/** How long the token given to an agent may live. */
+export const GITHUB_AGENT_TOKEN = {
+  maxLifetimeMs: 8 * 60 * 60 * 1000,
+  /** GitHub gives 8 hours by its own clock, which may be a little ahead of this one. */
+  clockDriftMs: 60 * 1000,
+  /** Tokens asked for by all the keys of one account: `gh` and Git ask at each command. */
+  requestsPerMinute: 60,
+} as const
+
+/** The owner's user token, kept sealed and refreshed (`github-user-token.ts`). */
+export const GITHUB_USER_TOKEN = {
+  /** Refreshed this long before its end, so a call never leaves with a token about to stop. */
+  refreshMarginMs: 5 * 60 * 1000,
+  /** One refresh at a time per account: past GitHub's own timeout (`requestTimeoutMs`). */
+  lockTtlMs: 30_000,
+  lockWaitMs: 20_000,
+  lockRetryMs: 100,
+  /** Authorizations revoked at once when the App is removed. */
+  revocationsAtOnce: 10,
+} as const
+
+/**
+ * Starts the `state` of the agents' connection. It only tells the callback page, shared with the
+ * code maps' connection, which route to post to: the state's purpose is what is checked.
+ */
+export const GITHUB_AGENT_STATE_PREFIX = 'agent.'
+
 /** The App's creation from a manifest (GitHub's "manifest flow"). */
 export const GITHUB_APP_MANIFEST = {
   /** GitHub's code is good for one hour; the state lives as long. */
@@ -89,6 +129,12 @@ export const GITHUB_APP_MANIFEST = {
   description: 'Reads the repositories it is installed on to map their code in Coreloom UML.',
   /** Read only: the contents to clone, the metadata GitHub always grants. */
   permissions: { contents: 'read', metadata: 'read' },
+  /** Instead of the two above, while `agent-github` is on for the admin creating the App. */
+  agents: {
+    description:
+      "Reads the repositories it is installed on to map their code in Coreloom UML, and writes to them for their owner's coding agents.",
+    permissions: GITHUB_AGENT_PERMISSIONS,
+  },
   /** Installation events reach every App; push is the one it subscribes to. */
   events: ['push'],
 } as const
@@ -104,7 +150,7 @@ export const GITHUB_DEFAULT_RETURN_TO = '/projects'
 
 /** Why a call to GitHub did not give what the caller needed. */
 export const GithubFailure = {
-  /** The App is not set up on this server. */
+  /** The App is not set up on this server, or GitHub refuses its credentials. */
   Unavailable: 'unavailable',
   /** GitHub refused the code, the token or the installation (gone, suspended, no access). */
   Denied: 'denied',

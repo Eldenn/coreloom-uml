@@ -1,9 +1,11 @@
 // Where `coreloom-uml login` sends the owner: the code the terminal shows, to check, then approve
-// or deny. Approving gives the CLI a new API key of this account (read, and write when ticked).
+// or deny. Approving gives the CLI a new API key of this account (read, and write when ticked), or
+// for `login --github` one that only gets GitHub tokens (`GithubLoginCard`).
 import { createFileRoute, Link } from '@tanstack/react-router'
 import * as React from 'react'
 import { z } from 'zod'
 
+import { GithubLoginCard } from '@/cli/github-login-card'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -68,6 +70,12 @@ function CliLoginPage() {
           <Link to="/projects">{t.back}</Link>
         </Button>
       </div>
+    )
+  }
+
+  if (login.data.github) {
+    return (
+      <GithubLoginCard login={login.data} project={login.data.github.project} answer={answer} />
     )
   }
 

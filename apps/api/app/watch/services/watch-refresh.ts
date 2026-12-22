@@ -128,7 +128,10 @@ export function searchItems(results: WebSearchResult[]): FeedItem[] {
  * the source's tags, and deletes the articles past the retention. A source that fails keeps its
  * articles and records why. Run by `RefreshWatchJob` only: no request handler reads a source.
  */
-export async function refreshWatch(now = new Date()): Promise<WatchRefreshReport> {
+export async function refreshWatch(
+  now = new Date(),
+  signal?: AbortSignal,
+): Promise<WatchRefreshReport> {
   const report: WatchRefreshReport = { sources: 0, failed: 0, added: 0, pruned: 0, searches: 0 }
   const sources = await WatchSource.query().where('enabled', true).orderBy('id')
   const needsSearch = sources.some((source) => source.kind === WatchSourceKind.Linkup)
@@ -143,6 +146,7 @@ export async function refreshWatch(now = new Date()): Promise<WatchRefreshReport
   }
 
   for (const source of sources) {
+    signal?.throwIfAborted()
     report.sources += 1
     try {
       const parsed = await readSource(source, run)

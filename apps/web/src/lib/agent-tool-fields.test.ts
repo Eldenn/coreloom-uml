@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   type AgentToolItem,
+  builtinTools,
   formatHeaders,
   type FrozenTool,
   mergeEnv,
@@ -34,6 +35,15 @@ const BILLING: FrozenTool = {
   url: 'https://billing.example.com/v1',
   openapiUrl: null,
   headers: [{ name: 'Authorization', env: 'BILLING_TOKEN', prefix: 'Bearer ' }],
+}
+
+const GITHUB_CLI: FrozenTool = {
+  kind: 'cli',
+  slug: 'github-cli',
+  name: 'GitHub CLI',
+  source: 'builtin',
+  instructions: null,
+  env: [],
 }
 
 describe('parseHeaders', () => {
@@ -106,6 +116,28 @@ describe('toolLocation', () => {
     )
     expect(toolLocation(BILLING)).toBe('https://billing.example.com/v1')
   })
+
+  it('gives none for a command line tool', () => {
+    expect(toolLocation(GITHUB_CLI)).toBeNull()
+  })
+})
+
+describe('builtinTools', () => {
+  const slugs = (search: string, agentGithub: boolean) =>
+    builtinTools(search, agentGithub).map((tool) => tool.slug)
+
+  it('offers the GitHub CLI only while agents may act on GitHub', () => {
+    expect(slugs('', true)).toEqual(['coreloom-uml', 'github-cli'])
+    expect(slugs('', false)).toEqual(['coreloom-uml'])
+    expect(slugs('github', false)).toEqual([])
+  })
+
+  it('finds one by its name or its identifier, whatever the case', () => {
+    expect(slugs('GitHub', true)).toEqual(['github-cli'])
+    expect(slugs('github-c', true)).toEqual(['github-cli'])
+    expect(slugs('CORELOOM', true)).toEqual(['coreloom-uml'])
+    expect(slugs('postgres', true)).toEqual([])
+  })
 })
 
 describe('missingValues', () => {
@@ -152,6 +184,15 @@ describe('toolFiles', () => {
 
   it('finds an API in the instructions only', () => {
     expect(toolFiles(BILLING, files)).toEqual(['AGENTS.md'])
+  })
+
+  it('finds a command line tool in the instructions only', () => {
+    const own = [
+      { path: '.mcp.json', content: JSON.stringify({ mcpServers: { 'github-cli': {} } }) },
+      { path: 'AGENTS.md', content: '## Tools\n\n- **GitHub CLI** (command `gh`). Use gh.' },
+    ]
+    expect(toolFiles(GITHUB_CLI, own)).toEqual(['AGENTS.md'])
+    expect(toolFiles(GITHUB_CLI, files)).toEqual([])
   })
 
   it('does not take a server whose slug only starts the same', () => {

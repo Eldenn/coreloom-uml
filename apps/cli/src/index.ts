@@ -5,6 +5,7 @@ import { checkMode } from './check-mode.ts'
 import { checkRequirements } from './check-requirements.ts'
 import { doctor } from './doctor.ts'
 import { CliError, ExitCode } from './errors.ts'
+import { githubCredential, githubLogin, githubRun, githubRunArgs } from './github.ts'
 import { init } from './init.ts'
 import { login, logout } from './instance.ts'
 import { terminalIo } from './io.ts'
@@ -53,9 +54,24 @@ const loginCommand = defineCommand({
       description:
         'Paste a key made in the app (Settings, API keys) instead of the browser; read on standard input outside a terminal',
     },
+    github: {
+      type: 'boolean',
+      description:
+        "Get the key gh and Git ask for GitHub tokens with instead, for the manifest's project and the repository you pick in the browser",
+    },
   },
   run: ({ args }) =>
     run(async () => {
+      if (args.github) {
+        if (args['with-token']) {
+          throw new CliError('--github is approved in the browser: leave --with-token out.')
+        }
+        return githubLogin({
+          cwd: process.cwd(),
+          io: terminalIo(),
+          ...(args['api-url'] ? { apiUrl: args['api-url'] } : {}),
+        })
+      }
       await login({
         io: terminalIo(),
         ...(args['api-url'] ? { apiUrl: args['api-url'] } : {}),
@@ -328,6 +344,51 @@ const mcpCommand = defineCommand({
   },
 })
 
+const githubCommand = defineCommand({
+  meta: {
+    name: 'github',
+    description: 'Run gh and Git with a short-lived GitHub token (after "login --github")',
+  },
+  subCommands: {
+    run: defineCommand({
+      meta: {
+        name: 'run',
+        description:
+          'Run a command with a GitHub token in its environment (GH_TOKEN), such as: coreloom-uml github run gh issue list',
+      },
+      args: {
+        command: {
+          type: 'positional',
+          description: 'The command, then its own arguments, passed on as they are',
+          required: true,
+        },
+      },
+      // Reached only with an option before the command: `githubRunArgs` takes the rest.
+      run: () =>
+        run(async () => {
+          throw new CliError(
+            'Give the command first: coreloom-uml github run <command> [arguments].',
+          )
+        }),
+    }),
+    credential: defineCommand({
+      meta: {
+        name: 'credential',
+        description:
+          'Answer Git as its credential helper, for https://github.com only: git config credential.https://github.com.helper "!coreloom-uml github credential"',
+      },
+      args: {
+        operation: {
+          type: 'positional',
+          description: 'What Git asks: get, store or erase (only get is answered)',
+          required: true,
+        },
+      },
+      run: ({ args }) => run(() => githubCredential({ operation: args.operation })),
+    }),
+  },
+})
+
 const mapCommand = defineCommand({
   meta: { name: 'map', description: 'Send a map of the code to a project' },
   subCommands: {
@@ -429,6 +490,7 @@ const main = defineCommand({
     pull: pullCommand,
     status: statusCommand,
     doctor: doctorCommand,
+    github: githubCommand,
     logout: logoutCommand,
     check: checkCommand,
     config: configCommand,
@@ -438,4 +500,6 @@ const main = defineCommand({
   },
 })
 
-runMain(main)
+const toRun = githubRunArgs(process.argv.slice(2))
+if (toRun) run(() => githubRun(toRun))
+else runMain(main)

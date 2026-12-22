@@ -196,7 +196,9 @@ hashed in `auth_access_tokens`; the secret is shown once, at creation.
   1 to 365 days or never. `GET` needs `read`, every other method `write`
   (403 otherwise). A key with the `secrets` ability (given alone, never with
   another) reads the values of the agent tools' variables and nothing else: it
-  is the CLI's key for `coreloom-uml mcp run`.
+  is the CLI's key for `coreloom-uml mcp run`. A key with the `github` ability,
+  alone too, is never made here but by a GitHub login (see **Agents** below):
+  the list shows its project and repository.
 - Only the `/projects`, `/agent-configs`, `/architectures`, `/rule-packs`, `/role-presets`,
   `/code-maps`, `/code-map-suggestions` and `GET /skills…` routes, and `/mcp`, accept a key
   (`middleware.auth({ guards: ['web', 'api'] })` + `middleware.tokenAbility()`).
@@ -333,8 +335,8 @@ App on, and a project can **follow** one: each push on its branch reads it into 
   `POST /github/connection` with the `state` it was given (encrypted, bound to the user, 10
   minutes). The API trades the code for a user token, lists the repositories the user reaches
   through the App's installations (`GET /user/installations/:id/repositories`), revokes the token
-  and keeps only that list (`github_repository_grants`). Nothing else is stored: no user token, no
-  installation token.
+  and keeps only that list (`github_repository_grants`). Nothing else is stored by this
+  connection: no user token, no installation token.
 - **Reading.** `POST /projects/:id/code-maps/github` is unchanged; when the owner has a grant on the
   repository, `ImportGithubCodeMapJob` makes an installation token for that repository only, with
   `contents: read`, hands it to the sandbox's clone (git gets it as an HTTP header through its
@@ -346,6 +348,69 @@ App on, and a project can **follow** one: each push on its branch reads it into 
   starts a new map unless the newest one is already at that commit or one is waiting; the
   `installation` (deleted), `installation_repositories` (removed) and `github_app_authorization`
   (revoked) events delete the grants GitHub took away.
+- **Agents.** Behind `agent-github` and `agent-tools`, `GET|POST|DELETE /github/agent-connection`
+  (session only) is a separate connection, and the only one whose user token is kept. While either
+  flag is off, connecting answers 404, but `GET` and `DELETE` still show and end what is stored. Its
+  token (8 hours) and refresh token (6 months) are sealed together with
+  `AGENT_SECRETS_ENCRYPTION_KEYS`, bound to the account, in `github_user_tokens`: one row per account.
+  Neither is ever answered or logged.
+  - **Rights.** Write access to contents, issues and pull requests, read access to checks, Actions
+    and metadata (`GITHUB_AGENT_PERMISSIONS`). An App created from the settings while `agent-github`
+    is on for the admin asks for them; an older one is changed on GitHub (below). `GET` lists those
+    an installation has not accepted in `missingPermissions`. When GitHub does not answer, it still
+    describes the connection: `problem` says why, and `missingPermissions` is null.
+  - **Refresh.** The token is refreshed five minutes before its end, when something needs it. A
+    refresh token works once, so an account has one refresh at a time (a Redis lock, which holds no
+    token), and the new pair is written only over the version that was read. When GitHub refuses the
+    refresh token, the row and the agents' keys are deleted and the owner has to connect again.
+    The same happens when GitHub's answer to a refresh is lost, or cannot be written to the database:
+    the refresh token kept here is spent, so the next refresh is refused, the connection ends, the
+    account's agent keys go with it, and each container needs `login --github` again.
+  - **End.** Disconnecting, deleting the account and removing the App delete the row and the agents'
+    keys, then revoke the whole authorization on GitHub, which is meant to stop the tokens already
+    given out too. `DELETE` answers `{ revoked }`, false when GitHub did not confirm it: the owner
+    then checks their authorized Apps there. A revocation made on GitHub (`github_app_authorization`)
+    deletes the row, the keys and the code maps' grants, so disconnecting may end the code maps'
+    connection too, if GitHub sends that event for it; an instance GitHub cannot reach learns of a
+    revocation at the next refused refresh. Connecting the same GitHub account again keeps the keys,
+    another account deletes them. Turning a flag off gives no new token but ends nothing. With a
+    flag off, or without `AGENT_SECRETS_ENCRYPTION_KEYS`, `GET` describes a stored connection
+    (`available: false`, `problem: 'unavailable'`) without asking GitHub, and the settings still show
+    the account and Disconnect. Without the keys, GitHub cannot be told (`revoked: false`).
+- **Agents' keys.** `POST /cli/logins` with `github: { projectId }` asks for a key bound to one
+  project and one repository. It has the `github` ability alone, lasts 90 days and opens one route,
+  the one below. The owner approves it on `/cli/login` with a repository of that connection, checked
+  with GitHub again, and the name and email its commits carry, which the CLI collects with the key
+  and the server then forgets. The key and its `github_agent_keys` row (project, repository) are made
+  together, only while the connection it was approved with is there; disconnecting or deleting the
+  project deletes the key.
+- **Agents' tokens.** `POST /github/agent-token` (no body) is the only route such a key opens, and
+  the only one that answers a GitHub token: `{ token, expiresAt, repository }`, narrowed by GitHub to
+  the key's repository and to the rights above, for 8 hours at most. What the project follows on
+  GitHub changes nothing. `repository` is its current name, so a rename changes nothing else. It
+  takes 60 requests a minute per account (429 past it), and logs each answer by ids only. It refuses
+  with:
+  - 401: the key expired or was revoked;
+  - 403: a key without the `github` ability, one that no longer opens a repository, or plain HTTP
+    (accepted only from `localhost` or a container on the same machine, `host.docker.internal`);
+  - 404: a flag is off, or the project no longer follows conventions that hold the GitHub CLI;
+  - 409: GitHub has to be connected, or connected again;
+  - 422: GitHub does not confirm that the token is limited to that repository (removed from the App,
+    or moved to another owner);
+  - 502: GitHub does not answer;
+  - 503: the App or `AGENT_SECRETS_ENCRYPTION_KEYS` is not set up, or GitHub refuses the App.
+
+**Rules for whoever changes the agents' part:**
+
+- Only `github-user-token.ts` seals, opens, refreshes or ends the owner's authorization. It lends the
+  user token to one call to GitHub (`withUserToken`); nothing else reads it from the database.
+- Of these tokens, only the narrowed one leaves the API, through `POST /github/agent-token` alone.
+- No token goes in a log, a trace, an error, a job, Redis, an export or a generated file.
+- `narrowUserToken` fails closed: when GitHub's answer does not confirm the rights, the end and the
+  one repository, no token is given. Never fall back to the user token.
+- The App never asks for `workflows`, so GitHub refuses a push that changes `.github/workflows`.
+- How a command line tool is installed (address, version, SHA-256) is a constant of the catalog
+  (`cli-tools.ts`), never an input nor a row: it runs as root before the firewall is up.
 
 The simplest way to set it up is from the web app: **Settings → GitHub App → Create the GitHub
 App** (admin account only, `code-maps` flag on). The browser posts a manifest to GitHub (GitHub's
@@ -355,8 +420,8 @@ App's id, client id and secret, private key and webhook secret
 (`POST /app-manifests/{code}/conversions`). They are stored in `github_app_registrations`,
 encrypted with `APP_KEY`, and never answered or logged: `GET /admin/github-app` shows the App and a
 link to its GitHub page. `DELETE /admin/github-app` forgets it, with every user's repositories and
-follows read through it; delete it on GitHub as well (its settings link). The webhook URL is
-`<API_URL>/github/webhook` (set `API_URL` on the `api` service, the compose files do); when it is
+follows read through it, and ends their agents' connections; delete it on GitHub as well (its
+settings link). The webhook URL is `<API_URL>/github/webhook` (set `API_URL` on the `api` service, the compose files do); when it is
 not a public HTTPS address, the App is created without a webhook: private repositories are read,
 but pushes are not followed. Changing `APP_KEY` makes the stored App unreadable: create it again.
 
@@ -370,7 +435,7 @@ Or create a GitHub App yourself (Settings → Developer settings → GitHub Apps
 | Setup URL | `<web app>/github/callback`, with "Redirect on update" on |
 | Webhook URL | `<API>/github/webhook`, active |
 | Webhook secret | a long random string (`GITHUB_APP_WEBHOOK_SECRET`) |
-| Repository permissions | Contents: read-only (Metadata: read-only comes with it); nothing else |
+| Repository permissions | Contents: Read-only (Metadata: Read-only comes with it); nothing else. For agents too, the rights listed below |
 | Subscribe to events | Push |
 | Where can it be installed | Any account, or only yours |
 
@@ -382,6 +447,21 @@ content, its line breaks written `\n` on one line, or base64-encoded whole) and
 in the settings; with one missing, the settings decide (no App there: only public repositories
 can be read). The `installation`, `installation_repositories` and
 `github_app_authorization` events are sent to every App without subscribing.
+
+**An App made before `agent-github` was on** keeps its read-only rights: turning the flag on changes
+nothing on GitHub. Its owner gives it the new ones there, then each installation accepts them:
+
+1. In the App's settings (Settings → Developer settings → GitHub Apps → Edit), under **Permissions &
+   events → Repository permissions**, set **Contents**, **Issues** and **Pull requests** to **Read
+   and write**, **Checks** and **Actions** to **Read-only**, and save. Leave **Workflows** at **No
+   access**.
+2. Whoever installed the App accepts them on each installation (Settings → Applications → Installed
+   GitHub Apps; for an organization, one of its owners, in the organization's settings). Until then
+   the installation keeps its old rights, code maps go on, and the web app lists what is missing
+   under **Settings → GitHub for your agents**.
+
+The App's user tokens must expire: a connection for agents is refused (422) when GitHub gives no
+refresh token.
 
 ## Agent conventions
 
@@ -461,7 +541,20 @@ one; a right is enforced only when the tool refuses it by itself, an instruction
 **Tools** (behind `agent-tools`): `POST|PATCH|DELETE /agent-configs/:id/tools[/:toolId]` attaches
 an MCP server or an HTTP API, typed by the owner (`{ tool }`), built in (`{ builtin:
 'coreloom-uml' }`) or taken from the tool catalog (`{ catalogTool: <id>, slug? }`, below), and
-every generation writes it into each target's MCP settings.
+every generation writes it into each target's MCP settings. The second built-in tool, `{ builtin:
+'github-cli' }`, is a command line tool: AGENTS.md names it, and the development container installs
+it with the CLI that signs `gh` and Git in, unless the network rule is `none`; its firewall lets the
+instance (`API_URL`) through on its port only, and refuses port 22 and the addresses of
+`ssh.github.com`, so Git remotes use HTTPS. The container is only generated with the rule for a
+sandboxed one. Creating it stops when `gh`'s package does not have the SHA-256 the catalog holds; it
+starts, with a warning, when the instance does not answer. `gh` is a wrapper there, and Git has a
+credential helper for `https://github.com` only: each asks the API for a token at every command and
+writes none to disk. The key and the commit identity are kept in a Docker volume of the repository,
+so a rebuild keeps the sign-in. The agent can read the key and the tokens: what bounds it is one
+repository, the App's rights (**Agents**, under the GitHub App) and revocation. Attaching it needs
+`agent-github` on and `API_URL` set (422 otherwise); configurations that hold it keep it when the flag goes off.
+Command line tools come from a list in the catalog (`cli-tools.ts`), with their pinned installs, and
+are never typed by the owner.
 `PUT|DELETE …/tools/:toolId/values/:name` (session only) saves the value of one of its variables,
 sealed with `AGENT_SECRETS_ENCRYPTION_KEYS` and never shown again; only the CLI reads it back,
 from `GET …/generations/:generationId/tools/:slug/launch` with a `secrets` key, over HTTPS, each

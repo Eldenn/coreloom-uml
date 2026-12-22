@@ -1,6 +1,7 @@
 import app from '@adonisjs/core/services/app'
 import { Job } from '@nemoventures/adonis-jobs'
 import type { BullJobsOptions } from '@nemoventures/adonis-jobs/types'
+import { stoppable } from '#app/queue-jobs/services/job-stop'
 import { SKILL_SCANS_QUEUE, SkillScanStatus } from '#app/skills/constants/skill-scan'
 import { SkillVersionStatus } from '#app/skills/constants/skill-version'
 import SkillVersion from '#app/skills/models/skill-version'
@@ -36,7 +37,7 @@ export default class ScanSkillVersionJob extends Job<ScanSkillVersionJobData, vo
     // Deleted with its skill, already decided, or scanned meanwhile: nothing to do.
     if (!version || version.status !== SkillVersionStatus.Pending) return
     if (version.scan?.status === SkillScanStatus.Done && !this.data.force) return
-    const scan = await scanSkillVersion(version)
+    const scan = await stoppable(this.job, (signal) => scanSkillVersion(version, signal))
     this.logger.info(
       {
         skillVersionId: version.id,

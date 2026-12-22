@@ -258,6 +258,42 @@ const routes = {
     tokens: [{"old":"/github/connection","type":0,"val":"github","end":""},{"old":"/github/connection","type":0,"val":"connection","end":""}],
     types: placeholder as Registry['github.connection.destroy']['types'],
   },
+  'github.agent_connection.show': {
+    methods: ["GET","HEAD"],
+    pattern: '/github/agent-connection',
+    tokens: [{"old":"/github/agent-connection","type":0,"val":"github","end":""},{"old":"/github/agent-connection","type":0,"val":"agent-connection","end":""}],
+    types: placeholder as Registry['github.agent_connection.show']['types'],
+  },
+  'github.agent_connection.start': {
+    methods: ["POST"],
+    pattern: '/github/agent-connection/start',
+    tokens: [{"old":"/github/agent-connection/start","type":0,"val":"github","end":""},{"old":"/github/agent-connection/start","type":0,"val":"agent-connection","end":""},{"old":"/github/agent-connection/start","type":0,"val":"start","end":""}],
+    types: placeholder as Registry['github.agent_connection.start']['types'],
+  },
+  'github.agent_connection.store': {
+    methods: ["POST"],
+    pattern: '/github/agent-connection',
+    tokens: [{"old":"/github/agent-connection","type":0,"val":"github","end":""},{"old":"/github/agent-connection","type":0,"val":"agent-connection","end":""}],
+    types: placeholder as Registry['github.agent_connection.store']['types'],
+  },
+  'github.agent_connection.repositories': {
+    methods: ["GET","HEAD"],
+    pattern: '/github/agent-connection/repositories',
+    tokens: [{"old":"/github/agent-connection/repositories","type":0,"val":"github","end":""},{"old":"/github/agent-connection/repositories","type":0,"val":"agent-connection","end":""},{"old":"/github/agent-connection/repositories","type":0,"val":"repositories","end":""}],
+    types: placeholder as Registry['github.agent_connection.repositories']['types'],
+  },
+  'github.agent_connection.destroy': {
+    methods: ["DELETE"],
+    pattern: '/github/agent-connection',
+    tokens: [{"old":"/github/agent-connection","type":0,"val":"github","end":""},{"old":"/github/agent-connection","type":0,"val":"agent-connection","end":""}],
+    types: placeholder as Registry['github.agent_connection.destroy']['types'],
+  },
+  'github.agent_token': {
+    methods: ["POST"],
+    pattern: '/github/agent-token',
+    tokens: [{"old":"/github/agent-token","type":0,"val":"github","end":""},{"old":"/github/agent-token","type":0,"val":"agent-token","end":""}],
+    types: placeholder as Registry['github.agent_token']['types'],
+  },
   'admin.github_app.show': {
     methods: ["GET","HEAD"],
     pattern: '/admin/github-app',
@@ -1151,6 +1187,30 @@ const routes = {
     pattern: '/admin/jobs',
     tokens: [{"old":"/admin/jobs","type":0,"val":"admin","end":""},{"old":"/admin/jobs","type":0,"val":"jobs","end":""}],
     types: placeholder as Registry['admin.jobs.index']['types'],
+  },
+  'admin.tasks.index': {
+    methods: ["GET","HEAD"],
+    pattern: '/admin/tasks',
+    tokens: [{"old":"/admin/tasks","type":0,"val":"admin","end":""},{"old":"/admin/tasks","type":0,"val":"tasks","end":""}],
+    types: placeholder as Registry['admin.tasks.index']['types'],
+  },
+  'admin.tasks.stop': {
+    methods: ["POST"],
+    pattern: '/admin/tasks/stops',
+    tokens: [{"old":"/admin/tasks/stops","type":0,"val":"admin","end":""},{"old":"/admin/tasks/stops","type":0,"val":"tasks","end":""},{"old":"/admin/tasks/stops","type":0,"val":"stops","end":""}],
+    types: placeholder as Registry['admin.tasks.stop']['types'],
+  },
+  'admin.tasks.retry': {
+    methods: ["POST"],
+    pattern: '/admin/tasks/retries',
+    tokens: [{"old":"/admin/tasks/retries","type":0,"val":"admin","end":""},{"old":"/admin/tasks/retries","type":0,"val":"tasks","end":""},{"old":"/admin/tasks/retries","type":0,"val":"retries","end":""}],
+    types: placeholder as Registry['admin.tasks.retry']['types'],
+  },
+  'admin.tasks.remove': {
+    methods: ["POST"],
+    pattern: '/admin/tasks/removals',
+    tokens: [{"old":"/admin/tasks/removals","type":0,"val":"admin","end":""},{"old":"/admin/tasks/removals","type":0,"val":"tasks","end":""},{"old":"/admin/tasks/removals","type":0,"val":"removals","end":""}],
+    types: placeholder as Registry['admin.tasks.remove']['types'],
   },
   'admin.skill_sources.index': {
     methods: ["GET","HEAD"],

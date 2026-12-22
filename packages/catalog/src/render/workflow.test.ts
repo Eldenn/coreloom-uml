@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { GITHUB_CLI_TOOL } from '../cli-tools.ts'
 import type { AgentTool } from '../tools.ts'
 import type { GateCheck, Workflow, WorkflowNode } from '../workflows/workflow.ts'
 import { MARKER_PREFIX } from './markdown.ts'
@@ -180,6 +181,14 @@ Hand back: A pull request linked to its ticket.`,
     expect(text).not.toContain('Agent:')
     expect(text).not.toContain('Tools:')
     expect(text).not.toContain('Read it with')
+  })
+
+  it('names a command line tool by its command', () => {
+    const text = renderWorkflow(workflow({ step: { tools: ['github-cli'] } }), {
+      ...CONTEXT,
+      tools: [GITHUB_CLI_TOOL],
+    })
+    expect(text).toContain('Tools: **GitHub CLI** (command `gh`).')
   })
 
   it('names the tools of a step', () => {

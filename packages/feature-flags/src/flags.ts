@@ -26,6 +26,7 @@ export const FeatureFlagKey = {
   AgentTeams: 'agent-teams',
   RequirementExtraction: 'requirement-extraction',
   RequirementVerdicts: 'requirement-verdicts',
+  AgentGithub: 'agent-github',
 } as const
 
 export type FeatureFlagKey = (typeof FeatureFlagKey)[keyof typeof FeatureFlagKey]
@@ -215,6 +216,14 @@ export const FEATURE_FLAGS: readonly FeatureFlagDeclaration[] = [
     description:
       "Links a project's requirements to the parts of its code graph that implement them (proposed by the owner's own model from the graph's structure, confirmed by the owner), and verdicts read in the source. Needs Requirements and decisions and Code maps on too.",
     tags: ['design', 'code', 'llm'],
+    defaultState: OFF,
+  },
+  {
+    key: FeatureFlagKey.AgentGithub,
+    name: 'GitHub for agents',
+    description:
+      'Lets people connect GitHub so that their coding agents act there in their name, one repository per key; their GitHub authorization is stored encrypted. Needs Agent tools on too, and AGENT_SECRETS_ENCRYPTION_KEYS in production.',
+    tags: ['agents'],
     defaultState: OFF,
   },
 ]

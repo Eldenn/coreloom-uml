@@ -1,4 +1,4 @@
-import { type AgentTool, ToolKind } from '../tools.ts'
+import { type AgentTool, toolNature } from '../tools.ts'
 import {
   reachedFrom,
   WORKFLOW_LIMITS,
@@ -109,7 +109,7 @@ const nameOf = (node: WorkflowNode) =>
   inlineMarkdown(node.name, WORKFLOW_LIMITS.name) || FALLBACK_NAMES[node.kind]
 
 const toolLabel = (tool: AgentTool) =>
-  `**${inlineMarkdown(tool.name) || tool.slug}** (${tool.kind === ToolKind.Api ? 'HTTP API' : `MCP server \`${tool.slug}\``})`
+  `**${inlineMarkdown(tool.name) || tool.slug}** (${toolNature(tool)})`
 
 function startTool(slug: string | null, tools: readonly AgentTool[]): string {
   const tool = tools.find((item) => item.slug === slug)
