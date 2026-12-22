@@ -133,6 +133,36 @@ test('keeps what was typed when the approval is refused', async ({ page }) => {
   await expectNoViolation(page)
 })
 
+test('keeps the form when the login can no longer be read as the tab comes back', async ({
+  page,
+}) => {
+  await page.clock.install()
+  const api = await open(page, storefront, TWO)
+  await page.getByLabel('Name on commits').fill('Ada')
+  // Past the time an answer counts as fresh, so coming back reads again.
+  await page.clock.fastForward(60_000)
+  api.on('GET', LOGIN, refusal(502, 'The server does not answer.'))
+  const reads = (path: string) => api.calls.filter((call) => call === `GET ${path}`).length
+  const before = reads(REPOSITORIES)
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  // The repositories are read again: the page did see the tab come back.
+  await expect.poll(() => reads(REPOSITORIES)).toBeGreaterThan(before)
+  expect(reads(LOGIN)).toBe(1)
+  await expect(page.getByLabel('Name on commits')).toHaveValue('Ada')
+})
+
+test('says how long a name and an email may be, in the language of the page', async ({ page }) => {
+  await page.addInitScript(() => window.localStorage.setItem('locale', 'fr'))
+  const api = await open(page, storefront, TWO)
+  const sent = answered(api, { body: { status: 'approved' } })
+  await page.getByLabel('Nom sur les commits').fill('a'.repeat(256))
+  await page.getByLabel('Email sur les commits').fill(`${'a'.repeat(250)}@example.com`)
+  await page.getByRole('button', { name: 'Approuver' }).click()
+  await expect(page.getByText('255 caractères au plus.')).toBeVisible()
+  await expect(page.getByText('254 caractères au plus.')).toBeVisible()
+  expect(sent).toEqual([])
+})
+
 test('links to the settings when GitHub is not connected', async ({ page }) => {
   await open(page, storefront, refusal(409, 'Connect GitHub for your agents first.'))
   await expect(page.getByText('GitHub is not connected', { exact: true })).toBeVisible()

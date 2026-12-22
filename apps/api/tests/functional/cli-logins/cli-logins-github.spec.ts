@@ -398,9 +398,11 @@ test.group('CLI browser login - GitHub', (group) => {
     const { user, project } = await setup()
     const login = await start(client, project.id)
     github.duringRead = () => saveUserTokens(user, HUBOT, tokens())
-    await answer(client, user, login.userCode, { approved: true, github: PICK })
+    ;(await answer(client, user, login.userCode, { approved: true, github: PICK })).assertStatus(
+      200,
+    )
     const collected = await collect(client, login.deviceCode)
-    assert.notProperty(collected.body(), 'secret')
+    assert.deepEqual(collected.body(), { status: 'expired' })
     assert.lengthOf(await keysOf(user), 0)
   })
 

@@ -19,9 +19,9 @@ import {
   isUserCode,
   startCliLoginInput,
 } from '#app/cli-logins/validators/cli-logins-input'
-import { refused } from '#app/github/controllers/github-agent-connection-controller'
 import { AGENT_GITHUB_NOT_FOUND, agentGithubEnabled } from '#app/github/services/agent-github-flag'
 import { findAgentRepository } from '#app/github/services/github-agent-keys'
+import { answerGithubRefusal } from '#app/github/services/github-refusal'
 import { findOwnedProject, PROJECT_NOT_FOUND } from '#app/projects/services/owned-project'
 import env from '#start/env'
 
@@ -114,7 +114,7 @@ export default class CliLoginsController {
       const project = await findOwnedProject(login.projectId, user)
       if (!project) return response.notFound(PROJECT_NOT_FOUND)
       const found = await findAgentRepository(user, github.repositoryId)
-      if (found.status === 'failed') return refused(response, found.reason)
+      if (found.status === 'failed') return answerGithubRefusal(response, found.reason)
       if (found.status === 'not_reached') {
         return response.unprocessableEntity(REPOSITORY_NOT_REACHED)
       }

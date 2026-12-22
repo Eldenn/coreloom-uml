@@ -4,18 +4,16 @@ import { agentSecretsAvailable } from '#app/agent-configs/services/agent-tool-se
 import { GithubFailure } from '#app/github/constants/github'
 import {
   GITHUB_APP_OFF,
-  GITHUB_DENIED,
   GITHUB_STATE_REFUSED,
-  GITHUB_UNREACHABLE,
 } from '#app/github/controllers/github-connection-controller'
 import { AGENT_GITHUB_NOT_FOUND, agentGithubEnabled } from '#app/github/services/agent-github-flag'
 import GithubApi from '#app/github/services/github-api'
 import { authorizeUrl, githubAppConfig, installUrl } from '#app/github/services/github-app-config'
+import { AGENT_GITHUB_UNAVAILABLE, answerGithubRefusal } from '#app/github/services/github-refusal'
 import { createGithubAgentState, readGithubAgentState } from '#app/github/services/github-state'
 import {
   connectedLogin,
   forgetUserTokens,
-  type GithubUserTokenProblem,
   saveUserTokens,
   withUserToken,
 } from '#app/github/services/github-user-token'
@@ -31,19 +29,6 @@ import type {
   GithubAgentRepositoriesOutput,
 } from '#app/github/validators/github-output'
 import type User from '#app/users/models/user'
-
-export const AGENT_GITHUB_UNAVAILABLE = {
-  error: { message: 'GitHub for agents is not configured on this instance.' },
-} as const
-export const GITHUB_APP_REFUSED = {
-  error: { message: 'GitHub refuses the App of this server. Ask its administrator.' },
-} as const
-export const GITHUB_NOT_CONNECTED = {
-  error: { message: 'Connect GitHub for your agents first.' },
-} as const
-export const GITHUB_RECONNECT = {
-  error: { message: 'The GitHub connection of your agents ended. Connect it again.' },
-} as const
 
 /**
  * The connection that lets the user's agents act on GitHub in their name, behind `agent-github`
@@ -109,11 +94,11 @@ export default class GithubAgentConnectionController {
 
     const github = await app.container.make(GithubApi)
     const tokens = await github.exchangeCodeForTokens(config, code)
-    if (!tokens.ok) return refused(response, tokens.failure)
+    if (!tokens.ok) return answerGithubRefusal(response, tokens.failure)
     let saved = false
     try {
       const access = await github.readAgentAccess(tokens.value.accessToken)
-      if (!access.ok) return refused(response, access.failure)
+      if (!access.ok) return answerGithubRefusal(response, access.failure)
       await saveUserTokens(user, access.value.user, tokens.value)
       saved = true
       const output: GithubAgentConnectionCompleteOutput = {
@@ -138,8 +123,8 @@ export default class GithubAgentConnectionController {
     if (!(await githubAppConfig())) return response.notFound(GITHUB_APP_OFF)
     const github = await app.container.make(GithubApi)
     const read = await withUserToken(user, (token) => github.readConnection(token))
-    if ('problem' in read) return refused(response, read.problem)
-    if (!read.ok) return refused(response, read.failure)
+    if ('problem' in read) return answerGithubRefusal(response, read.problem)
+    if (!read.ok) return answerGithubRefusal(response, read.failure)
     const output: GithubAgentRepositoriesOutput = {
       data: read.value.repositories.map(({ repositoryId, owner, name }) => ({
         id: repositoryId,
@@ -183,23 +168,4 @@ async function readAccess(
     return unread(access.failure === GithubFailure.Denied ? 'refused' : access.failure)
   }
   return { missingPermissions: access.value.missingPermissions, problem: null }
-}
-
-/** Why the owner's connection could not be used, as every route that uses it says it. */
-export function refused(
-  response: HttpContext['response'],
-  reason: GithubFailure | GithubUserTokenProblem['problem'],
-) {
-  switch (reason) {
-    case 'not_connected':
-      return response.conflict(GITHUB_NOT_CONNECTED)
-    case 'reconnect':
-      return response.conflict(GITHUB_RECONNECT)
-    case GithubFailure.Unreachable:
-      return response.badGateway(GITHUB_UNREACHABLE)
-    case GithubFailure.Unavailable:
-      return response.serviceUnavailable(GITHUB_APP_REFUSED)
-    case GithubFailure.Denied:
-      return response.unprocessableEntity(GITHUB_DENIED)
-  }
 }

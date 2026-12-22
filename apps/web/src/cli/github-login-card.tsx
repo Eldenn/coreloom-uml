@@ -27,6 +27,8 @@ type Answer = ReturnType<typeof useAnswerCliLogin>
 
 /** One line without control characters, as the API asks. */
 const ONE_LINE = /^[^\p{Cc}\p{Zl}\p{Zp}]*$/u
+const GIT_NAME_MAX_LENGTH = 255
+const GIT_EMAIL_MAX_LENGTH = 254
 
 export function GithubLoginCard({
   login,
@@ -165,7 +167,6 @@ function ApproveForm({
 }) {
   const t = useT()
   const { user } = useAuth()
-  const name = z.string().trim().min(1, t.cliLogin.github.nameRequired).max(255)
   const form = useAppForm({
     defaultValues: {
       repositoryId: '',
@@ -175,8 +176,17 @@ function ApproveForm({
     validators: {
       onSubmit: z.object({
         repositoryId: z.string().min(1, t.cliLogin.github.repositoryRequired),
-        gitName: name.regex(ONE_LINE, t.cliLogin.github.nameRequired),
-        gitEmail: z.string().trim().max(254).pipe(z.email(t.settings.emailInvalid)),
+        gitName: z
+          .string()
+          .trim()
+          .min(1, t.cliLogin.github.nameRequired)
+          .max(GIT_NAME_MAX_LENGTH, t.cliLogin.github.tooLong(GIT_NAME_MAX_LENGTH))
+          .regex(ONE_LINE, t.cliLogin.github.nameRequired),
+        gitEmail: z
+          .string()
+          .trim()
+          .max(GIT_EMAIL_MAX_LENGTH, t.cliLogin.github.tooLong(GIT_EMAIL_MAX_LENGTH))
+          .pipe(z.email(t.settings.emailInvalid)),
       }),
     },
     onSubmit: ({ value }) => {

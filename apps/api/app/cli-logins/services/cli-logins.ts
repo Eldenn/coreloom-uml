@@ -36,7 +36,7 @@ type StoredLogin = {
   projectId?: number
 } & (
   | { status: typeof CliLoginStatus.Pending | typeof CliLoginStatus.Denied }
-  | { status: typeof CliLoginStatus.Approved; userId: number; grant: CliLoginGrant }
+  | { status: typeof CliLoginStatus.Approved; userId: number; grant?: CliLoginGrant }
 )
 
 export type CliLogin = Pick<StoredLogin, 'client' | 'status' | 'expiresAt'> & {
@@ -159,6 +159,8 @@ export async function collectCliLogin(deviceCode: string): Promise<CollectedLogi
   const user = await User.find(login.userId)
   if (!user) return { status: CliLoginStatus.Expired }
   const { grant } = login
+  // Approved by the version before this one, which kept no grant: the CLI starts again.
+  if (!grant) return { status: CliLoginStatus.Expired }
   if (grant.kind === 'github') {
     const key = { name: `GitHub CLI on ${login.client}`, expiresInDays: CLI_LOGIN_TOKEN_DAYS }
     const minted = await mintGithubAgentKey(user, key, grant)

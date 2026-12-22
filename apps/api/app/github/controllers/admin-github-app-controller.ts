@@ -4,11 +4,7 @@ import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import { CODE_MAPS_NOT_FOUND, codeMapsEnabled } from '#app/code-maps/services/code-maps-flag'
 import { isFeatureEnabled } from '#app/feature-flags/services/feature-flags'
 import { GithubFailure } from '#app/github/constants/github'
-import {
-  GITHUB_DENIED,
-  GITHUB_STATE_REFUSED,
-  GITHUB_UNREACHABLE,
-} from '#app/github/controllers/github-connection-controller'
+import { GITHUB_STATE_REFUSED } from '#app/github/controllers/github-connection-controller'
 import GithubApi from '#app/github/services/github-api'
 import {
   appPageUrl,
@@ -27,6 +23,7 @@ import {
   removeRegistration,
   saveRegistration,
 } from '#app/github/services/github-app-manifest'
+import { GITHUB_DENIED, GITHUB_UNREACHABLE } from '#app/github/services/github-refusal'
 import { completeGithubAppInput, startGithubAppInput } from '#app/github/validators/github-input'
 import type {
   GithubAppManifestOutput,

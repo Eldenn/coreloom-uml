@@ -21,6 +21,8 @@ export function useCliLogin(userCode: string | undefined) {
     queryFn: () => client.api.cliLogins.show({ params: { userCode: userCode ?? '' } }),
     enabled: Boolean(userCode),
     retry: false,
+    // A read that fails as the tab comes back would take the form away, with what was typed.
+    refetchOnWindowFocus: false,
   })
 }
 
