@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   type AgentToolItem,
+  builtinTools,
   formatHeaders,
   type FrozenTool,
   mergeEnv,
@@ -118,6 +119,24 @@ describe('toolLocation', () => {
 
   it('gives none for a command line tool', () => {
     expect(toolLocation(GITHUB_CLI)).toBeNull()
+  })
+})
+
+describe('builtinTools', () => {
+  const slugs = (search: string, agentGithub: boolean) =>
+    builtinTools(search, agentGithub).map((tool) => tool.slug)
+
+  it('offers the GitHub CLI only while agents may act on GitHub', () => {
+    expect(slugs('', true)).toEqual(['coreloom-uml', 'github-cli'])
+    expect(slugs('', false)).toEqual(['coreloom-uml'])
+    expect(slugs('github', false)).toEqual([])
+  })
+
+  it('finds one by its name or its identifier, whatever the case', () => {
+    expect(slugs('GitHub', true)).toEqual(['github-cli'])
+    expect(slugs('github-c', true)).toEqual(['github-cli'])
+    expect(slugs('CORELOOM', true)).toEqual(['coreloom-uml'])
+    expect(slugs('postgres', true)).toEqual([])
   })
 })
 

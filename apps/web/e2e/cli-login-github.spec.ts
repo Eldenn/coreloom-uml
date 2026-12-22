@@ -168,7 +168,7 @@ test('links to the settings when GitHub is not connected', async ({ page }) => {
   await expect(page.getByText('GitHub is not connected', { exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Open settings' })).toHaveAttribute(
     'href',
-    '/settings',
+    '/settings#github-agents',
   )
   await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Deny' })).toBeVisible()

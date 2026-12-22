@@ -1,6 +1,7 @@
 // Where GitHub sends the browser back: after its authorization page (`?code=…&state=…`, the
 // GitHub App's callback URL), or after the App was installed or its repositories changed
-// (`?installation_id=…&setup_action=…`, the App's setup URL), when the authorization follows.
+// (`?installation_id=…&setup_action=…`, the App's setup URL), when the authorization follows. The
+// code maps' connection and the agents' one share it: the `state` says which one GitHub answers.
 import { createFileRoute, Link, useRouter } from '@tanstack/react-router'
 import * as React from 'react'
 import { z } from 'zod'
@@ -9,7 +10,14 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { getErrorMessage } from '@/lib/client'
-import { useCompleteGithubConnection, useStartGithubConnection } from '@/lib/github'
+import {
+  GITHUB_AGENTS_SECTION,
+  isAgentState,
+  useCompleteGithubAgentConnection,
+  useCompleteGithubConnection,
+  useStartGithubAgentConnection,
+  useStartGithubConnection,
+} from '@/lib/github'
 import { useT } from '@/lib/locale'
 
 export const Route = createFileRoute('/_authed/github/callback')({
@@ -22,12 +30,26 @@ export const Route = createFileRoute('/_authed/github/callback')({
   component: GithubCallbackPage,
 })
 
+/** What the page needs of either connection's last step. */
+interface Completion {
+  mutate: (
+    body: { code: string; state: string },
+    options: { onSuccess: (connection: { returnTo: string }) => void },
+  ) => void
+  error: Error | null
+}
+
 function GithubCallbackPage() {
   const t = useT()
   const router = useRouter()
   const { code, state, setup_action: setupAction } = Route.useSearch()
-  const complete = useCompleteGithubConnection()
-  const start = useStartGithubConnection()
+  const forAgents = isAgentState(state)
+  const completeAgents = useCompleteGithubAgentConnection()
+  const completeCodeMaps = useCompleteGithubConnection()
+  const complete: Completion = forAgents ? completeAgents : completeCodeMaps
+  const startAgents = useStartGithubAgentConnection()
+  const startCodeMaps = useStartGithubConnection()
+  const start = forAgents ? startAgents : startCodeMaps
   // GitHub's code is good once: the request is sent once, whatever React renders.
   const sent = React.useRef(false)
 
@@ -46,6 +68,7 @@ function GithubCallbackPage() {
   }, [code, state, setupAction, complete, start, router])
 
   const error = complete.error ?? start.error
+  const empty = forAgents ? t.githubAgents.callbackEmpty : t.github.callbackEmpty
   const nothing = !(code && state) && !setupAction
   if (!error && !nothing) {
     return (
@@ -59,11 +82,17 @@ function GithubCallbackPage() {
       <Alert variant="destructive">
         <AlertTitle>{t.github.callbackFailed}</AlertTitle>
         <AlertDescription>
-          {error ? getErrorMessage(error, t.github.callbackFailed) : t.github.callbackEmpty}
+          {error ? getErrorMessage(error, t.github.callbackFailed) : empty}
         </AlertDescription>
       </Alert>
       <Button className="w-fit" asChild>
-        <Link to="/projects">{t.github.backToProjects}</Link>
+        {forAgents ? (
+          <Link to="/settings" hash={GITHUB_AGENTS_SECTION}>
+            {t.githubApp.backToSettings}
+          </Link>
+        ) : (
+          <Link to="/projects">{t.github.backToProjects}</Link>
+        )}
       </Button>
     </div>
   )

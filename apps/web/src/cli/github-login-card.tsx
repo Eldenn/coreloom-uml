@@ -19,7 +19,11 @@ import { useAppForm } from '@/components/ui/form'
 import { Spinner } from '@/components/ui/spinner'
 import type { CliLogin, useAnswerCliLogin } from '@/lib/cli-login'
 import { getErrorMessage, TuyauError } from '@/lib/client'
-import { type GithubAgentRepository, useGithubAgentRepositories } from '@/lib/github'
+import {
+  GITHUB_AGENTS_SECTION,
+  type GithubAgentRepository,
+  useGithubAgentRepositories,
+} from '@/lib/github'
 import { useT } from '@/lib/locale'
 
 type GithubLogin = NonNullable<CliLogin['github']>
@@ -151,7 +155,9 @@ function NoRepositories({
       <AlertDescription>
         {notConnected ? t.notConnectedText : t.noRepositoryText}
         <Button variant="outline" size="sm" asChild>
-          <Link to="/settings">{t.openSettings}</Link>
+          <Link to="/settings" hash={GITHUB_AGENTS_SECTION}>
+            {t.openSettings}
+          </Link>
         </Button>
       </AlertDescription>
     </Alert>

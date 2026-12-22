@@ -35,8 +35,26 @@ export const TOOL_ENV_NAME = /^[A-Z_][A-Z0-9_]*$/
 export const TOOL_VALUE_MAX_LENGTH = 4096
 /** A command typed for a custom server: one word or path. */
 export const TOOL_COMMAND = /^[\w@./+-]+$/
-/** Coreloom UML's own MCP server, attached with `{ builtin }`. */
-export const BUILTIN_TOOL_SLUG = 'coreloom-uml'
+/** The tools attached by their slug (`{ builtin }`), as the catalog's `BUILTIN_TOOLS`. */
+const BUILTIN_TOOLS = [
+  { slug: 'coreloom-uml', kind: 'mcp-http', name: 'Coreloom UML' },
+  { slug: 'github-cli', kind: 'cli', name: 'GitHub CLI' },
+] as const satisfies readonly Pick<FrozenTool, 'slug' | 'kind' | 'name'>[]
+export type BuiltinTool = (typeof BUILTIN_TOOLS)[number]
+
+/** Whether it is the GitHub CLI: a tool the owner typed may hold its slug, never its kind. */
+export const isGithubCli = (tool: Pick<FrozenTool, 'kind' | 'slug'>) =>
+  tool.kind === 'cli' && tool.slug === 'github-cli'
+
+/** The built-in tools to offer for a search; the GitHub CLI needs the `agent-github` flag. */
+export function builtinTools(search: string, agentGithub: boolean): BuiltinTool[] {
+  const wanted = search.toLowerCase()
+  return BUILTIN_TOOLS.filter(
+    (tool) =>
+      (agentGithub || !isGithubCli(tool)) &&
+      (tool.name.toLowerCase().includes(wanted) || tool.slug.includes(wanted)),
+  )
+}
 
 /** One header per line, as AGENTS.md writes them: `Authorization: Bearer $GITHUB_TOKEN`. */
 const HEADER_LINE = /^([A-Za-z0-9!#$%&'*+.^_|~-]+)\s*:\s*([A-Za-z0-9 ._-]*?)\$([A-Z_][A-Z0-9_]*)$/

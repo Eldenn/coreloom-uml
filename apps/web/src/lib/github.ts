@@ -1,7 +1,9 @@
 // Query and mutation hooks for the GitHub App: the user's connection (the repositories it reads
-// for them), and the repository a project follows on each push (the pattern of src/lib/query.ts).
+// for them), the separate one that lets their agents act on GitHub, and the repository a project
+// follows on each push (the pattern of src/lib/query.ts).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { API_TOKENS_QUERY_KEY } from '@/lib/api-tokens'
 import { client } from '@/lib/client'
 
 export type GithubConnection = Awaited<ReturnType<typeof client.api.github.connection.show>>
@@ -9,13 +11,25 @@ export type GithubRepository = GithubConnection['repositories'][number]
 export type GithubFollow = NonNullable<
   Awaited<ReturnType<typeof client.api.projects.codeMaps.follow.show>>['follow']
 >
+export type GithubAgentConnection = Awaited<
+  ReturnType<typeof client.api.github.agentConnection.show>
+>
 export type GithubAgentRepository = Awaited<
   ReturnType<typeof client.api.github.agentConnection.repositories>
 >['data'][number]
 export type GithubConnectionTarget = 'install' | 'authorize'
 
+/** The settings' section on the agents' connection: its id, and the page that lands on it. */
+export const GITHUB_AGENTS_SECTION = 'github-agents'
+const GITHUB_AGENTS_PATH = `/settings#${GITHUB_AGENTS_SECTION}`
+
+/** Whether GitHub's callback page got the `state` of the agents' connection. */
+export const isAgentState = (state: string | undefined) => state?.startsWith('agent.') ?? false
+
 export const githubKeys = {
   connection: ['github', 'connection'] as const,
+  /** Also the start of `agentRepositories`, read again with it. */
+  agentConnection: ['github', 'agent-connection'] as const,
   agentRepositories: ['github', 'agent-connection', 'repositories'] as const,
   follows: ['github', 'follow'] as const,
   follow: (projectId: number) => ['github', 'follow', projectId] as const,
@@ -80,6 +94,66 @@ export function useDisconnectGithub() {
   return useMutation({
     mutationFn: () => client.api.github.connection.destroy({}),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['github'] }),
+  })
+}
+
+/** Whether the user's agents can act on GitHub, and what keeps them from it. */
+export function useGithubAgentConnection() {
+  return useQuery({
+    queryKey: githubKeys.agentConnection,
+    queryFn: () => client.api.github.agentConnection.show({}),
+    // The server already waits for GitHub: a silent second try would double the wait.
+    retry: false,
+  })
+}
+
+/**
+ * Opens GitHub for the agents' connection, which comes back to its section of the settings.
+ * `state` carries on a connection GitHub came back from without a code (after an installation).
+ */
+export function useStartGithubAgentConnection() {
+  return useMutation({
+    mutationFn: async ({ target, state }: { target: GithubConnectionTarget; state?: string }) => {
+      const { url } = await client.api.github.agentConnection.start({
+        body: state ? { target, state } : { target, returnTo: GITHUB_AGENTS_PATH },
+      })
+      window.location.assign(url)
+    },
+  })
+}
+
+/** Hands GitHub's code to the API, which keeps the authorization, encrypted. */
+export function useCompleteGithubAgentConnection() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { code: string; state: string }) =>
+      client.api.github.agentConnection.store({ body }),
+    // Another GitHub account may have taken the place of the first, and ended its keys.
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: githubKeys.agentConnection }),
+        queryClient.invalidateQueries({ queryKey: API_TOKENS_QUERY_KEY }),
+      ]),
+  })
+}
+
+/**
+ * Ends the authorization and deletes the agents' keys. GitHub ends it as a whole, so the code maps'
+ * connection goes with it: everything read from GitHub is read again.
+ */
+export function useDisconnectGithubAgents() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => client.api.github.agentConnection.destroy({}),
+    onSuccess: () => {
+      // At once: were the next read to fail, the account would still look connected.
+      queryClient.setQueryData<GithubAgentConnection>(
+        githubKeys.agentConnection,
+        (known) => known && { ...known, login: null, missingPermissions: [], problem: null },
+      )
+      void queryClient.invalidateQueries({ queryKey: ['github'] })
+      void queryClient.invalidateQueries({ queryKey: API_TOKENS_QUERY_KEY })
+    },
   })
 }
 

@@ -1,14 +1,16 @@
-// Tools of a configuration (behind the `agent-tools` flag): MCP servers and HTTP APIs the coding
-// agents get, attached from the approved catalog, as Coreloom UML's own server, or typed by the
-// owner. Each is declared in every tool's settings at the next generation. The values of their
-// variables are typed here once, stored encrypted and never shown again: only their last
-// characters come back, and only the CLI reads them, when it starts the server.
+// Tools of a configuration (behind the `agent-tools` flag): MCP servers, HTTP APIs and command
+// line tools the coding agents get, attached from the approved catalog, built in, or typed by the
+// owner. The next generation declares the servers in every coding tool's settings and names the
+// others in the instructions. The values of their variables are typed here once, stored encrypted
+// and never shown again: only their last characters come back, and only the CLI reads them, when
+// it starts the server.
 import { BookCopyIcon, KeyRoundIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import * as React from 'react'
 import { z } from 'zod'
 
 import { ToolForm } from '@/agent-configs/agent-config-tool-form'
 import { ToolPicker } from '@/agent-configs/agent-config-tool-picker'
+import { GithubCliStatus } from '@/agent-configs/github-cli-status'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -43,6 +45,7 @@ import { toast } from '@/components/ui/sonner'
 import type { AgentConfig } from '@/lib/agent-configs'
 import {
   type AgentToolItem,
+  isGithubCli,
   missingValues,
   TOOL_VALUE_MAX_LENGTH,
   type ToolEnv,
@@ -55,6 +58,7 @@ import {
   useDeleteToolValue,
   useSaveToolValue,
 } from '@/lib/agent-tools'
+import { useFeature } from '@/lib/feature-flags'
 import { useT } from '@/lib/locale'
 
 /** What the tool dialog edits: a stored tool, or a new custom one. */
@@ -186,6 +190,7 @@ function ToolItem({
   const remove = useDeleteTool(configId)
   const location = toolLocation(tool)
   const missing = missingValues(tool)
+  const agentGithub = useFeature('agent-github')
   return (
     <Item variant="outline" size="sm" className="items-start">
       <ItemContent className="min-w-0 gap-1.5 max-sm:basis-full">
@@ -208,6 +213,7 @@ function ToolItem({
             {location ?? t.tools.builtinLocation}
           </p>
         )}
+        {agentGithub && isGithubCli(tool) && <GithubCliStatus />}
         {tool.env.length > 0 && (
           <ul
             className="m-0 flex list-none flex-col gap-1.5 p-0"

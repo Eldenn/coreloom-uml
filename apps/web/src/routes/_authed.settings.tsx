@@ -17,7 +17,9 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { useAppForm } from '@/components/ui/form'
 import { toast } from '@/components/ui/sonner'
+import { AgentConnectionSection } from '@/github/agent-connection-section'
 import { GithubAppSection } from '@/github/github-app-section'
+import { API_TOKENS_QUERY_KEY } from '@/lib/api-tokens'
 import { connectCommands } from '@/lib/cli-commands'
 import { apiBaseUrl, client } from '@/lib/client'
 import { useFeature } from '@/lib/feature-flags'
@@ -37,6 +39,7 @@ function SettingsPage() {
   const codeMaps = useFeature('code-maps')
   const conventionEvals = useFeature('convention-evals')
   const agentTools = useFeature('agent-tools')
+  const agentGithub = useFeature('agent-github') && agentTools
   if (!user) return null
   return (
     <SettingsLayout
@@ -64,6 +67,7 @@ function SettingsPage() {
           </Link>
         </Button>
       </SettingsSection>
+      {agentGithub ? <AgentConnectionSection /> : null}
       <LlmProviderSection />
       <ImportExportSection />
       {user.isAdmin && codeMaps ? <GithubAppSection /> : null}
@@ -165,8 +169,6 @@ function PasswordSection() {
     </SettingsSection>
   )
 }
-
-const API_TOKENS_QUERY_KEY = ['account', 'api-tokens'] as const
 
 /** API keys (tokens) for scripts and agents: listed, created (secret shown once) and revoked. */
 function ApiTokensSection() {
