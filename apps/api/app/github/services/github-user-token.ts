@@ -1,10 +1,8 @@
-import { randomUUID } from 'node:crypto'
 import app from '@adonisjs/core/services/app'
 import logger from '@adonisjs/core/services/logger'
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import type { ModelQueryBuilderContract } from '@adonisjs/lucid/types/model'
-import redis from '@adonisjs/redis/services/main'
 import { z } from 'zod'
 import { agentSecrets, agentSecretsAvailable } from '#app/agent-configs/services/agent-tool-secrets'
 import ApiToken from '#app/api-tokens/models/api-token'
@@ -13,6 +11,7 @@ import GithubAgentKey from '#app/github/models/github-agent-key'
 import GithubUserToken from '#app/github/models/github-user-token'
 import GithubApi, { type GithubUserTokens } from '#app/github/services/github-api'
 import { type GithubAppConfig, githubAppConfig } from '#app/github/services/github-app-config'
+import { withRedisLock } from '#app/shared/redis/redis-lock'
 import User from '#app/users/models/user'
 
 /*
@@ -73,6 +72,8 @@ export async function saveUserTokens(
   tokens: GithubUserTokens,
 ): Promise<void> {
   const sealedTokens = seal(user.id, tokens)
+  // Read first: once committed, nothing may fail, or the caller would take the tokens as lost.
+  const config = await githubAppConfig()
   const replaced = await db.transaction(async (trx) => {
     await lockAccount(trx, user)
     const row = await GithubUserToken.query({ client: trx })
@@ -98,7 +99,7 @@ export async function saveUserTokens(
     )
     return held
   })
-  if (replaced.length > 0) await revokeAuthorizations(await githubAppConfig(), replaced)
+  await revokeAuthorizations(config, replaced)
 }
 
 /**
@@ -114,10 +115,19 @@ export async function withUserToken<T>(
   return usable.status === 'usable' ? use(usable.accessToken) : { problem: usable.problem }
 }
 
-/** Disconnects: the row and the agents' keys go, then the whole authorization on GitHub. */
-export async function forgetUserTokens(user: Owner): Promise<void> {
+/** The connected GitHub account, whether or not its token still works; null when there is none. */
+export async function connectedLogin(user: Owner): Promise<string | null> {
+  return (await GithubUserToken.findBy('userId', user.id))?.githubLogin ?? null
+}
+
+/**
+ * Disconnects: the row and the agents' keys go, then the whole authorization on GitHub. Whether
+ * nothing is left there: false when GitHub did not confirm it.
+ */
+export async function forgetUserTokens(user: Owner): Promise<boolean> {
+  const config = await githubAppConfig()
   const held = await db.transaction((trx) => dropAuthorizationOf(trx, user))
-  if (held.length > 0) await revokeAuthorizations(await githubAppConfig(), held)
+  return revokeAuthorizations(config, held)
 }
 
 /** Deletes the account's authorization and its agents' keys; the caller revokes after committing. */
@@ -163,25 +173,35 @@ export async function dropAuthorizations(
 /**
  * Ends authorizations on GitHub, the tokens already given to agents included. Never inside a
  * transaction. One that fails is logged by ids: its rows are gone, and what was given out stops
- * by itself within 8 hours.
+ * by itself within 8 hours. Never throws, since the rows are already deleted; whether GitHub
+ * confirmed them all.
  */
 export async function revokeAuthorizations(
   config: GithubAppConfig | null,
   held: readonly HeldAuthorization[],
-): Promise<void> {
+): Promise<boolean> {
+  let allRevoked = true
   // ponytail: in the request, by small batches; tokens cannot go through a job, so an instance
   // with thousands of connections would need its own way to remove the App.
   for (let start = 0; start < held.length; start += GITHUB_USER_TOKEN.revocationsAtOnce) {
     const batch = held.slice(start, start + GITHUB_USER_TOKEN.revocationsAtOnce)
     await Promise.all(
       batch.map(async ({ userId, githubUserId, tokens }) => {
-        const failure = config && tokens ? await revoke(config, tokens) : GithubFailure.Unavailable
+        const failure =
+          config && tokens ? await revoke(config, tokens).catch(nameOf) : GithubFailure.Unavailable
         if (failure) {
+          allRevoked = false
           logger.warn({ userId, githubUserId, failure }, 'GitHub authorization not revoked')
         }
       }),
     )
   }
+  return allRevoked
+}
+
+/** An error's name only: its message is not ours, and could hold what was sent. */
+function nameOf(error: unknown): string {
+  return error instanceof Error ? error.name : 'unknown'
 }
 
 /** Why GitHub did not end the authorization, or null when it did. */
@@ -194,8 +214,8 @@ async function revoke(
   // GitHub ends an authorization by one of its live tokens.
   if (isEnding(tokens)) {
     const refreshed = await github.refreshUserTokens(config, tokens.refreshToken)
-    if (!refreshed.ok) return refreshed.failure
-    accessToken = refreshed.value.accessToken
+    if (refreshed.ok) accessToken = refreshed.value.accessToken
+    else if (tokens.expiresAt.getTime() <= Date.now()) return refreshed.failure
   }
   const revoked = await github.revokeAuthorization(config, accessToken)
   return revoked.ok ? null : revoked.failure
@@ -237,12 +257,20 @@ async function usableToken(user: Owner): Promise<Usable | Unusable> {
   if (read.status !== 'ending') return read
   const config = await githubAppConfig()
   if (!config) return problem('unavailable')
-  const refreshed = await withRefreshLock(user, async () => {
-    // The call that held the lock before may have refreshed it.
-    const current = await readToken(user)
-    return current.status === 'ending' ? refresh(config, current) : current
-  })
-  return refreshed ?? problem('unreachable')
+  const refreshed = await withRedisLock(
+    {
+      key: `github-user-token:refreshing:${String(user.id)}`,
+      ttlMs: GITHUB_USER_TOKEN.lockTtlMs,
+      waitMs: GITHUB_USER_TOKEN.lockWaitMs,
+      retryMs: GITHUB_USER_TOKEN.lockRetryMs,
+    },
+    async () => {
+      // The call that held the lock before may have refreshed it.
+      const current = await readToken(user)
+      return current.status === 'ending' ? refresh(config, current) : current
+    },
+  )
+  return refreshed.acquired ? refreshed.value : problem('unreachable')
 }
 
 /** Trades the refresh token, which works once, and writes the new pair over the row it was in. */
@@ -297,24 +325,4 @@ async function endOrphan(
 async function tokenWrittenMeanwhile(row: GithubUserToken): Promise<Usable | Unusable> {
   const current = await readToken({ id: row.userId })
   return current.status === 'ending' ? problem('unreachable') : current
-}
-
-/** Releases the lock only while it is still ours (it may have ended and been taken again). */
-const RELEASE = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0`
-
-/** Runs `use` as the account's one refresh; null when the one before held it too long. */
-async function withRefreshLock<T>(user: Owner, use: () => Promise<T>): Promise<T | null> {
-  const key = `github-user-token:refreshing:${String(user.id)}`
-  const holder = randomUUID()
-  const until = Date.now() + GITHUB_USER_TOKEN.lockWaitMs
-  while ((await redis.set(key, holder, 'PX', GITHUB_USER_TOKEN.lockTtlMs, 'NX')) !== 'OK') {
-    if (Date.now() >= until) return null
-    await new Promise((resolve) => setTimeout(resolve, GITHUB_USER_TOKEN.lockRetryMs))
-  }
-  try {
-    return await use()
-  } finally {
-    // A failure is left to the lock's own end, never to hide the result.
-    await redis.eval(RELEASE, 1, key, holder).catch(() => {})
-  }
 }

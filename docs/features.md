@@ -350,7 +350,9 @@ App on, and a project can **follow** one: each push on its branch reads it into 
   (session only) is a separate connection, the only one whose user token is kept: with its refresh
   token, sealed with `AGENT_SECRETS_ENCRYPTION_KEYS` in `github_user_tokens`, one row per account.
   It is never answered or logged. Disconnecting, deleting the account and removing the App delete
-  the row and the agents' keys, then revoke the whole authorization on GitHub; a revocation made on
+  the row and the agents' keys, then revoke the whole authorization on GitHub (`DELETE` answers
+  `{ revoked }`, false when GitHub did not confirm it). `GET` describes the connection even when
+  GitHub does not answer: `problem` says why, and `missingPermissions` is null. A revocation made on
   GitHub (`github_app_authorization`) deletes them too. An App created from the settings while
   `agent-github` is on for the admin asks for write access to contents, issues and pull requests,
   and read access to checks and Actions.

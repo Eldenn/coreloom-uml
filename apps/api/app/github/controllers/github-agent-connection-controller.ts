@@ -13,6 +13,7 @@ import GithubApi from '#app/github/services/github-api'
 import { authorizeUrl, githubAppConfig, installUrl } from '#app/github/services/github-app-config'
 import { createGithubAgentState, readGithubAgentState } from '#app/github/services/github-state'
 import {
+  connectedLogin,
   forgetUserTokens,
   type GithubUserTokenProblem,
   saveUserTokens,
@@ -26,8 +27,10 @@ import {
 import type {
   GithubAgentConnectionCompleteOutput,
   GithubAgentConnectionOutput,
+  GithubAgentDisconnectionOutput,
   GithubAgentRepositoriesOutput,
 } from '#app/github/validators/github-output'
+import type User from '#app/users/models/user'
 
 export const AGENT_GITHUB_UNAVAILABLE = {
   error: { message: 'GitHub for agents is not configured on this instance.' },
@@ -48,28 +51,28 @@ export const GITHUB_RECONNECT = {
  * sealed (`github-user-token.ts`); no route here answers a token.
  */
 export default class GithubAgentConnectionController {
-  /** `GET /github/agent-connection` */
+  /**
+   * `GET /github/agent-connection`: a connection is described whatever GitHub answers, so that it
+   * can always be ended.
+   */
   async show({ auth, response }: HttpContext) {
     const user = auth.getUserOrFail()
     if (!(await agentGithubEnabled(user))) return response.notFound(AGENT_GITHUB_NOT_FOUND)
     if (!agentSecretsAvailable()) return response.serviceUnavailable(AGENT_GITHUB_UNAVAILABLE)
     const available = (await githubAppConfig()) !== null
-    const none: GithubAgentConnectionOutput = { available, login: null, missingPermissions: [] }
-    if (!available) return response.ok(none)
-
-    const github = await app.container.make(GithubApi)
-    const access = await withUserToken(user, (token) => github.readAgentAccess(token))
-    if ('problem' in access) {
-      return access.problem === 'not_connected' || access.problem === 'reconnect'
-        ? response.ok(none)
-        : refused(response, access.problem)
+    const access = await readAccess(user, available)
+    // Read after: a refused refresh has just ended the connection.
+    const login = await connectedLogin(user)
+    if (login === null) {
+      const none: GithubAgentConnectionOutput = {
+        available,
+        login,
+        missingPermissions: [],
+        problem: null,
+      }
+      return response.ok(none)
     }
-    if (!access.ok) return refused(response, access.failure)
-    const output: GithubAgentConnectionOutput = {
-      available,
-      login: access.value.user.login,
-      missingPermissions: access.value.missingPermissions,
-    }
+    const output: GithubAgentConnectionOutput = { available, login, ...access }
     return response.ok(output)
   }
 
@@ -117,6 +120,7 @@ export default class GithubAgentConnectionController {
         available: true,
         login: access.value.user.login,
         missingPermissions: access.value.missingPermissions,
+        problem: null,
         returnTo,
       }
       return response.ok(output)
@@ -148,14 +152,37 @@ export default class GithubAgentConnectionController {
 
   /**
    * `DELETE /github/agent-connection`: forgets the authorization and the agents' keys, whatever
-   * GitHub answers, even without the App or the encryption keys; a revocation that fails is logged.
+   * GitHub answers, even without the App or the encryption keys. `revoked` is false when GitHub did
+   * not confirm the end of the authorization: the owner has to end it there.
    */
   async destroy({ auth, response }: HttpContext) {
     const user = auth.getUserOrFail()
     if (!(await agentGithubEnabled(user))) return response.notFound(AGENT_GITHUB_NOT_FOUND)
-    await forgetUserTokens(user)
-    return response.noContent()
+    const output: GithubAgentDisconnectionOutput = { revoked: await forgetUserTokens(user) }
+    return response.ok(output)
   }
+}
+
+/** The rights the App still lacks for the user's agents, or why GitHub did not tell them. */
+async function readAccess(
+  user: User,
+  available: boolean,
+): Promise<Pick<GithubAgentConnectionOutput, 'missingPermissions' | 'problem'>> {
+  const unread = (problem: GithubAgentConnectionOutput['problem']) => ({
+    missingPermissions: null,
+    problem,
+  })
+  if (!available) return unread('unavailable')
+  const github = await app.container.make(GithubApi)
+  const access = await withUserToken(user, (token) => github.readAgentAccess(token))
+  if ('problem' in access) {
+    const { problem } = access
+    return unread(problem === 'unreachable' || problem === 'unavailable' ? problem : 'refused')
+  }
+  if (!access.ok) {
+    return unread(access.failure === GithubFailure.Denied ? 'refused' : access.failure)
+  }
+  return { missingPermissions: access.value.missingPermissions, problem: null }
 }
 
 function refused(

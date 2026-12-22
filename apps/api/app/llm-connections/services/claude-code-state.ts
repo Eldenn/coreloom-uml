@@ -1,8 +1,6 @@
-import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import db from '@adonisjs/lucid/services/db'
-import redis from '@adonisjs/redis/services/main'
 import { LlmCallError, LlmFailureReason } from '@coreloom-uml/llm'
 import {
   CLAUDE_CREDENTIALS_FILE,
@@ -18,6 +16,7 @@ import ClaudeCodeState, {
   type ClaudeStateFiles,
 } from '#app/llm-connections/models/claude-code-state'
 import { openLlmSecret, sealLlmSecret } from '#app/llm-connections/services/llm-secrets'
+import { withRedisLock } from '#app/shared/redis/redis-lock'
 import User from '#app/users/models/user'
 import llmConfig from '#config/llm'
 
@@ -32,9 +31,6 @@ import llmConfig from '#config/llm'
 
 type Owner = { id: number }
 
-/** Releases the lock only while it is still ours (it may have ended and been taken again). */
-const RELEASE = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0`
-
 /** The prefix of the short-lived folders, so the import never takes one for an account's. */
 const RUN_PREFIX = 'run-'
 
@@ -42,31 +38,7 @@ function lockKey(owner: Owner): string {
   return `claude-code:running:${owner.id}`
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
 type LockOptions = { waitMs?: number; signal?: AbortSignal }
-
-/**
- * Takes the account's one launch slot, waiting up to `waitMs` for the launch before it; the
- * token releases it, `null` when it stayed busy that long. A request that went away stops waiting.
- */
-async function acquire(owner: Owner, waitMs: number, signal?: AbortSignal): Promise<string | null> {
-  const token = randomUUID()
-  const until = Date.now() + waitMs
-  for (;;) {
-    signal?.throwIfAborted()
-    if ((await redis.set(lockKey(owner), token, 'PX', CLAUDE_LOCK_TTL_MS, 'NX')) === 'OK') {
-      return token
-    }
-    if (Date.now() >= until) return null
-    await sleep(CLAUDE_LOCK_RETRY_MS)
-  }
-}
-
-/** Gives the slot back; a failure is left to the lock's own end, never to hide the result. */
-async function release(owner: Owner, token: string): Promise<void> {
-  await redis.eval(RELEASE, 1, lockKey(owner), token).catch(() => {})
-}
 
 /** Where the short-lived folders are made: private (0700), created on first use. */
 async function folderRoot(): Promise<string> {
@@ -198,14 +170,18 @@ export async function withClaudeLock<T>(
   use: () => Promise<T>,
   options: LockOptions = {},
 ): Promise<T> {
-  const token = await acquire(owner, options.waitMs ?? CLAUDE_LOCK_WAIT_MS, options.signal)
-  if (token === null) throw new LlmCallError(LlmFailureReason.Timeout)
-  try {
-    options.signal?.throwIfAborted()
-    return await use()
-  } finally {
-    await release(owner, token)
-  }
+  const result = await withRedisLock(
+    {
+      key: lockKey(owner),
+      ttlMs: CLAUDE_LOCK_TTL_MS,
+      waitMs: options.waitMs ?? CLAUDE_LOCK_WAIT_MS,
+      retryMs: CLAUDE_LOCK_RETRY_MS,
+      signal: options.signal,
+    },
+    use,
+  )
+  if (!result.acquired) throw new LlmCallError(LlmFailureReason.Timeout)
+  return result.value
 }
 
 /**

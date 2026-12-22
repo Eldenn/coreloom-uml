@@ -36,6 +36,8 @@ export default class DeleteAccountController {
       })
     }
 
+    // Read before anything is deleted: a failure here must not follow the deletion.
+    const githubApp = await githubAppConfig()
     await auth.use('web').logout()
     const files = await AssistantFile.query().where('userId', user.id).select('storageKey')
     const sandboxes = await AssistantSandbox.query().where('userId', user.id)
@@ -56,13 +58,17 @@ export default class DeleteAccountController {
     })
     // The Claude credentials live in a folder, code maps and the assistant's files in Drive, not
     // in rows: the cascade does not reach them; nor the sandboxes of the requirement reviews,
-    // nor what the account authorized on GitHub.
-    await revokeAuthorizations(await githubAppConfig(), authorizations)
-    await forgetClaude(user)
-    await deleteCodeMapFiles(codeMapFiles)
-    await deleteConversationFileTexts(files.map((file) => file.storageKey))
-    await killSandboxes(sandboxes)
-    await killReviewSandboxes(reviewSandboxes)
+    // nor what the account authorized on GitHub, ended last: GitHub may be slow to answer.
+    try {
+      await forgetClaude(user)
+      await deleteCodeMapFiles(codeMapFiles)
+      await deleteConversationFileTexts(files.map((file) => file.storageKey))
+      await killSandboxes(sandboxes)
+      await killReviewSandboxes(reviewSandboxes)
+    } finally {
+      // Whatever failed above: the rows are gone, so nothing could end it later.
+      await revokeAuthorizations(githubApp, authorizations)
+    }
 
     return response.noContent()
   }

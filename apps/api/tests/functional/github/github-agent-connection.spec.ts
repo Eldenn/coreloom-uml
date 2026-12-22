@@ -1,11 +1,13 @@
 import { createHmac, generateKeyPairSync } from 'node:crypto'
 import app from '@adonisjs/core/services/app'
+import drive from '@adonisjs/drive/services/main'
 import db from '@adonisjs/lucid/services/db'
 import redis from '@adonisjs/redis/services/main'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import type { ApiClient } from '@japa/api-client'
 import { test } from '@japa/runner'
 import ApiToken from '#app/api-tokens/models/api-token'
+import CodeMap from '#app/code-maps/models/code-map'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
 import { GithubFailure } from '#app/github/constants/github'
 import GithubAgentKey from '#app/github/models/github-agent-key'
@@ -109,6 +111,7 @@ class FakeGithubApi extends GithubApi {
     },
   }
   revoked: GithubResult<unknown> = { ok: true, value: null }
+  duringRevocation: () => Promise<void> = async () => {}
 
   #record(call: string, token: string) {
     this.calls.push(`${call}:${token.replace(MARK, '')}`)
@@ -133,6 +136,7 @@ class FakeGithubApi extends GithubApi {
   }
   override async revokeAuthorization(_config: GithubAppConfig, token: string) {
     this.#record('revoke-all', token)
+    await this.duringRevocation()
     return this.revoked
   }
   override async revokeUserToken(_config: GithubAppConfig, token: string) {
@@ -170,6 +174,15 @@ async function makeAgentKey(user: User) {
 const rowOf = (user: User) => GithubUserToken.findBy('userId', user.id)
 const usedToken = (user: User) => withUserToken(user, async (token) => token)
 const lockKeys = () => redis.keys('*github-user-token*')
+
+const NOT_CONNECTED = { available: true, login: null, missingPermissions: [], problem: null }
+/** A connection whose rights GitHub did not tell. */
+const unread = (problem: string) => ({
+  available: true,
+  login: 'octo',
+  missingPermissions: null,
+  problem,
+})
 
 const ROUTES = [
   ['get', '/github/agent-connection'],
@@ -238,7 +251,8 @@ test.group('GitHub for agents', (group) => {
       }
       assert.deepEqual(await usedToken(user), { problem: 'unavailable' })
       const gone = await client.delete('/github/agent-connection').headers(json).loginAs(user)
-      gone.assertStatus(204)
+      gone.assertStatus(200)
+      assert.deepEqual(gone.body(), { revoked: false })
     } finally {
       restore()
     }
@@ -249,7 +263,9 @@ test.group('GitHub for agents', (group) => {
     const user = await makeUser()
     const none = await client.get('/github/agent-connection').headers(json).loginAs(user)
     none.assertStatus(200)
-    assert.deepEqual(none.body(), { available: true, login: null, missingPermissions: [] })
+    assert.deepEqual(none.body(), NOT_CONNECTED)
+    const nothing = await client.delete('/github/agent-connection').headers(json).loginAs(user)
+    assert.deepEqual(nothing.body(), { revoked: true })
     const repositories = await client
       .get('/github/agent-connection/repositories')
       .headers(json)
@@ -264,7 +280,7 @@ test.group('GitHub for agents', (group) => {
       .loginAs(user)
       .json({ target: 'authorize' })
     restore()
-    assert.deepEqual(off.body(), { available: false, login: null, missingPermissions: [] })
+    assert.deepEqual(off.body(), { ...NOT_CONNECTED, available: false })
     start.assertStatus(404)
   })
 
@@ -334,6 +350,7 @@ test.group('GitHub for agents', (group) => {
         available: true,
         login: 'octo',
         missingPermissions: ['contents:write'],
+        problem: null,
         returnTo: '/projects',
       })
       const shown = await client.get('/github/agent-connection').headers(json).loginAs(user)
@@ -463,7 +480,7 @@ test.group('GitHub for agents', (group) => {
     assert.isNull(await rowOf(user))
     assert.isNull(await ApiToken.find(key))
     const shown = await client.get('/github/agent-connection').headers(json).loginAs(user)
-    assert.deepEqual(shown.body(), { available: true, login: null, missingPermissions: [] })
+    assert.deepEqual(shown.body(), NOT_CONNECTED)
   })
 
   test('keeps the connection when GitHub is down or refuses the App', async ({
@@ -472,16 +489,43 @@ test.group('GitHub for agents', (group) => {
   }) => {
     const user = await makeUser()
     await saveUserTokens(user, OCTO, pair('old', EXPIRED))
-    for (const [answer, status] of [
-      [UNREACHABLE, 502],
-      [UNAVAILABLE, 503],
-    ] as const) {
+    for (const answer of [UNREACHABLE, UNAVAILABLE]) {
       github.refreshed = answer
       assert.deepEqual(await usedToken(user), { problem: answer.failure })
       const shown = await client.get('/github/agent-connection').headers(json).loginAs(user)
-      shown.assertStatus(status)
+      shown.assertStatus(200)
+      assert.deepEqual(shown.body(), unread(answer.failure))
       assert.isNotNull(await rowOf(user))
     }
+  })
+
+  test('describes the connection when its rights cannot be read', async ({ client, assert }) => {
+    const user = await makeUser()
+    await saveUserTokens(user, OCTO, pair('old'))
+    const show = async () => {
+      const response = await client.get('/github/agent-connection').headers(json).loginAs(user)
+      response.assertStatus(200)
+      return response.body()
+    }
+    assert.deepEqual(await show(), {
+      available: true,
+      login: 'octo',
+      missingPermissions: ['contents:write'],
+      problem: null,
+    })
+    github.access = DENIED
+    assert.deepEqual(await show(), unread('refused'))
+    github.access = UNREACHABLE
+    assert.deepEqual(await show(), unread('unreachable'))
+
+    const restore = withEnv({ GITHUB_APP_ID: '' })
+    const off = await show()
+    restore()
+    assert.deepEqual(off, { ...unread('unavailable'), available: false })
+
+    await GithubUserToken.query().where('userId', user.id).update({ sealedTokens: 'unreadable' })
+    assert.deepEqual(await show(), unread('refused'))
+    assert.isNotNull(await rowOf(user))
   })
 
   test('a refusal of any other call keeps the connection', async ({ client, assert }) => {
@@ -507,7 +551,8 @@ test.group('GitHub for agents', (group) => {
     const ordinary = Number((await User.accessTokens.create(user, ['read'])).identifier)
 
     const response = await client.delete('/github/agent-connection').headers(json).loginAs(user)
-    response.assertStatus(204)
+    response.assertStatus(200)
+    assert.deepEqual(response.body(), { revoked: true })
     assert.deepEqual(github.calls, ['revoke-all:ghu_mine'])
     assert.isNull(await rowOf(user))
     assert.isNull(await ApiToken.find(key))
@@ -520,8 +565,23 @@ test.group('GitHub for agents', (group) => {
   test('disconnecting with an expired token refreshes it to revoke', async ({ assert }) => {
     const user = await makeUser()
     await saveUserTokens(user, OCTO, pair('old', EXPIRED))
-    await forgetUserTokens(user)
+    assert.isTrue(await forgetUserTokens(user))
     assert.deepEqual(github.calls, ['refresh:ghr_old', 'revoke-all:ghu_refreshed'])
+  })
+
+  test('disconnecting near the end revokes with the current token when the refresh fails', async ({
+    assert,
+  }) => {
+    const user = await makeUser()
+    github.refreshed = UNREACHABLE
+    await saveUserTokens(user, OCTO, pair('old', 4 / 60))
+    assert.isTrue(await forgetUserTokens(user))
+    assert.deepEqual(github.calls, ['refresh:ghr_old', 'revoke-all:ghu_old'])
+
+    github.calls = []
+    await saveUserTokens(user, OCTO, pair('old', EXPIRED))
+    assert.isFalse(await forgetUserTokens(user))
+    assert.deepEqual(github.calls, ['refresh:ghr_old'])
   })
 
   test('disconnecting while GitHub is down still forgets, and logs it by ids', async ({
@@ -537,7 +597,8 @@ test.group('GitHub for agents', (group) => {
       .headers(json)
       .loginAs(user)
       .finally(() => logs.restore())
-    response.assertStatus(204)
+    response.assertStatus(200)
+    assert.deepEqual(response.body(), { revoked: false })
     assert.isNull(await rowOf(user))
     const line = logs.lines.find((entry) => entry.includes('not revoked')) ?? '[]'
     assert.deepEqual(JSON.parse(line)[0], {
@@ -560,6 +621,45 @@ test.group('GitHub for agents', (group) => {
     assert.isNull(await rowOf(user))
     assert.isNull(await ApiToken.find(key))
     assert.deepEqual(github.calls, ['revoke-all:ghu_old'])
+  })
+
+  test('the account is deleted and cleaned up before GitHub is asked, even if that throws', async ({
+    client,
+    assert,
+  }) => {
+    const user = await makeUser()
+    await saveUserTokens(user, OCTO, pair('old'))
+    const project = await Project.create({ userId: user.id, name: 'Shop', description: null })
+    const storageKey = `code-maps/${String(project.id)}/left.json.gz`
+    await drive.use().put(storageKey, 'map')
+    await CodeMap.create({
+      projectId: project.id,
+      userId: user.id,
+      source: 'upload',
+      extractor: 'graphify',
+      extractorVersion: '0.9.108',
+      status: 'ready',
+      nodeCount: 0,
+      edgeCount: 0,
+      storageKey,
+    })
+    let cleaned = false
+    github.duringRevocation = async () => {
+      cleaned = !(await drive.use().exists(storageKey))
+      throw new Error(`boom ${MARK}`)
+    }
+    const logs = captureLogs()
+    const response = await client
+      .delete('/account')
+      .headers(json)
+      .loginAs(user)
+      .json({ password: PASSWORD })
+      .finally(() => logs.restore())
+    response.assertStatus(204)
+    assert.isTrue(cleaned)
+    assert.isNull(await User.find(user.id))
+    assert.include(logs.lines.join('\n'), 'not revoked')
+    assert.notInclude(logs.lines.join('\n'), MARK)
   })
 
   test('a revocation made on GitHub forgets the connection', async ({ client, assert }) => {
@@ -597,6 +697,19 @@ test.group('GitHub for agents', (group) => {
     assert.isNull(await ApiToken.find(key))
     assert.equal(github.calls.at(-1), 'revoke-all:ghu_first')
     assert.equal(await usedToken(user), `ghu_new${MARK}`)
+  })
+
+  test('a new connection stands when ending the first one throws', async ({ client, assert }) => {
+    const user = await makeUser()
+    await saveUserTokens(user, OCTO, pair('first'))
+    github.access = { ok: true, value: { user: HUBOT, missingPermissions: [] } }
+    github.duringRevocation = async () => {
+      throw new Error('boom')
+    }
+    const response = await connect(client, user)
+    response.assertStatus(200)
+    assert.equal(await usedToken(user), `ghu_new${MARK}`)
+    assert.notInclude(github.calls, 'revoke-one:ghu_new')
   })
 
   test('the same GitHub account connected again keeps its keys', async ({ client, assert }) => {

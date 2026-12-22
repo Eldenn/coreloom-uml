@@ -3,9 +3,11 @@ import app from '@adonisjs/core/services/app'
 import db from '@adonisjs/lucid/services/db'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import { test } from '@japa/runner'
+import ApiToken from '#app/api-tokens/models/api-token'
 import GithubCodeMapFollow from '#app/code-maps/models/github-code-map-follow'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
 import { GithubFailure } from '#app/github/constants/github'
+import GithubAgentKey from '#app/github/models/github-agent-key'
 import GithubAppRegistration from '#app/github/models/github-app-registration'
 import GithubRepositoryGrant from '#app/github/models/github-repository-grant'
 import GithubUserToken from '#app/github/models/github-user-token'
@@ -427,6 +429,14 @@ test.group('GitHub App: created from the settings', (group) => {
       repositoryUrl: 'https://github.com/Acme/Shop',
       branch: null,
     })
+    const token = await User.accessTokens.create(member, ['github'])
+    await GithubAgentKey.create({
+      tokenId: Number(token.identifier),
+      projectId: project.id,
+      repositoryId: 9001,
+      repositoryOwner: 'Acme',
+      repositoryName: 'Shop',
+    })
     const hour = 3_600_000
     await saveUserTokens(
       member,
@@ -441,6 +451,8 @@ test.group('GitHub App: created from the settings', (group) => {
 
     ;(await client.delete('/admin/github-app').headers(json).loginAs(user)).assertStatus(204)
     assert.lengthOf(await GithubUserToken.query().where('userId', member.id), 0)
+    assert.isNull(await ApiToken.find(Number(token.identifier)))
+    assert.isNull(await GithubAgentKey.findBy('projectId', project.id))
     assert.include(github.calls, `revoke:${CREATED.clientId}:ghu_member`)
     assert.isNull(await githubAppConfig())
     assert.lengthOf(await GithubRepositoryGrant.query().where('userId', member.id), 0)

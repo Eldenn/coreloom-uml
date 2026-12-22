@@ -29,10 +29,21 @@ export type GithubConnectionCompleteOutput = GithubConnectionOutput & { returnTo
 export type GithubAgentConnectionOutput = {
   /** False when this server has no GitHub App. */
   available: boolean
-  /** The connected GitHub account, null when there is none or it has to be connected again. */
+  /** The connected GitHub account, null when there is none. */
   login: string | null
-  /** Rights the App's installations have not accepted yet, such as `contents:write`. */
-  missingPermissions: string[]
+  /**
+   * Rights the App's installations have not accepted yet, such as `contents:write`; null when
+   * they could not be read (`problem`).
+   */
+  missingPermissions: string[] | null
+  /** Why GitHub did not tell them; `refused`: it refuses the authorization, connect it again. */
+  problem: 'unreachable' | 'unavailable' | 'refused' | null
+}
+
+/** `DELETE /github/agent-connection` */
+export type GithubAgentDisconnectionOutput = {
+  /** False when GitHub did not confirm: what agents hold may work until it expires (8 hours). */
+  revoked: boolean
 }
 
 /** `POST /github/agent-connection`: the connection, and the web app's page to go back to. */
