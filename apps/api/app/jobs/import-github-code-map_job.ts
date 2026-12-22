@@ -19,6 +19,7 @@ import { readCodeMapValue } from '#app/code-maps/services/code-map-upload'
 import { isFeatureEnabled } from '#app/feature-flags/services/feature-flags'
 import { GithubFailure } from '#app/github/constants/github'
 import { repositoryToken, revokeOnce, TokenFlow } from '#app/github/services/repository-token'
+import { JobStopped, stoppable } from '#app/queue-jobs/services/job-stop'
 import User from '#app/users/models/user'
 
 /**
@@ -57,6 +58,10 @@ export default class ImportGithubCodeMapJob extends Job<ImportGithubCodeMapJobDa
   }
 
   async process(): Promise<void> {
+    await stoppable(this.job, (signal) => this.importMap(signal))
+  }
+
+  private async importMap(signal: AbortSignal): Promise<void> {
     const codeMap = await CodeMap.find(this.data.codeMapId)
     // Deleted meanwhile, already read, or not a GitHub map: nothing to do.
     if (!codeMap || codeMap.source !== CodeMapSource.Github) return
@@ -86,6 +91,7 @@ export default class ImportGithubCodeMapJob extends Job<ImportGithubCodeMapJobDa
         branch: codeMap.branch,
         ignore: defaultGraphifyIgnore(),
         extract,
+        signal,
         ...(access ? { credential: { token: access.token, revoke } } : {}),
       })
     } finally {
@@ -112,6 +118,8 @@ export default class ImportGithubCodeMapJob extends Job<ImportGithubCodeMapJobDa
       return this.markFailed(codeMap, reason)
     }
 
+    // The last point where a stop leaves nothing behind: the map is stored from here.
+    signal.throwIfAborted()
     const { header } = read.map
     let storageKey: string
     try {
@@ -160,13 +168,16 @@ export default class ImportGithubCodeMapJob extends Job<ImportGithubCodeMapJobDa
 
   async onFailed(): Promise<void> {
     this.logger.error({ err: this.error, codeMapId: this.data.codeMapId }, 'GitHub code map failed')
-    if (!this.allAttemptsMade()) return
+    // A stopped import is never tried again, whatever attempts were left.
+    if (!this.allAttemptsMade() && !(this.error instanceof JobStopped)) return
     const codeMap = await CodeMap.find(this.data.codeMapId)
     if (codeMap && codeMap.status !== CodeMapStatus.Ready) {
       const reason =
         this.error instanceof ImportAttemptError
           ? this.error.reason
-          : GITHUB_IMPORT_FAILURES.unexpected
+          : this.error instanceof JobStopped
+            ? GITHUB_IMPORT_FAILURES.stopped
+            : GITHUB_IMPORT_FAILURES.unexpected
       await this.markFailed(codeMap, reason)
     }
   }

@@ -15,7 +15,9 @@ export interface ToolHeader {
 export type ToolEnv = FrozenTool['env'][number]
 export type PackageRegistry = 'npm' | 'pypi' | 'oci'
 
+/** The kinds the owner types: a command line tool is only ever a built-in one. */
 export const TOOL_KINDS = ['mcp-stdio', 'mcp-http', 'api'] as const satisfies readonly ToolKind[]
+export type CustomToolKind = (typeof TOOL_KINDS)[number]
 export const PACKAGE_REGISTRIES = ['npm', 'pypi', 'oci'] as const satisfies PackageRegistry[]
 
 /** Limits the API checks, repeated so the form says them before the server does. */
@@ -33,8 +35,26 @@ export const TOOL_ENV_NAME = /^[A-Z_][A-Z0-9_]*$/
 export const TOOL_VALUE_MAX_LENGTH = 4096
 /** A command typed for a custom server: one word or path. */
 export const TOOL_COMMAND = /^[\w@./+-]+$/
-/** Coreloom UML's own MCP server, attached with `{ builtin }`. */
-export const BUILTIN_TOOL_SLUG = 'coreloom-uml'
+/** The tools attached by their slug (`{ builtin }`), as the catalog's `BUILTIN_TOOLS`. */
+const BUILTIN_TOOLS = [
+  { slug: 'coreloom-uml', kind: 'mcp-http', name: 'Coreloom UML' },
+  { slug: 'github-cli', kind: 'cli', name: 'GitHub CLI' },
+] as const satisfies readonly Pick<FrozenTool, 'slug' | 'kind' | 'name'>[]
+export type BuiltinTool = (typeof BUILTIN_TOOLS)[number]
+
+/** Whether it is the GitHub CLI: a tool the owner typed may hold its slug, never its kind. */
+export const isGithubCli = (tool: Pick<FrozenTool, 'kind' | 'slug'>) =>
+  tool.kind === 'cli' && tool.slug === 'github-cli'
+
+/** The built-in tools to offer for a search; the GitHub CLI needs the `agent-github` flag. */
+export function builtinTools(search: string, agentGithub: boolean): BuiltinTool[] {
+  const wanted = search.toLowerCase()
+  return BUILTIN_TOOLS.filter(
+    (tool) =>
+      (agentGithub || !isGithubCli(tool)) &&
+      (tool.name.toLowerCase().includes(wanted) || tool.slug.includes(wanted)),
+  )
+}
 
 /** One header per line, as AGENTS.md writes them: `Authorization: Bearer $GITHUB_TOKEN`. */
 const HEADER_LINE = /^([A-Za-z0-9!#$%&'*+.^_|~-]+)\s*:\s*([A-Za-z0-9 ._-]*?)\$([A-Z_][A-Z0-9_]*)$/
@@ -83,8 +103,16 @@ export function mergeEnv(
   )
 }
 
-/** What starts a server or where a tool is, as one line; `null` for the built-in server. */
+/** Whether the coding tools start or connect to it as an MCP server. */
+export const isMcpTool = (tool: Pick<FrozenTool, 'kind'>) =>
+  tool.kind === 'mcp-stdio' || tool.kind === 'mcp-http'
+
+/**
+ * What starts a server or where a tool is, as one line; `null` for the built-in server and a
+ * command line tool.
+ */
 export function toolLocation(tool: FrozenTool): string | null {
+  if (tool.kind === 'cli') return null
   if (tool.kind !== 'mcp-stdio') return tool.url
   const args = tool.args.join(' ')
   if (!tool.package) return [tool.command ?? '', args].filter(Boolean).join(' ')
@@ -132,13 +160,17 @@ export function toolFiles(
   files: readonly { path: string; content: string }[],
 ): string[] {
   const codex = new RegExp(`^\\[?mcp_servers\\.${escapeRegExp(tool.slug)}[\\]\\s=]`, 'm')
-  const listed =
-    tool.kind === 'api' ? `(HTTP API at <${tool.url}>` : `(MCP server \`${tool.slug}\`)`
+  const listed = {
+    'mcp-stdio': `(MCP server \`${tool.slug}\`)`,
+    'mcp-http': `(MCP server \`${tool.slug}\`)`,
+    api: `(HTTP API at <${toolLocation(tool) ?? ''}>`,
+    cli: `**${tool.name}** (command \``,
+  }[tool.kind]
   return files
     .filter((file) => {
       if (file.path.endsWith('.json'))
-        return tool.kind !== 'api' && declaresServer(file.content, tool.slug)
-      if (file.path.endsWith('.toml')) return tool.kind !== 'api' && codex.test(file.content)
+        return isMcpTool(tool) && declaresServer(file.content, tool.slug)
+      if (file.path.endsWith('.toml')) return isMcpTool(tool) && codex.test(file.content)
       return file.content.includes(listed)
     })
     .map((file) => file.path)

@@ -141,6 +141,14 @@ export interface ApiDefinition {
       store: typeof routes['github.connection.store']
       destroy: typeof routes['github.connection.destroy']
     }
+    agentConnection: {
+      show: typeof routes['github.agent_connection.show']
+      start: typeof routes['github.agent_connection.start']
+      store: typeof routes['github.agent_connection.store']
+      repositories: typeof routes['github.agent_connection.repositories']
+      destroy: typeof routes['github.agent_connection.destroy']
+    }
+    agentToken: typeof routes['github.agent_token']
     webhook: typeof routes['github.webhook']
   }
   admin: {
@@ -187,6 +195,12 @@ export interface ApiDefinition {
     }
     jobs: {
       index: typeof routes['admin.jobs.index']
+    }
+    tasks: {
+      index: typeof routes['admin.tasks.index']
+      stop: typeof routes['admin.tasks.stop']
+      retry: typeof routes['admin.tasks.retry']
+      remove: typeof routes['admin.tasks.remove']
     }
     skillSources: {
       index: typeof routes['admin.skill_sources.index']

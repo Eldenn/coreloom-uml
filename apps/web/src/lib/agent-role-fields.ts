@@ -94,11 +94,12 @@ export const ALL_TOOLS = '*'
 
 interface ToolRef {
   slug: string
-  kind: 'mcp-stdio' | 'mcp-http' | 'api'
+  kind: 'mcp-stdio' | 'mcp-http' | 'api' | 'cli'
 }
 
 /** Whether the agent reaches the tool over the network, as the catalog's `isRemoteTool`. */
-export const isRemoteTool = (tool: Pick<ToolRef, 'kind'>) => tool.kind !== 'mcp-stdio'
+export const isRemoteTool = (tool: Pick<ToolRef, 'kind'>) =>
+  tool.kind === 'mcp-http' || tool.kind === 'api'
 
 /**
  * The configuration's tools a role may use, in their order, as the catalog's `roleTools`: those it

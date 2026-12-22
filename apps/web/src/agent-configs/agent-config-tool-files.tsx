@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@/components/ui/item'
 import type { AgentGeneration } from '@/lib/agent-configs'
-import { toolFiles, toolLocation } from '@/lib/agent-tool-fields'
+import { isMcpTool, toolFiles, toolLocation } from '@/lib/agent-tool-fields'
 import { useT } from '@/lib/locale'
 
 export function GenerationToolsCard({
@@ -22,7 +22,7 @@ export function GenerationToolsCard({
   const t = useT().tools
   if (generation.tools.length === 0) return null
   const needsValues = generation.tools.some(
-    (tool) => tool.kind !== 'api' && (tool.env.length > 0 || tool.source === 'builtin'),
+    (tool) => isMcpTool(tool) && (tool.env.length > 0 || tool.source === 'builtin'),
   )
   return (
     <Card>
@@ -45,9 +45,11 @@ export function GenerationToolsCard({
                     </code>
                     <Badge variant="outline">{t.kinds[tool.kind]}</Badge>
                   </ItemTitle>
-                  <ItemDescription className="font-mono text-[12px] break-all">
-                    {location ?? t.builtinLocation}
-                  </ItemDescription>
+                  {tool.kind !== 'cli' && (
+                    <ItemDescription className="font-mono text-[12px] break-all">
+                      {location ?? t.builtinLocation}
+                    </ItemDescription>
+                  )}
                   {tool.env.length > 0 && (
                     <p className="m-0 text-[12.5px] text-muted-foreground">
                       {t.generationVariables(tool.env.map((variable) => variable.name).join(', '))}

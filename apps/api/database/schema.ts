@@ -1139,6 +1139,23 @@ export class FeatureFlagSchema extends BaseModel {
   declare updatedAt: DateTime
 }
 
+export class GithubAgentKeySchema extends BaseModel {
+  static $columns = ['id', 'projectId', 'repositoryId', 'repositoryName', 'repositoryOwner', 'tokenId'] as const
+  $columns = GithubAgentKeySchema.$columns
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare projectId: number
+  @column()
+  declare repositoryId: bigint | number
+  @column()
+  declare repositoryName: string
+  @column()
+  declare repositoryOwner: string
+  @column()
+  declare tokenId: number
+}
+
 export class GithubAppRegistrationSchema extends BaseModel {
   static $columns = ['appId', 'clientId', 'createdAt', 'createdByUserId', 'credentials', 'id', 'name', 'ownerLogin', 'ownerType', 'slug', 'updatedAt'] as const
   $columns = GithubAppRegistrationSchema.$columns
@@ -1214,6 +1231,27 @@ export class GithubRepositoryGrantSchema extends BaseModel {
   declare updatedAt: DateTime
   @column()
   declare userId: number
+}
+
+export class GithubUserTokenSchema extends BaseModel {
+  static $columns = ['createdAt', 'githubLogin', 'githubUserId', 'id', 'sealedTokens', 'updatedAt', 'userId', 'version'] as const
+  $columns = GithubUserTokenSchema.$columns
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare githubLogin: string
+  @column()
+  declare githubUserId: bigint | number
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare sealedTokens: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare userId: number
+  @column()
+  declare version: number
 }
 
 export class LlmApiKeySchema extends BaseModel {

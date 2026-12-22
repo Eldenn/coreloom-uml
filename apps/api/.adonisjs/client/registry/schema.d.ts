@@ -511,6 +511,78 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/github/controllers/github-connection-controller').default['destroy']>>>
     }
   }
+  'github.agent_connection.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/github/agent-connection'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/github/controllers/github-agent-connection-controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/github/controllers/github-agent-connection-controller').default['show']>>>
+    }
+  }
+  'github.agent_connection.start': {
+    methods: ["POST"]
+    pattern: '/github/agent-connection/start'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/github/validators/github-input').startGithubConnectionInput)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#app/github/validators/github-input').startGithubConnectionInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/github/controllers/github-agent-connection-controller').default['start']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/github/controllers/github-agent-connection-controller').default['start']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'github.agent_connection.store': {
+    methods: ["POST"]
+    pattern: '/github/agent-connection'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/github/validators/github-input').completeGithubConnectionInput)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#app/github/validators/github-input').completeGithubConnectionInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/github/controllers/github-agent-connection-controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/github/controllers/github-agent-connection-controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'github.agent_connection.repositories': {
+    methods: ["GET","HEAD"]
+    pattern: '/github/agent-connection/repositories'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/github/controllers/github-agent-connection-controller').default['repositories']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/github/controllers/github-agent-connection-controller').default['repositories']>>>
+    }
+  }
+  'github.agent_connection.destroy': {
+    methods: ["DELETE"]
+    pattern: '/github/agent-connection'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/github/controllers/github-agent-connection-controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/github/controllers/github-agent-connection-controller').default['destroy']>>>
+    }
+  }
+  'github.agent_token': {
+    methods: ["POST"]
+    pattern: '/github/agent-token'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#app/github/controllers/github-agent-token-controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/github/controllers/github-agent-token-controller').default['store']>>>
+    }
+  }
   'admin.github_app.show': {
     methods: ["GET","HEAD"]
     pattern: '/admin/github-app'
@@ -2297,6 +2369,54 @@ export interface Registry {
       query: {}
       response: ExtractResponse<Awaited<ReturnType<import('#app/queue-jobs/controllers/admin-queue-jobs-controller').default['index']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/queue-jobs/controllers/admin-queue-jobs-controller').default['index']>>>
+    }
+  }
+  'admin.tasks.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/admin/tasks'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: ExtractQueryForGet<InferInput<(typeof import('#app/queue-jobs/validators/tasks-input').listTasksInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/queue-jobs/controllers/admin-tasks-controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/queue-jobs/controllers/admin-tasks-controller').default['index']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'admin.tasks.stop': {
+    methods: ["POST"]
+    pattern: '/admin/tasks/stops'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/queue-jobs/validators/tasks-input').taskInput)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#app/queue-jobs/validators/tasks-input').taskInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/queue-jobs/controllers/admin-tasks-controller').default['stop']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/queue-jobs/controllers/admin-tasks-controller').default['stop']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'admin.tasks.retry': {
+    methods: ["POST"]
+    pattern: '/admin/tasks/retries'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/queue-jobs/validators/tasks-input').taskInput)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#app/queue-jobs/validators/tasks-input').taskInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/queue-jobs/controllers/admin-tasks-controller').default['retry']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/queue-jobs/controllers/admin-tasks-controller').default['retry']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'admin.tasks.remove': {
+    methods: ["POST"]
+    pattern: '/admin/tasks/removals'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/queue-jobs/validators/tasks-input').removeTasksInput)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#app/queue-jobs/validators/tasks-input').removeTasksInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/queue-jobs/controllers/admin-tasks-controller').default['remove']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/queue-jobs/controllers/admin-tasks-controller').default['remove']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
   'admin.skill_sources.index': {

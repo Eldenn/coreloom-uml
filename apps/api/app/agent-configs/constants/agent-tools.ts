@@ -9,6 +9,3 @@ export const AGENT_TOOL_VALUE_READS_PER_MINUTE = 60
 
 /** What a sealed value is bound to besides its owner: a ciphertext moved elsewhere never opens. */
 export const AGENT_TOOL_SECRET_PURPOSE = 'agent-tool-value'
-
-/** Hosts a request may reach the values over without TLS (the developer's own machine). */
-export const AGENT_TOOL_VALUES_LOCAL_HOSTS = ['localhost', '127.0.0.1', '::1', '[::1]'] as const

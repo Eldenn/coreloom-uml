@@ -17,8 +17,8 @@ const nullableJson = {
 }
 
 /**
- * A tool of a configuration: an MCP server or an HTTP API, rendered into each target's settings
- * (`AgentTool`). The columns a kind has no use for stay empty (`[]` or null).
+ * A tool of a configuration: an MCP server, rendered into each target's settings, an HTTP API or a
+ * command line tool (`AgentTool`). The columns a kind has no use for stay empty (`[]` or null).
  */
 export default class AgentConfigTool extends BaseModel {
   @column({ isPrimary: true })
@@ -109,6 +109,8 @@ export default class AgentConfigTool extends BaseModel {
           openapiUrl: this.openapiUrl,
           headers: this.headers,
         }
+      case ToolKind.Cli:
+        return { ...base, kind: ToolKind.Cli }
     }
   }
 
@@ -121,11 +123,11 @@ export default class AgentConfigTool extends BaseModel {
       source: tool.source,
       instructions: tool.instructions,
       env: tool.env,
-      headers: tool.kind === ToolKind.McpStdio ? [] : tool.headers,
+      headers: 'headers' in tool ? tool.headers : [],
       package: tool.kind === ToolKind.McpStdio ? tool.package : null,
       command: tool.kind === ToolKind.McpStdio ? tool.command : null,
       args: tool.kind === ToolKind.McpStdio ? tool.args : [],
-      url: tool.kind === ToolKind.McpStdio ? null : tool.url,
+      url: 'url' in tool ? tool.url : null,
       openapiUrl: tool.kind === ToolKind.Api ? tool.openapiUrl : null,
     }
   }

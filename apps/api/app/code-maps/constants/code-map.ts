@@ -104,6 +104,7 @@ export const GITHUB_IMPORT_FAILURES = {
   unexpected: 'The map could not be stored. Try again later.',
   refused: 'The map graphify wrote was refused',
   stale: 'The repository was not read in time: no worker took the job. Try again.',
+  stopped: 'The import was stopped by the administrator.',
   /** Notes on a ready map whose `EXTRACT` failed: it holds graphify's structure only. */
   extractTimeout:
     'Routes, tables and validators were not read: reading them took too long. The map holds the structure graphify read.',

@@ -10,7 +10,7 @@
 
 - [ ] `pnpm lint`, `pnpm check-types` and `pnpm test` pass
 - [ ] A changeset describes the change (or an empty one, for a change with no user-facing effect)
-- [ ] The docs (`README.md`, `docs/`, `AGENTS.md`) match the code
+- [ ] The docs (`README.md`, `docs/`) match the code
 - [ ] New strings of the web app are in `en` and `fr`
 
 ## Screenshots

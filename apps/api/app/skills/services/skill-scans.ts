@@ -161,7 +161,10 @@ export function readScanReport(json: string, scannedAt: string): SkillScan | nul
  * scan that gives no verdict is kept as `failed` with why, and the copy is then approved only with a reason.
  * Run by `ScanSkillVersionJob` on the `skill-scanner` worker only.
  */
-export async function scanSkillVersion(version: SkillVersion): Promise<SkillScan> {
+export async function scanSkillVersion(
+  version: SkillVersion,
+  signal?: AbortSignal,
+): Promise<SkillScan> {
   const scannedAt = new Date().toISOString()
   const workDir = await mkdtemp(join(tmpdir(), 'skill-scan-'))
   try {
@@ -169,7 +172,9 @@ export async function scanSkillVersion(version: SkillVersion): Promise<SkillScan
     await writeCopy(folder, await readSkillVersionFiles(version))
     const reportPath = join(workDir, 'report.json')
     const scanner = await app.container.make(SkillScanner)
-    const run = await scanner.run(folder, reportPath, workDir)
+    const run = await scanner.run(folder, reportPath, workDir, signal)
+    // Stopped by the admin: the copy keeps the verdict it had.
+    signal?.throwIfAborted()
     const scan = run.missing
       ? failed(SkillScanFailure.Missing, scannedAt)
       : run.timedOut
