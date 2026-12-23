@@ -214,13 +214,3 @@ export function useDeleteRuleProposal(projectId: number) {
     onSettled,
   })
 }
-
-/** Deletes every stored proposal of the project. */
-export function useDeleteAllRuleProposals(projectId: number) {
-  const onSettled = useRefreshProposals(projectId)
-  return useMutation({
-    mutationFn: () =>
-      client.api.projects.codeRuleProposals.destroyAll({ params: { id: projectId } }),
-    onSettled,
-  })
-}

@@ -43,7 +43,8 @@ function ActionBar({
           role="group"
           aria-label={t.label}
           onKeyDown={(e) => {
-            if (e.key === 'Escape' && onClear) {
+            // Not one that closed a popover opened from the bar: React bubbles it here.
+            if (e.key === 'Escape' && onClear && !e.defaultPrevented) {
               e.preventDefault()
               onClear()
             }

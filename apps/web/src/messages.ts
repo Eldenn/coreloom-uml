@@ -462,11 +462,64 @@ export const en = {
     },
   },
   codeRules: {
+    // The view: the rules to sort.
     readCode: 'Read the code',
     viewDescription:
       'Rules your code applies that no requirement states yet, kept until you accept or delete them.',
+    search: 'Search the rules',
+    module: 'Module',
     empty: 'No rule to sort',
     listFailed: 'The rules could not be loaded.',
+    selectAll: (count: number) =>
+      `Select the ${enNumber(count)} ${enPlural(count, 'rule', 'rules')} shown`,
+    selectModule: (name: string) => `Select the rules of ${name}`,
+    selectRule: (statement: string) => `Select “${statement}”`,
+    foldAll: 'Fold all',
+    unfoldAll: 'Unfold all',
+    selectedIn: (count: number) => `${enNumber(count)} selected`,
+    risky: 'To check',
+    older: 'Older commit',
+    /** `room` is null until it is known. */
+    selection: (count: number, room: number | null, over: number) => {
+      const selected = `${enNumber(count)} selected`
+      if (room === null) return selected
+      const left = room === 0 ? 'no room left' : `room for ${enNumber(room)}`
+      return over > 0
+        ? `${selected} · ${left}: deselect ${enNumber(over)}`
+        : `${selected} · ${left}`
+    },
+    acceptRisky: (count: number, risky: number) =>
+      count === 1
+        ? 'This rule is to check: accept it?'
+        : `Accept ${enNumber(count)} rules, ${enNumber(risky)} of them to check?`,
+    acceptRiskyText:
+      'Their text holds a link, an address, a command or a file path, and your coding agents read what you accept.',
+    accepted: (count: number, leftOut: number, missing: number) =>
+      [
+        count === 0
+          ? 'No requirement added.'
+          : `${enNumber(count)} ${enPlural(count, 'requirement', 'requirements')} added.`,
+        leftOut > 0 &&
+          `${enNumber(leftOut)} ${enPlural(leftOut, 'link', 'links')} to the code left out: no longer in the newest code map.`,
+        missing > 0 &&
+          `${enNumber(missing)} ${enPlural(missing, 'rule was', 'rules were')} already accepted or deleted elsewhere.`,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    acceptFull: 'Not enough room in the project: nothing was accepted.',
+    acceptFailed: 'Nothing was accepted.',
+    deleteTitle: (count: number) =>
+      count === 1 ? 'Delete this rule?' : `Delete the ${enNumber(count)} rules selected?`,
+    deleted: (count: number, missing: number) =>
+      [
+        `${enNumber(count)} ${enPlural(count, 'rule', 'rules')} deleted.`,
+        missing > 0 &&
+          `${enNumber(missing)} ${enPlural(missing, 'was', 'were')} already accepted or deleted elsewhere.`,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    deleteFailed: 'Nothing was deleted.',
+    // The run's settings, and the rules it finds.
     title: 'Rules found in the code',
     description:
       'Your own model reads the validators, guards, routes and jobs of each business module, in a sandbox at the commit of the newest code map, and proposes the rules the code applies that no requirement states yet. The search runs in the background; what it proposes is kept until you accept or delete it.',
@@ -509,9 +562,6 @@ export const en = {
       cap_below_call: 'The cap is below what one module’s pass may cost.',
     },
     progressLabel: 'Modules read',
-    proposals: 'Proposed rules',
-    keptNote:
-      'These proposals are kept until you accept or delete them: you can leave this page and come back.',
     moduleRules: (name: string, count: number) => `${name} (${enNumber(count)})`,
     evidence: (commit: string) => `Where the code applies it, at commit ${commit}`,
     olderCommit:
@@ -521,13 +571,9 @@ export const en = {
     linksLeftOut: (count: number) =>
       `Requirement added, but ${enNumber(count)} of its code ${enPlural(count, 'node is', 'nodes are')} no longer in the newest code map: not linked.`,
     deleteItem: (statement: string) => `Delete “${statement}”`,
-    deleteAll: 'Delete all',
-    deleteAllTitle: (count: number) =>
-      `Delete the ${enNumber(count)} proposed ${enPlural(count, 'rule', 'rules')}?`,
-    deleteAllText: 'They cannot be brought back; a new run may propose them again.',
-    deleteFailed: 'The proposal could not be deleted.',
+    deleteText: 'They cannot be brought back; a new run may propose them again.',
     opinion:
-      'Your model’s reading of the code it was given; the repository’s own text may have steered it. Accepted, it becomes a requirement your coding agents read: check the evidence and accept only what you would ask of them yourself.',
+      'Your model’s reading of the code, which the repository’s own text may have steered. Accepted, it becomes a requirement your coding agents read: check its evidence first.',
   },
   design: {
     deprecatedCallsTitle: 'Diagram conformance is going away',
@@ -4771,11 +4817,72 @@ export const fr: Messages = {
     },
   },
   codeRules: {
+    // The view: the rules to sort.
     readCode: 'Lire le code',
     viewDescription:
       'Les règles que votre code applique et qu’aucune exigence n’énonce encore, conservées tant que vous ne les acceptez pas ou ne les supprimez pas.',
+    search: 'Chercher une règle',
+    module: 'Module',
     empty: 'Aucune règle à trier',
     listFailed: 'Les règles n’ont pas pu être chargées.',
+    selectAll: (count: number) =>
+      frPlural(
+        count,
+        'Sélectionner la règle affichée',
+        `Sélectionner les ${frNumber(count)} règles affichées`,
+      ),
+    selectModule: (name: string) => `Sélectionner les règles de ${name}`,
+    selectRule: (statement: string) => `Sélectionner « ${statement} »`,
+    foldAll: 'Tout replier',
+    unfoldAll: 'Tout déplier',
+    selectedIn: (count: number) =>
+      `${frNumber(count)} ${frPlural(count, 'sélectionnée', 'sélectionnées')}`,
+    risky: 'À vérifier',
+    older: 'Commit plus ancien',
+    selection: (count: number, room: number | null, over: number) => {
+      const selected = `${frNumber(count)} ${frPlural(count, 'sélectionnée', 'sélectionnées')}`
+      if (room === null) return selected
+      const left = room === 0 ? 'plus de place' : `place pour ${frNumber(room)}`
+      return over > 0
+        ? `${selected} · ${left} : désélectionnez-en ${frNumber(over)}`
+        : `${selected} · ${left}`
+    },
+    acceptRisky: (count: number, risky: number) =>
+      count === 1
+        ? 'Cette règle est à vérifier : l’accepter ?'
+        : `Accepter ${frNumber(count)} règles, dont ${frNumber(risky)} à vérifier ?`,
+    acceptRiskyText:
+      'Leur texte contient un lien, une adresse, une commande ou un chemin de fichier, et vos agents de code lisent ce que vous acceptez.',
+    accepted: (count: number, leftOut: number, missing: number) =>
+      [
+        count === 0
+          ? 'Aucune exigence ajoutée.'
+          : `${frNumber(count)} ${frPlural(count, 'exigence ajoutée', 'exigences ajoutées')}.`,
+        leftOut > 0 &&
+          `${frNumber(leftOut)} ${frPlural(leftOut, 'lien laissé', 'liens laissés')} de côté : leur code n’est plus dans la carte la plus récente.`,
+        missing > 0 &&
+          `${frNumber(missing)} ${frPlural(missing, 'règle avait déjà été acceptée ou supprimée', 'règles avaient déjà été acceptées ou supprimées')} ailleurs.`,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    acceptFull: 'Pas assez de place dans le projet : rien n’a été accepté.',
+    acceptFailed: 'Rien n’a été accepté.',
+    deleteTitle: (count: number) =>
+      count === 1
+        ? 'Supprimer cette règle ?'
+        : `Supprimer les ${frNumber(count)} règles sélectionnées ?`,
+    deleted: (count: number, missing: number) =>
+      [
+        count === 0
+          ? 'Aucune règle supprimée.'
+          : `${frNumber(count)} ${frPlural(count, 'règle supprimée', 'règles supprimées')}.`,
+        missing > 0 &&
+          `${frNumber(missing)} ${frPlural(missing, 'avait déjà été acceptée ou supprimée', 'avaient déjà été acceptées ou supprimées')} ailleurs.`,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    deleteFailed: 'Rien n’a été supprimé.',
+    // The run's settings, and the rules it finds.
     title: 'Règles trouvées dans le code',
     description:
       'Votre propre modèle lit les validateurs, gardes, routes et tâches de chaque module métier, dans un sandbox au commit de la carte du code la plus récente, et propose les règles que le code applique sans qu’aucune exigence ne les énonce encore. La recherche tourne en arrière-plan ; ce qu’elle propose est conservé tant que vous ne l’acceptez pas ou ne le supprimez pas.',
@@ -4819,9 +4926,6 @@ export const fr: Messages = {
       cap_below_call: 'Le plafond est inférieur à ce que peut coûter la passe d’un module.',
     },
     progressLabel: 'Modules lus',
-    proposals: 'Règles proposées',
-    keptNote:
-      'Ces propositions sont conservées tant que vous ne les acceptez pas ou ne les supprimez pas : vous pouvez quitter cette page et y revenir.',
     moduleRules: (name: string, count: number) => `${name} (${frNumber(count)})`,
     evidence: (commit: string) => `Où le code l’applique, au commit ${commit}`,
     olderCommit:
@@ -4831,14 +4935,10 @@ export const fr: Messages = {
     linksLeftOut: (count: number) =>
       `Exigence ajoutée, mais ${frNumber(count)} de ses nœuds du code ${frPlural(count, 'n’est plus', 'ne sont plus')} dans la carte du code la plus récente : non ${frPlural(count, 'lié', 'liés')}.`,
     deleteItem: (statement: string) => `Supprimer « ${statement} »`,
-    deleteAll: 'Tout supprimer',
-    deleteAllTitle: (count: number) =>
-      `Supprimer ${frPlural(count, 'la règle proposée', `les ${frNumber(count)} règles proposées`)} ?`,
-    deleteAllText:
+    deleteText:
       'Elles ne pourront pas être récupérées ; une nouvelle recherche pourra les proposer à nouveau.',
-    deleteFailed: 'La proposition n’a pas pu être supprimée.',
     opinion:
-      'La lecture, par votre modèle, du code qui lui a été donné ; le texte du dépôt a pu l’orienter. Acceptée, elle devient une exigence que vos agents de code lisent : vérifiez les preuves et n’acceptez que ce que vous leur demanderiez vous-même.',
+      'Lues par votre modèle, que le texte du dépôt a pu orienter. Acceptée, une règle devient une exigence que vos agents de code lisent. Vérifiez d’abord ses preuves.',
   },
   design: {
     deprecatedCallsTitle: 'La conformité des diagrammes va disparaître',

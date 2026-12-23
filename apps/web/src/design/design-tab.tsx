@@ -127,7 +127,10 @@ export function DesignTab({
       {view === 'rules' && (
         <RulesView
           projectId={projectId}
+          search={search}
+          onSearch={onSearch}
           rules={records.rules}
+          held={requirements.data?.length}
           run={ruleRun}
           blocked={isActiveRun(verdictRun)}
         />
