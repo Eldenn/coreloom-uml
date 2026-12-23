@@ -22,6 +22,9 @@ export type LinkProposal = Awaited<
   ReturnType<typeof client.api.requirements.codeLinks.proposals.store>
 >
 
+/** What a run judges: `pending` leaves out the requirements whose verdict is current. */
+export type VerdictRunScope = 'pending' | 'all'
+
 /** Same limit as the API (`CODE_MAP_LIMITS.codeKey`). */
 export const CODE_KEY_MAX_LENGTH = 1300
 
@@ -151,20 +154,22 @@ export function useResolveVerdict(projectId: number) {
   })
 }
 
-/** What a review would judge and the most it may cost with `provider` and `capUsd`. */
+/** What a review of `scope` would judge and the most it may cost with `provider` and `capUsd`. */
 export function useReviewEstimate(
   projectId: number,
   provider: StoredProvider | null,
   capUsd: number | null,
+  scope: VerdictRunScope = 'pending',
 ) {
   return useQuery({
-    queryKey: [...keys.estimate(projectId, provider), capUsd] as const,
+    queryKey: [...keys.estimate(projectId, provider), capUsd, scope] as const,
     queryFn: () =>
       client.api.projects.requirementReviews.estimate({
         params: { id: projectId },
         query: {
           kind: provider?.kind ?? 'anthropic',
           model: provider?.model ?? '',
+          scope,
           ...(capUsd === null ? {} : { capUsd }),
         },
       }),

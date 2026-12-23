@@ -144,27 +144,63 @@ function useRefreshProposals(projectId: number) {
   )
 }
 
+/** What new requirements change: them, the project's counts, the links, the estimate, the review. */
+function useRefreshRecords(projectId: number) {
+  const queryClient = useQueryClient()
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: designRecordKeys.requirements(projectId) }),
+      // The decisions' key holds the design review too.
+      queryClient.invalidateQueries({ queryKey: designRecordKeys.decisions(projectId) }),
+      queryClient.invalidateQueries({ queryKey: requirementReviewKeys.all(projectId) }),
+      queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId) }),
+    ])
+}
+
 /**
  * Accepts a stored proposal: the API makes the requirement, links its code keys still in the
- * newest ready map and deletes the proposal, in one write. The requirements, the project's
- * counts, the links, the verdicts' estimate and the design review are read again.
+ * newest ready map and deletes the proposal, in one write.
  */
 export function useAcceptRuleProposal(projectId: number) {
-  const queryClient = useQueryClient()
-  const refresh = useRefreshProposals(projectId)
+  const onSuccess = useRefreshRecords(projectId)
+  const onSettled = useRefreshProposals(projectId)
   return useMutation({
     mutationFn: (proposal: Pick<RuleProposal, 'id'>) =>
       client.api.codeRuleProposals.accept({ params: { id: proposal.id } }),
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: designRecordKeys.requirements(projectId) }),
-        // The decisions' key holds the design review too.
-        queryClient.invalidateQueries({ queryKey: designRecordKeys.decisions(projectId) }),
-        queryClient.invalidateQueries({ queryKey: requirementReviewKeys.all(projectId) }),
-        queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId) }),
-      ]),
+    onSuccess,
     // 404: deleted or accepted elsewhere; 409: the project is full. Either way the list is behind.
-    onSettled: refresh,
+    onSettled,
+  })
+}
+
+/**
+ * Accepts several stored proposals in one write, all or nothing: 409 when they exceed the room
+ * left. The answer counts those already handled elsewhere (`missing`) and the links left out.
+ */
+export function useAcceptRuleProposals(projectId: number) {
+  const refreshRecords = useRefreshRecords(projectId)
+  const refreshProposals = useRefreshProposals(projectId)
+  return useMutation({
+    mutationFn: (ids: readonly number[]) =>
+      client.api.projects.codeRuleProposals.acceptMany({
+        params: { id: projectId },
+        body: { ids: [...ids] },
+      }),
+    // Refused for want of room, the requirements held are behind too.
+    onSettled: () => Promise.all([refreshRecords(), refreshProposals()]),
+  })
+}
+
+/** Deletes several stored proposals; the answer counts those that were still there. */
+export function useDeleteRuleProposals(projectId: number) {
+  const onSettled = useRefreshProposals(projectId)
+  return useMutation({
+    mutationFn: (ids: readonly number[]) =>
+      client.api.projects.codeRuleProposals.destroyMany({
+        params: { id: projectId },
+        body: { ids: [...ids] },
+      }),
+    onSettled,
   })
 }
 

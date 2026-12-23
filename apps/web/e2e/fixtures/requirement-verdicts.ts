@@ -109,6 +109,7 @@ export const estimate: ReviewEstimate = {
   codeMapId: MAP_ID,
   requirementIds: [11, 12, 13],
   unreadableRequirementIds: [],
+  upToDate: 0,
   priced: true,
   perCall: { inputTokens: 40_000, outputTokens: 2_000, usd: 0.15 },
   totalTokens: 126_000,

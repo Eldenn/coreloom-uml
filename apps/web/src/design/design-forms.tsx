@@ -10,15 +10,17 @@ import { getErrorMessage } from '@/lib/client'
 import { parsePartKey, partKey, partMissing, viewParts } from '@/lib/decision-parts'
 import {
   type Decision,
-  DECISION_STATUSES,
   DESIGN_LIMITS,
   offeredCategories,
   type Requirement,
-  REQUIREMENT_CATEGORIES,
-  REQUIREMENT_PRIORITIES,
   useSaveDecision,
   useSaveRequirement,
 } from '@/lib/design-records'
+import {
+  DECISION_STATUSES,
+  REQUIREMENT_CATEGORIES,
+  REQUIREMENT_PRIORITIES,
+} from '@/lib/design-views'
 import { useFeature } from '@/lib/feature-flags'
 import { useT } from '@/lib/locale'
 import type { ProjectDiagram } from '@/lib/project-diagrams'

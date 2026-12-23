@@ -1,11 +1,12 @@
 // Query and mutation hooks for a project's requirements and decisions (behind `design-records`):
 // what its architecture has to hold, and the decisions taken to hold it. A project holds at most
-// a hundred of each, so one page reads them all.
+// 500 requirements and 100 decisions, so both lists are read whole.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as React from 'react'
 
 import { proposalKeys } from '@/lib/architecture-proposals'
 import { client, TuyauError } from '@/lib/client'
+import { REQUIREMENT_CATEGORIES } from '@/lib/design-views'
 import { MODEL_CALL, type StoredProvider } from '@/lib/llm-provider'
 import { callBody } from '@/lib/llm-provider-body'
 import { projectKeys } from '@/lib/projects'
@@ -17,20 +18,6 @@ export type Decision = Awaited<ReturnType<typeof client.api.projects.decisions.s
 type RequirementBody = Parameters<typeof client.api.projects.requirements.store>[0]['body']
 type DecisionBody = Parameters<typeof client.api.projects.decisions.store>[0]['body']
 
-/**
- * Every category, `functional` first. The forms offer `functional` only while
- * `requirement-extraction` is on (`offeredCategories`); the API takes it whatever the flag.
- */
-export const REQUIREMENT_CATEGORIES = [
-  'functional',
-  'performance',
-  'availability',
-  'security',
-  'cost',
-  'evolvability',
-  'constraint',
-] as const satisfies readonly Requirement['category'][]
-
 /** The categories a form offers: `functional` with the flag, or when the one edited has it. */
 export function offeredCategories(
   functionalOffered: boolean,
@@ -40,16 +27,6 @@ export function offeredCategories(
     (category) => category !== 'functional' || functionalOffered || current === 'functional',
   )
 }
-
-export const REQUIREMENT_PRIORITIES = [
-  'must',
-  'should',
-] as const satisfies readonly Requirement['priority'][]
-export const DECISION_STATUSES = [
-  'proposed',
-  'accepted',
-  'superseded',
-] as const satisfies readonly Decision['status'][]
 
 /** Same limits as the API (`requirement.ts` and `decision.ts` constants). */
 export const DESIGN_LIMITS = {
@@ -63,7 +40,7 @@ export const DESIGN_LIMITS = {
   /** Parts of views one decision names. */
   parts: 50,
   /** Requirements one project holds (`REQUIREMENT_LIMITS.perProject`). */
-  requirementsPerProject: 100,
+  requirementsPerProject: 500,
 } as const
 
 const keys = {
@@ -75,18 +52,26 @@ const keys = {
 /** The records' query keys, for the writes of other domains that create one. */
 export const designRecordKeys = keys
 
+/** The most rows one page of the API holds. */
+const PAGE_SIZE = 100
+
+/** Every requirement of the project: the first page, then the others together. */
 export function useRequirements(projectId: number, enabled = true) {
   return useQuery({
     queryKey: keys.requirements(projectId),
-    queryFn: async () =>
-      (
-        await client.api.projects.requirements.index({
+    queryFn: async () => {
+      const read = (page: number) =>
+        client.api.projects.requirements.index({
           params: { id: projectId },
-          // A project holds at most `REQUIREMENT_LIMITS.perProject` requirements (mirrored by
-          // `DESIGN_LIMITS.requirementsPerProject`), so one page reads them all.
-          query: { perPage: DESIGN_LIMITS.requirementsPerProject },
+          query: { page, perPage: PAGE_SIZE },
         })
-      ).data,
+      const first = await read(1)
+      // At most 4 more: `DESIGN_LIMITS.requirementsPerProject` rows in pages of 100.
+      const others = await Promise.all(
+        Array.from({ length: first.meta.lastPage - 1 }, (_, index) => read(index + 2)),
+      )
+      return [first, ...others].flatMap((page) => page.data)
+    },
     enabled,
   })
 }
@@ -98,7 +83,7 @@ export function useDecisions(projectId: number) {
       (
         await client.api.projects.decisions.index({
           params: { id: projectId },
-          query: { perPage: 100 },
+          query: { perPage: PAGE_SIZE },
         })
       ).data,
   })

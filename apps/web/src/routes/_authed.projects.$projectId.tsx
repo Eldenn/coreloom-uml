@@ -35,6 +35,7 @@ import {
   useCodeConformance,
 } from '@/lib/code-maps'
 import { projectCrumbs } from '@/lib/crumbs'
+import { designSearchSchema } from '@/lib/design-views'
 import { useFeature } from '@/lib/feature-flags'
 import { useT } from '@/lib/locale'
 import { isProjectTab, PROJECT_TABS, visibleTab } from '@/lib/project-tabs'
@@ -55,7 +56,8 @@ export const Route = createFileRoute('/_authed/projects/$projectId')({
   // `?tab=code` shows the code maps, with `view`, `map=<id>`, `diagram=<id>` and `review=<id>`
   // (the code graph instead with `code-graph`, with `requirement=<id>` for a requirement shown on
   // it and `pick=true` to link a node to it by choosing it in the graph);
-  // `?tab=design` shows the requirements and decisions; `?tab=model` the architecture model, with
+  // `?tab=design` shows the requirements and decisions, with `list=<view>`, the open `item=<id>` and
+  // the view's search and filters (`designSearchSchema`); `?tab=model` the architecture model, with
   // `element=<id>` for an element's sheet; `?tab=settings` the project's settings.
   validateSearch: z.object({
     new: z.boolean().optional().catch(undefined),
@@ -73,6 +75,7 @@ export const Route = createFileRoute('/_authed/projects/$projectId')({
     element: z.coerce.number().int().positive().optional().catch(undefined),
     requirement: z.coerce.number().int().positive().optional().catch(undefined),
     pick: z.boolean().optional().catch(undefined),
+    ...designSearchSchema.shape,
   }),
   // The project's name, for the breadcrumbs; the page shows its own error if it can't load.
   loader: ({ context: { queryClient }, params: { projectId } }) =>
