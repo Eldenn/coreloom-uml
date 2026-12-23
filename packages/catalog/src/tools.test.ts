@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { GITHUB_CLI_TOOL } from './cli-tools.ts'
 import {
   type AgentTool,
   agentToolSchema,
   CORELOOM_UML_TOOL,
   mcpServers,
+  needsValues,
   parseTools,
   TOOLS_MAX,
   toolHosts,
@@ -122,6 +124,19 @@ describe('agentToolSchema', () => {
     expect(valid({ ...DOCS, slug: 'Docs' })).toBe(false)
     expect(valid({ ...DOCS, source: 'builtin' })).toBe(false)
     expect(valid({ ...DOCS, extra: true })).toBe(false)
+    // A built-in slug does not lend itself to another kind of tool.
+    expect(valid({ ...DOCS, source: 'builtin', slug: 'github-cli' })).toBe(false)
+  })
+
+  it('accepts a command line tool from the built-in list only, with no field of its own', () => {
+    expect(valid(GITHUB_CLI_TOOL)).toBe(true)
+    expect(valid({ ...GITHUB_CLI_TOOL, instructions: 'Issues only.' })).toBe(true)
+    expect(valid({ ...GITHUB_CLI_TOOL, source: 'custom' })).toBe(false)
+    expect(valid({ ...GITHUB_CLI_TOOL, source: 'registry' })).toBe(false)
+    expect(valid({ ...GITHUB_CLI_TOOL, slug: 'other-cli' })).toBe(false)
+    expect(valid({ ...GITHUB_CLI_TOOL, slug: 'coreloom-uml' })).toBe(false)
+    expect(valid({ ...GITHUB_CLI_TOOL, command: 'curl' })).toBe(false)
+    expect(valid({ ...GITHUB_CLI_TOOL, env: GITHUB.env })).toBe(false)
   })
 })
 
@@ -163,6 +178,14 @@ describe('mcpServers', () => {
       ['-y', '@modelcontextprotocol/server-github@2025.4.8'],
       ['run', '-i', '--rm', 'ghcr.io/acme/server:1.0.0'],
     ])
+  })
+})
+
+describe('a command line tool', () => {
+  it('is no server and adds no host', () => {
+    expect(mcpServers([GITHUB_CLI_TOOL])).toEqual([])
+    expect(toolHosts([GITHUB_CLI_TOOL])).toEqual([])
+    expect(needsValues(GITHUB_CLI_TOOL)).toBe(false)
   })
 })
 

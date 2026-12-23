@@ -28,6 +28,12 @@ describe('adoptionErrorMessage', () => {
     expect(adoptionErrorMessage(error, en.model)).toBe(en.model.adoption.refusals.parent_first)
   })
 
+  it('says a view gone meanwhile in the owner’s language', () => {
+    const error = refusal(404, { error: { code: 'view_not_found', message: 'View not found' } })
+    expect(adoptionErrorMessage(error, fr.model)).toMatch(/^Cette vue n’est plus à adopter/)
+    expect(adoptionErrorMessage(error, en.model)).toMatch(/^This view is no longer to adopt/)
+  })
+
   it('says a link refused for its collisions with the link’s words', () => {
     const error = refusal(409, { error: { code: 'collisions', message: 'x', collisions: [] } })
     expect(adoptionErrorMessage(error, fr.model)).toBe(fr.model.adoption.linkRefused)

@@ -86,7 +86,7 @@ Three workers read content this project does not trust:
 - `skill-tagger` reads third-party skill descriptions and watch articles.
 - `convention-evals` handles what a coding agent wrote in a sandbox.
 
-The skill scanner rule of AGENTS.md says: "never give the service a secret it does not need (its own
+The rule for the skill scanner is: "never give the service a secret it does not need (its own
 `APP_KEY`; no GitHub, E2B, account or mail setting)". The local `infra/docker-compose.yml` gives
 `convention-evals` "only what the worker needs (security review I6)". The staging and production
 files keep each worker's `environment:` block to its own settings. On Coolify v4.7.9 these limits do

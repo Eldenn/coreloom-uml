@@ -3,18 +3,22 @@ import app from '@adonisjs/core/services/app'
 import db from '@adonisjs/lucid/services/db'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import { test } from '@japa/runner'
+import ApiToken from '#app/api-tokens/models/api-token'
 import GithubCodeMapFollow from '#app/code-maps/models/github-code-map-follow'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
 import { GithubFailure } from '#app/github/constants/github'
+import GithubAgentKey from '#app/github/models/github-agent-key'
 import GithubAppRegistration from '#app/github/models/github-app-registration'
 import GithubRepositoryGrant from '#app/github/models/github-repository-grant'
+import GithubUserToken from '#app/github/models/github-user-token'
 import GithubApi, {
   appJwt,
   type GithubCreatedApp,
   type GithubResult,
 } from '#app/github/services/github-api'
-import { githubAppConfig } from '#app/github/services/github-app-config'
+import { type GithubAppConfig, githubAppConfig } from '#app/github/services/github-app-config'
 import { createManifestState, reachable } from '#app/github/services/github-app-manifest'
+import { saveUserTokens } from '#app/github/services/github-user-token'
 import type {
   GithubAppManifestOutput,
   GithubAppStatusOutput,
@@ -67,6 +71,11 @@ class FakeGithubApi extends GithubApi {
   override async convertManifest(code: string) {
     this.calls.push(`convert:${code}`)
     return this.answer
+  }
+
+  override async revokeAuthorization(config: GithubAppConfig, token: string) {
+    this.calls.push(`revoke:${config.clientId}:${token}`)
+    return { ok: true, value: null } as const
   }
 }
 
@@ -181,6 +190,33 @@ test.group('GitHub App: created from the settings', (group) => {
     const ownBody = own.body() as GithubAppManifestOutput
     assert.isTrue(ownBody.url.startsWith('https://github.com/settings/apps/new?state='))
     assert.isFalse(ownBody.manifest.public)
+  })
+
+  test('asks to write for the agents only while that is on for the admin', async ({
+    client,
+    assert,
+  }) => {
+    const user = await admin()
+    await updateFlag(FeatureFlagKey.AgentGithub, ON, user)
+    const response = await client
+      .post('/admin/github-app/manifest')
+      .headers(json)
+      .json({})
+      .loginAs(user)
+    response.assertStatus(200)
+    const { manifest } = response.body() as GithubAppManifestOutput
+    assert.deepEqual(manifest.default_permissions, {
+      contents: 'write',
+      issues: 'write',
+      pull_requests: 'write',
+      checks: 'read',
+      actions: 'read',
+      metadata: 'read',
+    })
+    assert.equal(
+      manifest.description,
+      "Reads the repositories it is installed on to map their code in Coreloom UML, and writes to them for their owner's coding agents.",
+    )
   })
 
   test('leaves the webhook out when GitHub cannot reach the API', async ({ client, assert }) => {
@@ -365,7 +401,7 @@ test.group('GitHub App: created from the settings', (group) => {
   })
 
   test('removing it forgets what every user read through it', async ({ client, assert }) => {
-    useFakeGithub()
+    const github = useFakeGithub()
     const user = await admin()
     await client
       .post('/admin/github-app')
@@ -393,12 +429,73 @@ test.group('GitHub App: created from the settings', (group) => {
       repositoryUrl: 'https://github.com/Acme/Shop',
       branch: null,
     })
+    const token = await User.accessTokens.create(member, ['github'])
+    await GithubAgentKey.create({
+      tokenId: Number(token.identifier),
+      projectId: project.id,
+      repositoryId: 9001,
+      repositoryOwner: 'Acme',
+      repositoryName: 'Shop',
+    })
+    const hour = 3_600_000
+    await saveUserTokens(
+      member,
+      { id: 501, login: 'octo' },
+      {
+        accessToken: 'ghu_member',
+        expiresAt: new Date(Date.now() + 8 * hour),
+        refreshToken: 'ghr_member',
+        refreshExpiresAt: new Date(Date.now() + 4000 * hour),
+      },
+    )
 
     ;(await client.delete('/admin/github-app').headers(json).loginAs(user)).assertStatus(204)
+    assert.lengthOf(await GithubUserToken.query().where('userId', member.id), 0)
+    assert.isNull(await ApiToken.find(Number(token.identifier)))
+    assert.isNull(await GithubAgentKey.findBy('projectId', project.id))
+    assert.include(github.calls, `revoke:${CREATED.clientId}:ghu_member`)
     assert.isNull(await githubAppConfig())
     assert.lengthOf(await GithubRepositoryGrant.query().where('userId', member.id), 0)
     assert.lengthOf(await GithubCodeMapFollow.query().where('userId', member.id), 0)
     ;(await client.delete('/admin/github-app').headers(json).loginAs(user)).assertStatus(404)
+  })
+
+  // The former App may have come from the environment: nothing removed it, so its grants stayed.
+  test('creating it forgets what every user read through a former App', async ({
+    client,
+    assert,
+  }) => {
+    useFakeGithub()
+    const member = await makeUser()
+    const project = await Project.create({ userId: member.id, name: 'Shop', description: null })
+    await GithubRepositoryGrant.create({
+      userId: member.id,
+      githubUserId: 501,
+      githubLogin: 'octo',
+      installationId: 77,
+      repositoryId: 9001,
+      owner: 'Acme',
+      name: 'Shop',
+      private: true,
+      defaultBranch: 'main',
+    })
+    await GithubCodeMapFollow.create({
+      projectId: project.id,
+      userId: member.id,
+      repositoryId: 9001,
+      repositoryUrl: 'https://github.com/Acme/Shop',
+      branch: null,
+    })
+
+    const user = await admin()
+    await client
+      .post('/admin/github-app')
+      .headers(json)
+      .json({ code: CODE, state: createManifestState(user) })
+      .loginAs(user)
+      .then((r) => r.assertStatus(200))
+    assert.lengthOf(await GithubRepositoryGrant.query().where('userId', member.id), 0)
+    assert.lengthOf(await GithubCodeMapFollow.query().where('userId', member.id), 0)
   })
 
   test('an App whose secrets no longer decrypt is off', async ({ client, assert }) => {

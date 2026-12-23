@@ -1,5 +1,3 @@
-import { spawn } from 'node:child_process'
-import { constants } from 'node:os'
 import type { Readable, Writable } from 'node:stream'
 import { type AgentTool, serverCommand, TOOL_SLUG, ToolKind } from '@coreloom-uml/catalog'
 import type { FetchLike } from './api.ts'
@@ -7,6 +5,7 @@ import { CliError, ExitCode } from './errors.ts'
 import type { Io } from './io.ts'
 import { findManifestRoot, MANIFEST_FILE, readManifest } from './manifest.ts'
 import { bridgeHttp } from './mcp-bridge.ts'
+import { runAttached } from './run-command.ts'
 import { normalizeApiUrl, resolveSecretsKey } from './settings.ts'
 import { fetchToolLaunch, isSecureUrl } from './tools-api.ts'
 
@@ -36,39 +35,20 @@ const COMMAND_HINTS: Record<string, string> = {
  * standard input and output, and answers its exit code. Signals the coding tool sends to stop the
  * server are passed on.
  */
-async function runLocal(
+function runLocal(
   tool: Extract<AgentTool, { kind: typeof ToolKind.McpStdio }>,
   values: Record<string, string>,
   env: NodeJS.ProcessEnv,
 ): Promise<number> {
   const { command, args } = serverCommand(tool, Object.keys(values))
-  const child = spawn(command, args, {
+  const needed = COMMAND_HINTS[command]
+  return runAttached({
+    command,
+    args,
     env: { ...env, ...values },
-    stdio: 'inherit',
+    label: tool.slug,
+    install: needed && `Install ${needed}`,
   })
-  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
-  const forward = (signal: NodeJS.Signals) => child.kill(signal)
-  for (const signal of signals) process.on(signal, forward)
-  try {
-    return await new Promise<number>((resolve, reject) => {
-      child.once('error', (error: NodeJS.ErrnoException) => {
-        const needed = COMMAND_HINTS[command]
-        reject(
-          new CliError(
-            error.code === 'ENOENT'
-              ? `Could not start ${tool.slug}: ${command} was not found${needed ? `. Install ${needed}` : ''}.`
-              : `Could not start ${tool.slug}: ${error.message}`,
-          ),
-        )
-      })
-      // A server stopped by a signal exits as a shell reports it: 128 plus the signal's number.
-      child.once('exit', (code, signal) =>
-        resolve(code ?? 128 + (signal ? (constants.signals[signal] ?? 0) : 0)),
-      )
-    })
-  } finally {
-    for (const signal of signals) process.off(signal, forward)
-  }
 }
 
 /**

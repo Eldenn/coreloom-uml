@@ -65,12 +65,23 @@ export interface ApiDefinition {
     }
     requirementReviews: {
       estimate: typeof routes['projects.requirement_reviews.estimate']
-      store: typeof routes['projects.requirement_reviews.store']
-      sandbox: typeof routes['projects.requirement_reviews.sandbox']
       ruleModules: typeof routes['projects.requirement_reviews.rule_modules']
     }
     requirementVerdicts: {
       index: typeof routes['projects.requirement_verdicts.index']
+    }
+    verdictRuns: {
+      store: typeof routes['projects.verdict_runs.store']
+    }
+    codeRuleRuns: {
+      store: typeof routes['projects.code_rule_runs.store']
+    }
+    codeRuleProposals: {
+      index: typeof routes['projects.code_rule_proposals.index']
+      destroyAll: typeof routes['projects.code_rule_proposals.destroy_all']
+    }
+    aiRuns: {
+      index: typeof routes['projects.ai_runs.index']
     }
     webhooks: {
       index: typeof routes['projects.webhooks.index']
@@ -130,6 +141,14 @@ export interface ApiDefinition {
       store: typeof routes['github.connection.store']
       destroy: typeof routes['github.connection.destroy']
     }
+    agentConnection: {
+      show: typeof routes['github.agent_connection.show']
+      start: typeof routes['github.agent_connection.start']
+      store: typeof routes['github.agent_connection.store']
+      repositories: typeof routes['github.agent_connection.repositories']
+      destroy: typeof routes['github.agent_connection.destroy']
+    }
+    agentToken: typeof routes['github.agent_token']
     webhook: typeof routes['github.webhook']
   }
   admin: {
@@ -176,6 +195,12 @@ export interface ApiDefinition {
     }
     jobs: {
       index: typeof routes['admin.jobs.index']
+    }
+    tasks: {
+      index: typeof routes['admin.tasks.index']
+      stop: typeof routes['admin.tasks.stop']
+      retry: typeof routes['admin.tasks.retry']
+      remove: typeof routes['admin.tasks.remove']
     }
     skillSources: {
       index: typeof routes['admin.skill_sources.index']
@@ -272,18 +297,15 @@ export interface ApiDefinition {
     update: typeof routes['requirement_code_links.update']
     destroy: typeof routes['requirement_code_links.destroy']
   }
-  requirementReviews: {
-    show: typeof routes['requirement_reviews.show']
-    destroy: typeof routes['requirement_reviews.destroy']
-    verdicts: {
-      store: typeof routes['requirement_reviews.verdicts.store']
-    }
-    ruleProposals: {
-      store: typeof routes['requirement_reviews.rule_proposals.store']
-    }
-  }
   requirementVerdicts: {
     update: typeof routes['requirement_verdicts.update']
+  }
+  codeRuleProposals: {
+    destroy: typeof routes['code_rule_proposals.destroy']
+    accept: typeof routes['code_rule_proposals.accept']
+  }
+  aiRuns: {
+    cancel: typeof routes['ai_runs.cancel']
   }
   proposals: {
     show: typeof routes['proposals.show']

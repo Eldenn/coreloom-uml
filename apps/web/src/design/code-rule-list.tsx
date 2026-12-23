@@ -1,85 +1,79 @@
-// The rules a search in the code proposed, grouped by business module: each accepted (created
-// through the usual requirement route, then linked to the nodes it rests on) or dismissed. They
-// live in this page only, and the list says so.
-import { CheckIcon, TriangleAlertIcon, XIcon } from 'lucide-react'
+// The rules a run found in the code, as the API stores them, grouped by business module: each
+// accepted (the API makes the requirement and links the nodes it rests on) or deleted, and all
+// deleted at once after a confirmation. They stay until the owner does one or the other.
+import { CheckIcon, Trash2Icon, TriangleAlertIcon } from 'lucide-react'
 import * as React from 'react'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Item, ItemActions, ItemContent, ItemGroup, ItemTitle } from '@/components/ui/item'
+import { Popconfirm } from '@/components/ui/popconfirm'
 import { toast } from '@/components/ui/sonner'
 import { Spinner } from '@/components/ui/spinner'
-import { getErrorMessage } from '@/lib/client'
-import { type RuleModule, type RuleProposal, useAcceptRule } from '@/lib/code-rule-passes'
-import { type ListedRule, rulesByModule } from '@/lib/code-rules'
+import { getErrorMessage, TuyauError } from '@/lib/client'
+import {
+  type RuleModule,
+  type RuleProposal,
+  useAcceptRuleProposal,
+  useDeleteAllRuleProposals,
+  useDeleteRuleProposal,
+} from '@/lib/code-rule-passes'
+import { rulesByModule } from '@/lib/code-rules'
 import { DESIGN_LIMITS, useRequirements } from '@/lib/design-records'
 import { useLocale, useT } from '@/lib/locale'
 import { proposalRisks } from '@/lib/requirement-extraction'
 import { evidencePlace, shortCommit } from '@/lib/requirement-review'
 
-type Rule = ListedRule<RuleProposal>
-
-/** The rules of this page: listed once each, the commit each module's pass read, those left out. */
-export interface FoundRules {
-  listed: Rule[]
-  seen: Set<string>
-  leftOut: number
-  commits: Map<string, string>
-}
-
-/**
- * Accepts one rule at a time: the requirement, then its code links; a link that fails is said,
- * and the requirement stays. Answers whether the requirement was created.
- */
-function useAcceptOne(projectId: number) {
+/** Accepts or deletes one proposal at a time, and says how it went. */
+function useDecideOne(projectId: number) {
   const t = useT().codeRules
   const d = useT().design
-  const accept = useAcceptRule(projectId)
-  const [accepting, setAccepting] = React.useState<string | null>(null)
-  const run = async (rule: Rule): Promise<boolean> => {
-    setAccepting(rule.key)
+  const accept = useAcceptRuleProposal(projectId)
+  const remove = useDeleteRuleProposal(projectId)
+  const [busy, setBusy] = React.useState<{ id: number; action: 'accept' | 'delete' } | null>(null)
+  const run = async (rule: RuleProposal, action: 'accept' | 'delete') => {
+    setBusy({ id: rule.id, action })
     try {
-      const outcome = await accept.mutateAsync(rule.proposal)
-      if (outcome.kind === 'full') {
-        toast.error(d.proposalFull)
-        return false
+      if (action === 'delete') {
+        await remove.mutateAsync(rule)
+        return
       }
-      if (outcome.kind === 'failed') {
-        toast.error(getErrorMessage(outcome.error, d.proposalAcceptFailed))
-        return false
-      }
-      if (outcome.linksFailed > 0) toast.warning(t.linksFailed(outcome.linksFailed))
+      const { leftOut } = await accept.mutateAsync(rule)
+      if (leftOut > 0) toast.warning(t.linksLeftOut(leftOut))
       else toast.success(d.proposalAccepted)
-      return true
+    } catch (error) {
+      if (action === 'delete') toast.error(getErrorMessage(error, t.deleteFailed))
+      else if (error instanceof TuyauError && error.status === 409) toast.error(d.proposalFull)
+      else toast.error(getErrorMessage(error, d.proposalAcceptFailed))
     } finally {
-      setAccepting(null)
+      setBusy(null)
     }
   }
-  return { accepting, run }
+  return { busy, run }
 }
 
 /**
- * The rules proposed, grouped by module, each accepted or dismissed. When one leaves the list,
+ * The stored proposals, grouped by module, each accepted or deleted. When one leaves the list,
  * focus goes to the first button of the one now in its place, or to the heading once it is empty.
  */
 export function RuleList({
   projectId,
   modules,
-  found,
-  running,
-  onRemove,
+  proposals,
+  newestCommit,
 }: {
   projectId: number
   modules: readonly RuleModule[]
-  found: FoundRules
-  running: boolean
-  onRemove: (keys: ReadonlySet<string>) => void
+  proposals: readonly RuleProposal[]
+  /** The commit of the newest ready map, when known: a proposal read at another says so. */
+  newestCommit: string | null
 }) {
   const t = useT().codeRules
   const d = useT().design
   const { locale } = useLocale()
-  const accept = useAcceptOne(projectId)
+  const decide = useDecideOne(projectId)
+  const removeAll = useDeleteAllRuleProposals(projectId)
   const stored = useRequirements(projectId).data?.length ?? 0
   const remaining = Math.max(0, DESIGN_LIMITS.requirementsPerProject - stored)
   const listRef = React.useRef<HTMLDivElement>(null)
@@ -88,6 +82,11 @@ export function RuleList({
   const id = React.useId()
   const roomId = `${id}-room`
 
+  const groups = rulesByModule(proposals, modules)
+  const ordered = groups.flatMap((group) => group.rules)
+  const count = ordered.length
+
+  // Once the one decided is gone from the list (the list was read again), focus moves on.
   React.useLayoutEffect(() => {
     const index = focusAt.current
     if (index === null) return
@@ -96,21 +95,14 @@ export function RuleList({
     const next = items.length > 0 ? items[Math.min(index, items.length - 1)] : undefined
     const target = next?.querySelector<HTMLButtonElement>('button:not(:disabled)')
     ;(target ?? headingRef.current)?.focus()
-  }, [found.listed])
+  }, [count])
 
-  const groups = rulesByModule(found.listed, modules)
-  const ordered = groups.flatMap((group) => group.rules)
-  // Read when a rule leaves, which may be after an accept's await: the list as it is then.
-  const orderedRef = React.useRef<Rule[]>(ordered)
-  React.useLayoutEffect(() => {
-    orderedRef.current = ordered
-  })
-  const remove = (keys: ReadonlySet<string>) => {
+  const decideOne = (rule: RuleProposal, action: 'accept' | 'delete') => {
     focusAt.current = Math.max(
       0,
-      orderedRef.current.findIndex((rule) => keys.has(rule.key)),
+      ordered.findIndex((item) => item.id === rule.id),
     )
-    onRemove(keys)
+    void decide.run(rule, action)
   }
 
   return (
@@ -122,34 +114,37 @@ export function RuleList({
           tabIndex={-1}
           className="m-0 text-sm font-medium text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
         >
-          {t.proposals} ({new Intl.NumberFormat(locale).format(found.listed.length)})
+          {t.proposals} ({new Intl.NumberFormat(locale).format(count)})
         </h3>
-        {found.listed.length > 0 && (
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={accept.accepting !== null}
-            onClick={() => {
-              remove(new Set(found.listed.map((rule) => rule.key)))
+        {count > 0 && (
+          <Popconfirm
+            title={t.deleteAllTitle(count)}
+            description={t.deleteAllText}
+            confirmLabel={d.delete}
+            cancelLabel={d.cancel}
+            destructive
+            align="end"
+            onConfirm={async () => {
+              focusAt.current = 0
+              try {
+                await removeAll.mutateAsync()
+              } catch (error) {
+                toast.error(getErrorMessage(error, t.deleteFailed))
+              }
             }}
           >
-            {d.dismissAll}
-          </Button>
+            <Button variant="ghost" size="sm" disabled={decide.busy !== null}>
+              {t.deleteAll}
+            </Button>
+          </Popconfirm>
         )}
       </div>
-      <Alert variant="warning" role="note">
-        <TriangleAlertIcon aria-hidden />
-        <AlertDescription>{t.lostNote}</AlertDescription>
-      </Alert>
+      <p className="m-0 text-[13px] text-muted-foreground">{t.keptNote}</p>
       <p id={roomId} className="m-0 text-[13px] text-muted-foreground">
         {remaining === 0
           ? d.extractFull(DESIGN_LIMITS.requirementsPerProject)
           : d.extractRemaining(remaining)}
-        {found.leftOut > 0 && ` ${t.leftOut(found.leftOut)}`}
       </p>
-      {found.listed.length === 0 && !running && (
-        <p className="m-0 text-[13px] text-muted-foreground">{t.noProposal}</p>
-      )}
       {groups.length > 0 && (
         <div ref={listRef} className="flex flex-col gap-4">
           {groups.map((group, index) => {
@@ -163,20 +158,18 @@ export function RuleList({
                 <ItemGroup aria-labelledby={groupId} className="gap-2">
                   {group.rules.map((rule) => (
                     <RuleItem
-                      key={rule.key}
-                      rule={rule}
-                      commit={found.commits.get(rule.moduleKey) ?? null}
+                      key={rule.id}
+                      proposal={rule}
+                      older={newestCommit !== null && rule.commit !== newestCommit}
                       full={remaining === 0}
                       roomId={roomId}
-                      accepting={accept.accepting === rule.key}
-                      busy={accept.accepting !== null}
+                      doing={decide.busy?.id === rule.id ? decide.busy.action : null}
+                      busy={decide.busy !== null || removeAll.isPending}
                       onAccept={() => {
-                        void accept.run(rule).then((created) => {
-                          if (created) remove(new Set([rule.key]))
-                        })
+                        decideOne(rule, 'accept')
                       }}
-                      onDismiss={() => {
-                        remove(new Set([rule.key]))
+                      onDelete={() => {
+                        decideOne(rule, 'delete')
                       }}
                     />
                   ))}
@@ -191,29 +184,30 @@ export function RuleList({
 }
 
 function RuleItem({
-  rule,
-  commit,
+  proposal,
+  older,
   full,
   roomId,
-  accepting,
+  doing,
   busy,
   onAccept,
-  onDismiss,
+  onDelete,
 }: {
-  rule: Rule
-  commit: string | null
+  proposal: RuleProposal
+  /** Read at another commit than the newest ready map's. */
+  older: boolean
   /** The project holds its limit: accepting is refused, the element `roomId` says why. */
   full: boolean
   roomId: string
-  accepting: boolean
-  /** Another rule is being accepted: one at a time. */
+  /** What is being done to this one, or null. */
+  doing: 'accept' | 'delete' | null
+  /** One is being accepted or deleted: one at a time. */
   busy: boolean
   onAccept: () => void
-  onDismiss: () => void
+  onDelete: () => void
 }) {
   const t = useT().codeRules
   const d = useT().design
-  const { proposal } = rule
   const risks = proposalRisks({ statement: proposal.statement, measure: null })
   const riskId = React.useId()
   const opinionId = React.useId()
@@ -244,7 +238,10 @@ function RuleItem({
             <AlertDescription>{d.proposalRiskNote}</AlertDescription>
           </Alert>
         )}
-        {proposal.evidence.length > 0 && <Evidence evidence={proposal.evidence} commit={commit} />}
+        {proposal.evidence.length > 0 && (
+          <Evidence evidence={proposal.evidence} commit={proposal.commit} />
+        )}
+        {older && <p className="m-0 text-[12px] text-foreground">{t.olderCommit}</p>}
         {proposal.codeKeys.length > 0 && (
           <p className="m-0 text-[12px] text-muted-foreground">
             {t.codeKeys(proposal.codeKeys.length)}
@@ -263,43 +260,37 @@ function RuleItem({
           disabled={full || busy}
           onClick={onAccept}
         >
-          {accepting ? <Spinner /> : <CheckIcon />} {d.accept}
+          {doing === 'accept' ? <Spinner /> : <CheckIcon />} {d.accept}
         </Button>
         <Button
           variant="ghost"
           size="sm"
-          aria-label={d.dismissItem(proposal.statement)}
-          disabled={accepting}
-          onClick={onDismiss}
+          aria-label={t.deleteItem(proposal.statement)}
+          disabled={busy}
+          onClick={onDelete}
         >
-          <XIcon /> {d.dismiss}
+          {doing === 'delete' ? <Spinner /> : <Trash2Icon />} {d.delete}
         </Button>
       </ItemActions>
     </Item>
   )
 }
 
-/** Where the code applies a rule: the lines at the session's commit, on GitHub when it is there. */
-function Evidence({
-  evidence,
-  commit,
-}: {
-  evidence: RuleProposal['evidence']
-  commit: string | null
-}) {
+/** Where the code applies a rule: the lines at the commit it was read at, on GitHub when there. */
+function Evidence({ evidence, commit }: { evidence: RuleProposal['evidence']; commit: string }) {
   const t = useT().codeRules
   const id = React.useId()
   return (
     <div className="flex flex-col gap-0.5">
       <p id={id} className="m-0 text-[11px] text-muted-foreground">
-        {t.evidence(commit === null ? '' : shortCommit(commit))}
+        {t.evidence(shortCommit(commit))}
       </p>
       <ul aria-labelledby={id} className="m-0 flex list-none flex-col gap-0.5 p-0 text-[12px]">
         {evidence.map((item) => {
           const place = evidencePlace(item)
           return (
             <li key={place} className="font-mono break-all">
-              {/* The address is the API's (github.com, the session's commit), never the model's. */}
+              {/* The address is the API's (github.com, the proposal's commit), never the model's. */}
               {item.url ? (
                 <a
                   href={item.url}

@@ -3,9 +3,11 @@ import { Right, RightStatus, type Role } from './role.ts'
 
 /**
  * Whether the agent reaches the tool over the network: a remote MCP server (the built-in one
- * included) or an HTTP API. A local server (`mcp-stdio`) runs on the machine.
+ * included) or an HTTP API. A local server (`mcp-stdio`) and a command line tool run on the
+ * machine: what they reach is up to the role's rights over commands and the network.
  */
-export const isRemoteTool = (tool: AgentTool) => tool.kind !== ToolKind.McpStdio
+export const isRemoteTool = (tool: AgentTool) =>
+  tool.kind === ToolKind.McpHttp || tool.kind === ToolKind.Api
 
 /**
  * The configuration's tools the role may use, in the configuration's order: those it lists (all

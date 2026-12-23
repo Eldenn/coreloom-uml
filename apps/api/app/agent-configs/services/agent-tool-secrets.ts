@@ -23,7 +23,7 @@ export const AGENT_SECRETS_UNAVAILABLE = {
  */
 export function agentSecretsProblem(nodeEnv: string, keys: readonly string[]): string | null {
   return nodeEnv === 'production' && keys.length === 0
-    ? 'AGENT_SECRETS_ENCRYPTION_KEYS is required in production to seal or open a tool value'
+    ? 'AGENT_SECRETS_ENCRYPTION_KEYS is required in production to seal or open a value'
     : null
 }
 
@@ -32,7 +32,8 @@ export function agentSecretsAvailable(): boolean {
   return agentSecretsProblem(env.get('NODE_ENV'), agentSecretsKeysList) === null
 }
 
-function agentSecrets() {
+/** The encrypter itself, for the other secrets of the owner's agents (`github-user-token.ts`). */
+export function agentSecrets() {
   const problem = agentSecretsProblem(env.get('NODE_ENV'), agentSecretsKeysList)
   if (problem) throw new Error(problem)
   return encryption.use('agentSecrets')

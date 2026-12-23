@@ -83,6 +83,9 @@ jobs:
       - name: Publish the CLI to npm
         working-directory: apps/cli
         run: |
+          # The step above leaves the release branch checked out, with a version nobody has
+          # approved yet: go back to the commit pushed to `main`.
+          git checkout --force "${GITHUB_SHA}"
           version="$(node -p "require('./package.json').version")"
           if npm view "@coreloom-uml/cli@${version}" version > /dev/null 2>&1; then
             echo "@coreloom-uml/cli@${version} is already on npm."

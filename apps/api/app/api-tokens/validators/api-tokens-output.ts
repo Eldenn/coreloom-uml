@@ -12,6 +12,11 @@ export type ApiTokenOutput = {
   createdAt: string
   lastUsedAt: string | null
   expiresAt: string | null
+  /** What a `github` key was made for; null for any other key. */
+  github: {
+    project: { id: number; name: string }
+    repository: { owner: string; name: string }
+  } | null
 }
 
 /** Shape returned by `GET /account/api-tokens`. */

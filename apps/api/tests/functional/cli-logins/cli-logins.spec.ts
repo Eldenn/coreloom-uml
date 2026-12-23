@@ -1,4 +1,5 @@
 import testUtils from '@adonisjs/core/services/test_utils'
+import redis from '@adonisjs/redis/services/main'
 import { test } from '@japa/runner'
 import type { TestContext } from '@japa/runner/core'
 import { API_TOKENS_PER_USER_MAX } from '#app/api-tokens/constants/api-token'
@@ -115,6 +116,24 @@ test.group('CLI browser login', (group) => {
     ;(await client.get('/cli/logins/AAAA-AAAA').headers(json).loginAs(user)).assertStatus(404)
     ;(await client.get('/cli/logins/nope').headers(json).loginAs(user)).assertStatus(404)
     ;(await collect(client, 'not-a-device-code')).assertBodyContains({ status: 'expired' })
+  })
+
+  test('a login approved before this version was deployed is to be started again', async ({
+    client,
+    assert,
+  }) => {
+    const user = await makeUser()
+    const login = await start(client)
+    const key = `cli-login:code:${login.userCode}`
+    const stored = JSON.parse((await redis.get(key)) ?? '{}')
+    // What the version before kept: abilities, and no grant.
+    const approved = { ...stored, status: 'approved', userId: user.id, abilities: ['read'] }
+    await redis.set(key, JSON.stringify(approved), 'KEEPTTL')
+
+    const collected = await collect(client, login.deviceCode)
+    collected.assertStatus(200)
+    assert.deepEqual(collected.body(), { status: 'expired' })
+    assert.lengthOf(await ApiToken.query().where('userId', user.id), 0)
   })
 
   test('an account full of tokens cannot approve', async ({ client }) => {

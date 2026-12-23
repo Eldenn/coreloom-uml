@@ -75,6 +75,8 @@ export async function mapRepository(request: {
   credential?: { token: string; revoke: () => Promise<void> }
   /** Runs our extractor after graphify (`code-graph` on for the map's owner). */
   extract?: boolean
+  /** Once aborted, the sandbox is killed, which ends the command it runs, and this throws. */
+  signal?: AbortSignal
 }): Promise<ExtractionResult> {
   const parsed = parseGithubRepository(request.repository)
   if (!parsed) return refused(ExtractionError.NotFound)
@@ -82,7 +84,11 @@ export async function mapRepository(request: {
   const sandbox = await sandboxes.create(GITHUB_IMPORT_LIMITS.sandboxTimeoutMs)
   if (!sandbox) return again('the sandbox could not be started')
   const root = REPOSITORY_SANDBOX.root
+  const { signal } = request
+  const onStop = () => void sandboxes.kill(sandbox.sandboxId)
+  signal?.addEventListener('abort', onStop, { once: true })
   try {
+    signal?.throwIfAborted()
     const credential = request.credential
     if (credential && !(await writeCloneCredential(sandbox, root, credential.token))) {
       await credential.revoke()
@@ -101,6 +107,7 @@ export async function mapRepository(request: {
     )
     // The clone is in, or failed: the token has no use left.
     await credential?.revoke()
+    signal?.throwIfAborted()
     const commit = cloned.output.trim()
     const cloneFailure = failure(cloned.exitCode)
     if (cloneFailure) return cloneFailure
@@ -115,6 +122,7 @@ export async function mapRepository(request: {
       { REPO_ROOT: root, MAP_IGNORE: request.ignore },
       GITHUB_IMPORT_LIMITS.mapTimeoutMs,
     )
+    signal?.throwIfAborted()
     const mapFailure = failure(mapped.exitCode)
     if (mapFailure) return mapFailure
     if (mapped.exitCode === MAP_EXIT.tooManyFiles) return refused(ExtractionError.TooManyFiles)
@@ -130,6 +138,7 @@ export async function mapRepository(request: {
     let note: string | undefined
     if (request.extract) {
       const extracted = await extractMap(sandbox, root)
+      signal?.throwIfAborted()
       if ('gone' in extracted) return again('the sandbox stopped answering')
       if ('map' in extracted) {
         return { ok: true, graph: extracted.map, extracted: true, commit, branch, version }
@@ -154,6 +163,7 @@ export async function mapRepository(request: {
       version,
     }
   } finally {
+    signal?.removeEventListener('abort', onStop)
     await sandboxes.kill(sandbox.sandboxId)
   }
 }

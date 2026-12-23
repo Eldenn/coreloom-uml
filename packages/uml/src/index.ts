@@ -255,7 +255,6 @@ export {
 export { type ImpliedRelation, impliedRelations } from './uml-model-implied.ts'
 export { elementPartLabel, linkedElementNamed } from './uml-model-parts.ts'
 export {
-  drawsKey,
   type LinkedRelationRef,
   MODEL_REMOVE_ERROR_CODES,
   ModelRemoveError,

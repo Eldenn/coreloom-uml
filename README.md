@@ -84,7 +84,8 @@ package diagrams, a dependency-cruiser configuration that refuses the dependenci
 <img src="docs/screenshots/generated-files.png" alt="The files of a generation: AGENTS.md, CLAUDE.md, settings and Git hooks" width="900" />
 
 Conventions can also carry **roles** (a mission, the folders it works in, its rights), **tools**
-(MCP servers and HTTP APIs, whose secrets never reach a file) and **skills**, and can be **tested**:
+(MCP servers and HTTP APIs, whose secrets never reach a file, and the GitHub CLI, signed in to one
+repository in your name) and **skills**, and can be **tested**:
 a coding agent does small tasks in a sandbox with and without your conventions, and each attempt
 is graded.
 
@@ -143,6 +144,7 @@ from the **Feature flags** screen (for everyone, a share of accounts, or named a
 | `code-maps` | Code maps, conformance and reviews |
 | `mcp-server` | The MCP endpoint |
 | `agent-roles`, `agent-teams`, `agent-tools`, `convention-evals` | Roles, teams, tools and tests of agent conventions |
+| `agent-github` | Coding agents acting on GitHub in the owner's name (with `agent-tools`) |
 | `web-research`, `web-search`, `tech-watch` | Conventions from web pages, web search, the Watch page |
 | `llm-subscription-chatgpt`, `llm-subscription-claude` | Signing in with a subscription instead of an API key |
 | `computed-skill-affinities` | Skill suggestions from computed affinities |
@@ -288,7 +290,9 @@ coreloom-uml/
 ## Security
 
 - **Your keys stay yours.** A saved LLM key is encrypted with a dedicated key, bound to its
-  account, and never returned, logged or traced. Tool secrets never reach a generated file.
+  account, and never returned, logged or traced. Tool secrets never reach a generated file. The
+  GitHub authorization you give your agents is encrypted too: an agent only gets a token for the one
+  repository you approved, for 8 hours at most.
 - **Untrusted code runs in sandboxes.** The server never clones or reads a repository itself:
   cloning, mapping and the model's own commands run in E2B sandboxes, cut off from the network
   when a model drives them.

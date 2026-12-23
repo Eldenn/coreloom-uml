@@ -86,6 +86,8 @@ export const WebhookFailure = {
   EndpointDisabled: 'endpoint_disabled',
   /** The delivery could not be queued: resend it. */
   QueueUnavailable: 'queue_unavailable',
+  /** The admin deleted its job while it waited. */
+  Cancelled: 'cancelled',
   /**
    * Not queued: the account already had `WEBHOOK_LIMITS.inFlightPerAccount` deliveries in flight.
    * Says nothing of the endpoint; resend it once some ended (Resend counts in the same cap).

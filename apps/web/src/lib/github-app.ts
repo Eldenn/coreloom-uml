@@ -3,6 +3,7 @@
 // answers its secrets.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { API_TOKENS_QUERY_KEY } from '@/lib/api-tokens'
 import { client } from '@/lib/client'
 
 export type GithubAppStatus = Awaited<ReturnType<typeof client.api.admin.githubApp.show>>
@@ -53,7 +54,7 @@ export function useCompleteGithubApp() {
   })
 }
 
-/** Forgets the App here, and every user's repositories read through it. */
+/** Forgets the App here, with every user's repositories read through it and their agents' keys. */
 export function useRemoveGithubApp() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -61,6 +62,7 @@ export function useRemoveGithubApp() {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: githubAppKey })
       await queryClient.invalidateQueries({ queryKey: ['github'] })
+      await queryClient.invalidateQueries({ queryKey: API_TOKENS_QUERY_KEY })
     },
   })
 }

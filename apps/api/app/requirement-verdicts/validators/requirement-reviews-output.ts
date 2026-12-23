@@ -1,9 +1,5 @@
 import type { RequirementVerdictValue } from '@coreloom-uml/llm'
 import type { RequirementVerdictResolution } from '#app/requirement-verdicts/constants/requirement-reviews'
-import type {
-  RequirementCategory,
-  RequirementPriority,
-} from '#app/requirements/constants/requirement'
 
 /** `GET /projects/:id/requirement-reviews/estimate?kind=&model=&capUsd=` */
 export type RequirementReviewEstimateOutput = {
@@ -37,26 +33,6 @@ export type RequirementReviewEstimateOutput = {
   pricesCheckedOn: string
 }
 
-export type RequirementReviewOutput = {
-  id: number
-  projectId: number
-  codeMapId: number | null
-  commit: string
-  provider: { kind: string; model: string }
-  capUsd: number | null
-  capTokens: number | null
-  /** What the session counted: settled calls, plus the bound of a call under way. */
-  spentUsd: number
-  tokens: { input: number; cachedInput: number; cacheWrite: number; output: number }
-  calls: number
-  /** Whether the session holds a sandbox (it may still have ended on E2B's side). */
-  sandboxHeld: boolean
-  ended: boolean
-  /** Older than its maximum age: no verdict any more, open a new session. */
-  expired: boolean
-  createdAt: string
-}
-
 /** One piece of evidence: a pointer, never source. */
 export type VerdictEvidenceOutput = {
   path: string
@@ -84,16 +60,6 @@ export type RequirementVerdictOutput = {
   updatedAt: string
 }
 
-/** `POST /requirement-reviews/:id/verdicts` */
-export type RequirementVerdictJudgedOutput = {
-  verdict: RequirementVerdictOutput
-  review: RequirementReviewOutput
-  /** Evidence dropped (lines not read) and sentences removed (quotes of the source and such). */
-  dropped: { evidence: number; sentences: number }
-  /** Files read and files left out by the bounds. */
-  files: { read: number; omitted: number }
-}
-
 /** `GET /projects/:id/requirement-verdicts` */
 export type RequirementVerdictsOutput = {
   verdicts: RequirementVerdictOutput[]
@@ -101,7 +67,7 @@ export type RequirementVerdictsOutput = {
 
 /** A business module a rule pass can run on, and what it would read. */
 export type RuleModuleOutput = {
-  /** Its key in the code graph: what `POST /requirement-reviews/:id/rule-proposals` takes. */
+  /** Its key in the code graph: what `POST /projects/:id/code-rule-runs` takes. */
   key: string
   /** `domain` (a business module the map declares) or `module` (a folder, where it has none). */
   kind: 'domain' | 'module'
@@ -115,13 +81,7 @@ export type RuleModuleOutput = {
 
 /** `GET /projects/:id/requirement-reviews/rule-modules?kind=&model=&capUsd=` */
 export type RuleModulesOutput = {
-  /**
-   * The project's open review session (not ended), whose map is listed: null when it has none,
-   * and then no module is listed and the screen asks the owner to open a session. `expired`: the
-   * session is past its age, a pass would answer 409 `expired`. `passes`: those it made, and at most.
-   */
-  review: { id: number; expired: boolean; passes: { made: number; max: number } } | null
-  /** The map the session reads, or null without a session or when its map was deleted. */
+  /** The project's newest ready map, the one a run reads; null when it has none. */
   codeMapId: number | null
   /** Every business module of that map's code graph, by key. */
   modules: RuleModuleOutput[]
@@ -134,48 +94,15 @@ export type RuleModulesOutput = {
   totalUsd: number | null
   /** The cap this estimate is computed for (the one asked, else the default); null if unpriced. */
   capUsd: number | null
-  /** How many passes that cap (or the token cap) allows at worst, verdicts aside. */
+  /** How many passes that cap (or the token cap) allows at worst. */
   passesAllowed: number
-  /** Passes one session makes at most. */
-  passesPerReview: number
+  /** Modules one run reads at most. */
+  passesPerRun: number
+  /** The cap a run takes unless the owner picks another (US dollars), or its token cap. */
+  defaultCapUsd: number | null
+  capTokens: number | null
+  /** The lowest cap accepted: the configured minimum, or one pass's bound when higher. */
+  minCapUsd: number
+  maxCapUsd: number
   pricesCheckedOn: string
-}
-
-/** One piece of evidence of a proposed rule: a pointer at the session's commit, never source. */
-export type RuleEvidenceOutput = VerdictEvidenceOutput
-
-/**
- * One rule the module's code applies, proposed as a requirement: stored nowhere. The owner accepts
- * it through `POST /projects/:id/requirements` (statement, category, priority), then may link
- * `codeKeys` through `POST /requirements/:id/code-links`.
- */
-export type RuleProposalOutput = {
-  statement: string
-  category: RequirementCategory
-  priority: RequirementPriority
-  evidence: RuleEvidenceOutput[]
-  /** Code keys of the nodes it rests on: nodes of the session's map a requirement may link. */
-  codeKeys: string[]
-}
-
-/** `POST /requirement-reviews/:id/rule-proposals` */
-export type RuleProposalsOutput = {
-  moduleKey: string
-  /** The session's commit, the one the evidence points at. */
-  commit: string
-  proposals: RuleProposalOutput[]
-  review: RequirementReviewOutput
-  /** Rule passes the session made (this one included) and may make: apart from its verdicts. */
-  passes: { made: number; max: number }
-  /** Rules dropped by the checks, and pieces of evidence dropped, counted. */
-  dropped: {
-    invalid: number
-    filtered: number
-    unanchored: number
-    duplicate: number
-    extra: number
-    evidence: number
-  }
-  /** Files read and files left out by the bounds. */
-  files: { read: number; omitted: number }
 }

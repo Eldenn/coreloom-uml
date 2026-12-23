@@ -227,6 +227,7 @@ function RightsAndTools({
   const [network, setNetwork] = React.useState(() => initialRights.includes('network'))
   const rightOptions = useRightOptions()
   const toolOptions = useToolOptions(tools, network)
+  const cliTools = tools.filter((tool) => tool.kind === 'cli').map((tool) => tool.name)
   return (
     <>
       <form.AppField
@@ -254,7 +255,11 @@ function RightsAndTools({
           {(field) => (
             <field.CheckboxCardField
               label={t.roles.toolsField}
-              description={t.roles.toolsHint}
+              description={
+                cliTools.length > 0
+                  ? `${t.roles.toolsHint} ${t.roles.cliToolsHint(cliTools.join(', '))}`
+                  : t.roles.toolsHint
+              }
               orientation="horizontal"
               options={toolOptions}
             />
