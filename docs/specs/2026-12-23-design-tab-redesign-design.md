@@ -1,6 +1,6 @@
 # The Design tab, usable on a large project
 
-Status: waiting for the owner's approval.
+Status: approved by the owner on 2026-12-23.
 
 Each choice is marked **[owner]** (decided by the owner) or **[proposed]** (a call made in this
 document, open to correction).
