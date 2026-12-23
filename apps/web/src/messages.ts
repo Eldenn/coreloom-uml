@@ -2484,6 +2484,8 @@ export const en = {
     openSettings: 'Open settings',
     containerBefore: 'In the development container, run',
     containerAfter: 'once per container, and again after 90 days.',
+    localhostOnly:
+      'This instance only listens on localhost, so the development container may not reach it. On the API, set HOST=0.0.0.0 and restart it. This opens the whole API to your local network, unencrypted: do it on a network you trust.',
   },
   cliLogin: {
     title: 'Connect the command line',
@@ -6812,6 +6814,8 @@ export const fr: Messages = {
     openSettings: 'Ouvrir les réglages',
     containerBefore: 'Dans le conteneur de développement, lancez',
     containerAfter: 'une fois par conteneur, puis à nouveau au bout de 90 jours.',
+    localhostOnly:
+      'Cette instance n’écoute que sur localhost : le conteneur de développement risque de ne pas pouvoir la joindre. Sur l’API, définissez HOST=0.0.0.0, puis redémarrez-la. Toute l’API est alors ouverte à votre réseau local, sans chiffrement : à faire sur un réseau de confiance.',
   },
   cliLogin: {
     title: 'Connecter la ligne de commande',
