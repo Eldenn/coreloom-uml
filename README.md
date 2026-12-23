@@ -60,7 +60,7 @@ A project records what its architecture has to hold (one checkable sentence, `mu
 an optional measure) and the decisions taken to hold it, with the options that were weighed. A
 decision names the requirements it serves and the diagrams, or the parts of diagrams, it shapes.
 
-<img src="docs/screenshots/design.png" alt="The Design tab of a project: a review finding, then the requirements" width="900" />
+<img src="docs/screenshots/design.png" alt="The Design tab of a project: its requirements, one per line, with their filters" width="900" />
 
 A **design review** says what the records say against themselves, with no model: a `must`
 requirement that no accepted decision serves, a decision that names a part its view no longer has.
