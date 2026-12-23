@@ -5,6 +5,9 @@ import User from '#app/users/models/user'
 
 /** Postgres answers `bigint` as a string; GitHub's ids fit a JS number. */
 const bigint = { consume: (value: string | number) => Number(value) }
+const nullableBigint = {
+  consume: (value: string | number | null) => (value === null ? null : Number(value)),
+}
 
 /**
  * A GitHub repository its owner can read through one of the GitHub App's installations, as GitHub
@@ -16,6 +19,10 @@ export default class GithubRepositoryGrant extends BaseModel {
 
   @column()
   declare userId: number
+
+  /** The GitHub App it was obtained through; null when written before this was kept. */
+  @column(nullableBigint)
+  declare appId: number | null
 
   @column(bigint)
   declare githubUserId: number

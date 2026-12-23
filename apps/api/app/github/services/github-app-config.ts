@@ -40,6 +40,15 @@ export async function githubAppConfig(): Promise<GithubAppConfig | null> {
   return environmentConfig() ?? (await settingsConfig())
 }
 
+/**
+ * Whether what was obtained through the App `appId` can be used with the current one: GitHub
+ * refuses another App's credentials. A row that names no App (null) is taken as the current one's,
+ * and without a current App there is nothing to tell apart.
+ */
+export function isOfCurrentApp(appId: number | null, current: GithubAppConfig | null): boolean {
+  return appId === null || current === null || appId === Number(current.appId)
+}
+
 /** The App the environment sets, when all six variables are there and valid. */
 export function environmentConfig(): GithubAppConfig | null {
   const values: Values = {
