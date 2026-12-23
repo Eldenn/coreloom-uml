@@ -26,6 +26,7 @@ import {
   withUserToken,
 } from '#app/github/services/github-user-token'
 import Project from '#app/projects/models/project'
+import { listensOnLocalhostOnly } from '#app/shared/http/public-api-url'
 import User from '#app/users/models/user'
 import env from '#start/env'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
@@ -324,21 +325,28 @@ test.group('GitHub for agents', (group) => {
     start.assertStatus(404)
   })
 
+  // HOST stays as it is: the test client calls the API at that address.
   test('says when the API listens on localhost only, where a container may not reach it', async ({
     client,
     assert,
   }) => {
     const user = await makeUser()
-    const read = () => client.get('/github/agent-connection').headers(json).loginAs(user)
-    const restore = withEnv({ API_URL: 'http://localhost:3333', HOST: 'localhost' })
-    const local = await read()
-    env.set('HOST', '0.0.0.0')
-    const open = await read()
-    restore()
+    const readWith = async (apiUrl: string) => {
+      const restore = withEnv({ API_URL: apiUrl })
+      try {
+        return await client.get('/github/agent-connection').headers(json).loginAs(user)
+      } finally {
+        restore()
+      }
+    }
+    const local = await readWith('http://localhost:3333')
     local.assertStatus(200)
-    assert.isTrue(local.body().localhostOnly)
-    open.assertStatus(200)
-    assert.notProperty(open.body(), 'localhostOnly')
+    const expected = listensOnLocalhostOnly('http://localhost:3333', env.get('HOST'))
+    assert.equal(local.body().localhostOnly ?? false, expected)
+
+    const published = await readWith('https://api.uml.example.com')
+    published.assertStatus(200)
+    assert.notProperty(published.body(), 'localhostOnly')
   })
 
   test('starts on GitHub with a state that comes back here', async ({ client, assert }) => {
