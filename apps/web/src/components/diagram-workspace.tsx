@@ -62,7 +62,8 @@ interface DiagramWorkspaceItem extends DiagramWorkspaceViewModel {
 
 /**
  * The workspace; with a shared model between its views (`DiagramWorkspaceModel`), the open view's
- * editor gets its palette, its reserved keys and its callbacks, each told the view's id.
+ * editor gets its palette, its reserved keys, its templates and its callbacks, each told the
+ * view's id.
  */
 interface DiagramWorkspaceProps extends DiagramWorkspaceModel {
   /** The document's name, edited in place. */

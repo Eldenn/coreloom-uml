@@ -1,7 +1,8 @@
 // Coreloom UI — DiagramWorkspace's shared model. What the workspace hands its diagram editor
 // when the app shares a model between its views (a project's C4 model): the open view's linked
 // elements and breadcrumb, the model's elements for the palette, the keys new boxes must not take,
-// and the callbacks, told which view they come from. Without any of it, the editor gets nothing.
+// the "New diagram" templates, and the callbacks, told which view they come from. Without any of
+// it, the editor gets nothing.
 import type * as React from 'react'
 
 import type {
@@ -36,6 +37,12 @@ interface DiagramWorkspaceModel {
   onModelElementAdd?: (added: DiagramModelAddition, viewId: string) => void
   /** Ids a box added with the drawing tools, pasted or duplicated must not take: the model's keys. */
   reservedIds?: readonly string[]
+  /**
+   * Starting points under the open view's "New diagram", as in DiagramEditor (empty C4 and
+   * sequence views, say, so that no example box joins the model). Default: the editor's, one
+   * example per diagram type.
+   */
+  templates?: DiagramEditorProps['templates']
 }
 
 type EditorModelProps = Pick<
@@ -48,6 +55,7 @@ type EditorModelProps = Pick<
   | 'modelElements'
   | 'onModelElementAdd'
   | 'reservedIds'
+  | 'templates'
 >
 
 /** The editor's shared-model props for one view: only those the app gave, callbacks told the view. */
@@ -59,9 +67,10 @@ function forViewModel(
   const viewId = view.id
   return {
     ...(view.linked ? { linked: view.linked } : {}),
-    ...(view.breadcrumb !== undefined ? { breadcrumb: view.breadcrumb } : {}),
+    ...(view.breadcrumb != null ? { breadcrumb: view.breadcrumb } : {}),
     ...(model.modelElements ? { modelElements: model.modelElements } : {}),
     ...(model.reservedIds ? { reservedIds: model.reservedIds } : {}),
+    ...(model.templates ? { templates: model.templates } : {}),
     ...(onSheetOpen ? { onSheetOpen: (id: string) => onSheetOpen(id, viewId) } : {}),
     ...(onRemoveFromView ? { onRemoveFromView: (id: string) => onRemoveFromView(id, viewId) } : {}),
     ...(onElementOpen ? { onElementOpen: (id: string) => onElementOpen(id, viewId) } : {}),
