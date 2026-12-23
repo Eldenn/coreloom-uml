@@ -22,3 +22,17 @@ export type CodeRuleProposalsOutput = { data: CodeRuleProposalOutput[] }
 
 /** `POST /code-rule-proposals/:id/accept`: the requirement made, and the code keys linked. */
 export type AcceptedCodeRuleOutput = { requirementId: number; linked: number; leftOut: number }
+
+/**
+ * `POST /projects/:id/code-rule-proposals/accept`: the rules made requirements, the ids that name
+ * no waiting rule of the project (any more), and the code keys linked and left out.
+ */
+export type AcceptedCodeRulesOutput = {
+  accepted: number
+  missing: number
+  linked: number
+  leftOut: number
+}
+
+/** `POST /projects/:id/code-rule-proposals/delete` */
+export type DeletedCodeRulesOutput = { deleted: number }

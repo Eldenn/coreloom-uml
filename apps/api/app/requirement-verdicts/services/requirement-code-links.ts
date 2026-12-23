@@ -213,6 +213,41 @@ export async function linkByHand(
   })
 }
 
+/** Rows sent in one INSERT: PostgreSQL takes at most 65,535 parameters in a statement. */
+const LINKS_PER_INSERT = 1_000
+
+/**
+ * Links requirements made in `trx` (no other transaction sees them, so no lock on their rows) to
+ * the nodes the owner accepted them with: `confirmed`, `origin = owner`, the first
+ * `REQUIREMENT_LINK_LIMITS.perRequirement` keys of each. `codeKeys` are distinct nodes of the
+ * newest ready map. Answers how many links were stored.
+ */
+export async function linkNewRequirements(
+  links: readonly { requirement: Requirement; codeKeys: readonly string[] }[],
+  trx: TransactionClientContract,
+): Promise<number> {
+  const now = new Date()
+  const rows = links.flatMap(({ requirement, codeKeys }) =>
+    codeKeys.slice(0, REQUIREMENT_LINK_LIMITS.perRequirement).map((codeKey) => ({
+      project_id: requirement.projectId,
+      user_id: requirement.userId,
+      requirement_id: requirement.id,
+      code_key: codeKey,
+      state: RequirementLinkState.Confirmed,
+      origin: RequirementLinkOrigin.Owner,
+      created_at: now,
+      updated_at: now,
+    })),
+  )
+  for (let start = 0; start < rows.length; start += LINKS_PER_INSERT) {
+    await trx
+      .insertQuery()
+      .table('requirement_code_links')
+      .multiInsert(rows.slice(start, start + LINKS_PER_INSERT))
+  }
+  return rows.length
+}
+
 /**
  * The owner confirms or dismisses a link. `full` when confirming a dismissed link would pass
  * `REQUIREMENT_LINK_LIMITS.perRequirement`; `gone` when it was deleted meanwhile.

@@ -1015,6 +1015,30 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/code-rule-proposals-controller').default['destroyAll']>>>
     }
   }
+  'projects.code_rule_proposals.accept_many': {
+    methods: ["POST"]
+    pattern: '/projects/:id/code-rule-proposals/accept'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/requirement-verdicts/validators/code-rule-proposals-input').ruleProposalBatchInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/requirement-verdicts/validators/code-rule-proposals-input').ruleProposalBatchInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/code-rule-proposals-controller').default['acceptMany']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/code-rule-proposals-controller').default['acceptMany']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'projects.code_rule_proposals.destroy_many': {
+    methods: ["POST"]
+    pattern: '/projects/:id/code-rule-proposals/delete'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/requirement-verdicts/validators/code-rule-proposals-input').ruleProposalBatchInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/requirement-verdicts/validators/code-rule-proposals-input').ruleProposalBatchInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/code-rule-proposals-controller').default['destroyMany']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/code-rule-proposals-controller').default['destroyMany']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'code_rule_proposals.destroy': {
     methods: ["DELETE"]
     pattern: '/code-rule-proposals/:id'
