@@ -622,6 +622,19 @@ test.describe('the conventions', () => {
     await expect(card(page).getByRole('link')).toHaveCount(0)
   })
 
+  test('warn, before generating, that the container may not reach the instance', async ({
+    page,
+  }) => {
+    const api = await openTools(page, [githubCli], FLAGS, connection({ localhostOnly: true }))
+    await expect(card(page).getByText(/HOST=0\.0\.0\.0/)).toBeVisible()
+    await expect(card(page).getByText(/opens the whole API to your local network/)).toBeVisible()
+    await expectNoViolation(page)
+    api.on('GET', CONNECTION, connection())
+    await page.reload()
+    await expect(card(page).getByText('Connected to GitHub as ada')).toBeVisible()
+    await expect(card(page).getByText(/HOST=0\.0\.0\.0/)).toHaveCount(0)
+  })
+
   test('send to the settings when rights are missing', async ({ page }) => {
     await openTools(page, [githubCli], FLAGS, connection({ missingPermissions: ['issues:write'] }))
     await expect(card(page).getByText(/needs your attention/)).toBeVisible()
