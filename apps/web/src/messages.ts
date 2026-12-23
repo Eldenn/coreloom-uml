@@ -989,6 +989,8 @@ export const en = {
         invalid_key: 'The new id cannot be a key.',
         key_in_use: 'That view already uses this id for another box.',
         not_in_project: 'Only an architecture of a project links to its model.',
+        view_not_found:
+          'This view is no longer to adopt: it was linked, moved or deleted meanwhile.',
       },
       dismiss: 'Dismiss',
     },
@@ -5259,6 +5261,8 @@ export const fr: Messages = {
         invalid_key: 'Le nouvel identifiant ne peut pas être une clé.',
         key_in_use: 'Cette vue utilise déjà cet identifiant pour une autre boîte.',
         not_in_project: 'Seule une architecture d’un projet se lie à son modèle.',
+        view_not_found:
+          'Cette vue n’est plus à adopter : elle a été liée, déplacée ou supprimée entre-temps.',
       },
       dismiss: 'Fermer',
     },

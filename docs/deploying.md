@@ -60,11 +60,11 @@ edits a changelog by hand. In short:
    `apps/api/CHANGELOG.md` / `apps/web/CHANGELOG.md`.
 3. **Merging that "Version Packages" PR is the release.** With no changesets
    left pending, `changesets.yml` runs `scripts/tag-release.mjs` instead,
-   which tags the commit `vX.Y.Z` and pushes the tag. Then, if the
-   repository secret `NPM_TOKEN` is set, `pnpm changeset publish` publishes
-   `@coreloom-uml/cli`, the only public package, when its version is not on
-   npm yet (it versions on its own, outside the `fixed` group); every other
-   package is private.
+   which tags the commit `vX.Y.Z` and pushes the tag. Then it publishes
+   `@coreloom-uml/cli`, the only public package, through npm's trusted
+   publishing (no npm token), when the version on `main` is not on npm yet (it
+   versions on its own, outside the `fixed` group); every other package is
+   private.
 4. The pushed tag runs **`.github/workflows/release.yml`** (reruns CI against
    the tagged commit, publishes a GitHub Release from the matching changelog
    sections), which on success runs **`.github/workflows/deploy-production.yml`**

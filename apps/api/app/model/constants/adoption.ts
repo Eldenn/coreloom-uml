@@ -26,6 +26,8 @@ export const AdoptionErrorCode = {
   NotInModel: 'not_in_model',
   /** The view draws the key as another kind than the model's element: rename it instead. */
   KindMismatch: 'kind_mismatch',
+  /** The view is not one of an unlinked architecture of the project (any more). */
+  ViewNotFound: 'view_not_found',
   /** The new id is not a model key. */
   InvalidKey: 'invalid_key',
   /** The view already uses the new id for another box. */
