@@ -3,24 +3,17 @@
 // linked by hand by code key, each confirmed, dismissed or removed by the owner. Only confirmed
 // links are read when a review judges the requirement.
 import { Link } from '@tanstack/react-router'
-import {
-  CheckIcon,
-  ChevronDownIcon,
-  EyeOffIcon,
-  SparklesIcon,
-  WaypointsIcon,
-  XIcon,
-} from 'lucide-react'
+import { CheckIcon, EyeOffIcon, SparklesIcon, WaypointsIcon, XIcon } from 'lucide-react'
 import * as React from 'react'
 import { z } from 'zod'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { useAppForm } from '@/components/ui/form'
 import { toast } from '@/components/ui/sonner'
 import { Spinner } from '@/components/ui/spinner'
+import { SheetField } from '@/design/item-sheet'
 import { getErrorMessage } from '@/lib/client'
 import type { Requirement } from '@/lib/design-records'
 import { useFeature } from '@/lib/feature-flags'
@@ -56,8 +49,6 @@ export function RequirementLinks({
   // Choosing the node in the graph needs the Code tab's graph.
   const codeGraph = useFeature('code-graph')
   const query = useRequirementLinks(projectId, true)
-  const [open, setOpen] = React.useState(false)
-  const contentId = React.useId()
   if (!query.data) return null
 
   const links = sortLinks(query.data.links.filter((link) => link.requirementId === requirement.id))
@@ -66,30 +57,8 @@ export function RequirementLinks({
   const hasMap = query.data.codeMapId !== null
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="flex flex-col gap-2">
-      <CollapsibleTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="-ml-2 h-auto w-fit text-left whitespace-normal text-muted-foreground"
-          aria-controls={contentId}
-          aria-label={`${t.linksSummary(confirmed, proposed)} · ${t.linksOf(requirement.statement)}`}
-        >
-          <ChevronDownIcon
-            aria-hidden
-            className={
-              open
-                ? 'rotate-180 transition-transform duration-fast'
-                : 'transition-transform duration-fast'
-            }
-          />
-          {t.linksSummary(confirmed, proposed)}
-        </Button>
-      </CollapsibleTrigger>
-      <CollapsibleContent
-        id={contentId}
-        className="flex flex-col gap-3 rounded-md border border-border p-3"
-      >
+    <SheetField label={t.linksSummary(confirmed, proposed)}>
+      <div className="flex flex-col gap-3">
         {!hasMap ? (
           <p className="m-0 text-[13px] text-muted-foreground">{t.noMap}</p>
         ) : (
@@ -121,8 +90,8 @@ export function RequirementLinks({
             )}
           </>
         )}
-      </CollapsibleContent>
-    </Collapsible>
+      </div>
+    </SheetField>
   )
 }
 

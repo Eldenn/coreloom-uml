@@ -1,446 +1,228 @@
 // A project's Design tab (behind the `design-records` flag): what its architecture has to hold,
-// and the decisions taken to hold it. The assistant reads both before it draws.
-import { PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+// the decisions taken to hold it, the rules found in its code and what a review says of them, each
+// in its own view. The assistant reads the requirements and decisions before it draws.
 import * as React from 'react'
 
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemGroup,
-  ItemTitle,
-} from '@/components/ui/item'
-import { Popconfirm } from '@/components/ui/popconfirm'
-import { Skeleton } from '@/components/ui/skeleton'
-import { toast } from '@/components/ui/sonner'
-import { AgentProposals } from '@/design/agent-proposals'
 import { CodeRules } from '@/design/code-rules'
-import { DecisionElements, DecisionParts } from '@/design/decision-parts'
+import { DecisionsView } from '@/design/decisions-view'
 import { DeprecatedCallsNotice } from '@/design/deprecated-calls-notice'
-import { DesignBrief } from '@/design/design-brief'
 import { DecisionForm, RequirementForm } from '@/design/design-forms'
+import { DesignNav } from '@/design/design-nav'
 import { DesignReview } from '@/design/design-review'
-import { RequirementExtraction } from '@/design/requirement-extraction'
-import { RequirementLinks } from '@/design/requirement-links'
 import { RequirementReview } from '@/design/requirement-review'
-import { getErrorMessage } from '@/lib/client'
+import { RequirementsView } from '@/design/requirements-view'
+import { ListState } from '@/design/view-parts'
+import { isActiveRun, useAiRuns } from '@/lib/ai-runs'
+import { useCodeRuleProposals } from '@/lib/code-rule-passes'
 import {
-  awaitsReview,
   type Decision,
   type Requirement,
   useDecisions,
-  useDeleteDecision,
-  useDeleteRequirement,
+  useDesignReview,
   useRequirements,
 } from '@/lib/design-records'
+import { type DesignSearch, reviewCount, visibleDesignView } from '@/lib/design-views'
 import { useFeature } from '@/lib/feature-flags'
 import { useT } from '@/lib/locale'
 import { type ProjectDiagram, useProjectDiagrams } from '@/lib/project-diagrams'
+import { useRequirementVerdicts, useRequirementVerdictsOn } from '@/lib/requirement-verdicts'
 
 /** The dialog's subject: a new one, or the one being changed; null while closed. */
 type Draft<T> = { item?: T } | null
 
-const STATUS_VARIANT = {
-  proposed: 'warning',
-  accepted: 'success',
-  superseded: 'secondary',
-} as const
-
-/**
- * The requirement review and, with `code-graph`, the search for rules in the code: both are runs
- * of the owner's model, and a project has one run at a time.
- */
-function ReviewPanels({
-  projectId,
-  requirements,
-}: {
-  projectId: number
-  requirements: readonly Requirement[]
-}) {
-  const codeGraph = useFeature('code-graph')
-  const [verdictsRunning, setVerdictsRunning] = React.useState(false)
-  const [rulesRunning, setRulesRunning] = React.useState(false)
-  return (
-    <>
-      <RequirementReview
-        projectId={projectId}
-        requirements={requirements}
-        blocked={codeGraph && rulesRunning}
-        onRunningChange={setVerdictsRunning}
-      />
-      {codeGraph && (
-        <CodeRules
-          projectId={projectId}
-          blocked={verdictsRunning}
-          onRunningChange={setRulesRunning}
-        />
-      )}
-    </>
-  )
-}
-
-export function DesignTab({ projectId }: { projectId: number }) {
-  const t = useT()
+/** What the views share: the records, what is on, and how much each view holds. */
+function useDesignRecords(projectId: number) {
   const requirements = useRequirements(projectId)
   const decisions = useDecisions(projectId)
+  const review = useDesignReview(projectId).data
   const { diagrams } = useProjectDiagrams(projectId)
+  // Requirement links and verdicts: behind their own flag, with the code maps they read.
+  const verdictsOn = useRequirementVerdictsOn()
+  const rulesOn = useFeature('code-graph') && verdictsOn
+  const verdicts = useRequirementVerdicts(projectId, verdictsOn).data?.verdicts
+  const rules = useCodeRuleProposals(projectId, rulesOn).data
+  // Both are runs of the owner's model, and a project has one at a time: each view holds its own
+  // start while the other's run is under way.
+  const verdictRun = useAiRuns(projectId, 'requirement_verdicts', verdictsOn).data?.data.at(0)
+  const ruleRun = useAiRuns(projectId, 'code_rules', rulesOn).data?.data.at(0)
+  return {
+    requirements,
+    decisions,
+    diagrams,
+    verdictsOn,
+    rulesOn,
+    verdicts,
+    blocked: { rules: isActiveRun(verdictRun), review: isActiveRun(ruleRun) },
+    counts: {
+      requirements: requirements.data?.length,
+      decisions: decisions.data?.length,
+      rules: rules?.length,
+      review:
+        review && (verdicts || !verdictsOn)
+          ? reviewCount(verdicts ?? [], review.modelFindings)
+          : undefined,
+    },
+  }
+}
+
+export function DesignTab({
+  projectId,
+  search,
+  onSearch,
+}: {
+  projectId: number
+  /** The tab's part of the address: the view, its search and filters, the open item. */
+  search: DesignSearch
+  onSearch: (change: Partial<DesignSearch>) => void
+}) {
+  const { requirements, decisions, diagrams, verdictsOn, rulesOn, verdicts, blocked, counts } =
+    useDesignRecords(projectId)
   const [requirement, setRequirement] = React.useState<Draft<Requirement>>(null)
   const [decision, setDecision] = React.useState<Draft<Decision>>(null)
-  const addRequirementRef = React.useRef<HTMLButtonElement>(null)
-  const addDecisionRef = React.useRef<HTMLButtonElement>(null)
-  // Requirement links and verdicts: behind their own flag, with the code maps they read.
-  const verdictsFlag = useFeature('requirement-verdicts')
-  const codeMaps = useFeature('code-maps')
-  const designRecords = useFeature('design-records')
-  const verdictsOn = verdictsFlag && codeMaps && designRecords
-
-  if (requirements.isPending || decisions.isPending) return <Skeleton className="h-64 w-full" />
-  if (requirements.isError || decisions.isError)
-    return (
-      <Alert variant="destructive">
-        <AlertTitle>{t.design.loadFailed}</AlertTitle>
-        <AlertDescription>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              void requirements.refetch()
-              void decisions.refetch()
-            }}
-          >
-            {t.design.retry}
-          </Button>
-        </AlertDescription>
-      </Alert>
-    )
+  const view = visibleDesignView(search.list, { rules: rulesOn })
 
   return (
-    <div className="flex flex-col gap-4">
-      <p className="m-0 max-w-prose text-sm text-muted-foreground">{t.design.intro}</p>
+    <div className="flex flex-col gap-6">
       <DeprecatedCallsNotice enabled={verdictsOn} />
-      <DesignBrief projectId={projectId} />
-      <DesignReview projectId={projectId} />
-      <Section
-        id="design-requirements-title"
-        title={t.design.requirements}
-        description={t.design.requirementsDescription}
-        addLabel={t.design.addRequirement}
-        emptyLabel={t.design.noRequirement}
-        addRef={addRequirementRef}
-        actions={<RequirementExtraction projectId={projectId} />}
-        onAdd={() => {
-          setRequirement({})
-        }}
-      >
-        {requirements.data.map((item) => (
-          <RequirementItem
-            key={item.id}
-            projectId={projectId}
-            requirement={item}
-            codeLinks={verdictsOn}
-            onEdit={() => {
-              setRequirement({ item })
-            }}
-            onDeleted={() => addRequirementRef.current?.focus()}
-          />
-        ))}
-      </Section>
-      {verdictsOn && <ReviewPanels projectId={projectId} requirements={requirements.data} />}
-      <AgentProposals
+      <DesignNav projectId={projectId} view={view} flags={{ rules: rulesOn }} counts={counts} />
+      {view === 'requirements' && (
+        <RequirementsView
+          projectId={projectId}
+          search={search}
+          onSearch={onSearch}
+          requirements={requirements}
+          verdicts={verdicts ?? []}
+          verdictsOn={verdictsOn}
+          onAdd={() => {
+            setRequirement({})
+          }}
+          onEdit={(item) => {
+            setRequirement({ item })
+          }}
+        />
+      )}
+      {view === 'decisions' && (
+        <DecisionsView
+          projectId={projectId}
+          search={search}
+          onSearch={onSearch}
+          decisions={decisions}
+          requirements={requirements.data ?? []}
+          diagrams={diagrams}
+          onAdd={() => {
+            setDecision({})
+          }}
+          onEdit={(item) => {
+            setDecision({ item })
+          }}
+        />
+      )}
+      {view === 'rules' && <CodeRules projectId={projectId} blocked={blocked.rules} />}
+      {view === 'review' && (
+        <ListState query={requirements}>
+          {(data) => (
+            <>
+              {verdictsOn && (
+                <RequirementReview
+                  projectId={projectId}
+                  requirements={data}
+                  blocked={blocked.review}
+                />
+              )}
+              <DesignReview projectId={projectId} />
+            </>
+          )}
+        </ListState>
+      )}
+      <RequirementDialog
         projectId={projectId}
-        proposals={decisions.data.filter(awaitsReview)}
-        decisions={decisions.data}
-        onReviewed={() => addDecisionRef.current?.focus()}
+        draft={requirement}
+        onClose={() => {
+          setRequirement(null)
+        }}
       />
-      <Section
-        id="design-decisions-title"
-        title={t.design.decisions}
-        description={t.design.decisionsDescription}
-        addLabel={t.design.addDecision}
-        emptyLabel={t.design.noDecision}
-        addRef={addDecisionRef}
-        onAdd={() => {
-          setDecision({})
+      <DecisionDialog
+        projectId={projectId}
+        draft={decision}
+        decisions={decisions.data ?? []}
+        requirements={requirements.data ?? []}
+        diagrams={diagrams}
+        onClose={() => {
+          setDecision(null)
         }}
-      >
-        {decisions.data
-          .filter((item) => !awaitsReview(item))
-          .map((item) => (
-            <DecisionItem
-              key={item.id}
-              projectId={projectId}
-              decision={item}
-              diagrams={diagrams}
-              onEdit={() => {
-                setDecision({ item })
-              }}
-              onDeleted={() => addDecisionRef.current?.focus()}
-            />
-          ))}
-      </Section>
-
-      <Dialog
-        open={requirement !== null}
-        onOpenChange={(open) => {
-          if (!open) setRequirement(null)
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {requirement?.item ? t.design.editRequirement : t.design.newRequirement}
-            </DialogTitle>
-          </DialogHeader>
-          {requirement && (
-            <RequirementForm
-              projectId={projectId}
-              requirement={requirement.item}
-              onDone={() => {
-                setRequirement(null)
-              }}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
-      <Dialog
-        open={decision !== null}
-        onOpenChange={(open) => {
-          if (!open) setDecision(null)
-        }}
-      >
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>
-              {decision?.item ? t.design.editDecision : t.design.newDecision}
-            </DialogTitle>
-          </DialogHeader>
-          {decision && (
-            <DecisionForm
-              projectId={projectId}
-              decision={decision.item}
-              decisions={decisions.data}
-              requirements={requirements.data}
-              diagrams={diagrams}
-              onDone={() => {
-                setDecision(null)
-              }}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
+      />
     </div>
   )
 }
 
-/** One of the tab's two lists: its title, what it holds, the button that adds to it. */
-function Section({
-  id,
-  title,
-  description,
-  addLabel,
-  emptyLabel,
-  addRef,
-  actions,
-  onAdd,
-  children,
+function RequirementDialog({
+  projectId,
+  draft,
+  onClose,
 }: {
-  id: string
-  title: string
-  description: string
-  addLabel: string
-  emptyLabel: string
-  addRef: React.Ref<HTMLButtonElement>
-  /** Other actions, before the button that adds. */
-  actions?: React.ReactNode
-  onAdd: () => void
-  children: React.ReactNode[]
-}) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle id={id}>{title}</CardTitle>
-        <CardDescription>{description}</CardDescription>
-        <CardAction className="flex flex-wrap justify-end gap-2">
-          {actions}
-          <Button ref={addRef} variant="outline" size="sm" onClick={onAdd}>
-            <PlusIcon /> {addLabel}
-          </Button>
-        </CardAction>
-      </CardHeader>
-      <CardContent>
-        {children.length === 0 ? (
-          <Empty className="border py-6">
-            <EmptyHeader>
-              <EmptyTitle>{emptyLabel}</EmptyTitle>
-            </EmptyHeader>
-          </Empty>
-        ) : (
-          <ItemGroup aria-labelledby={id} className="gap-2">
-            {children}
-          </ItemGroup>
-        )}
-      </CardContent>
-    </Card>
-  )
-}
-
-interface ItemProps {
   projectId: number
-  onEdit: () => void
-  onDeleted: () => void
-}
-
-function RequirementItem({
-  projectId,
-  requirement,
-  codeLinks,
-  onEdit,
-  onDeleted,
-}: ItemProps & { requirement: Requirement; codeLinks: boolean }) {
-  const t = useT()
-  const remove = useDeleteRequirement(projectId)
-  return (
-    <Item variant="outline" size="sm" className="items-start">
-      <ItemContent className="min-w-0 gap-1.5">
-        <ItemTitle className="flex flex-wrap items-center gap-2 font-normal">
-          <Badge variant={requirement.priority === 'must' ? 'default' : 'secondary'}>
-            {t.design.priorities[requirement.priority]}
-          </Badge>
-          <Badge variant="outline">{t.design.categories[requirement.category]}</Badge>
-        </ItemTitle>
-        <p className="m-0 text-sm text-foreground">{requirement.statement}</p>
-        {requirement.measure && (
-          <ItemDescription>
-            {t.design.measure}: {requirement.measure}
-          </ItemDescription>
-        )}
-      </ItemContent>
-      <RowActions
-        name={requirement.statement}
-        deleteText={t.design.deleteRequirementText}
-        onEdit={onEdit}
-        onDelete={async () => {
-          await remove.mutateAsync(requirement.id)
-          toast.success(t.design.requirementDeleted)
-          onDeleted()
-        }}
-      />
-      {codeLinks && (
-        <div className="min-w-0 basis-full">
-          <RequirementLinks projectId={projectId} requirement={requirement} />
-        </div>
-      )}
-    </Item>
-  )
-}
-
-function DecisionItem({
-  projectId,
-  decision,
-  onEdit,
-  onDeleted,
-  diagrams,
-}: ItemProps & { decision: Decision; diagrams: readonly ProjectDiagram[] }) {
-  const t = useT()
-  const remove = useDeleteDecision(projectId)
-  const links = [
-    decision.requirementIds.length > 0 && t.design.serves(decision.requirementIds.length),
-    decision.diagramIds.length > 0 && t.design.shapes(decision.diagramIds.length),
-  ].filter(Boolean)
-  return (
-    <Item variant="outline" size="sm" className="items-start">
-      <ItemContent className="min-w-0 gap-1.5">
-        <ItemTitle className="flex flex-wrap items-center gap-2">
-          {decision.title}
-          <Badge variant={STATUS_VARIANT[decision.status]}>
-            {t.design.statuses[decision.status]}
-          </Badge>
-        </ItemTitle>
-        <p className="m-0 text-sm text-foreground">
-          {decision.chosen === null ? t.design.notChosen : t.design.chosenValue(decision.chosen)}
-          <span className="text-muted-foreground">
-            {' · '}
-            {decision.options.map((option) => option.name).join(', ')}
-          </span>
-        </p>
-        {decision.consequences && (
-          <ItemDescription className="line-clamp-2">{decision.consequences}</ItemDescription>
-        )}
-        {links.length > 0 && (
-          <p className="m-0 text-[13px] text-muted-foreground">{links.join(' · ')}</p>
-        )}
-        <DecisionElements elements={decision.elements} />
-        <DecisionParts parts={decision.parts} diagrams={diagrams} />
-      </ItemContent>
-      <RowActions
-        name={decision.title}
-        deleteText={t.design.deleteDecisionText}
-        onEdit={onEdit}
-        onDelete={async () => {
-          await remove.mutateAsync(decision.id)
-          toast.success(t.design.decisionDeleted)
-          onDeleted()
-        }}
-      />
-    </Item>
-  )
-}
-
-function RowActions({
-  name,
-  deleteText,
-  onEdit,
-  onDelete,
-}: {
-  name: string
-  deleteText: string
-  onEdit: () => void
-  onDelete: () => Promise<void>
+  draft: Draft<Requirement>
+  onClose: () => void
 }) {
-  const t = useT()
+  const t = useT().design
   return (
-    <ItemActions>
-      <Button variant="ghost" size="sm" aria-label={t.design.editItem(name)} onClick={onEdit}>
-        <PencilIcon /> {t.design.edit}
-      </Button>
-      <Popconfirm
-        title={t.design.deleteItem(name)}
-        description={deleteText}
-        confirmLabel={t.design.delete}
-        cancelLabel={t.design.cancel}
-        destructive
-        align="end"
-        onConfirm={async () => {
-          try {
-            await onDelete()
-          } catch (error) {
-            toast.error(getErrorMessage(error, t.design.failed))
-          }
-        }}
-      >
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-8"
-          aria-label={t.design.deleteItem(name)}
-        >
-          <Trash2Icon />
-        </Button>
-      </Popconfirm>
-    </ItemActions>
+    <Dialog
+      open={draft !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{draft?.item ? t.editRequirement : t.newRequirement}</DialogTitle>
+        </DialogHeader>
+        {draft && (
+          <RequirementForm projectId={projectId} requirement={draft.item} onDone={onClose} />
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function DecisionDialog({
+  projectId,
+  draft,
+  decisions,
+  requirements,
+  diagrams,
+  onClose,
+}: {
+  projectId: number
+  draft: Draft<Decision>
+  decisions: readonly Decision[]
+  requirements: readonly Requirement[]
+  diagrams: readonly ProjectDiagram[]
+  onClose: () => void
+}) {
+  const t = useT().design
+  return (
+    <Dialog
+      open={draft !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+    >
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{draft?.item ? t.editDecision : t.newDecision}</DialogTitle>
+        </DialogHeader>
+        {draft && (
+          <DecisionForm
+            projectId={projectId}
+            decision={draft.item}
+            decisions={decisions}
+            requirements={requirements}
+            diagrams={diagrams}
+            onDone={onClose}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
   )
 }

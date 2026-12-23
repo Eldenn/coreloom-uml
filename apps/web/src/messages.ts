@@ -315,7 +315,6 @@ export const en = {
   },
   requirementVerdicts: {
     // Links of a requirement to the code.
-    links: 'Code links',
     linksSummary: (confirmed: number, proposed: number) =>
       confirmed + proposed === 0
         ? 'Code links: none yet'
@@ -572,8 +571,21 @@ export const en = {
         'No confirmed code link says where this functional requirement, which must hold, lives.',
     },
     tab: 'Design',
-    intro:
-      'What this project’s architecture has to hold, and the decisions taken to hold it. The assistant reads both before it draws a view of the project.',
+    views: 'Views of the design',
+    viewNames: {
+      requirements: 'Requirements',
+      decisions: 'Decisions',
+      rules: 'Rules to sort',
+      review: 'Review',
+    },
+    filters: 'Search and filters',
+    searchRequirements: 'Search the requirements',
+    searchDecisions: 'Search the decisions',
+    shownOf: (shown: number, total: number) => `${enNumber(shown)} of ${enNumber(total)}`,
+    clearFilter: (name: string) => `Clear the “${name}” filter`,
+    clearFilters: 'Clear the filters',
+    noMatch: 'Nothing matches these filters',
+    loading: 'Loading',
     loadFailed: 'The requirements and decisions could not be loaded.',
     retry: 'Retry',
     save: 'Save',
@@ -682,9 +694,8 @@ export const en = {
     decisionSaved: 'Decision saved.',
     decisionDeleted: 'Decision deleted.',
     deleteDecisionText: 'A decision it replaced stays superseded.',
-    agentProposals: 'Proposed by coding agents',
     agentProposalsDescription:
-      'Decisions a coding agent recorded when the design did not hold in the code. They count for nothing, for the assistant or for coding agents, until you keep them.',
+      'The first ones were proposed by a coding agent, when the design did not hold in the code. They count for nothing, for the assistant or for coding agents, until you keep them.',
     fromAgent: 'Coding agent',
     wouldReplace: (title: string) => `Would replace: ${title}`,
     keep: 'Keep',
@@ -708,6 +719,7 @@ export const en = {
     removeOption: (index: number) => `Remove option ${index}`,
     optionsRequired: 'Name each option, each one once.',
     chosen: 'Option chosen',
+    chosenOption: 'Chosen',
     notChosen: 'Nothing chosen yet',
     chosenRequired: 'An accepted decision names the option chosen.',
     chosenValue: (name: string) => `Chosen: ${name}`,
@@ -4574,7 +4586,6 @@ export const fr: Messages = {
   },
   requirementVerdicts: {
     // Links of a requirement to the code.
-    links: 'Liens vers le code',
     linksSummary: (confirmed: number, proposed: number) =>
       confirmed + proposed === 0
         ? 'Liens vers le code : aucun pour l’instant'
@@ -4838,8 +4849,21 @@ export const fr: Messages = {
         'Aucun lien confirmé vers le code ne dit où vit cette exigence fonctionnelle indispensable.',
     },
     tab: 'Conception',
-    intro:
-      'Ce que l’architecture de ce projet doit tenir, et les décisions prises pour le tenir. L’assistant lit les deux avant de dessiner une vue du projet.',
+    views: 'Vues de la conception',
+    viewNames: {
+      requirements: 'Exigences',
+      decisions: 'Décisions',
+      rules: 'Règles à trier',
+      review: 'Revue',
+    },
+    filters: 'Recherche et filtres',
+    searchRequirements: 'Chercher une exigence',
+    searchDecisions: 'Chercher une décision',
+    shownOf: (shown: number, total: number) => `${frNumber(shown)} sur ${frNumber(total)}`,
+    clearFilter: (name: string) => `Retirer le filtre « ${name} »`,
+    clearFilters: 'Effacer les filtres',
+    noMatch: 'Rien ne correspond à ces filtres',
+    loading: 'Chargement',
     loadFailed: 'Les exigences et les décisions n’ont pas pu être chargées.',
     retry: 'Réessayer',
     save: 'Enregistrer',
@@ -4949,9 +4973,8 @@ export const fr: Messages = {
     decisionSaved: 'Décision enregistrée.',
     decisionDeleted: 'Décision supprimée.',
     deleteDecisionText: 'Une décision qu’elle remplaçait reste remplacée.',
-    agentProposals: 'Proposées par des agents de code',
     agentProposalsDescription:
-      'Des décisions qu’un agent de code a enregistrées quand la conception ne tenait pas dans le code. Elles ne comptent pour rien, ni pour l’assistant ni pour les agents de code, tant que vous ne les gardez pas.',
+      'Les premières ont été proposées par un agent de code, quand la conception ne tenait pas dans le code. Elles ne comptent pour rien, ni pour l’assistant ni pour les agents de code, tant que vous ne les gardez pas.',
     fromAgent: 'Agent de code',
     wouldReplace: (title: string) => `Remplacerait : ${title}`,
     keep: 'Garder',
@@ -4975,6 +4998,7 @@ export const fr: Messages = {
     removeOption: (index: number) => `Retirer l’option ${index}`,
     optionsRequired: 'Nommez chaque option, chacune une seule fois.',
     chosen: 'Option retenue',
+    chosenOption: 'Retenue',
     notChosen: 'Rien de retenu pour l’instant',
     chosenRequired: 'Une décision acceptée nomme l’option retenue.',
     chosenValue: (name: string) => `Retenue : ${name}`,

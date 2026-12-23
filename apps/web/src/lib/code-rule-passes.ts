@@ -128,11 +128,12 @@ export function useStartCodeRuleRun(projectId: number) {
 }
 
 /** The rules a run found that wait for the owner, by module. */
-export function useCodeRuleProposals(projectId: number) {
+export function useCodeRuleProposals(projectId: number, enabled = true) {
   return useQuery({
     queryKey: codeRuleProposalKeys.list(projectId),
     queryFn: async () =>
       (await client.api.projects.codeRuleProposals.index({ params: { id: projectId } })).data,
+    enabled,
   })
 }
 

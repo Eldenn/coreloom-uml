@@ -35,7 +35,7 @@ import {
   useCodeConformance,
 } from '@/lib/code-maps'
 import { projectCrumbs } from '@/lib/crumbs'
-import { designSearchSchema } from '@/lib/design-views'
+import { type DesignSearch, designSearchSchema } from '@/lib/design-views'
 import { useFeature } from '@/lib/feature-flags'
 import { useT } from '@/lib/locale'
 import { isProjectTab, PROJECT_TABS, visibleTab } from '@/lib/project-tabs'
@@ -229,7 +229,7 @@ function ProjectView({ project }: { project: Project }) {
         )}
         {designRecords && (
           <TabsContent value="design">
-            <DesignTab projectId={project.id} />
+            <ProjectDesign projectId={project.id} />
           </TabsContent>
         )}
         {architectureModel && (
@@ -379,6 +379,20 @@ function ProjectCode({
   if (codeGraph)
     return <CodeGraphTab projectId={projectId} spec={spec} onSpecChange={onSpecChange} />
   return <CodeTab projectId={projectId} state={state} onStateChange={onStateChange} />
+}
+
+/** The Design tab, bound to its part of the address. */
+function ProjectDesign({ projectId }: { projectId: number }) {
+  const navigate = useNavigate({ from: Route.fullPath })
+  const search = Route.useSearch()
+  // A view or an item is a step to go back from; what is typed or filtered replaces the last one.
+  const setSearch = (change: Partial<DesignSearch>) =>
+    void navigate({
+      search: (previous) => ({ ...previous, ...change }),
+      replace: !('list' in change || 'item' in change),
+      resetScroll: false,
+    })
+  return <DesignTab projectId={projectId} search={search} onSearch={setSearch} />
 }
 
 /** "Needs regenerating" next to the tab's name, in words, when the latest files are stale. */

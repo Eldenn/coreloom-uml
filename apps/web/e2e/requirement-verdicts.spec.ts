@@ -25,6 +25,8 @@ import type { MockApi } from './support/mock-api'
 import { openWorkspace } from './support/workspace'
 
 const DESIGN_TAB = `/projects/${String(PROJECT_ID)}?tab=design`
+/** Where the requirements are judged and their verdicts listed. */
+const REVIEW = `${DESIGN_TAB}&list=review`
 const LINKS = `/projects/${String(PROJECT_ID)}/requirement-code-links`
 const VERDICTS = `/projects/${String(PROJECT_ID)}/requirement-verdicts`
 const ESTIMATE = `/projects/${String(PROJECT_ID)}/requirement-reviews/estimate`
@@ -80,9 +82,12 @@ async function openDesign(page: Page, flags: readonly string[], state: State): P
   return api
 }
 
-/** The disclosure of a requirement's code links, by the requirement's statement. */
-function linksButton(page: Page, statement: string) {
-  return page.getByRole('button', { name: new RegExp(`Code links of “${statement}”`) })
+/** Opens a requirement's sheet, which holds its code links, by its statement. */
+async function openRequirement(page: Page, statement: string) {
+  await page.getByRole('button', { name: statement, exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: statement })
+  await expect(sheet).toBeVisible()
+  return sheet
 }
 
 async function expectNoSeriousViolation(page: Page) {
@@ -100,8 +105,12 @@ test('with requirement-verdicts off, nothing of links or verdicts is shown or re
   const api = await openDesign(page, [], { links: [], verdicts: [] })
   await page.goto(DESIGN_TAB)
   await expect(page.getByText(requirements[0].statement)).toBeVisible()
+  const sheet = await openRequirement(page, requirements[0].statement)
+  await expect(sheet.getByRole('button', { name: /^Edit/ })).toBeVisible()
+  await expect(sheet.getByText(/code links/i)).toHaveCount(0)
+  await page.goto(REVIEW)
+  await expect(page.getByText('Nothing to report.')).toBeVisible()
   await expect(page.getByText('Requirements in the code')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: /^Code links/ })).toHaveCount(0)
   expect(
     api.calls.filter((call) =>
       /requirement-(code-links|verdicts|reviews)|verdict-runs|ai-runs|deprecated-calls/.test(call),
@@ -168,18 +177,20 @@ test('links proposed by the owner’s model are shown, then confirmed', async ({
   await page.goto(DESIGN_TAB)
 
   // The orphaned link says so in words, not by its colour alone.
-  await linksButton(page, requirements[0].statement).click()
-  const firstLinks = page.getByRole('list', {
+  const first = await openRequirement(page, requirements[0].statement)
+  await expect(first.getByText('Code links: 2 confirmed, 0 to review')).toBeVisible()
+  const firstLinks = first.getByRole('list', {
     name: `Code links of “${requirements[0].statement}”`,
   })
   await expect(firstLinks.getByText('Orphaned: not in the newest code map')).toBeVisible()
   await expect(firstLinks.getByText('assertOwner')).toBeVisible()
 
-  await linksButton(page, requirements[1].statement).click()
-  await page.getByRole('button', { name: 'Propose links' }).nth(1).click()
+  await page.keyboard.press('Escape')
+  const second = await openRequirement(page, requirements[1].statement)
+  await second.getByRole('button', { name: 'Propose links' }).click()
   await expect(page.getByText('Your model proposed 1 link: confirm or dismiss it.')).toBeVisible()
   expect(proposalBody).toEqual({ provider: PROVIDER })
-  const secondLinks = page.getByRole('list', {
+  const secondLinks = second.getByRole('list', {
     name: `Code links of “${requirements[1].statement}”`,
   })
   await expect(secondLinks.getByText('Proposed', { exact: true })).toBeVisible()
@@ -215,7 +226,7 @@ test('starting a review shows its progress, then the verdicts', async ({ page })
       state.runs = (state.runs ?? []).map((item) => ({ ...item, cancelRequested: true }))
       return { status: 204, body: null }
     })
-  await page.goto(DESIGN_TAB)
+  await page.goto(REVIEW)
 
   // Before launch: the most it may cost, the cap, and who pays.
   const panel = page.getByRole('region', { name: 'Requirements in the code' })
@@ -297,7 +308,7 @@ test('a review found running after a reload shows where it stands', async ({ pag
     ],
   }
   const api = await openDesign(page, ['requirement-verdicts'], state)
-  await page.goto(DESIGN_TAB)
+  await page.goto(REVIEW)
   const panel = page.getByRole('region', { name: 'Requirements in the code' })
   await expect(panel.getByText('Requirements judged: 1 of 3')).toBeVisible()
   // A provider with no price table: what the run spent is counted in tokens.
@@ -319,7 +330,7 @@ test('a rules run in progress disables the review start', async ({ page }) => {
       body: ruleModules,
     })
     .on('GET', `/projects/${String(PROJECT_ID)}/code-rule-proposals`, { body: { data: [] } })
-  await page.goto(DESIGN_TAB)
+  await page.goto(REVIEW)
   const panel = page.getByRole('region', { name: 'Requirements in the code' })
   const start = panel.getByRole('button', { name: 'Start review' })
   await expect(start).toBeDisabled()
@@ -347,7 +358,7 @@ test('a start refused says why and is not retried', async ({ page }) => {
       },
     }
   })
-  await page.goto(DESIGN_TAB)
+  await page.goto(REVIEW)
   const panel = page.getByRole('region', { name: 'Requirements in the code' })
   const start = panel.getByRole('button', { name: 'Start review' })
   await start.click()
@@ -379,7 +390,7 @@ test('requirements with nothing to read are said not to be judged, and why', asy
   api.on('GET', ESTIMATE, {
     body: { ...estimate, requirementIds: [11], unreadableRequirementIds: [13] },
   })
-  await page.goto(DESIGN_TAB)
+  await page.goto(REVIEW)
   const unreadable = page.getByRole('region', { name: 'Not judged' })
   await expect(unreadable.getByText(requirements[2].statement)).toBeVisible()
   await expect(unreadable.getByText(/a verdict reads files/)).toBeVisible()
@@ -400,7 +411,7 @@ test('a stale verdict shows its badge, and judging it again starts a run on it a
     state.runs = [verdictRun('queued', 0, 1)]
     return { status: 201, body: state.runs[0] }
   })
-  await page.goto(DESIGN_TAB)
+  await page.goto(REVIEW)
   const panel = page.getByRole('region', { name: 'Requirements in the code' })
   await expect(panel.getByText('Stale', { exact: true })).toBeVisible()
   await expect(panel.getByText('Not met')).toBeVisible()

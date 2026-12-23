@@ -379,10 +379,9 @@ test('the Design tab opens the Code tab to choose a node for a requirement', asy
     })
     .on('GET', `/projects/${String(PROJECT_ID)}/requirement-reviews/estimate`, { body: estimate })
   await page.goto(`/projects/${String(PROJECT_ID)}?tab=design`)
-  await page
-    .getByRole('button', { name: new RegExp(`Code links of “${WEBHOOK_SECRET.statement}”`) })
-    .click()
-  const choose = page.getByRole('link', { name: 'Choose in the code graph' })
+  await page.getByRole('button', { name: WEBHOOK_SECRET.statement, exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: WEBHOOK_SECRET.statement })
+  const choose = sheet.getByRole('link', { name: 'Choose in the code graph' })
   await expect(choose).toHaveAttribute(
     'href',
     `/projects/${String(PROJECT_ID)}?tab=code&requirement=${String(WEBHOOK_SECRET.id)}&pick=true`,

@@ -25,6 +25,8 @@ import { openWorkspace } from './support/workspace'
 
 const PROJECT = `/projects/${String(PROJECT_ID)}`
 const DESIGN_TAB = `${PROJECT}?tab=design`
+const REVIEW = `${DESIGN_TAB}&list=review`
+const RULES = `${DESIGN_TAB}&list=rules`
 const REQUIREMENTS = `${PROJECT}/requirements`
 const RUNS = `${PROJECT}/code-rule-runs`
 const PROPOSALS = `${PROJECT}/code-rule-proposals`
@@ -140,6 +142,10 @@ for (const flags of [['requirement-verdicts'], ['code-graph']]) {
     const { api } = await openDesign(page, flags)
     await page.goto(DESIGN_TAB)
     await expect(page.getByText(requirements[0].statement)).toBeVisible()
+    await expect(page.getByRole('link', { name: /^Rules to sort/ })).toHaveCount(0)
+    // Asked by its address all the same, the view is not there.
+    await page.goto(RULES)
+    await expect(page.getByText(requirements[0].statement)).toBeVisible()
     await expect(page.getByText('Rules found in the code')).toHaveCount(0)
     expect(api.calls.filter((call) => /rule-modules|code-rule|kind=code_rules/.test(call))).toEqual(
       [],
@@ -149,7 +155,7 @@ for (const flags of [['requirement-verdicts'], ['code-graph']]) {
 
 test('a run started shows its progress, then the stored proposals', async ({ page }) => {
   const { api, stored } = await openDesign(page, ON)
-  await page.goto(DESIGN_TAB)
+  await page.goto(RULES)
   const panel = page.getByRole('region', { name: 'Rules found in the code' })
 
   // Before a run: the modules with something to read, all picked, what they may cost, the cap.
@@ -208,14 +214,19 @@ test('a run started shows its progress, then the stored proposals', async ({ pag
   await expectNoSeriousViolation(page)
 
   // Not a requirement until accepted: then created by the API, and listed with the requirements.
+  const views = page.getByRole('navigation', { name: 'Views of the design' })
   const requirementsList = page.getByRole('list', { name: 'Requirements', exact: true })
+  await views.getByRole('link', { name: 'Requirements 3' }).click()
+  await expect(requirementsList.getByText(requirements[0].statement)).toBeVisible()
   await expect(requirementsList.getByText(nameRule.statement)).toHaveCount(0)
+  await views.getByRole('link', { name: 'Rules to sort 2' }).click()
   await panel.getByRole('button', { name: `Accept “${nameRule.statement}”` }).click()
   await expect(page.getByText('Requirement added.')).toBeVisible()
   expect(stored.accepted).toEqual([nameRule.id])
   await expect(panel.getByText(nameRule.statement)).toHaveCount(0)
-  await expect(requirementsList.getByText(nameRule.statement)).toBeVisible()
   await expect(panel.getByText(ownerRule.statement)).toBeVisible()
+  await views.getByRole('link', { name: 'Requirements 4' }).click()
+  await expect(requirementsList.getByText(nameRule.statement)).toBeVisible()
   expect(api.unhandled).toEqual([])
 })
 
@@ -223,7 +234,7 @@ test('a proposal deleted disappears; delete all asks first', async ({ page }) =>
   const { api, stored } = await openDesign(page, ON, {
     proposals: [nameRule, ownerRule, olderRule],
   })
-  await page.goto(DESIGN_TAB)
+  await page.goto(RULES)
   const panel = page.getByRole('region', { name: 'Rules found in the code' })
   await expect(panel.getByRole('heading', { name: 'Proposed rules (3)' })).toBeVisible()
 
@@ -251,7 +262,7 @@ test('reloading the page keeps the proposals', async ({ page }) => {
     runs: [run('done', 1, 2, 'cap_reached')],
     proposals: [nameRule, olderRule],
   })
-  await page.goto(DESIGN_TAB)
+  await page.goto(RULES)
   const panel = page.getByRole('region', { name: 'Rules found in the code' })
   for (const _visit of [1, 2]) {
     // The last run's state, with why it ended as it did.
@@ -273,7 +284,7 @@ test('a start refused says why', async ({ page }) => {
     status: 409,
     body: { error: { message: 'The map names no GitHub repository', code: 'no_repository' } },
   })
-  await page.goto(DESIGN_TAB)
+  await page.goto(RULES)
   const panel = page.getByRole('region', { name: 'Rules found in the code' })
   await panel.getByRole('button', { name: 'Find rules in the code' }).click()
   await expect(
@@ -285,7 +296,7 @@ test('a start refused says why', async ({ page }) => {
 
 test('the verdicts wait while a run for rules is under way, and the reverse', async ({ page }) => {
   const { api, stored } = await openDesign(page, ON, { runs: [run('running', 0, 2)] })
-  await page.goto(DESIGN_TAB)
+  await page.goto(REVIEW)
   const rules = page.getByRole('region', { name: 'Rules found in the code' })
   const verdicts = page.getByRole('region', { name: 'Requirements in the code' })
   const startReview = verdicts.getByRole('button', { name: 'Start review' })
@@ -296,7 +307,7 @@ test('the verdicts wait while a run for rules is under way, and the reverse', as
 
   // A review waits or runs: the search cannot start, and says why.
   stored.runs = [run('running', 1, 3, null, { id: 92, kind: 'requirement_verdicts' })]
-  await page.reload()
+  await page.goto(RULES)
   const startSearch = rules.getByRole('button', { name: 'Find rules in the code' })
   await expect(startSearch).toBeDisabled()
   await expect(

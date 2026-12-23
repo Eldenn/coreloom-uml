@@ -66,6 +66,16 @@ export const designSearchSchema = z.object({
 })
 export type DesignSearch = z.infer<typeof designSearchSchema>
 
+/** Every filter off, for a button that clears them. */
+export const NO_FILTER = {
+  q: undefined,
+  category: undefined,
+  priority: undefined,
+  status: undefined,
+  verdict: undefined,
+  module: undefined,
+} as const satisfies Partial<DesignSearch>
+
 /** The view shown for the one asked: Requirements when there is none, or when it is off. */
 export function visibleDesignView(
   asked: DesignView | undefined,

@@ -338,7 +338,7 @@ function SheetCode({
 
 /**
  * The decisions that name the element (sent with `design-records` on only), each with the
- * requirements it serves; a title opens the project's Design tab. Nothing when there is none.
+ * requirements it serves; a title opens the decision on the project's Design tab. Nothing when there is none.
  */
 function SheetDecisions({
   projectId,
@@ -361,7 +361,7 @@ function SheetDecisions({
               <Link
                 to="/projects/$projectId"
                 params={{ projectId }}
-                search={{ tab: 'design' }}
+                search={{ tab: 'design', list: 'decisions', item: decision.id }}
                 aria-label={t.model.openDecision(decision.title)}
                 className="rounded-sm text-primary-text underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring"
               >

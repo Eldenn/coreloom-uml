@@ -3,41 +3,31 @@
 // and then only reads (it can be left and found again), and the verdicts, each a finding to mark
 // done or dismiss.
 import { Link } from '@tanstack/react-router'
-import { RotateCcwIcon } from 'lucide-react'
 import * as React from 'react'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { FindingCard } from '@/components/ui/finding-card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { toast } from '@/components/ui/sonner'
 import { Spinner } from '@/components/ui/spinner'
 import { AiRunProgress } from '@/design/ai-run-progress'
+import { RequirementVerdict } from '@/design/requirement-verdict'
 import { CapField } from '@/design/review-cap-field'
 import { RunStartRefused } from '@/design/run-start-refused'
 import { type AiRun, isActiveRun, useAiRuns } from '@/lib/ai-runs'
-import { getErrorMessage } from '@/lib/client'
 import type { Requirement } from '@/lib/design-records'
 import { type StoredProvider, useStoredProvider } from '@/lib/llm-provider'
 import { useLocale, useT } from '@/lib/locale'
 import {
   type CapProblem,
   capProblem,
-  evidencePlace,
   formatTokens,
   formatUsd,
-  shortCommit,
   sortVerdicts,
-  VERDICT_STATUS,
-  verdictComment,
 } from '@/lib/requirement-review'
 import {
-  type RequirementVerdict,
   type ReviewEstimate,
   useRequirementVerdicts,
-  useResolveVerdict,
   useReviewEstimate,
 } from '@/lib/requirement-verdicts'
 import { useSettled } from '@/lib/use-settled'
@@ -46,23 +36,16 @@ import { useStartVerdictRun } from '@/lib/verdict-runs'
 export function RequirementReview({
   projectId,
   requirements,
-  blocked = false,
-  onRunningChange,
+  blocked,
 }: {
   projectId: number
   requirements: readonly Requirement[]
   /** A run for rules in the code waits or runs: one run at a time per project. */
-  blocked?: boolean
-  /** Whether a review waits or runs. */
-  onRunningChange?: (running: boolean) => void
+  blocked: boolean
 }) {
   const t = useT().requirementVerdicts
   const provider = useStoredProvider()
   const latest = useAiRuns(projectId, 'requirement_verdicts').data?.data.at(0)
-  const active = isActiveRun(latest)
-  React.useEffect(() => {
-    onRunningChange?.(active)
-  }, [onRunningChange, active])
 
   return (
     <Card role="region" aria-labelledby="requirement-review-title">
@@ -375,6 +358,8 @@ function VerdictList({
   const t = useT().requirementVerdicts
   const verdicts = useRequirementVerdicts(projectId, true).data?.verdicts
   if (!verdicts) return null
+  const statementOf = (requirementId: number) =>
+    requirements.find((item) => item.id === requirementId)?.statement ?? t.requirementGone
   return (
     <section aria-labelledby="requirement-verdicts-title" className="flex flex-col gap-3">
       <h3 id="requirement-verdicts-title" className="m-0 text-sm font-medium">
@@ -385,93 +370,23 @@ function VerdictList({
       ) : (
         <ul className="m-0 flex list-none flex-col gap-3 p-0">
           {sortVerdicts(verdicts).map((verdict) => (
-            <VerdictItem
-              key={verdict.id}
-              projectId={projectId}
-              verdict={verdict}
-              statement={
-                requirements.find((item) => item.id === verdict.requirementId)?.statement ??
-                t.requirementGone
-              }
-              canRerun={canRerun(verdict.requirementId)}
-              onRerun={() => {
-                onRerun(verdict.requirementId)
-              }}
-            />
+            <li key={verdict.id}>
+              <RequirementVerdict
+                projectId={projectId}
+                verdict={verdict}
+                title={statementOf(verdict.requirementId)}
+                statement={statementOf(verdict.requirementId)}
+                rerun={{
+                  allowed: canRerun(verdict.requirementId),
+                  onRun: () => {
+                    onRerun(verdict.requirementId)
+                  },
+                }}
+              />
+            </li>
           ))}
         </ul>
       )}
     </section>
-  )
-}
-
-function VerdictItem({
-  projectId,
-  verdict,
-  statement,
-  canRerun,
-  onRerun,
-}: {
-  projectId: number
-  verdict: RequirementVerdict
-  statement: string
-  canRerun: boolean
-  onRerun: () => void
-}) {
-  const t = useT().requirementVerdicts
-  const { locale } = useLocale()
-  const resolve = useResolveVerdict(projectId)
-  const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(
-    new Date(verdict.updatedAt),
-  )
-  return (
-    <li className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground">
-        {verdict.stale && (
-          <>
-            <Badge variant="warning">{t.stale}</Badge>
-            <span>{t.staleText}</span>
-          </>
-        )}
-        <span>{t.verdictOf(verdict.provider.model, date, shortCommit(verdict.commit))}</span>
-        {verdict.stale && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="ml-auto"
-            disabled={!canRerun}
-            aria-label={t.rerunOf(statement)}
-            title={canRerun ? undefined : t.rerunNotLinked}
-            onClick={onRerun}
-          >
-            <RotateCcwIcon aria-hidden /> {t.rerun}
-          </Button>
-        )}
-      </div>
-      <FindingCard
-        title={statement}
-        status={VERDICT_STATUS[verdict.verdict]}
-        statusLabel={t.verdictValues[verdict.verdict]}
-        comment={verdictComment(verdict.comment, verdict.missing, t.missingTitle)}
-        evidence={verdict.evidence.map((item) => ({
-          path: evidencePlace(item),
-          ...(item.url ? { href: item.url } : {}),
-        }))}
-        resolution={verdict.resolution}
-        disabled={resolve.isPending}
-        onResolutionChange={(resolution) => {
-          resolve.mutate(
-            { id: verdict.id, resolution },
-            {
-              onError: (error) => {
-                toast.error(getErrorMessage(error, t.resolveFailed))
-              },
-            },
-          )
-        }}
-      />
-      {/* The comment is plain text (never linked): a third party may have steered it. */}
-      <p className="m-0 text-[12px] text-muted-foreground">{t.opinion}</p>
-    </li>
   )
 }

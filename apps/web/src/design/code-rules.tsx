@@ -34,13 +34,10 @@ import { type CapProblem, formatTokens, formatUsd } from '@/lib/requirement-revi
 export function CodeRules({
   projectId,
   blocked,
-  onRunningChange,
 }: {
   projectId: number
   /** The verdicts' review waits or runs: one run at a time per project. */
   blocked: boolean
-  /** Whether a run for rules waits or runs. */
-  onRunningChange: (running: boolean) => void
 }) {
   const all = useT()
   const t = all.codeRules
@@ -51,9 +48,6 @@ export function CodeRules({
   const [modules, setModules] = React.useState<readonly RuleModule[]>([])
   const latest = runs.data?.data.at(0)
   const active = isActiveRun(latest)
-  React.useEffect(() => {
-    onRunningChange(active)
-  }, [onRunningChange, active])
   const newest = maps.data?.find((map) => map.status === 'ready')
   return (
     <Card role="region" aria-labelledby="code-rules-title">
