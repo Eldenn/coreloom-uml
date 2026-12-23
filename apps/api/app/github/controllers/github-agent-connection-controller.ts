@@ -28,7 +28,9 @@ import type {
   GithubAgentDisconnectionOutput,
   GithubAgentRepositoriesOutput,
 } from '#app/github/validators/github-output'
+import { listensOnLocalhostOnly, publicApiUrl } from '#app/shared/http/public-api-url'
 import type User from '#app/users/models/user'
+import env from '#start/env'
 
 /**
  * The connection that lets the user's agents act on GitHub in their name. Connecting and using it
@@ -64,10 +66,16 @@ export default class GithubAgentConnectionController {
         login,
         missingPermissions: [],
         problem: null,
+        ...localhostOnly(),
       }
       return response.ok(none)
     }
-    const output: GithubAgentConnectionOutput = { available, login, ...access }
+    const output: GithubAgentConnectionOutput = {
+      available,
+      login,
+      ...access,
+      ...localhostOnly(),
+    }
     return response.ok(output)
   }
 
@@ -158,6 +166,9 @@ export default class GithubAgentConnectionController {
 }
 
 type Access = Pick<GithubAgentConnectionOutput, 'missingPermissions' | 'problem'>
+
+const localhostOnly = (): Pick<GithubAgentConnectionOutput, 'localhostOnly'> =>
+  listensOnLocalhostOnly(publicApiUrl(), env.get('HOST')) ? { localhostOnly: true } : {}
 
 /** Rights nobody could read, and why. */
 const unread = (problem: Access['problem']): Access => ({ missingPermissions: null, problem })

@@ -193,6 +193,60 @@ test.group('Model key change', (group) => {
     assert.deepEqual(stale, [])
   })
 
+  test('leaves a box of another kind with that id, and the impact does not list it', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project, a, viewA, viewB, api, rename } = await setup(
+      client,
+      'key-change-kind@example.com',
+    )
+    // A linked view draws `api` as a system: not the model's container `api`, so not linked.
+    const other = (
+      await addView(
+        client,
+        user,
+        a.id,
+        c4(
+          [
+            { id: 'api', kind: 'system', label: 'Partner API' },
+            { id: 'web', label: 'Web' },
+          ],
+          [{ from: 'web', to: 'api', label: 'Calls' }],
+        ),
+      )
+    ).diagram
+    await DiagramCodeLink.create({
+      diagramId: other.id,
+      elementId: 'api',
+      codeKey: 'apps/partner/',
+      status: 'confirmed',
+    })
+    const before = await storedView(other.id)
+
+    const impact = await client
+      .get(`/projects/${project.id}/model/elements/${api.id}/impact`)
+      .headers(json)
+      .loginAs(user)
+    const response = await rename('gateway')
+
+    impact.assertStatus(200)
+    response.assertStatus(200)
+    const after = await storedView(other.id)
+    assert.deepEqual(after.content, before.content)
+    assert.equal(after.version, before.version)
+    const [link] = await DiagramCodeLink.query().where('diagramId', other.id)
+    assert.equal(link.elementId, 'api')
+    assert.sameMembers(
+      response.body().views.map((view: { id: number }) => view.id),
+      [viewA.id, viewB.id],
+    )
+    assert.sameMembers(
+      impact.body().keyChange.views.map((view: { diagramId: number }) => view.diagramId),
+      [viewA.id, viewB.id],
+    )
+  })
+
   test('a view already using the new key refuses the whole change', async ({ client, assert }) => {
     const { user, project, a, viewA, viewB, decision, rename } = await setup(
       client,

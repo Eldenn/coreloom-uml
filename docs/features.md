@@ -552,7 +552,7 @@ credential helper for `https://github.com` only: each asks the API for a token a
 writes none to disk. The key and the commit identity are kept in a Docker volume of the repository,
 so a rebuild keeps the sign-in. The agent can read the key and the tokens: what bounds it is one
 repository, the App's rights (**Agents**, under the GitHub App) and revocation. Attaching it needs
-`agent-github` on and `API_URL` set (422 otherwise); configurations that hold it keep it when the flag goes off.
+`agent-github` on and `API_URL` set (422 otherwise; in development it defaults to `http://localhost:<PORT>`); configurations that hold it keep it when the flag goes off.
 Command line tools come from a list in the catalog (`cli-tools.ts`), with their pinned installs, and
 are never typed by the owner.
 `PUT|DELETE …/tools/:toolId/values/:name` (session only) saves the value of one of its variables,

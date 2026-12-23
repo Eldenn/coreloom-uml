@@ -131,9 +131,15 @@ function suggestedName(web: URL): string {
   return name.length <= GITHUB_APP_MANIFEST.nameLength ? name : GITHUB_APP_MANIFEST.name
 }
 
-/** Keeps the App GitHub created: the only one, its secrets encrypted. */
+/**
+ * Keeps the App GitHub created: the only one, its secrets encrypted. Forgets every user's
+ * repositories and the projects following one: a grant names an installation of the App it was
+ * obtained through, for which GitHub refuses the new App a token.
+ */
 export async function saveRegistration(app: GithubCreatedApp, user: User): Promise<void> {
   await db.transaction(async (trx) => {
+    await GithubCodeMapFollow.query({ client: trx }).delete()
+    await GithubRepositoryGrant.query({ client: trx }).delete()
     await GithubAppRegistration.query({ client: trx }).delete()
     await GithubAppRegistration.create(
       {

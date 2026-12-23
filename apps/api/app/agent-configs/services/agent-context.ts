@@ -40,8 +40,8 @@ import Architecture from '#app/architectures/models/architecture'
 import { agentContextDesign } from '#app/decisions/services/project-design'
 import { agentContextModel } from '#app/model/services/model-context'
 import type Project from '#app/projects/models/project'
+import { publicApiUrl } from '#app/shared/http/public-api-url'
 import User from '#app/users/models/user'
-import env from '#start/env'
 
 /** Everything a configuration's files are rendered from, for one project. */
 export type AgentConfigInputs = SharedInputs & { project: AgentContextProject }
@@ -62,7 +62,7 @@ export type SharedInputs = {
    */
   tools?: AgentTool[]
   /**
-   * The API's public address (`API_URL`), which the development container signs the GitHub CLI in
+   * The API's public address (`publicApiUrl`), which the development container signs the GitHub CLI in
    * through; the key is absent without that tool, and from generations stored before it was.
    */
   apiUrl?: string
@@ -190,7 +190,7 @@ export async function sharedInputs(config: AgentConfig): Promise<SharedInputs> {
   const githubCli = tools.some(
     (tool) => tool.kind === ToolKind.Cli && tool.slug === GITHUB_CLI_TOOL.slug,
   )
-  const apiUrl = githubCli ? env.get('API_URL')?.trim() : undefined
+  const apiUrl = githubCli ? publicApiUrl() : undefined
   const workflows = config.workflows.filter((item) => workflowProblems(item).length === 0)
   return {
     ready: heldReadyRules(config.readyRules),
