@@ -460,6 +460,44 @@ test.group('GitHub App: created from the settings', (group) => {
     ;(await client.delete('/admin/github-app').headers(json).loginAs(user)).assertStatus(404)
   })
 
+  // The former App may have come from the environment: nothing removed it, so its grants stayed.
+  test('creating it forgets what every user read through a former App', async ({
+    client,
+    assert,
+  }) => {
+    useFakeGithub()
+    const member = await makeUser()
+    const project = await Project.create({ userId: member.id, name: 'Shop', description: null })
+    await GithubRepositoryGrant.create({
+      userId: member.id,
+      githubUserId: 501,
+      githubLogin: 'octo',
+      installationId: 77,
+      repositoryId: 9001,
+      owner: 'Acme',
+      name: 'Shop',
+      private: true,
+      defaultBranch: 'main',
+    })
+    await GithubCodeMapFollow.create({
+      projectId: project.id,
+      userId: member.id,
+      repositoryId: 9001,
+      repositoryUrl: 'https://github.com/Acme/Shop',
+      branch: null,
+    })
+
+    const user = await admin()
+    await client
+      .post('/admin/github-app')
+      .headers(json)
+      .json({ code: CODE, state: createManifestState(user) })
+      .loginAs(user)
+      .then((r) => r.assertStatus(200))
+    assert.lengthOf(await GithubRepositoryGrant.query().where('userId', member.id), 0)
+    assert.lengthOf(await GithubCodeMapFollow.query().where('userId', member.id), 0)
+  })
+
   test('an App whose secrets no longer decrypt is off', async ({ client, assert }) => {
     useFakeGithub()
     const user = await admin()
