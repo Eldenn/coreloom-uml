@@ -1,7 +1,7 @@
 import db from '@adonisjs/lucid/services/db'
 import { DateTime } from 'luxon'
 import type CodeMap from '#app/code-maps/models/code-map'
-import type { SourceCommit } from '#app/code-maps/services/code-source'
+import type { CloneFailure, SourceCommit } from '#app/code-maps/services/code-source'
 import { RequirementLinkState } from '#app/requirement-verdicts/constants/requirement-code-links'
 import {
   REQUIREMENT_REVIEW_CAP,
@@ -48,7 +48,7 @@ export async function endReview(review: RequirementReview): Promise<void> {
 export type OpeningRefusal =
   | typeof RequirementReviewRefusal.Busy
   | typeof RequirementReviewRefusal.TooManyReviews
-  | typeof RequirementReviewRefusal.Unavailable
+  | CloneFailure
   | typeof RequirementReviewRefusal.Ended
   | typeof RequirementReviewRefusal.Expired
 
@@ -78,8 +78,9 @@ export async function openReview(
     ) {
       return { refused: RequirementReviewRefusal.TooManyReviews }
     }
-    const sandboxId = await openReviewSandbox(target, user)
-    if (sandboxId === 'unavailable') return { refused: RequirementReviewRefusal.Unavailable }
+    const opened = await openReviewSandbox(target, user)
+    if ('failed' in opened) return { refused: opened.failed }
+    const { sandboxId } = opened
     const priced = reviewPrice(provider.kind, provider.model) !== null
     let ended: string[] = []
     try {
@@ -163,8 +164,9 @@ export async function reopenReview(
         return { refused: RequirementReviewRefusal.TooManyReviews }
       }
       await killReviewSandbox(review)
-      const sandboxId = await openReviewSandbox(target, user)
-      if (sandboxId === 'unavailable') return { refused: RequirementReviewRefusal.Unavailable }
+      const opened = await openReviewSandbox(target, user)
+      if ('failed' in opened) return { refused: opened.failed }
+      const { sandboxId } = opened
       const recorded = await RequirementReview.query()
         .where('id', review.id)
         .whereNull('endedAt')

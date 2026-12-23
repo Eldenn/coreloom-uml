@@ -446,8 +446,13 @@ export const en = {
         'The cap is reached: the run stopped before a call that could pass it. Start again with a higher cap for the rest.',
       provider_failed: 'Your model could not be called.',
       provider_problem: 'Your LLM provider can no longer be used: check it in Settings.',
+      github_access:
+        'GitHub refuses access to the repository: reconnect GitHub on the “From GitHub” card of the project’s code maps, then start again.',
+      github_unreachable: 'GitHub did not answer: try again later.',
+      clone_failed:
+        'The repository could not be fetched at the map’s commit: check that this commit still exists on GitHub and, if the repository is private, that GitHub is connected.',
       sandbox_unavailable:
-        'The repository could not be copied into a sandbox at the map’s commit: try again later.',
+        'No usable sandbox could be started, or it stopped during the run: try again later.',
       no_map: 'This project has no ready code map: import one from the Code tab.',
       no_repository: 'The newest code map names no GitHub repository to read.',
       no_commit: 'The newest code map has no commit to read.',
@@ -4712,8 +4717,13 @@ export const fr: Messages = {
       provider_failed: 'Votre modèle n’a pas pu être appelé.',
       provider_problem:
         'Votre fournisseur LLM ne peut plus être utilisé : vérifiez-le dans les Paramètres.',
+      github_access:
+        'GitHub refuse l’accès au dépôt : reconnectez GitHub dans l’encadré « Depuis GitHub » des cartes du code du projet, puis relancez.',
+      github_unreachable: 'GitHub n’a pas répondu : réessayez plus tard.',
+      clone_failed:
+        'Le dépôt n’a pas pu être récupéré au commit de la carte : vérifiez que ce commit existe toujours sur GitHub et, si le dépôt est privé, que GitHub est connecté.',
       sandbox_unavailable:
-        'Le dépôt n’a pas pu être copié dans un sandbox au commit de la carte : réessayez plus tard.',
+        'Aucun sandbox utilisable n’a pu démarrer, ou il s’est arrêté pendant le traitement : réessayez plus tard.',
       no_map: 'Ce projet n’a pas de carte du code prête : importez-en une depuis l’onglet Code.',
       no_repository: 'La carte du code la plus récente ne nomme aucun dépôt GitHub à lire.',
       no_commit: 'La carte du code la plus récente n’a pas de commit à lire.',
