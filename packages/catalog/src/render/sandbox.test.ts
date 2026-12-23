@@ -10,8 +10,10 @@ import { GITHUB_CLI_VERSION_NEEDED } from '../version.ts'
 import { findManagedBlock, HASH_MARKERS, hashManagedBlock } from './managed-block.ts'
 import { type AgentContextInput, renderAgentContext } from './render-agent-context.ts'
 import {
+  containerGithubAccess,
   DEVCONTAINER_FILE,
   FIREWALL_FILE,
+  projectGithubAccess,
   renderSandbox,
   SANDBOX_SOURCES,
   sandboxInstance,
@@ -186,10 +188,16 @@ describe('the GitHub CLI in the development container', () => {
     headers: [],
   }
 
-  const rendered = (options: { tools?: AgentTool[]; apiUrl?: string; network?: string } = {}) => {
+  const rendered = (
+    options: { tools?: AgentTool[]; apiUrl?: string; network?: string; projectId?: number } = {},
+  ) => {
     const { tools = [GITHUB_CLI_TOOL], apiUrl, network = 'registry' } = options
+    const base = input(['claude-code'], 'pnpm', { sandbox: 'container', network })
     const { files, recommendation } = sandboxOf({
-      ...input(['claude-code'], 'pnpm', { sandbox: 'container', network }),
+      ...base,
+      ...(options.projectId !== undefined && {
+        project: { ...base.project, id: options.projectId },
+      }),
       tools,
       ...(apiUrl === undefined ? {} : { apiUrl }),
     })
@@ -256,6 +264,46 @@ describe('the GitHub CLI in the development container', () => {
       /^source=coreloom-uml-\$\{devcontainerId\},target=\/home\/node\/\.config\/coreloom-uml,type=volume$/,
     )
     expect(command).toContain('sudo chown -hR node:node /home/node/.config/coreloom-uml')
+  })
+
+  it('keeps the key in a volume of the instance and the project, which the CLI finds', () => {
+    const access = (apiUrl: string) =>
+      containerGithubAccess(rendered({ apiUrl, projectId: 7 }).files[0]?.content ?? '')
+    expect(access(PUBLIC)).toEqual({
+      volume: 'coreloom-uml-github-uml.example.com-443-7',
+      apiUrl: PUBLIC,
+    })
+    expect(access(LOCAL)).toEqual({
+      volume: 'coreloom-uml-github-host.docker.internal-3333-7',
+      apiUrl: 'http://host.docker.internal:3333',
+    })
+    for (const url of [PUBLIC, LOCAL]) expect(projectGithubAccess(url, 7)).toEqual(access(url))
+    expect(projectGithubAccess('http://uml.example.com', 7)).toBeNull()
+    expect(rendered({ apiUrl: PUBLIC, projectId: 7 }).body).toContain(
+      'every container of this project on your machine shares',
+    )
+  })
+
+  it('keeps the volume per container without a project or an address, which the CLI leaves', () => {
+    for (const options of [
+      { apiUrl: PUBLIC },
+      { projectId: 7 },
+      { apiUrl: 'ftp://x', projectId: 7 },
+    ]) {
+      const { files, body } = rendered(options)
+      expect(files[0]?.content).toContain('source=coreloom-uml-$')
+      expect(body).toContain('Docker volume of this repository')
+      expect(containerGithubAccess(files[0]?.content ?? '')).toBeNull()
+    }
+    expect(containerGithubAccess('not JSON')).toBeNull()
+    expect(containerGithubAccess('null')).toBeNull()
+    expect(
+      containerGithubAccess(
+        '{"mounts":[{"toString":1}],"containerEnv":{"CORELOOM_UML_API_URL":"x"}}',
+      ),
+    ).toBeNull()
+    const without = rendered({ tools: [], apiUrl: PUBLIC, projectId: 7 })
+    expect(containerGithubAccess(without.files[0]?.content ?? '')).toBeNull()
   })
 
   /**
@@ -414,6 +462,11 @@ describe('the GitHub CLI in the development container', () => {
   it('says how to sign in and what the token allows', () => {
     const { files, body } = rendered({ apiUrl: PUBLIC })
     expect(body).toContain('run `coreloom-uml login --github` once in the container')
+    expect(body).not.toContain('coreloom-uml pull')
+    const shared = rendered({ apiUrl: PUBLIC, projectId: 7 }).body
+    expect(shared).toContain('run `coreloom-uml pull` in a terminal on your machine')
+    expect(shared).toContain('run `coreloom-uml login --github` in the container')
+    expect(shared).toContain('90 days')
     expect(body).toContain('90 days')
     expect(body).toContain('Git remotes must use HTTPS')
     expect(body).toContain('keep no SSH key and no forwarded agent in the container')

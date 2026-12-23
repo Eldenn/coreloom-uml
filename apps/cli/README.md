@@ -91,9 +91,10 @@ time it starts. An HTTP API is described in `AGENTS.md` only; the agent reads it
 environment it runs in (see `status --env-example`).
 
 **The GitHub CLI.** When the conventions hold it, the development container installs `gh` and this
-CLI, and signs `gh` and Git in through your instance: no `gh auth login`. Run `login --github` (below)
-once in the container, and again after 90 days; a rebuild keeps the sign-in, in a Docker volume of the
-repository. Git remotes must use HTTPS: the firewall refuses port 22 to every host, and the addresses
+CLI, and signs `gh` and Git in through your instance: no `gh auth login`. `pull` signs the
+container in too (below); `login --github` does it from inside. Either lasts 90 days. A rebuild keeps the
+sign-in, in a Docker volume that every container of the project on your machine shares: a key opens one repository, so with several
+repositories in a project, the last one approved is the one that works. Git remotes must use HTTPS: the firewall refuses port 22 to every host, and the addresses
 `ssh.github.com` had when the container started. `gh` never prompts there (`GH_PROMPT_DISABLED`): pass
 every value it needs as a flag, such as `gh issue create --title … --body …`. The agent can read the
 key and the tokens it gets, which open one repository only. When the instance does not answer, the
@@ -196,6 +197,14 @@ files of a project other than the manifest's without asking.
 - `--yes` answers yes to every question, except for a block edited by hand: the CLI then writes
   nothing and exits with code 2. Add `--force` to overwrite such blocks too.
 - Without a terminal (CI, a pipe), a pull that needs a confirmation stops and asks for `--yes`.
+
+When the files hold a development container with the GitHub CLI, `pull` ends by signing it in to
+GitHub, so that `gh` and `git push` work as soon as it opens. The first time for a project on your
+machine, and once the key expired or was revoked, it opens the page of `login --github` for your
+approval; otherwise it asks nothing. The key goes straight into the container's Docker volume: never in
+the repository, a file of your home or an argument. It needs Docker, a terminal, no `--yes`, and an
+instance you chose: connected with `login`, or named by `--api-url` or `CORELOOM_UML_API_URL`, not by
+the manifest alone. When it cannot, it says why and what to run; the files are written all the same.
 
 Every path the server sends must be relative, normalized and inside the current folder, with no
 symbolic link on the way; anything else is refused before any write.

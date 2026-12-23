@@ -1,6 +1,6 @@
 import { chmod, mkdir, stat, unlink, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { SKILL_FOLDERS } from '@coreloom-uml/catalog'
+import { DEVCONTAINER_FILE, SKILL_FOLDERS } from '@coreloom-uml/catalog'
 import {
   describeSource,
   type FetchLike,
@@ -8,6 +8,7 @@ import {
   ProjectRequired,
   type Source,
 } from './api.ts'
+import { connectContainer } from './container-access.ts'
 import { lineDiff } from './diff.ts'
 import { CliError, ExitCode } from './errors.ts'
 import type { Io } from './io.ts'
@@ -25,6 +26,7 @@ import {
   needsConfirmation,
   planPull,
 } from './plan.ts'
+import { type CommandRunner, runCommand } from './run-command.ts'
 import { requireApiKey, resolveApiUrl } from './settings.ts'
 import { skillsAdd } from './skills-add.ts'
 
@@ -41,6 +43,8 @@ export type PullOptions = {
   force?: boolean
   env?: NodeJS.ProcessEnv
   fetch?: FetchLike
+  /** Starts Docker and the browser (swapped in tests). */
+  run?: CommandRunner
 }
 
 export function parseId(raw: string, what: string): number {
@@ -339,6 +343,19 @@ export async function pull(options: PullOptions): Promise<ExitCode> {
   }
   printOutcome(io, generation)
   const skills = await installHeldSkills(options, apiUrl, generation)
+  // Last: it may wait for the owner's answer in the browser.
+  if (![...skipped].some((change) => change.path === DEVCONTAINER_FILE)) {
+    await connectContainer({
+      io,
+      env,
+      generation,
+      apiUrl,
+      named: Boolean(options.apiUrl?.trim()),
+      ask: io.interactive && !options.yes,
+      run: options.run ?? runCommand,
+      ...(options.fetch && { fetch: options.fetch }),
+    })
+  }
 
   const keptEdited = [...skipped].some((change) => change.edited)
   if (skills !== ExitCode.Ok) return skills

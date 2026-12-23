@@ -210,6 +210,17 @@ test.group('GitHub token for an agent', (group) => {
     assert.isEmpty(github.asked)
   })
 
+  // `coreloom-uml pull` tells a key that still works from one that ended by these two answers.
+  test('a github key opens no other route: 403 while it lives, 401 once revoked', async ({
+    client,
+  }) => {
+    const { key } = await setup()
+    const list = () => client.get('/agent-configs?perPage=1').headers(key.headers)
+    ;(await list()).assertStatus(403)
+    await ApiToken.query().where('id', key.id).delete()
+    ;(await list()).assertStatus(401)
+  })
+
   test('refuses a github key that is bound to no repository', async ({ client, assert }) => {
     const { key } = await setup()
     await GithubAgentKey.query().where('tokenId', key.id).delete()

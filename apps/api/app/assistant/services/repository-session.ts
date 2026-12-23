@@ -266,7 +266,8 @@ export class RepositorySession {
     }
     if (typeof access === 'string') return REPOSITORY_SENTENCES.unreadable
     if (!access) return null
-    if (!(await stillGranted(access, this.user.id, parsed).catch(() => false))) {
+    const granted = await stillGranted(access, this.user.id, parsed).catch(() => null)
+    if (!granted?.ok || !granted.value) {
       await revokeToken(access, TokenFlow.Assistant)
       return REPOSITORY_SENTENCES.unreadable
     }
