@@ -38,6 +38,8 @@ export type GithubAgentConnectionOutput = {
   missingPermissions: string[] | null
   /** Why they could not be read; `refused`: GitHub refuses the authorization, connect it again. */
   problem: 'unreachable' | 'unavailable' | 'refused' | null
+  /** Only when so: the API listens on localhost alone, where a container may not reach it. */
+  localhostOnly?: true
 }
 
 /** `DELETE /github/agent-connection` */

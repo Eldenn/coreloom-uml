@@ -114,7 +114,7 @@ their agent conventions ([how it works](features.md#github-app-private-repositor
 turning it on:
 
 1. **`API_URL` on the `api` service**: the API's public address. Attaching the tool answers 422
-   without it. The development container signs in through it, so it must be `https`, or
+   without it, except in development, where it defaults to `http://localhost:<PORT>`. The development container signs in through it, so it must be `https`, or
    `http://localhost:<port>` for an instance on your own machine; with any other address the
    container is generated without access to the instance. The staging and production compose files set
    it. A generation keeps the address it was made with: generate again after changing it.
@@ -133,8 +133,8 @@ turning it on:
    `npm view @coreloom-uml/cli@0.4.0 version`.
 
 **An instance on your own machine** is `host.docker.internal` for a container, so an API that listens
-on `localhost` alone may not answer it. Set `HOST=0.0.0.0` in the API's environment, and keep
-`API_URL=http://localhost:3333`. The whole API, sign-in included, is then open to your local network,
+on `localhost` alone may not answer it. Set `HOST=0.0.0.0` in the API's environment; the
+tool's card says so when it is needed. The whole API, sign-in included, is then open to your local network,
 over plain HTTP: do it on a network you trust, or close the port to other machines with your firewall.
 
 ## Staging on Coolify
