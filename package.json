@@ -6,6 +6,7 @@
     "changeset": "changeset",
     "dev": "turbo dev",
     "dev:all": "turbo run dev queue:work",
+    "devcontainer": "devcontainer up --workspace-folder . && devcontainer exec --workspace-folder . bash",
     "build": "turbo build",
     "lint": "turbo lint",
     "test": "turbo test",
