@@ -24,7 +24,9 @@ import type {
 } from '#app/model/validators/model-adoption-output'
 import { findOwnedProject, PROJECT_NOT_FOUND } from '#app/projects/services/owned-project'
 
-const VIEW_NOT_FOUND = { error: { message: 'View not found' } } as const
+const VIEW_NOT_FOUND = {
+  error: { message: 'View not found', code: AdoptionErrorCode.ViewNotFound },
+} as const
 
 /** Refusals that depend on the state of the model or the view, not on the item itself. */
 const CONFLICTS: ReadonlySet<string> = new Set([

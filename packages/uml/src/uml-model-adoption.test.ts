@@ -505,6 +505,68 @@ describe('adoptionPlan', () => {
     ])
   })
 
+  it('lists a view that draws a plain box for a model element with a shape', () => {
+    const plan = adoptionPlan({
+      model: {
+        elements: [element('db', 'container', { label: 'DB', shape: 'database' })],
+        relations: [],
+      },
+      architectures: [
+        architecture('a', [
+          ['a1', c4([{ id: 'db', kind: 'container', label: 'DB', shape: 'database' }])],
+          ['a2', c4([{ id: 'db', kind: 'container', label: 'DB' }])],
+        ]),
+      ],
+    })
+    expect(plan.differences).toEqual([
+      {
+        key: 'db',
+        field: 'shape',
+        values: [
+          { value: 'database', inModel: true, views: [ref('a', 'a1')] },
+          { value: 'box', inModel: false, views: [ref('a', 'a2')] },
+        ],
+      },
+    ])
+  })
+
+  it('lists no difference for a view that states the plain box of a model element without a shape', () => {
+    const plan = adoptionPlan({
+      model: { elements: [element('api', 'container', { label: 'API' })], relations: [] },
+      architectures: [
+        architecture('a', [
+          ['a1', c4([{ id: 'api', kind: 'container', label: 'API', shape: 'box' }])],
+        ]),
+      ],
+    })
+    expect(plan.differences).toEqual([])
+  })
+
+  it('compares only the label of a model element drawn as a frame', () => {
+    const plan = adoptionPlan({
+      model: {
+        elements: [
+          element('bank', 'system', { label: 'Bank', external: true, shape: 'database' }),
+          element('api', 'container', { label: 'API', parentKey: 'bank' }),
+        ],
+        relations: [],
+      },
+      architectures: [
+        architecture('a', [
+          [
+            'a1',
+            c4(
+              [{ id: 'api', kind: 'container', label: 'API', boundary: 'bank' }],
+              [],
+              [{ id: 'bank', kind: 'system', label: 'Bank' }],
+            ),
+          ],
+        ]),
+      ],
+    })
+    expect(plan.differences).toEqual([])
+  })
+
   it('compares no attribute of a colliding id, nor a participant of it', () => {
     const plan = adoptionPlan({
       model: EMPTY,

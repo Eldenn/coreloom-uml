@@ -3,6 +3,7 @@
 // collision offers in each view that draws it, a free id to rename to, a link problem's words and
 // a refusal's code. Pure. A collision is always the owner's to settle: nothing here picks a
 // reading for them.
+import type { registry } from '@coreloom-uml/api/registry'
 import {
   MODEL_PROBLEM_CODES,
   type ModelElementKind,
@@ -72,11 +73,13 @@ const drawnIn =
 /**
  * What the link of one architecture does, read from the analysis for that architecture only: the
  * elements it creates, the attributes drawn more than one way (where the model's value wins), and
- * its views that do not read (linked, but unindexed until saved again).
+ * its views that do not read (linked, but unindexed until saved again). A difference keeps the
+ * model's value and those this architecture draws, each with this architecture's views only, and
+ * is left out when fewer than two values remain.
  */
 export function linkPreview<
   E extends { inModel: boolean; views: readonly AdoptionView[] },
-  D extends { values: readonly { views: readonly AdoptionView[] }[] },
+  D extends { values: readonly { inModel: boolean; views: readonly AdoptionView[] }[] },
 >(
   adoption: {
     elements: readonly E[]
@@ -86,12 +89,18 @@ export function linkPreview<
   architectureId: number,
 ): { toCreate: E[]; differences: D[]; unreadable: AdoptionView[] } {
   const inArchitecture = drawnIn(architectureId)
+  const here = (view: AdoptionView) => view.architectureId === architectureId
   return {
     toCreate: adoption.elements.filter((element) => !element.inModel && inArchitecture(element)),
-    differences: adoption.differences.filter((difference) =>
-      difference.values.some(inArchitecture),
-    ),
-    unreadable: adoption.unreadableViews.filter((view) => view.architectureId === architectureId),
+    differences: adoption.differences
+      .map((difference) => ({
+        ...difference,
+        values: difference.values
+          .filter((value) => value.inModel || inArchitecture(value))
+          .map((value) => ({ ...value, views: value.views.filter(here) })),
+      }))
+      .filter((difference) => difference.values.length > 1),
+    unreadable: adoption.unreadableViews.filter(here),
   }
 }
 
@@ -217,27 +226,36 @@ export function linkProblemText(
   return { text: problem.code === 'unreadable_view' ? t.unreadableView : text, subject, view }
 }
 
+type AdoptionRoutes = (typeof registry)['routes']
+type CodeOf<Body> = Body extends { error: { code: infer Code } } ? Code : never
+
 /**
- * `error.code` of a refused adoption item or architecture link, as the API names them
- * (`AdoptionErrorCode` in `apps/api/app/model/constants/adoption.ts`).
+ * `error.code` of a refused adoption item or architecture link, read from the types of what the
+ * two routes answer (`AdoptionErrorCode` in `apps/api/app/model/constants/adoption.ts`).
  */
-export const ADOPTION_ERROR_CODES = [
-  'missing_field',
-  'not_proposed',
-  'choose_view',
-  'parent_first',
-  'not_drawn',
-  'not_in_model',
-  'kind_mismatch',
-  'invalid_key',
-  'key_in_use',
-  'not_in_project',
-  'collisions',
-] as const
-export type AdoptionErrorCode = (typeof ADOPTION_ERROR_CODES)[number]
+export type AdoptionErrorCode = CodeOf<
+  AdoptionRoutes[
+    'model.adoption.items.store' | 'model.adoption.link']['types']['errorResponse']['response']
+>
+
+/** The same codes at run time: one added to the API and missing here fails the type check. */
+const ADOPTION_ERROR_CODES = {
+  missing_field: true,
+  not_proposed: true,
+  choose_view: true,
+  parent_first: true,
+  not_drawn: true,
+  not_in_model: true,
+  kind_mismatch: true,
+  view_not_found: true,
+  invalid_key: true,
+  key_in_use: true,
+  not_in_project: true,
+  collisions: true,
+} satisfies Record<AdoptionErrorCode, true>
 
 const isAdoptionErrorCode = (code: unknown): code is AdoptionErrorCode =>
-  typeof code === 'string' && (ADOPTION_ERROR_CODES as readonly string[]).includes(code)
+  typeof code === 'string' && Object.hasOwn(ADOPTION_ERROR_CODES, code)
 
 /** The adoption code a refusal's body names (`{ error: { code } }`); null for any other body. */
 export function adoptionErrorCode(body: unknown): AdoptionErrorCode | null {

@@ -21,6 +21,7 @@ import {
   c4Nodes,
   enclosingModelBoundary,
   modelIndex,
+  sharedValue,
 } from './uml-model-views.ts'
 
 interface AdoptionViewInput {
@@ -381,25 +382,27 @@ function stated(
 
 const BOX_FIELDS = ['description', 'technology', 'shape', 'external'] as const
 
-const modelValue = (value: string | boolean | undefined): AdoptionDifferenceValue => ({
-  value: value === undefined || value === '' || value === false ? null : value,
-  inModel: true,
-  views: [],
-})
-
 /**
- * The external flag of a box the model holds: every view states one, since a box that doesn't say
- * it is external is internal (`sharedValue` in `uml-model-views.ts`), and once linked every view
- * shows the model's flag. So a view that draws the model's external element as internal differs.
+ * An attribute of a box the model holds, each side read as the model reads it (`sharedValue`): a
+ * box that doesn't say it is external is internal, and one that states no shape is a plain box.
+ * Every view states those two, and once linked every view shows the model's, so a view that draws
+ * the model's external element as internal, or its database as a plain box, differs. A frame
+ * carries a label only, so it states none of them.
  */
-function externalDifference(
+function modelledDifference(
   key: string,
+  field: (typeof BOX_FIELDS)[number],
   sightings: readonly Sighting[],
   element: ModelElement,
 ): AdoptionDifference | null {
-  const drawn = sightings.map((s) => ({ value: s.node.attributes.external === true, view: s.view }))
-  const reference = { value: element.external === true, inModel: true, views: [] }
-  return difference(key, 'external', drawn, reference)
+  const drawn: Drawn[] = []
+  for (const s of sightings) {
+    if (s.node.source === 'boundary') continue
+    const value = sharedValue(field, s.node.attributes)
+    if (value !== undefined) drawn.push({ value, view: s.view })
+  }
+  const value = sharedValue(field, element) ?? null
+  return difference(key, field, drawn, { value, inModel: true, views: [] })
 }
 
 /**
@@ -417,15 +420,14 @@ function differences(
   for (const [key, sightings] of settled) {
     const element = byKey.get(key)
     for (const field of BOX_FIELDS) {
-      const found =
-        field === 'external' && element
-          ? externalDifference(key, sightings, element)
-          : difference(
-              key,
-              field,
-              stated(sightings, (s) => s.node.attributes[field]),
-              element && modelValue(element[field]),
-            )
+      const found = element
+        ? modelledDifference(key, field, sightings, element)
+        : difference(
+            key,
+            field,
+            stated(sightings, (s) => s.node.attributes[field]),
+            undefined,
+          )
       if (found) out.push(found)
     }
   }
@@ -436,7 +438,7 @@ function differences(
     const modelled = byKey.get(key)
     const proposed = adopted.get(key)
     const reference: AdoptionDifferenceValue | undefined = modelled
-      ? modelValue(modelled.label)
+      ? { value: modelled.label, inModel: true, views: [] }
       : proposed && { value: proposed.label, inModel: false, views: proposed.views }
     if (!reference) continue
     const drawn = labels.map((d) => ({ value: d.label, view: d.view }))
@@ -479,9 +481,11 @@ function proposedRelation(
  *   sequence participants other than the label their element will show. They block nothing: once
  *   linked, the model's value wins (the model is the authority), and a new element takes its first
  *   view's value, as `elements` says. They are listed so the owner sees them first. A box that
- *   doesn't say it is external is internal, so for an element the model holds every view states
- *   its `external` flag (the model's external element drawn internal differs); for a new element
- *   only a box drawn external states it, since the element is external when one view says so.
+ *   doesn't say it is external is internal, and one without a shape is a plain box, so for an
+ *   element the model holds every box states both (the model's external element drawn internal
+ *   differs, and its database drawn as a plain box; a frame, which has a label only, states none);
+ *   for a new element only a box that says so states them, since the element takes the first value
+ *   a view gives.
  * - `participants`: the sequence participants whose id is the key of a model element, of an
  *   element of the plan, or of a colliding id: those link once their architecture is linked.
  * - `unreadableViews`: views given without content.
