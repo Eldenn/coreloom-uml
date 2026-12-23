@@ -19,7 +19,8 @@
 # it after any change to that block. The 7-day TTL of `sandbox_logs` is upstream's, set by the
 # clickhouse-migrator image, and kept.
 #
-# The install is this file plus .env, side by side, and nothing else.
+# The install is this file plus .env, side by side, and nothing else. `.env` is not committed:
+# docs/features.md gives the command that fetches it.
 #
 # Everything .env pins is interpolated as ${VAR:?...}, so a missing or partial
 # .env fails `docker compose config` and `up` at parse time, naming the

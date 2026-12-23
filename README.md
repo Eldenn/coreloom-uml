@@ -207,7 +207,7 @@ Some features need more than the base stack:
 
 `pnpm dev:all` starts all of it at once (the E2B install, the Docker services and workers, the
 migrations, then the API, the web app and the job worker). It needs the `E2B_*` values in
-`apps/api/.env`.
+`apps/api/.env`, and `infra/e2b/.env`, which is not committed ([how to fetch it](docs/features.md)).
 
 `pnpm dev` first runs `node ace assistant:setup`: it schedules the periodic jobs and builds the
 sandbox templates the E2B install does not hold yet. A template's name carries the extractor's

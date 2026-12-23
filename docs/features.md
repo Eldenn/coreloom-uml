@@ -728,9 +728,12 @@ minute per user (`llmThrottle`).
   `E2B_API_URL` and `E2B_SANDBOX_URL` as well. `infra/e2b/` is that install, kept apart from the
   dev stack because it needs a Linux host with KVM and a kernel 6.8 or newer (on WSL2,
   `wsl --update`), reserves 4 GiB of memory and sets the host's kernel up (modules, sysctl, one
-  iptables rule, files under `/etc`):
+  iptables rule, files under `/etc`). Its `.env` (upstream's image and version pins) is not
+  committed: fetch it once per checkout, from the commit named at the top of `compose.yaml`:
 
   ```bash
+  curl -fsSL -o infra/e2b/.env \
+    https://raw.githubusercontent.com/e2b-dev/runtime/391b22443460fb30432da889b44aa413478d5717/embed/compose/.env
   docker compose -f infra/e2b/compose.yaml up -d --wait              # start; again after a reboot
   docker compose -f infra/e2b/compose.yaml exec ready cat /run/e2b/sdk.env   # the three E2B_* values for apps/api/.env
   docker compose -f infra/e2b/compose.yaml down                      # stop
