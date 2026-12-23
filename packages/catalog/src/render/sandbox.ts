@@ -43,11 +43,11 @@ export const DEVCONTAINER_FILE = '.devcontainer/devcontainer.json'
 export const FIREWALL_FILE = '.devcontainer/init-firewall.sh'
 
 /** The official Node.js development container image: an exact tag, and the digest it had. */
-const IMAGE =
+export const CONTAINER_IMAGE =
   'mcr.microsoft.com/devcontainers/javascript-node:5.2.5-24-bookworm@sha256:1bc82e3350b0da52ca1a1b1b2e7527300bc6fdfd778287e0eed564203d66a68c'
 
 /** The image's non-root user. */
-const USER = 'node'
+export const USER = 'node'
 
 /** Where the firewall script is copied, out of the assistant's reach, and how it is run. */
 const INSTALLED_SCRIPT = '/usr/local/sbin/init-firewall.sh'
@@ -74,6 +74,8 @@ export type SandboxInput = {
   cliTools?: readonly string[]
   /** Where the container reaches Coreloom UML's API (`sandboxInstance`). */
   instance?: SandboxInstance
+  /** The project the files are for, if any. */
+  projectId?: number
 }
 
 export type SandboxInstance = { host: string; port: number; url: string }
@@ -105,6 +107,10 @@ export function sandboxInstance(apiUrl: string): SandboxInstance | undefined {
 /** Where the CLI keeps its key and the commit identity. */
 const CLI_CONFIG = `/home/${USER}/.config/coreloom-uml`
 
+const GITHUB_MOUNT = new RegExp(
+  `^source=(coreloom-uml-github-[a-z0-9.-]+-\\d+),target=${CLI_CONFIG},type=volume$`,
+)
+
 /** The command line tools to install: none while the assistant may never use the network. */
 const installedClis = ({ cliTools = [], network }: SandboxInput) =>
   network === 'none' ? [] : cliTools
@@ -113,6 +119,43 @@ const hasGithubCli = (input: SandboxInput) => installedClis(input).includes(GITH
 
 /** The instance the container must reach: only the GitHub CLI's sign-in needs it. */
 const reachedInstance = (input: SandboxInput) => (hasGithubCli(input) ? input.instance : undefined)
+
+const GITHUB_VOLUME_PREFIX = 'coreloom-uml-github-'
+
+/**
+ * The Docker volume that holds the CLI's key: one per instance and project, so that `coreloom-uml
+ * pull` can fill it before the container exists; one per container when either is unknown.
+ */
+function githubVolume({ instance, projectId }: SandboxInput): string {
+  return instance && projectId !== undefined
+    ? `${GITHUB_VOLUME_PREFIX}${instance.host}-${instance.port}-${projectId}`
+    : 'coreloom-uml-${devcontainerId}'
+}
+
+/** Where a generated container finds its GitHub key, and the instance as it reaches it. */
+export type ContainerGithubAccess = { volume: string; apiUrl: string }
+
+/**
+ * What a rendered `devcontainer.json` says of its GitHub key; null for one without the GitHub CLI,
+ * whose volume is its own, or that cannot reach its instance. The name is checked: it ends in the
+ * arguments of `docker`, where a `:` or a `/` would mount something else.
+ */
+export function containerGithubAccess(devcontainerJson: string): ContainerGithubAccess | null {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(devcontainerJson)
+  } catch {
+    return null
+  }
+  const { mounts, containerEnv } = (parsed ?? {}) as Record<string, unknown>
+  const apiUrl = (containerEnv as Record<string, unknown> | undefined)?.CORELOOM_UML_API_URL
+  if (!Array.isArray(mounts) || typeof apiUrl !== 'string') return null
+  for (const mount of mounts) {
+    const volume = GITHUB_MOUNT.exec(String(mount))?.[1]
+    if (volume) return { volume, apiUrl }
+  }
+  return null
+}
 
 /** A step of the container's creation that stops it with a clear message when it fails. */
 const orStop = (command: string, problem: string) =>
@@ -204,7 +247,7 @@ function devcontainer(input: SandboxInput): string {
   ]
   return JSON.stringify(
     {
-      image: IMAGE,
+      image: CONTAINER_IMAGE,
       remoteUser: USER,
       runArgs: [
         '--cap-add=NET_ADMIN',
@@ -216,7 +259,7 @@ function devcontainer(input: SandboxInput): string {
       mounts: [
         'source=${localWorkspaceFolder}/.devcontainer,target=/workspace/.devcontainer,type=bind,readonly',
         ...(hasGithubCli(input)
-          ? [`source=coreloom-uml-\${devcontainerId},target=${CLI_CONFIG},type=volume`]
+          ? [`source=${githubVolume(input)},target=${CLI_CONFIG},type=volume`]
           : []),
       ],
       ...(Object.keys(env).length > 0 && { containerEnv: env }),
@@ -378,13 +421,19 @@ ${instance ? CHECK_INSTANCE : ''}echo "Firewall ready: only the listed hosts can
   return wrapManagedBlock(body, HASH_MARKERS)
 }
 
+/** `pull` can only fill a volume it can name: that of a project. */
+const signInAdvice = (input: SandboxInput) =>
+  githubVolume(input).startsWith(GITHUB_VOLUME_PREFIX)
+    ? 'run `coreloom-uml pull` in a terminal on your machine (CLI 0.5.0 or later, with Docker) and approve it in your browser, before or after creating the container; or run `coreloom-uml login --github` in the container. Do it again after 90 days, when the sign-in expires. A rebuild keeps it, in a Docker volume that every container of this project on your machine shares.'
+    : 'run `coreloom-uml login --github` once in the container and approve it in your browser; run it again after 90 days, when the sign-in expires. A rebuild keeps it, in a Docker volume of this repository.'
+
 function githubAdvice(input: SandboxInput): string {
   if (!hasGithubCli(input)) {
     return '**GitHub CLI.** `gh` is not installed: your rules keep the assistant off the network, so the firewall blocks GitHub.'
   }
   const instance = reachedInstance(input)
   return [
-    `**GitHub CLI.** \`gh\` is installed. To sign it and Git in, run \`coreloom-uml login --github\` once in the container and approve it in your browser; run it again after 90 days, when the sign-in expires. A rebuild keeps it, in a Docker volume of this repository.`,
+    `**GitHub CLI.** \`gh\` is installed. To sign it and Git in, ${signInAdvice(input)}`,
     [
       '- Git remotes must use HTTPS (`git remote set-url origin https://github.com/<owner>/<repository>.git`). The firewall refuses SSH to GitHub as far as addresses allow: port 22 to every host, and the addresses `ssh.github.com` had when the container started. The real protection is to keep no SSH key and no forwarded agent in the container.',
       ...(instance

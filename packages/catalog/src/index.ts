@@ -80,6 +80,13 @@ export {
   renderAgentContext,
   repositoryChecks,
 } from './render/render-agent-context.ts'
+export {
+  CONTAINER_IMAGE,
+  type ContainerGithubAccess,
+  containerGithubAccess,
+  DEVCONTAINER_FILE,
+  USER as CONTAINER_USER,
+} from './render/sandbox.ts'
 export { workflowSkillName } from './render/workflow.ts'
 export { deniedRights, roleMatrix } from './roles/matrix.ts'
 export {

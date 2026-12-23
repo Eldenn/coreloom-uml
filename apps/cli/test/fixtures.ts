@@ -165,6 +165,9 @@ export class FixtureApi {
           ? json(200, found)
           : json(404, { error: { message: 'This generation starts no server with this slug' } })
       }
+      if (request.headers.authorization === `Bearer ${GITHUB_KEY}`) {
+        return json(403, { error: { message: 'This API token does not have the "read" ability.' } })
+      }
       if (request.headers.authorization !== `Bearer ${API_KEY}`) {
         return json(401, { error: { message: 'Unauthorized' } })
       }
