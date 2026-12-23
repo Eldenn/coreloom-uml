@@ -41,9 +41,12 @@ export function ViewHeader({
 /** A list being read, or that could not be; once read, `children`, kept through a failed refresh. */
 export function ListState<T>({
   query,
+  failed,
   children,
 }: {
   query: { data: T | undefined; isError: boolean; refetch: () => unknown }
+  /** What could not be loaded; the requirements and decisions unless said. */
+  failed?: string
   children: (data: T) => React.ReactNode
 }) {
   const t = useT().design
@@ -51,7 +54,7 @@ export function ListState<T>({
   if (query.isError)
     return (
       <Alert variant="destructive">
-        <AlertTitle>{t.loadFailed}</AlertTitle>
+        <AlertTitle>{failed ?? t.loadFailed}</AlertTitle>
         <AlertDescription>
           <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
             {t.retry}
@@ -66,6 +69,11 @@ export function ListState<T>({
       ))}
     </div>
   )
+}
+
+/** A quiet sentence under a view's header. */
+export function Note({ children }: { children: string }) {
+  return <p className="m-0 text-[13px] text-muted-foreground">{children}</p>
 }
 
 /** Nothing recorded yet, or nothing the filters show (`onClear`). */

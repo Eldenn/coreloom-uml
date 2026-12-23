@@ -7,10 +7,12 @@ import * as React from 'react'
 
 /** Rows drawn beyond each edge of the screen. */
 const OVERSCAN = 10
+/** How long End follows the page's end: the last rows are drawn and measured in a few frames. */
+const END_FRAMES = 10
 
 export interface WindowListHandle {
   /**
-   * Focuses the first control of the row at `index`, drawn and scrolled to if need be, or of the
+   * Focuses the main control of the row at `index`, drawn and scrolled to if need be, or of the
    * last row when the list is now shorter; false when there is no row at all.
    */
   focusRow: (index: number) => boolean
@@ -71,6 +73,17 @@ export function WindowList<T>({
 
   // The page's end moves as rows never drawn are measured on the way: End would stop short of it.
   React.useEffect(() => {
+    let frame = 0
+    /** To the page's end, and again while it moves; `from`: where the last step left the page. */
+    const follow = (steps: number, from: number) => {
+      // Something else scrolled the page back meanwhile, a filter say.
+      if (steps === 0 || window.scrollY < from) return
+      window.scrollTo({ top: document.documentElement.scrollHeight })
+      const top = window.scrollY
+      frame = requestAnimationFrame(() => {
+        follow(steps - 1, top)
+      })
+    }
     const toEnd = (event: KeyboardEvent) => {
       if (event.key !== 'End' || event.ctrlKey || event.shiftKey || event.altKey || event.metaKey)
         return
@@ -82,19 +95,25 @@ export function WindowList<T>({
       )
         return
       event.preventDefault()
-      virtualizer.scrollToIndex(virtualizer.options.count - 1, { align: 'end' })
+      cancelAnimationFrame(frame)
+      follow(END_FRAMES, 0)
     }
     window.addEventListener('keydown', toEnd)
     return () => {
       window.removeEventListener('keydown', toEnd)
+      cancelAnimationFrame(frame)
     }
-  }, [virtualizer])
+  }, [])
 
-  /** Focuses the row's first control, which scrolls to it; false when the row is not drawn. */
+  /**
+   * Focuses what opens or unfolds the row, else its first control, which scrolls to it; false when
+   * the row is not drawn.
+   */
   const focusControl = (index: number) => {
-    const control = listRef.current?.querySelector<HTMLElement>(
-      `[data-index="${String(index)}"] :is(button, a, input)`,
-    )
+    const row = listRef.current?.querySelector(`[data-index="${String(index)}"]`)
+    const control =
+      row?.querySelector<HTMLElement>('[aria-haspopup], [aria-expanded]') ??
+      row?.querySelector<HTMLElement>('button, a, input')
     control?.focus()
     return control != null
   }
@@ -136,8 +155,8 @@ export function WindowList<T>({
           ref={virtualizer.measureElement}
           aria-setsize={items.length}
           aria-posinset={row.index + 1}
-          // A control focused from the keyboard stops clear of the header and the sticky filters.
-          className="absolute inset-x-0 top-0 [&_:is(button,a,input)]:scroll-mt-52 [&_:is(button,a,input)]:scroll-mb-24 md:[&_:is(button,a,input)]:scroll-mt-36"
+          // A control focused from the keyboard stops clear of the header, the sticky filters and a selection bar.
+          className="absolute inset-x-0 top-0 [&_:is(button,a,input)]:scroll-mt-52 [&_:is(button,a,input)]:scroll-mb-52 md:[&_:is(button,a,input)]:scroll-mt-36 md:[&_:is(button,a,input)]:scroll-mb-28"
           style={{ transform: `translateY(${String(row.start - scrollMargin)}px)` }}
         >
           {renderItem(items[row.index], row.index)}

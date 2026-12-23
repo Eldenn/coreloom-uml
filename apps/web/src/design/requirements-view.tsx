@@ -22,6 +22,7 @@ import {
   verdictStates,
 } from '@/lib/design-views'
 import { useT } from '@/lib/locale'
+import { VERDICT_TONE } from '@/lib/requirement-review'
 import type { RequirementVerdict } from '@/lib/requirement-verdicts'
 import { cn } from '@/lib/utils'
 
@@ -32,6 +33,7 @@ export function RequirementsView({
   requirements,
   verdicts,
   verdictsOn,
+  runActive,
   onAdd,
   onEdit,
 }: {
@@ -42,6 +44,8 @@ export function RequirementsView({
   /** The current verdicts, once read. */
   verdicts: readonly RequirementVerdict[]
   verdictsOn: boolean
+  /** A run of the project waits or runs: nothing can be judged again meanwhile. */
+  runActive: boolean
   onAdd: () => void
   onEdit: (requirement: Requirement) => void
 }) {
@@ -139,6 +143,7 @@ export function RequirementsView({
         requirement={all.find((item) => item.id === search.item)}
         verdict={search.item === undefined ? undefined : judged.get(search.item)}
         codeLinks={verdictsOn}
+        runActive={runActive}
         onEdit={onEdit}
         onDelete={(item) => {
           markRemoved(placeOf(item))
@@ -153,14 +158,6 @@ export function RequirementsView({
     </div>
   )
 }
-
-/** The colour that goes with a verdict's words. */
-const VERDICT_TONE = {
-  met: 'text-success',
-  partial: 'text-warning',
-  not_met: 'text-destructive',
-  undecidable: 'text-muted-foreground',
-} as const
 
 function RequirementRow({
   requirement,

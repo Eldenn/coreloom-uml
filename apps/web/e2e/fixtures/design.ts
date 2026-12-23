@@ -1,8 +1,8 @@
 // The Design tab's records: as many requirements as a test wants, and decisions, as the API
 // answers them (`apps/api/app/{requirements,decisions}/validators/*-output.ts`).
-import type { Decision, Requirement } from '../../src/lib/design-records'
+import type { Decision, DesignModelFinding, Requirement } from '../../src/lib/design-records'
 import { REQUIREMENT_CATEGORIES } from '../../src/lib/design-views'
-import { PROJECT_ID } from './code-graph'
+import { ARCHITECTURE_ID, PROJECT_ID } from './code-graph'
 
 const AT = '2026-12-15T09:00:00.000Z'
 
@@ -51,6 +51,25 @@ export function decision(id: number, title: string, more: Partial<Decision> = {}
     elements: [],
     createdAt: AT,
     updatedAt: AT,
+    ...more,
+  }
+}
+
+/** What the owner's model found in a view. */
+export function viewFinding(
+  id: number,
+  more: Partial<DesignModelFinding> = {},
+): DesignModelFinding {
+  return {
+    id,
+    architectureId: ARCHITECTURE_ID,
+    diagramId: null,
+    requirementId: null,
+    decisionId: null,
+    severity: 'medium',
+    comment: 'No view shows where this lives.',
+    resolution: 'open',
+    createdAt: AT,
     ...more,
   }
 }

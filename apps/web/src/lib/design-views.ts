@@ -195,11 +195,25 @@ export function toggleRange(
   return next
 }
 
+/** What a checkbox for all of `ids` shows. */
+export function checkedState(
+  ids: readonly number[],
+  selected: ReadonlySet<number>,
+): boolean | 'indeterminate' {
+  const count = ids.filter((id) => selected.has(id)).length
+  if (count === 0) return false
+  return count === ids.length ? true : 'indeterminate'
+}
+
 /** How many more records a project can hold. */
 export const roomLeft = (held: number, limit: number): number => Math.max(0, limit - held)
 
 /** How many to deselect for the selection to fit the room left; 0 when it fits. */
 export const overRoom = (selected: number, room: number): number => Math.max(0, selected - room)
+
+/** Whether a verdict asks something of the owner: not met, or judged on code that changed since. */
+export const needsHandling = (verdict: Omit<CurrentVerdict, 'requirementId'>): boolean =>
+  verdict.verdict !== 'met' || verdict.stale
 
 /** What the Review view's counter says: open verdicts not met or stale, and open findings. */
 export function reviewCount(
@@ -209,7 +223,19 @@ export function reviewCount(
 ): number {
   const open = (item: Pick<DesignModelFinding, 'resolution'>) => item.resolution === 'open'
   return (
-    verdicts.filter((item) => open(item) && (item.verdict !== 'met' || item.stale)).length +
+    verdicts.filter((item) => open(item) && needsHandling(item)).length +
     findings.filter(open).length
   )
+}
+
+const RESOLUTION_RANK = { open: 0, done: 1, dismissed: 2 } as const
+
+/** What a group of the Review view shows: the open ones, then those handled when asked for. */
+export function openFirst<T extends Pick<DesignModelFinding, 'resolution'>>(
+  items: readonly T[],
+  handled: boolean,
+): T[] {
+  return items
+    .filter((item) => handled || item.resolution === 'open')
+    .sort((a, b) => RESOLUTION_RANK[a.resolution] - RESOLUTION_RANK[b.resolution])
 }

@@ -89,7 +89,7 @@ export function useDecisions(projectId: number) {
   })
 }
 
-type DesignReview = Awaited<ReturnType<typeof client.api.projects.designReview.show>>
+export type DesignReview = Awaited<ReturnType<typeof client.api.projects.designReview.show>>
 export type DesignFinding = DesignReview['findings'][number]
 export type DesignModelFinding = DesignReview['modelFindings'][number]
 

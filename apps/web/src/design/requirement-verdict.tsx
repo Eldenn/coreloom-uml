@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { FindingCard } from '@/components/ui/finding-card'
 import { toast } from '@/components/ui/sonner'
+import type { VerdictRerun } from '@/design/use-verdict-rerun'
 import { getErrorMessage } from '@/lib/client'
 import { useLocale, useT } from '@/lib/locale'
 import {
@@ -28,8 +29,8 @@ export function RequirementVerdict({
   title: string
   /** The requirement judged. */
   statement: string
-  /** Judging it again, where it can be asked. */
-  rerun?: { allowed: boolean; onRun: () => void }
+  /** Judging it again, once it is stale. */
+  rerun: VerdictRerun
 }) {
   const t = useT().requirementVerdicts
   const { locale } = useLocale()
@@ -47,20 +48,22 @@ export function RequirementVerdict({
           </>
         )}
         <span>{t.verdictOf(verdict.provider.model, date, shortCommit(verdict.commit))}</span>
-        {verdict.stale && rerun && (
+        {verdict.stale && (
           <Button
             variant="outline"
             size="sm"
             className="ml-auto"
             disabled={!rerun.allowed}
             aria-label={t.rerunOf(statement)}
-            title={rerun.allowed ? undefined : t.rerunNotLinked}
             onClick={rerun.onRun}
           >
             <RotateCcwIcon aria-hidden /> {t.rerun}
           </Button>
         )}
       </div>
+      {verdict.stale && rerun.reason !== null && (
+        <p className="m-0 text-[13px] text-muted-foreground">{rerun.reason}</p>
+      )}
       <FindingCard
         title={title}
         status={VERDICT_STATUS[verdict.verdict]}

@@ -5,11 +5,11 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Locator, type Page, test } from '@playwright/test'
 
-import type { Decision, Requirement } from '../src/lib/design-records'
+import type { Decision, DesignReview, Requirement } from '../src/lib/design-records'
 import type { RequirementVerdict } from '../src/lib/requirement-verdicts'
-import { PROJECT_ID } from './fixtures/code-graph'
+import { architecture, ARCHITECTURE_ID, PROJECT_ID } from './fixtures/code-graph'
 import { ruleModules } from './fixtures/code-rules'
-import { decision, manyRequirements } from './fixtures/design'
+import { decision, manyRequirements, viewFinding } from './fixtures/design'
 import { estimate, link, ownerCheck, PROVIDER, verdict } from './fixtures/requirement-verdicts'
 import type { MockApi } from './support/mock-api'
 import { openWorkspace } from './support/workspace'
@@ -37,7 +37,10 @@ interface Held {
   requirements: Requirement[]
   decisions: Decision[]
   verdicts: RequirementVerdict[]
+  review: DesignReview
 }
+
+const NO_FINDING: DesignReview = { findings: [], modelFindings: [] }
 
 async function openDesign(
   page: Page,
@@ -48,11 +51,17 @@ async function openDesign(
     window.localStorage.setItem('llm-provider', JSON.stringify(provider))
   }, PROVIDER)
   const api = await openWorkspace(page, { flags: ['design-records', ...flags] })
-  const stored: Held = { requirements: [], decisions: [], verdicts: [], ...held }
+  const stored: Held = {
+    requirements: [],
+    decisions: [],
+    verdicts: [],
+    review: NO_FINDING,
+    ...held,
+  }
   api
     .on('GET', `${PROJECT}/requirements`, (url) => ({ body: paginated(stored.requirements, url) }))
     .on('GET', `${PROJECT}/decisions`, (url) => ({ body: paginated(stored.decisions, url) }))
-    .on('GET', `${PROJECT}/design-review`, { body: { findings: [], modelFindings: [] } })
+    .on('GET', `${PROJECT}/design-review`, () => ({ body: stored.review }))
     .on('GET', `${PROJECT}/requirement-code-links`, () => ({
       body: {
         codeMapId: 41,
@@ -67,6 +76,23 @@ async function openDesign(
     .on('GET', `${PROJECT}/requirement-reviews/rule-modules`, { body: ruleModules })
     .on('GET', `${PROJECT}/ai-runs`, { body: { data: [] } })
     .on('GET', `${PROJECT}/code-rule-proposals`, { body: { data: [] } })
+    .on('PATCH', /^\/requirement-verdicts\/\d+$/, (url, request) => {
+      const id = Number(url.pathname.split('/').at(-1))
+      const change = request.postDataJSON() as Pick<RequirementVerdict, 'resolution'>
+      stored.verdicts = stored.verdicts.map((item) =>
+        item.id === id ? { ...item, ...change } : item,
+      )
+      return { body: { verdict: stored.verdicts.find((item) => item.id === id) } }
+    })
+    .on('PATCH', /^\/design-findings\/\d+$/, (url, request) => {
+      const id = Number(url.pathname.split('/').at(-1))
+      const change = request.postDataJSON() as Pick<RequirementVerdict, 'resolution'>
+      const modelFindings = stored.review.modelFindings.map((item) =>
+        item.id === id ? { ...item, ...change } : item,
+      )
+      stored.review = { ...stored.review, modelFindings }
+      return { body: { finding: modelFindings.find((item) => item.id === id) } }
+    })
     .on('DELETE', /^\/requirements\/\d+$/, (url) => {
       const id = Number(url.pathname.split('/').at(-1))
       stored.requirements = stored.requirements.filter((item) => item.id !== id)
@@ -485,6 +511,160 @@ test('with code-graph off there is no Rules view, and its address shows Requirem
     'page',
   )
   expect(api.unhandled).toEqual([])
+})
+
+test('Review: what to handle in three groups, counted, marked done or ignored, opened again', async ({
+  page,
+}) => {
+  const requirements = manyRequirements(6)
+  const [first, second, third, fourth] = requirements
+  const { api } = await openDesign(page, {
+    requirements,
+    verdicts: [
+      verdict(1, first.id, 'not_met'),
+      verdict(2, second.id, 'met', { stale: true }),
+      verdict(3, third.id, 'met'),
+      verdict(4, fourth.id, 'partial', { resolution: 'done' }),
+    ],
+    review: {
+      findings: [
+        ...Array.from({ length: 200 }, (_, index) => ({
+          kind: 'unserved_requirement' as const,
+          decisionId: null,
+          requirementId: 3000 + index,
+          subject: `Requirement ${String(index + 1)}`,
+        })),
+        ...Array.from({ length: 100 }, (_, index) => ({
+          kind: 'unlinked_requirement' as const,
+          decisionId: null,
+          requirementId: 3000 + index,
+          subject: `Requirement ${String(index + 1)}`,
+        })),
+      ],
+      modelFindings: [
+        viewFinding(71, { requirementId: first.id, severity: 'low', comment: 'No view shows it.' }),
+        viewFinding(72, {
+          requirementId: second.id,
+          severity: 'high',
+          comment: 'The view contradicts it.',
+        }),
+        viewFinding(73, { requirementId: third.id, resolution: 'dismissed' }),
+      ],
+    },
+  })
+  await page.goto(`${DESIGN_TAB}&list=review`)
+  // Two verdicts and two findings: neither what is met, nor handled, nor the records' own.
+  await expect(views(page).getByRole('link', { name: 'Review 4' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 3 })).toHaveText([
+    'Verdicts to handle',
+    'Found in the views',
+    'What the records say against themselves',
+  ])
+  const verdicts = page.getByRole('region', { name: 'Verdicts to handle' })
+  const found = page.getByRole('region', { name: 'Found in the views' })
+  const records = page.getByRole('region', { name: 'What the records say against themselves' })
+  // Stale first, then the others; the most severe first.
+  await expect(verdicts.getByRole('listitem')).toHaveText([/Stale/, /Not met/])
+  await expect(found.getByRole('listitem')).toHaveText([/contradicts/, /No view shows/])
+
+  // The records' own: a line for each kind, which unfolds.
+  await expect(records.getByRole('button')).toHaveCount(2)
+  await expect(records.getByText('Requirement 1', { exact: true })).toHaveCount(0)
+  const kind = records.getByRole('button', { name: /^Requirements that must hold.* 200$/ })
+  await kind.click()
+  await expect(records.getByText('Requirement 1', { exact: true })).toBeVisible()
+  await kind.click()
+  await expectNoSeriousViolation(page)
+
+  // Marked done, a row leaves, the counter follows and the focus goes to the next one.
+  await verdicts.getByRole('button', { name: `Mark as done: “${second.statement}”` }).click()
+  await expect(verdicts.getByRole('listitem')).toHaveCount(1)
+  await expect(views(page).getByRole('link', { name: 'Review 3' })).toBeVisible()
+  await expect(row(page, first.statement)).toBeFocused()
+  await verdicts.getByRole('button', { name: `Ignore: “${first.statement}”` }).click()
+  await expect(verdicts.getByText('No verdict to handle.')).toBeVisible()
+  await expect(verdicts.getByRole('heading')).toBeFocused()
+  await found.getByRole('button', { name: `Ignore: “${second.statement}”` }).click()
+  await expect(found.getByRole('listitem')).toHaveCount(1)
+  await expect(views(page).getByRole('link', { name: 'Review 1' })).toBeVisible()
+
+  // Those handled show when asked for, after the open ones, and open again; a reload keeps it.
+  await page.getByRole('switch', { name: 'Show those done or ignored too' }).click()
+  await expect(page).toHaveURL(/handled=true/)
+  await page.reload()
+  await expect(verdicts.getByRole('listitem')).toHaveCount(3)
+  await expect(found.getByRole('listitem')).toHaveCount(3)
+  await verdicts.getByRole('button', { name: `Reopen: “${fourth.statement}”` }).click()
+  await expect(verdicts.getByRole('listitem').first()).toContainText('Partly met')
+  await expect(views(page).getByRole('link', { name: 'Review 2' })).toBeVisible()
+  await expectNoSeriousViolation(page)
+
+  // The sheet holds the evidence, and closes back onto the row.
+  await row(page, fourth.statement).click()
+  const sheet = page.getByRole('dialog', { name: fourth.statement })
+  await expect(sheet.getByRole('link', { name: /assert-owner\.ts:4-18/ })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(row(page, fourth.statement)).toBeFocused()
+  expect(api.unhandled).toEqual([])
+})
+
+test('a review of the views keeps its progress, and its failure, through the other views', async ({
+  page,
+}) => {
+  const { api } = await openDesign(page, { requirements: manyRequirements(2) })
+  const drawn = {
+    ...architecture,
+    diagrams: architecture.diagrams.slice(0, 1).map((diagram) => ({
+      ...diagram,
+      content: { kind: 'component' as const, elements: [], relations: [] },
+    })),
+  }
+  let release: () => void = () => undefined
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  api
+    .on('GET', '/architectures', { body: paginated([drawn]) })
+    .on('GET', `/architectures/${String(ARCHITECTURE_ID)}`, { body: { architecture: drawn } })
+    .on('POST', `/architectures/${String(ARCHITECTURE_ID)}/design-review`, async () => {
+      await held
+      return { status: 502, body: { error: { message: 'Refused' }, reason: 'rate_limit' } }
+    })
+  await page.goto(`${DESIGN_TAB}&list=review`)
+  const start = page.getByRole('button', { name: 'Review the views' })
+  await start.click()
+  await expect(page.getByText('Reading Platform…')).toBeVisible()
+  await views(page)
+    .getByRole('link', { name: /^Decisions/ })
+    .click()
+  await expect(page.getByText('Reading Platform…')).toHaveCount(0)
+  await views(page)
+    .getByRole('link', { name: /^Review/ })
+    .click()
+  await expect(page.getByText('Reading Platform…')).toBeVisible()
+  await expect(start).toBeDisabled()
+
+  await views(page)
+    .getByRole('link', { name: /^Decisions/ })
+    .click()
+  release()
+  await views(page)
+    .getByRole('link', { name: /^Review/ })
+    .click()
+  await expect(page.getByText('The review stopped.')).toBeVisible()
+  await expect(start).toBeEnabled()
+  expect(api.unhandled).toEqual([])
+})
+
+test('without a provider the buttons of Review lead to the settings', async ({ page }) => {
+  await openDesign(page, { requirements: manyRequirements(2) })
+  await page.addInitScript(() => {
+    window.localStorage.removeItem('llm-provider')
+  })
+  await page.goto(`${DESIGN_TAB}&list=review`)
+  for (const name of ['Judge the requirements', 'Review the views'])
+    await expect(page.getByRole('link', { name })).toHaveAttribute('href', '/settings')
+  await expect(page.getByText(/^Set your LLM provider in Settings first/)).toHaveCount(2)
 })
 
 test('at phone width nothing scrolls sideways but the list of views', async ({ page }) => {

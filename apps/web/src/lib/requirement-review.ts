@@ -13,6 +13,14 @@ export const VERDICT_STATUS = {
   undecidable: 'unknown',
 } as const satisfies Record<VerdictValue, 'ok' | 'warning' | 'error' | 'unknown'>
 
+/** The colour that goes with a verdict's words. */
+export const VERDICT_TONE = {
+  met: 'text-success',
+  partial: 'text-warning',
+  not_met: 'text-destructive',
+  undecidable: 'text-muted-foreground',
+} as const
+
 /** A link's state, in the order the list shows them. */
 export const LINK_STATE_ORDER = { confirmed: 0, proposed: 1, dismissed: 2 } as const
 

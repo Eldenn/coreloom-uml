@@ -1,81 +1,75 @@
-// The requirement review (behind `requirement-verdicts`): what judging the requirements with a
-// confirmed code link would cost at most, the cap, then the review itself, a job this page starts
-// and then only reads (it can be left and found again), and the verdicts, each a finding to mark
-// done or dismiss.
-import { Link } from '@tanstack/react-router'
+// "Judge the requirements" (behind `requirement-verdicts`): what judging the requirements with a
+// confirmed code link would cost at most, the cap, and the start of the run, a job: the Review view
+// reads its state and lists the verdicts. Those whose verdict is current are left out unless the
+// owner asks for all.
 import * as React from 'react'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
-import { AiRunProgress } from '@/design/ai-run-progress'
-import { RequirementVerdict } from '@/design/requirement-verdict'
 import { CapField } from '@/design/review-cap-field'
+import { RunDialog, RunDialogFooter } from '@/design/run-dialog'
 import { RunStartRefused } from '@/design/run-start-refused'
-import { type AiRun, isActiveRun, useAiRuns } from '@/lib/ai-runs'
-import type { Requirement } from '@/lib/design-records'
-import { type StoredProvider, useStoredProvider } from '@/lib/llm-provider'
+import type { StoredProvider } from '@/lib/llm-provider'
 import { useLocale, useT } from '@/lib/locale'
-import {
-  type CapProblem,
-  capProblem,
-  formatTokens,
-  formatUsd,
-  sortVerdicts,
-} from '@/lib/requirement-review'
+import { type CapProblem, capProblem, formatTokens, formatUsd } from '@/lib/requirement-review'
 import {
   type ReviewEstimate,
-  useRequirementVerdicts,
   useReviewEstimate,
+  type VerdictRunScope,
 } from '@/lib/requirement-verdicts'
 import { useSettled } from '@/lib/use-settled'
 import { useStartVerdictRun } from '@/lib/verdict-runs'
 
-export function RequirementReview({
+/** "Judge the requirements": its button and its settings. */
+export function JudgeRequirements({
   projectId,
-  requirements,
+  provider,
+  upToDate,
+  active,
   blocked,
+  onStarted,
 }: {
   projectId: number
-  requirements: readonly Requirement[]
+  provider: StoredProvider | null
+  /** How many requirements a run leaves out unless all are asked for. */
+  upToDate: number
+  /** A review waits or runs. */
+  active: boolean
   /** A run for rules in the code waits or runs: one run at a time per project. */
   blocked: boolean
+  /** Closed after a start: its button is held, focus goes elsewhere. */
+  onStarted: () => void
 }) {
   const t = useT().requirementVerdicts
-  const provider = useStoredProvider()
-  const latest = useAiRuns(projectId, 'requirement_verdicts').data?.data.at(0)
-
+  const [open, setOpen] = React.useState(false)
   return (
-    <Card role="region" aria-labelledby="requirement-review-title">
-      <CardHeader>
-        <CardTitle id="requirement-review-title">{t.review}</CardTitle>
-        <CardDescription>{t.reviewDescription}</CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-6">
-        {provider ? (
-          <ReviewRunner
-            projectId={projectId}
-            provider={provider}
-            requirements={requirements}
-            blocked={blocked}
-            latest={latest}
-          />
-        ) : (
-          <>
-            <div className="flex flex-col gap-3">
-              <p className="m-0 text-sm text-muted-foreground">{t.noProvider}</p>
-              <Button variant="outline" size="sm" className="w-fit" asChild>
-                <Link to="/settings">{t.openSettings}</Link>
-              </Button>
-            </div>
-            {/* The last review stays readable (and can be stopped) whatever the provider set now. */}
-            {latest && <AiRunProgress run={latest} label={t.progressLabel} />}
-          </>
-        )}
-      </CardContent>
-    </Card>
+    <RunDialog
+      open={open}
+      onOpenChange={setOpen}
+      action={t.judge}
+      title={t.judge}
+      description={t.reviewDescription}
+      ready={provider !== null}
+      held={active || blocked}
+      onStarted={onStarted}
+    >
+      {provider && (
+        <ReviewRunner
+          projectId={projectId}
+          provider={provider}
+          upToDate={upToDate}
+          active={active}
+          blocked={blocked}
+          onStarted={() => {
+            setOpen(false)
+          }}
+        />
+      )}
+    </RunDialog>
   )
 }
 
@@ -86,13 +80,13 @@ const CAP_SETTLE_MS = 400
  * The estimate for the cap the owner types: read again for a cap the API accepts once the owner
  * stops typing, the figures shown meanwhile kept. `problem` says why the cap typed cannot be sent.
  */
-function useCappedEstimate(projectId: number, provider: StoredProvider) {
+function useCappedEstimate(projectId: number, provider: StoredProvider, scope: VerdictRunScope) {
   const [cap, setCap] = React.useState<number | null>(null)
   const settledCap = useSettled(cap, CAP_SETTLE_MS)
   const [bounds, setBounds] = React.useState<{ min: number; max: number } | null>(null)
   const asked =
     bounds && capProblem(settledCap, bounds.min, bounds.max) === null ? settledCap : null
-  const estimate = useReviewEstimate(projectId, provider, asked)
+  const estimate = useReviewEstimate(projectId, provider, asked, scope)
   const data = estimate.data
   // The bounds come with the estimate (they depend on the provider): kept from the last answer.
   if (data?.priced && (bounds?.min !== data.minCapUsd || bounds.max !== data.maxCapUsd))
@@ -105,83 +99,71 @@ function useCappedEstimate(projectId: number, provider: StoredProvider) {
 function ReviewRunner({
   projectId,
   provider,
-  requirements,
+  upToDate,
+  active,
   blocked,
-  latest,
+  onStarted,
 }: {
   projectId: number
   provider: StoredProvider
-  requirements: readonly Requirement[]
+  upToDate: number
+  active: boolean
   blocked: boolean
-  /** The project's newest review, if any: a job this page only reads. */
-  latest: AiRun | undefined
+  onStarted: () => void
 }) {
   const t = useT().requirementVerdicts
   const { locale } = useLocale()
-  const { estimate, capUsd, problem, setCap } = useCappedEstimate(projectId, provider)
+  const [scope, setScope] = React.useState<VerdictRunScope>('pending')
+  const { estimate, capUsd, problem, setCap } = useCappedEstimate(projectId, provider, scope)
   const starter = useStartVerdictRun(projectId)
   const data = estimate.data
-  const judgeable = new Set(data?.requirementIds ?? [])
-  const active = isActiveRun(latest)
   const held = active || starter.isPending
-  /** Every requirement the estimate counts, or only those named (a stale verdict asked again). */
-  const start = (requirementIds?: readonly number[]) => {
-    if (!data || problem || blocked || held) return
-    starter.mutate({
-      provider,
-      requirementIds,
-      locale: locale === 'fr' ? 'fr' : 'en',
-      capUsd: data.priced && capUsd !== null ? capUsd : undefined,
-    })
+  const start = () => {
+    if (!data) return
+    starter.mutate(
+      {
+        provider,
+        scope: scope === 'all' ? 'all' : undefined,
+        locale: locale === 'fr' ? 'fr' : 'en',
+        capUsd: data.priced && capUsd !== null ? capUsd : undefined,
+      },
+      { onSuccess: onStarted },
+    )
   }
 
   return (
-    <>
-      <EstimateGate
-        estimate={data}
-        failed={estimate.isError}
-        onRetry={() => void estimate.refetch()}
-      >
-        {(ready) => (
-          <ReviewSetup
-            estimate={ready}
-            capUsd={capUsd}
-            problem={problem}
-            held={held}
-            starting={starter.isPending}
-            blocked={blocked}
-            onCapChange={setCap}
-            onStart={() => {
-              start()
-            }}
-          />
-        )}
-      </EstimateGate>
-      {starter.isError && !active && (
-        <RunStartRefused
-          error={starter.error}
-          minCapUsd={data?.minCapUsd ?? 0}
-          failed={t.startFailed}
-          capBelowCall={t.capBelowCall}
-        />
+    <EstimateGate estimate={data} failed={estimate.isError} onRetry={() => void estimate.refetch()}>
+      {(ready) => (
+        <ReviewSetup
+          estimate={ready}
+          upToDate={upToDate}
+          scope={scope}
+          capUsd={capUsd}
+          problem={problem}
+          held={held}
+          // The figures shown are still those of another choice.
+          reading={estimate.isPlaceholderData}
+          starting={starter.isPending}
+          blocked={blocked}
+          onScopeChange={setScope}
+          onCapChange={setCap}
+          onStart={start}
+        >
+          {starter.isError && (
+            <RunStartRefused
+              error={starter.error}
+              minCapUsd={ready.minCapUsd}
+              failed={t.startFailed}
+              capBelowCall={t.capBelowCall}
+            />
+          )}
+        </ReviewSetup>
       )}
-      {data && data.unreadableRequirementIds.length > 0 && (
-        <Unreadable ids={data.unreadableRequirementIds} requirements={requirements} />
-      )}
-      {latest && <AiRunProgress run={latest} label={t.progressLabel} />}
-      <VerdictList
-        projectId={projectId}
-        requirements={requirements}
-        canRerun={(id) => !held && !blocked && problem === null && judgeable.has(id)}
-        onRerun={(id) => {
-          start([id])
-        }}
-      />
-    </>
+    </EstimateGate>
   )
 }
 
-/** The estimate's loading, its failure, and why there is nothing to judge; else `children`. */
+/** The estimate's loading, its failure, and why nothing can be read; else `children`. */
 function EstimateGate({
   estimate,
   failed,
@@ -206,33 +188,106 @@ function EstimateGate({
       </Alert>
     )
   if (estimate === undefined) return <Skeleton className="h-32 w-full" />
-  if (estimate.codeMapId === null)
-    return <p className="m-0 text-sm text-muted-foreground">{t.noMapForReview}</p>
-  if (estimate.requirementIds.length === 0)
-    return <p className="m-0 text-sm text-muted-foreground">{t.nothingToJudge}</p>
+  if (estimate.codeMapId === null) return <p className="m-0 text-sm">{t.noMapForReview}</p>
   return children(estimate)
 }
 
-/** Before launch: the most it may cost, the cap, who pays, what starting does, and the button. */
+/** Before launch: what is judged, the most it may cost, the cap, who pays, and the button. */
 function ReviewSetup({
   estimate,
+  upToDate,
+  scope,
   capUsd,
   problem,
   held,
+  reading,
   starting,
   blocked,
+  onScopeChange,
   onCapChange,
   onStart,
+  children,
 }: {
   estimate: ReviewEstimate
+  upToDate: number
+  scope: VerdictRunScope
   capUsd: number | null
   problem: CapProblem | null
   /** A review waits, runs or is being started: nothing can be changed or started until it ends. */
   held: boolean
+  reading: boolean
   starting: boolean
   blocked: boolean
+  onScopeChange: (scope: VerdictRunScope) => void
   onCapChange: (value: number | null) => void
   onStart: () => void
+  /** Why the last start was refused. */
+  children: React.ReactNode
+}) {
+  const t = useT().requirementVerdicts
+  const id = React.useId()
+  const count = estimate.requirementIds.length
+  if (count === 0 && upToDate === 0) return <p className="m-0 text-sm">{t.nothingToJudge}</p>
+  return (
+    <div className="flex flex-col gap-4">
+      {upToDate > 0 && (
+        <div className="flex flex-col gap-2">
+          <p className="m-0 text-sm text-foreground">
+            {count === 0 ? t.allUpToDate : t.upToDate(upToDate)}
+          </p>
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id={id}
+              checked={scope === 'all'}
+              disabled={held}
+              onCheckedChange={(checked) => {
+                onScopeChange(checked === true ? 'all' : 'pending')
+              }}
+            />
+            <Label htmlFor={id}>{t.judgeAll}</Label>
+          </div>
+        </div>
+      )}
+      {count > 0 && (
+        <CostAndCap
+          estimate={estimate}
+          capUsd={capUsd}
+          problem={problem}
+          disabled={held}
+          onCapChange={onCapChange}
+        />
+      )}
+      {children}
+      <RunDialogFooter>
+        {blocked && !held && (
+          <p className="m-0 min-w-0 flex-1 text-[13px] text-muted-foreground">
+            {t.otherRunRunning}
+          </p>
+        )}
+        <Button
+          disabled={held || reading || blocked || count === 0 || problem !== null}
+          onClick={onStart}
+        >
+          {starting && <Spinner className="text-current" />}
+          {t.start}
+        </Button>
+      </RunDialogFooter>
+    </div>
+  )
+}
+
+function CostAndCap({
+  estimate,
+  capUsd,
+  problem,
+  disabled,
+  onCapChange,
+}: {
+  estimate: ReviewEstimate
+  capUsd: number | null
+  problem: CapProblem | null
+  disabled: boolean
+  onCapChange: (value: number | null) => void
 }) {
   const t = useT().requirementVerdicts
   const { locale } = useLocale()
@@ -240,14 +295,14 @@ function ReviewSetup({
     new Date(estimate.pricesCheckedOn),
   )
   return (
-    <div className="flex flex-col gap-4">
+    <>
       <EstimateFigures estimate={estimate} capUsd={capUsd} />
       {estimate.priced ? (
         <CapField
           estimate={estimate}
           value={capUsd}
           problem={problem}
-          disabled={held}
+          disabled={disabled}
           onChange={onCapChange}
         />
       ) : (
@@ -257,16 +312,7 @@ function ReviewSetup({
       )}
       <p className="m-0 max-w-prose text-[13px] text-muted-foreground">{t.whoPays(checkedOn)}</p>
       <p className="m-0 max-w-prose text-[13px] text-muted-foreground">{t.startText}</p>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button disabled={held || blocked || problem !== null} onClick={onStart}>
-          {starting && <Spinner className="text-current" />}
-          {t.start}
-        </Button>
-        {blocked && !held && (
-          <p className="m-0 text-[13px] text-muted-foreground">{t.otherRunRunning}</p>
-        )}
-      </div>
-    </div>
+    </>
   )
 }
 
@@ -313,80 +359,5 @@ function EstimateFigures({
         </p>
       )}
     </>
-  )
-}
-
-/** The requirements a review leaves out, and why: nothing they are linked to is a file. */
-function Unreadable({
-  ids,
-  requirements,
-}: {
-  ids: readonly number[]
-  requirements: readonly Requirement[]
-}) {
-  const t = useT().requirementVerdicts
-  const statements = ids.map(
-    (id) => requirements.find((item) => item.id === id)?.statement ?? t.requirementGone,
-  )
-  return (
-    <section aria-labelledby="requirement-unreadable-title" className="flex flex-col gap-2">
-      <h3 id="requirement-unreadable-title" className="m-0 text-sm font-medium">
-        {t.unreadableTitle}
-      </h3>
-      <p className="m-0 max-w-prose text-[13px] text-muted-foreground">{t.unreadableText}</p>
-      <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-[13px] text-foreground">
-        {statements.map((statement, index) => (
-          <li key={ids[index]}>{statement}</li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
-/** Every requirement's current verdict: open first, stale first among them. */
-function VerdictList({
-  projectId,
-  requirements,
-  canRerun,
-  onRerun,
-}: {
-  projectId: number
-  requirements: readonly Requirement[]
-  canRerun: (requirementId: number) => boolean
-  onRerun: (requirementId: number) => void
-}) {
-  const t = useT().requirementVerdicts
-  const verdicts = useRequirementVerdicts(projectId, true).data?.verdicts
-  if (!verdicts) return null
-  const statementOf = (requirementId: number) =>
-    requirements.find((item) => item.id === requirementId)?.statement ?? t.requirementGone
-  return (
-    <section aria-labelledby="requirement-verdicts-title" className="flex flex-col gap-3">
-      <h3 id="requirement-verdicts-title" className="m-0 text-sm font-medium">
-        {t.verdicts}
-      </h3>
-      {verdicts.length === 0 ? (
-        <p className="m-0 text-[13px] text-muted-foreground">{t.noVerdict}</p>
-      ) : (
-        <ul className="m-0 flex list-none flex-col gap-3 p-0">
-          {sortVerdicts(verdicts).map((verdict) => (
-            <li key={verdict.id}>
-              <RequirementVerdict
-                projectId={projectId}
-                verdict={verdict}
-                title={statementOf(verdict.requirementId)}
-                statement={statementOf(verdict.requirementId)}
-                rerun={{
-                  allowed: canRerun(verdict.requirementId),
-                  onRun: () => {
-                    onRerun(verdict.requirementId)
-                  },
-                }}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
   )
 }

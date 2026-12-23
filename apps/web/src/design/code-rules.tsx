@@ -1,89 +1,70 @@
-// Rules found in the code without a requirement (behind `requirement-verdicts`, with
-// `design-records`, `code-maps` and `code-graph`): the owner picks the business modules of the
-// newest code map to read and a cap, and starts a run. The run is a job: this page only reads its
-// state, so it can be left and found again. What the run finds is stored by the API and listed
-// below until the owner accepts it (it becomes a requirement) or deletes it.
-import { Link } from '@tanstack/react-router'
+// "Read the code" (behind `requirement-verdicts`, with `design-records`, `code-maps` and
+// `code-graph`): the owner picks the business modules of the newest code map to read and a cap, and
+// starts a run. The run is a job: the Rules view reads its state and lists what it finds.
 import * as React from 'react'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
-import { AiRunProgress } from '@/design/ai-run-progress'
-import { RuleList } from '@/design/code-rule-list'
 import { CapField } from '@/design/review-cap-field'
+import { RunDialog, RunDialogFooter } from '@/design/run-dialog'
 import { RunStartRefused } from '@/design/run-start-refused'
-import { isActiveRun, useAiRuns } from '@/lib/ai-runs'
-import { useCodeMaps } from '@/lib/code-maps'
 import {
   type RuleModule,
   type RuleModules,
-  useCodeRuleProposals,
   useRuleModulesForCap,
   useStartCodeRuleRun,
 } from '@/lib/code-rule-passes'
 import { defaultModules, passesCost, selectedModules, toggleModule } from '@/lib/code-rules'
-import { type StoredProvider, useStoredProvider } from '@/lib/llm-provider'
+import type { StoredProvider } from '@/lib/llm-provider'
 import { useLocale, useT } from '@/lib/locale'
 import { type CapProblem, formatTokens, formatUsd } from '@/lib/requirement-review'
 
-export function CodeRules({
+/** "Read the code": its button and its settings. */
+export function ReadCode({
   projectId,
+  provider,
+  active,
   blocked,
+  onStarted,
 }: {
   projectId: number
+  provider: StoredProvider | null
+  /** A run for rules waits or runs. */
+  active: boolean
   /** The verdicts' review waits or runs: one run at a time per project. */
   blocked: boolean
+  /** Closed after a start: its button is held, focus goes elsewhere. */
+  onStarted: () => void
 }) {
-  const all = useT()
-  const t = all.codeRules
-  const provider = useStoredProvider()
-  const runs = useAiRuns(projectId, 'code_rules')
-  const proposals = useCodeRuleProposals(projectId)
-  const maps = useCodeMaps(projectId)
-  const [modules, setModules] = React.useState<readonly RuleModule[]>([])
-  const latest = runs.data?.data.at(0)
-  const active = isActiveRun(latest)
-  const newest = maps.data?.find((map) => map.status === 'ready')
+  const t = useT().codeRules
+  const [open, setOpen] = React.useState(false)
   return (
-    <Card role="region" aria-labelledby="code-rules-title">
-      <CardHeader>
-        <CardTitle id="code-rules-title">{t.title}</CardTitle>
-        <CardDescription>{t.description}</CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-6">
-        {provider ? (
-          <RunSetup
-            projectId={projectId}
-            provider={provider}
-            blocked={blocked}
-            active={active}
-            onModules={setModules}
-          />
-        ) : (
-          <div className="flex flex-col gap-3">
-            <p className="m-0 text-sm text-muted-foreground">{t.noProvider}</p>
-            <Button variant="outline" size="sm" className="w-fit" asChild>
-              <Link to="/settings">{all.requirementVerdicts.openSettings}</Link>
-            </Button>
-          </div>
-        )}
-        {/* The last run and what was found stay readable whatever the provider set now. */}
-        {latest && <AiRunProgress run={latest} label={t.progressLabel} />}
-        {proposals.data && (proposals.data.length > 0 || latest !== undefined) && (
-          <RuleList
-            projectId={projectId}
-            modules={modules}
-            proposals={proposals.data}
-            newestCommit={newest?.commitSha ?? null}
-          />
-        )}
-      </CardContent>
-    </Card>
+    <RunDialog
+      open={open}
+      onOpenChange={setOpen}
+      action={t.readCode}
+      title={t.readCode}
+      description={t.description}
+      ready={provider !== null}
+      held={active || blocked}
+      onStarted={onStarted}
+    >
+      {provider && (
+        <RunSetup
+          projectId={projectId}
+          provider={provider}
+          blocked={blocked}
+          active={active}
+          onStarted={() => {
+            setOpen(false)
+          }}
+        />
+      )}
+    </RunDialog>
   )
 }
 
@@ -93,15 +74,14 @@ function RunSetup({
   provider,
   blocked,
   active,
-  onModules,
+  onStarted,
 }: {
   projectId: number
   provider: StoredProvider
   blocked: boolean
   /** A run waits or runs: nothing can be picked or started until it ends. */
   active: boolean
-  /** The modules read, for the proposals below to be named after them. */
-  onModules: (modules: readonly RuleModule[]) => void
+  onStarted: () => void
 }) {
   const all = useT()
   const t = all.codeRules
@@ -110,9 +90,6 @@ function RunSetup({
   const starter = useStartCodeRuleRun(projectId)
   const [picked, setPicked] = React.useState<string[] | null>(null)
   const data = modules.data
-  React.useEffect(() => {
-    if (data) onModules(data.modules)
-  }, [onModules, data])
 
   if (data === undefined)
     return modules.isError ? (
@@ -135,12 +112,15 @@ function RunSetup({
   const chosen = selectedModules(data.modules, picked, data.passesPerRun)
   const held = active || starter.isPending
   const start = () => {
-    starter.mutate({
-      moduleKeys: chosen,
-      provider,
-      capUsd: data.priced && capUsd !== null ? capUsd : undefined,
-      locale: locale === 'fr' ? 'fr' : 'en',
-    })
+    starter.mutate(
+      {
+        moduleKeys: chosen,
+        provider,
+        capUsd: data.priced && capUsd !== null ? capUsd : undefined,
+        locale: locale === 'fr' ? 'fr' : 'en',
+      },
+      { onSuccess: onStarted },
+    )
   }
   return (
     <div className="flex flex-col gap-4">
@@ -156,15 +136,16 @@ function RunSetup({
         disabled={chosen.length === 0}
         onCapChange={setCap}
         onStart={start}
-      />
-      {starter.isError && !active && (
-        <RunStartRefused
-          error={starter.error}
-          minCapUsd={data.minCapUsd}
-          failed={t.startFailed}
-          capBelowCall={t.startRefusals.cap_below_call}
-        />
-      )}
+      >
+        {starter.isError && (
+          <RunStartRefused
+            error={starter.error}
+            minCapUsd={data.minCapUsd}
+            failed={t.startFailed}
+            capBelowCall={t.startRefusals.cap_below_call}
+          />
+        )}
+      </CapAndStart>
     </div>
   )
 }
@@ -180,6 +161,7 @@ function CapAndStart({
   disabled,
   onCapChange,
   onStart,
+  children,
 }: {
   modules: RuleModules
   capUsd: number | null
@@ -190,9 +172,10 @@ function CapAndStart({
   disabled: boolean
   onCapChange: (value: number | null) => void
   onStart: () => void
+  /** Why the last start was refused. */
+  children: React.ReactNode
 }) {
-  const all = useT()
-  const t = all.codeRules
+  const t = useT().codeRules
   const { locale } = useLocale()
   const checkedOn = new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(
     new Date(modules.pricesCheckedOn),
@@ -214,15 +197,18 @@ function CapAndStart({
       )}
       <p className="m-0 max-w-prose text-[13px] text-muted-foreground">{t.whoPays(checkedOn)}</p>
       <p className="m-0 max-w-prose text-[13px] text-muted-foreground">{t.startText}</p>
-      <div className="flex flex-wrap items-center gap-2">
+      {children}
+      <RunDialogFooter>
+        {blocked && !held && (
+          <p className="m-0 min-w-0 flex-1 text-[13px] text-muted-foreground">
+            {t.otherRunRunning}
+          </p>
+        )}
         <Button disabled={held || blocked || disabled || problem !== null} onClick={onStart}>
           {starting && <Spinner className="text-current" />}
           {t.start}
         </Button>
-        {blocked && !held && (
-          <p className="m-0 text-[13px] text-muted-foreground">{t.otherRunRunning}</p>
-        )}
-      </div>
+      </RunDialogFooter>
     </>
   )
 }
@@ -283,7 +269,7 @@ function ModulePicker({
         {t.modulesHint(max)}
         {unreadable > 0 && ` ${t.unreadable(unreadable)}`}
       </p>
-      <ul className="m-0 flex max-h-72 list-none flex-col gap-2 overflow-y-auto p-0">
+      <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {readable.map((module) => (
           <ModuleRow
             key={module.key}
@@ -329,7 +315,7 @@ function ModuleRow({
         <Label htmlFor={id} className="break-words">
           {module.name}
         </Label>
-        <span id={`${id}-details`} className="text-[12px] break-all text-muted-foreground">
+        <span id={`${id}-details`} className="text-[12px] break-words text-muted-foreground">
           {module.path} · {t.nodes(module.nodes)}
         </span>
       </div>

@@ -4,15 +4,13 @@
 import * as React from 'react'
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { CodeRules } from '@/design/code-rules'
 import { DecisionsView } from '@/design/decisions-view'
 import { DeprecatedCallsNotice } from '@/design/deprecated-calls-notice'
 import { DecisionForm, RequirementForm } from '@/design/design-forms'
 import { DesignNav } from '@/design/design-nav'
-import { DesignReview } from '@/design/design-review'
-import { RequirementReview } from '@/design/requirement-review'
 import { RequirementsView } from '@/design/requirements-view'
-import { ListState } from '@/design/view-parts'
+import { ReviewView } from '@/design/review-view'
+import { RulesView } from '@/design/rules-view'
 import { isActiveRun, useAiRuns } from '@/lib/ai-runs'
 import { useCodeRuleProposals } from '@/lib/code-rule-passes'
 import {
@@ -20,6 +18,7 @@ import {
   type Requirement,
   useDecisions,
   useDesignReview,
+  useModelDesignReview,
   useRequirements,
 } from '@/lib/design-records'
 import { type DesignSearch, reviewCount, visibleDesignView } from '@/lib/design-views'
@@ -35,13 +34,13 @@ type Draft<T> = { item?: T } | null
 function useDesignRecords(projectId: number) {
   const requirements = useRequirements(projectId)
   const decisions = useDecisions(projectId)
-  const review = useDesignReview(projectId).data
+  const review = useDesignReview(projectId)
   const { diagrams } = useProjectDiagrams(projectId)
   // Requirement links and verdicts: behind their own flag, with the code maps they read.
   const verdictsOn = useRequirementVerdictsOn()
   const rulesOn = useFeature('code-graph') && verdictsOn
-  const verdicts = useRequirementVerdicts(projectId, verdictsOn).data?.verdicts
-  const rules = useCodeRuleProposals(projectId, rulesOn).data
+  const verdicts = useRequirementVerdicts(projectId, verdictsOn)
+  const rules = useCodeRuleProposals(projectId, rulesOn)
   // Both are runs of the owner's model, and a project has one at a time: each view holds its own
   // start while the other's run is under way.
   const verdictRun = useAiRuns(projectId, 'requirement_verdicts', verdictsOn).data?.data.at(0)
@@ -53,14 +52,17 @@ function useDesignRecords(projectId: number) {
     verdictsOn,
     rulesOn,
     verdicts,
-    blocked: { rules: isActiveRun(verdictRun), review: isActiveRun(ruleRun) },
+    rules,
+    review,
+    verdictRun,
+    ruleRun,
     counts: {
       requirements: requirements.data?.length,
       decisions: decisions.data?.length,
-      rules: rules?.length,
+      rules: rules.data?.length,
       review:
-        review && (verdicts || !verdictsOn)
-          ? reviewCount(verdicts ?? [], review.modelFindings)
+        review.data && (verdicts.data || !verdictsOn)
+          ? reviewCount(verdicts.data ?? [], review.data.modelFindings)
           : undefined,
     },
   }
@@ -76,8 +78,11 @@ export function DesignTab({
   search: DesignSearch
   onSearch: (change: Partial<DesignSearch>) => void
 }) {
-  const { requirements, decisions, diagrams, verdictsOn, rulesOn, verdicts, blocked, counts } =
-    useDesignRecords(projectId)
+  const records = useDesignRecords(projectId)
+  const { requirements, decisions, diagrams, verdictsOn, rulesOn, verdicts, counts } = records
+  const { verdictRun, ruleRun } = records
+  // Here and not in the Review view: its progress and its error outlive a change of view.
+  const modelReview = useModelDesignReview(projectId)
   const [requirement, setRequirement] = React.useState<Draft<Requirement>>(null)
   const [decision, setDecision] = React.useState<Draft<Decision>>(null)
   const view = visibleDesignView(search.list, { rules: rulesOn })
@@ -92,8 +97,9 @@ export function DesignTab({
           search={search}
           onSearch={onSearch}
           requirements={requirements}
-          verdicts={verdicts ?? []}
+          verdicts={verdicts.data ?? []}
           verdictsOn={verdictsOn}
+          runActive={isActiveRun(verdictRun) || isActiveRun(ruleRun)}
           onAdd={() => {
             setRequirement({})
           }}
@@ -118,22 +124,31 @@ export function DesignTab({
           }}
         />
       )}
-      {view === 'rules' && <CodeRules projectId={projectId} blocked={blocked.rules} />}
+      {view === 'rules' && (
+        <RulesView
+          projectId={projectId}
+          rules={records.rules}
+          run={ruleRun}
+          blocked={isActiveRun(verdictRun)}
+        />
+      )}
       {view === 'review' && (
-        <ListState query={requirements}>
-          {(data) => (
-            <>
-              {verdictsOn && (
-                <RequirementReview
-                  projectId={projectId}
-                  requirements={data}
-                  blocked={blocked.review}
-                />
-              )}
-              <DesignReview projectId={projectId} />
-            </>
-          )}
-        </ListState>
+        <ReviewView
+          projectId={projectId}
+          search={search}
+          onSearch={onSearch}
+          requirements={requirements.data ?? []}
+          decisions={decisions.data ?? []}
+          diagrams={diagrams}
+          review={records.review}
+          verdicts={verdictsOn ? verdicts : null}
+          run={verdictRun}
+          blocked={isActiveRun(ruleRun)}
+          modelReview={modelReview}
+          onEdit={(item) => {
+            setRequirement({ item })
+          }}
+        />
       )}
       <RequirementDialog
         projectId={projectId}

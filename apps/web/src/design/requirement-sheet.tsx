@@ -5,6 +5,8 @@ import { ItemSheet, SheetField } from '@/design/item-sheet'
 import { RecordActions } from '@/design/record-actions'
 import { RequirementLinks } from '@/design/requirement-links'
 import { RequirementVerdict } from '@/design/requirement-verdict'
+import { RunStartRefused } from '@/design/run-start-refused'
+import { useVerdictRerun } from '@/design/use-verdict-rerun'
 import { type Requirement, useDeleteRequirement } from '@/lib/design-records'
 import { useT } from '@/lib/locale'
 import type { RequirementVerdict as Verdict } from '@/lib/requirement-verdicts'
@@ -14,6 +16,7 @@ export function RequirementSheet({
   requirement,
   verdict,
   codeLinks,
+  runActive,
   onEdit,
   onDelete,
   onClose,
@@ -24,6 +27,8 @@ export function RequirementSheet({
   verdict: Verdict | undefined
   /** Links and verdicts are on. */
   codeLinks: boolean
+  /** A run of the project waits or runs: nothing can be judged again meanwhile. */
+  runActive: boolean
   onEdit: (requirement: Requirement) => void
   /** Before the deletion is asked. */
   onDelete: (requirement: Requirement) => void
@@ -32,6 +37,10 @@ export function RequirementSheet({
 }) {
   const t = useT()
   const remove = useDeleteRequirement(projectId)
+  const { estimate, refused, rerunOf } = useVerdictRerun(projectId, {
+    wanted: requirement !== undefined && codeLinks && verdict?.stale === true,
+    held: runActive,
+  })
   return (
     <ItemSheet
       item={requirement}
@@ -67,6 +76,15 @@ export function RequirementSheet({
               verdict={verdict}
               title={t.specLayer.verdict}
               statement={item.statement}
+              rerun={rerunOf(item.id)}
+            />
+          )}
+          {refused && (
+            <RunStartRefused
+              error={refused}
+              minCapUsd={estimate?.minCapUsd ?? 0}
+              failed={t.requirementVerdicts.startFailed}
+              capBelowCall={t.requirementVerdicts.capBelowCall}
             />
           )}
         </>

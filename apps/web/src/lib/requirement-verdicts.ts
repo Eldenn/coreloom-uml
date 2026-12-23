@@ -127,6 +127,7 @@ export function useRequirementVerdicts(projectId: number, enabled: boolean) {
   return useQuery({
     queryKey: keys.verdicts(projectId),
     queryFn: () => client.api.projects.requirementVerdicts.index({ params: { id: projectId } }),
+    select: (body) => body.verdicts,
     enabled,
   })
 }

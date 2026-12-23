@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  checkedState,
   designSearchSchema,
   filterDecisions,
   filterRequirements,
   filterRules,
   keepVisible,
   matchesText,
+  needsHandling,
+  openFirst,
   overRoom,
   reviewCount,
   roomLeft,
@@ -229,5 +232,35 @@ describe('reviewCount', () => {
     ]
     const findings = [{ resolution: 'open' as const }, { resolution: 'dismissed' as const }]
     expect(reviewCount(verdicts, findings)).toBe(4)
+  })
+})
+
+describe('what the Review view holds', () => {
+  const verdict = (value: 'met' | 'not_met', stale = false) => ({ verdict: value, stale })
+
+  it('keeps every verdict but a current "met"', () => {
+    expect(needsHandling(verdict('met'))).toBe(false)
+    expect(needsHandling(verdict('met', true))).toBe(true)
+    expect(needsHandling(verdict('not_met'))).toBe(true)
+  })
+
+  it('shows the open ones, then those handled only when asked for, each in its order', () => {
+    const items = [
+      { id: 1, resolution: 'dismissed' as const },
+      { id: 2, resolution: 'open' as const },
+      { id: 3, resolution: 'done' as const },
+      { id: 4, resolution: 'open' as const },
+    ]
+    expect(openFirst(items, false).map((item) => item.id)).toEqual([2, 4])
+    expect(openFirst(items, true).map((item) => item.id)).toEqual([2, 4, 3, 1])
+  })
+})
+
+describe('checkedState', () => {
+  it('is mixed when some are selected, and never on for an empty group', () => {
+    expect(checkedState([1, 2], new Set([3]))).toBe(false)
+    expect(checkedState([1, 2], new Set([2, 3]))).toBe('indeterminate')
+    expect(checkedState([1, 2], new Set([1, 2]))).toBe(true)
+    expect(checkedState([], new Set([1]))).toBe(false)
   })
 })

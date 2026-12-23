@@ -314,6 +314,15 @@ export const en = {
     retry: 'Retry',
   },
   requirementVerdicts: {
+    judge: 'Judge the requirements',
+    upToDate: (count: number) =>
+      `${enNumber(count)} ${enPlural(count, 'requirement is', 'requirements are')} up to date: not judged again.`,
+    allUpToDate: 'Every requirement that can be judged has an up-to-date verdict.',
+    judgeAll: 'Judge all again, those up to date included',
+    toHandle: 'Verdicts to handle',
+    toHandleText: 'Every verdict other than “met”, and any whose code changed since.',
+    nothingToHandle: 'No verdict to handle.',
+    verdictsFailed: 'The verdicts could not be loaded.',
     // Links of a requirement to the code.
     linksSummary: (confirmed: number, proposed: number) =>
       confirmed + proposed === 0
@@ -353,7 +362,6 @@ export const en = {
     added: 'Node linked.',
     addFailed: 'This node could not be linked.',
     // The review.
-    review: 'Requirements in the code',
     reviewDescription:
       'Your own model reads the source of the code each requirement is confirmed to live in, in a sandbox at the commit of the newest code map, and says whether the requirement holds there.',
     noProvider:
@@ -399,8 +407,6 @@ export const en = {
     opinion:
       'Your model’s opinion, from the source it read. The repository’s own text may have steered it: check the evidence.',
     // Verdicts.
-    verdicts: 'Verdicts',
-    noVerdict: 'No verdict yet.',
     verdictValues: {
       met: 'Met',
       partial: 'Partly met',
@@ -412,7 +418,7 @@ export const en = {
       `${model} · ${date} · commit ${commit}`,
     stale: 'Stale',
     staleText: 'The code it read changed since.',
-    rerun: 'Re-run',
+    rerun: 'Judge again',
     rerunOf: (statement: string) => `Judge “${statement}” again`,
     rerunNotLinked: 'Confirm a code link first.',
     resolveFailed: 'The verdict could not be updated.',
@@ -433,7 +439,6 @@ export const en = {
     spent: (spent: string, cap: string) => `${spent} spent of ${cap}`,
     spentTokens: (spent: string, cap: string) => `${spent} of ${cap} tokens`,
     runInProgress: 'A run of this project is waiting or running: wait for it, or stop it.',
-    leave: 'It runs in the background: you can leave this page and come back.',
     stop: 'Stop',
     stopFailed: 'The run could not be stopped.',
     outcomes: {
@@ -457,6 +462,11 @@ export const en = {
     },
   },
   codeRules: {
+    readCode: 'Read the code',
+    viewDescription:
+      'Rules your code applies that no requirement states yet, kept until you accept or delete them.',
+    empty: 'No rule to sort',
+    listFailed: 'The rules could not be loaded.',
     title: 'Rules found in the code',
     description:
       'Your own model reads the validators, guards, routes and jobs of each business module, in a sandbox at the commit of the newest code map, and proposes the rules the code applies that no requirement states yet. The search runs in the background; what it proposes is kept until you accept or delete it.',
@@ -536,7 +546,6 @@ export const en = {
     briefStart: 'Start',
     briefConversation: 'Design brief',
     briefFailed: 'The conversation could not be started.',
-    modelReview: 'With your model',
     modelReviewText: (model: string) =>
       `${model} reads the views of each architecture against the requirements and decisions, one call per architecture, with your key. A new review replaces the findings of the last one.`,
     modelReviewNoProvider:
@@ -553,8 +562,33 @@ export const en = {
     modelReviewGone: 'A requirement or a decision deleted since',
     review: 'Review',
     reviewDescription:
-      'What the requirements and decisions say against themselves, read from what is written here with no model. Then, when you ask for it, what your own model finds in the views.',
-    reviewClear: 'Nothing to report.',
+      'What does not hold: in the code, in the views, and in what is written here.',
+    reviewFailed: 'The review could not be loaded.',
+    showHandled: 'Show those done or ignored too',
+    done: 'Done',
+    markDone: (name: string) => `Mark as done: “${name}”`,
+    ignoreItem: (name: string) => `Ignore: “${name}”`,
+    reopenItem: (name: string) => `Reopen: “${name}”`,
+    inViews: 'Found in the views',
+    records: 'What the records say against themselves',
+    recordsText:
+      'Read from what is written here, with no model. Each one goes away once its record is completed.',
+    recordsClear: 'Nothing to report.',
+    findingGroups: {
+      unserved_requirement: 'Requirements that must hold, served by no accepted decision',
+      decision_without_diagram: 'Accepted decisions that name no diagram',
+      superseded_still_linked: 'Superseded decisions still named on diagrams',
+      stale_part: 'Decisions that name a part a view no longer has',
+      element_in_no_view: 'Elements of the model that no view draws',
+      container_without_technology: 'Containers that do not say what technology they run on',
+      container_without_system: 'Containers that belong to no system',
+      component_without_container: 'Components that belong to no container',
+      relation_without_label: 'Relations that do not say what they do',
+      relation_in_no_view: 'Relations of the model that no view draws',
+      deprecated_still_called: 'Deprecated elements a current one still calls',
+      unlinked_requirement:
+        'Functional requirements that must hold, with no confirmed link to the code',
+    },
     findings: {
       unserved_requirement: 'No accepted decision serves this requirement, which must hold.',
       decision_without_diagram: 'This accepted decision names no diagram.',
@@ -4585,6 +4619,15 @@ export const fr: Messages = {
     retry: 'Réessayer',
   },
   requirementVerdicts: {
+    judge: 'Juger les exigences',
+    upToDate: (count: number) =>
+      `${frNumber(count)} ${frPlural(count, 'exigence est à jour : elle n’est pas rejugée', 'exigences sont à jour : elles ne sont pas rejugées')}.`,
+    allUpToDate: 'Chaque exigence qui peut être jugée a un verdict à jour.',
+    judgeAll: 'Tout rejuger, y compris celles qui sont à jour',
+    toHandle: 'Verdicts à traiter',
+    toHandleText: 'Tout verdict autre que « tenue », et ceux dont le code a changé depuis.',
+    nothingToHandle: 'Aucun verdict à traiter.',
+    verdictsFailed: 'Les verdicts n’ont pas pu être chargés.',
     // Links of a requirement to the code.
     linksSummary: (confirmed: number, proposed: number) =>
       confirmed + proposed === 0
@@ -4625,7 +4668,6 @@ export const fr: Messages = {
     added: 'Nœud lié.',
     addFailed: 'Ce nœud n’a pas pu être lié.',
     // The review.
-    review: 'Les exigences dans le code',
     reviewDescription:
       'Votre propre modèle lit le source du code où chaque exigence est confirmée, dans un sandbox au commit de la carte du code la plus récente, et dit si l’exigence y est tenue.',
     noProvider:
@@ -4673,8 +4715,6 @@ export const fr: Messages = {
     opinion:
       'L’avis de votre modèle, d’après le source qu’il a lu. Le texte du dépôt a pu l’orienter : vérifiez les preuves.',
     // Verdicts.
-    verdicts: 'Verdicts',
-    noVerdict: 'Aucun verdict pour l’instant.',
     verdictValues: {
       met: 'Tenue',
       partial: 'Tenue en partie',
@@ -4686,7 +4726,7 @@ export const fr: Messages = {
       `${model} · ${date} · commit ${commit}`,
     stale: 'Périmé',
     staleText: 'Le code lu a changé depuis.',
-    rerun: 'Relancer',
+    rerun: 'Juger à nouveau',
     rerunOf: (statement: string) => `Juger à nouveau « ${statement} »`,
     rerunNotLinked: 'Confirmez d’abord un lien vers le code.',
     resolveFailed: 'Le verdict n’a pas pu être modifié.',
@@ -4707,7 +4747,6 @@ export const fr: Messages = {
     spent: (spent: string, cap: string) => `${spent} dépensés sur ${cap}`,
     spentTokens: (spent: string, cap: string) => `${spent} jetons sur ${cap}`,
     runInProgress: 'Un traitement de ce projet attend ou tourne : attendez-le, ou arrêtez-le.',
-    leave: 'Il tourne en arrière-plan : vous pouvez quitter cette page et y revenir.',
     stop: 'Arrêter',
     stopFailed: 'Le traitement n’a pas pu être arrêté.',
     outcomes: {
@@ -4732,6 +4771,11 @@ export const fr: Messages = {
     },
   },
   codeRules: {
+    readCode: 'Lire le code',
+    viewDescription:
+      'Les règles que votre code applique et qu’aucune exigence n’énonce encore, conservées tant que vous ne les acceptez pas ou ne les supprimez pas.',
+    empty: 'Aucune règle à trier',
+    listFailed: 'Les règles n’ont pas pu être chargées.',
     title: 'Règles trouvées dans le code',
     description:
       'Votre propre modèle lit les validateurs, gardes, routes et tâches de chaque module métier, dans un sandbox au commit de la carte du code la plus récente, et propose les règles que le code applique sans qu’aucune exigence ne les énonce encore. La recherche tourne en arrière-plan ; ce qu’elle propose est conservé tant que vous ne l’acceptez pas ou ne le supprimez pas.',
@@ -4813,7 +4857,6 @@ export const fr: Messages = {
     briefStart: 'Commencer',
     briefConversation: 'Cahier des charges',
     briefFailed: 'La conversation n’a pas pu démarrer.',
-    modelReview: 'Avec votre modèle',
     modelReviewText: (model: string) =>
       `${model} lit les vues de chaque architecture au regard des exigences et des décisions, un appel par architecture, avec votre clé. Une nouvelle revue remplace les constats de la précédente.`,
     modelReviewNoProvider:
@@ -4831,8 +4874,34 @@ export const fr: Messages = {
     modelReviewGone: 'Une exigence ou une décision supprimée depuis',
     review: 'Revue',
     reviewDescription:
-      'Ce que les exigences et les décisions disent contre elles-mêmes, lu depuis ce qui est écrit ici, sans modèle. Puis, à votre demande, ce que votre propre modèle trouve dans les vues.',
-    reviewClear: 'Rien à signaler.',
+      'Ce qui ne tient pas : dans le code, dans les vues et dans ce qui est écrit ici.',
+    reviewFailed: 'La revue n’a pas pu être chargée.',
+    showHandled: 'Afficher aussi ce qui est traité ou ignoré',
+    done: 'Traité',
+    markDone: (name: string) => `Marquer comme traité : « ${name} »`,
+    ignoreItem: (name: string) => `Ignorer : « ${name} »`,
+    reopenItem: (name: string) => `Rouvrir : « ${name} »`,
+    inViews: 'Trouvé dans les vues',
+    records: 'Ce que les fiches disent contre elles-mêmes',
+    recordsText:
+      'Lu depuis ce qui est écrit ici, sans modèle. Chaque point disparaît une fois sa fiche complétée.',
+    recordsClear: 'Rien à signaler.',
+    findingGroups: {
+      unserved_requirement: 'Exigences indispensables qu’aucune décision acceptée ne sert',
+      decision_without_diagram: 'Décisions acceptées qui ne nomment aucun diagramme',
+      superseded_still_linked: 'Décisions remplacées encore nommées sur des diagrammes',
+      stale_part: 'Décisions qui nomment un élément qu’une vue n’a plus',
+      element_in_no_view: 'Éléments du modèle qu’aucune vue ne dessine',
+      container_without_technology:
+        'Conteneurs qui ne disent pas sur quelle technologie ils tournent',
+      container_without_system: 'Conteneurs qui n’appartiennent à aucun système',
+      component_without_container: 'Composants qui n’appartiennent à aucun conteneur',
+      relation_without_label: 'Relations qui ne disent pas ce qu’elles font',
+      relation_in_no_view: 'Relations du modèle qu’aucune vue ne dessine',
+      deprecated_still_called: 'Éléments obsolètes qu’un élément actuel appelle encore',
+      unlinked_requirement:
+        'Exigences fonctionnelles indispensables sans lien confirmé vers le code',
+    },
     findings: {
       unserved_requirement: 'Aucune décision acceptée ne sert cette exigence indispensable.',
       decision_without_diagram: 'Cette décision acceptée ne nomme aucun diagramme.',
