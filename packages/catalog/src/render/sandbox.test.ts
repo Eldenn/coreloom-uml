@@ -13,6 +13,7 @@ import {
   containerGithubAccess,
   DEVCONTAINER_FILE,
   FIREWALL_FILE,
+  projectGithubAccess,
   renderSandbox,
   SANDBOX_SOURCES,
   sandboxInstance,
@@ -276,6 +277,8 @@ describe('the GitHub CLI in the development container', () => {
       volume: 'coreloom-uml-github-host.docker.internal-3333-7',
       apiUrl: 'http://host.docker.internal:3333',
     })
+    for (const url of [PUBLIC, LOCAL]) expect(projectGithubAccess(url, 7)).toEqual(access(url))
+    expect(projectGithubAccess('http://uml.example.com', 7)).toBeNull()
     expect(rendered({ apiUrl: PUBLIC, projectId: 7 }).body).toContain(
       'every container of this project on your machine shares',
     )
@@ -294,6 +297,11 @@ describe('the GitHub CLI in the development container', () => {
     }
     expect(containerGithubAccess('not JSON')).toBeNull()
     expect(containerGithubAccess('null')).toBeNull()
+    expect(
+      containerGithubAccess(
+        '{"mounts":[{"toString":1}],"containerEnv":{"CORELOOM_UML_API_URL":"x"}}',
+      ),
+    ).toBeNull()
     const without = rendered({ tools: [], apiUrl: PUBLIC, projectId: 7 })
     expect(containerGithubAccess(without.files[0]?.content ?? '')).toBeNull()
   })

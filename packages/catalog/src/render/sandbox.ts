@@ -29,8 +29,8 @@ import { HASH_MARKERS, wrapManagedBlock } from './managed-block.ts'
  * With the GitHub CLI attached (verified 2026-12-22 the same way): `gh` and Coreloom UML's own CLI
  * are installed as root in `/usr/local`, which every shell of the image and `sudo` have on their
  * `PATH`, while npm's global folder belongs to `node`. Both copies of Git in the image read
- * `/etc/gitconfig`. The key sits in a volume named after the container's id, which the Dev
- * Containers tools derive from the repository's folder, since a key is bound to one project.
+ * `/etc/gitconfig`. The key sits in a volume named after the instance and the project, or, outside
+ * any project, after the container's id, which the Dev Containers tools derive from the folder.
  */
 export const SANDBOX_SOURCES = [
   'https://containers.dev/implementors/json_reference/',
@@ -122,18 +122,30 @@ const reachedInstance = (input: SandboxInput) => (hasGithubCli(input) ? input.in
 
 const GITHUB_VOLUME_PREFIX = 'coreloom-uml-github-'
 
+const projectVolume = ({ host, port }: SandboxInstance, projectId: number) =>
+  `${GITHUB_VOLUME_PREFIX}${host}-${port}-${projectId}`
+
 /**
  * The Docker volume that holds the CLI's key: one per instance and project, so that `coreloom-uml
  * pull` can fill it before the container exists; one per container when either is unknown.
  */
 function githubVolume({ instance, projectId }: SandboxInput): string {
   return instance && projectId !== undefined
-    ? `${GITHUB_VOLUME_PREFIX}${instance.host}-${instance.port}-${projectId}`
+    ? projectVolume(instance, projectId)
     : 'coreloom-uml-${devcontainerId}'
 }
 
 /** Where a generated container finds its GitHub key, and the instance as it reaches it. */
 export type ContainerGithubAccess = { volume: string; apiUrl: string }
+
+/** What the files an instance renders for a project say of it: anything else is not its own. */
+export function projectGithubAccess(
+  instanceUrl: string,
+  projectId: number,
+): ContainerGithubAccess | null {
+  const instance = sandboxInstance(instanceUrl)
+  return instance ? { volume: projectVolume(instance, projectId), apiUrl: instance.url } : null
+}
 
 /**
  * What a rendered `devcontainer.json` says of its GitHub key; null for one without the GitHub CLI,
@@ -151,7 +163,7 @@ export function containerGithubAccess(devcontainerJson: string): ContainerGithub
   const apiUrl = (containerEnv as Record<string, unknown> | undefined)?.CORELOOM_UML_API_URL
   if (!Array.isArray(mounts) || typeof apiUrl !== 'string') return null
   for (const mount of mounts) {
-    const volume = GITHUB_MOUNT.exec(String(mount))?.[1]
+    const volume = typeof mount === 'string' && GITHUB_MOUNT.exec(mount)?.[1]
     if (volume) return { volume, apiUrl }
   }
   return null
@@ -424,7 +436,7 @@ ${instance ? CHECK_INSTANCE : ''}echo "Firewall ready: only the listed hosts can
 /** `pull` can only fill a volume it can name: that of a project. */
 const signInAdvice = (input: SandboxInput) =>
   githubVolume(input).startsWith(GITHUB_VOLUME_PREFIX)
-    ? 'run `coreloom-uml pull` in a terminal on your machine (CLI 0.5.0 or later, with Docker) and approve it in your browser, before or after creating the container; or run `coreloom-uml login --github` in the container. Do it again after 90 days, when the sign-in expires. A rebuild keeps it, in a Docker volume that every container of this project on your machine shares.'
+    ? 'run `coreloom-uml pull` in a terminal on your machine (CLI 0.5.0 or later, with Docker) and approve it in your browser, before or after creating the container; or run `coreloom-uml login --github` in the container. Do it again after 90 days, when the sign-in expires. A rebuild keeps it, in a Docker volume that every container of this project on your machine shares: they all work on the one repository you choose.'
     : 'run `coreloom-uml login --github` once in the container and approve it in your browser; run it again after 90 days, when the sign-in expires. A rebuild keeps it, in a Docker volume of this repository.'
 
 function githubAdvice(input: SandboxInput): string {

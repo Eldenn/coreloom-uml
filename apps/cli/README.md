@@ -93,7 +93,8 @@ environment it runs in (see `status --env-example`).
 **The GitHub CLI.** When the conventions hold it, the development container installs `gh` and this
 CLI, and signs `gh` and Git in through your instance: no `gh auth login`. `pull` signs the
 container in too (below); `login --github` does it from inside. Either lasts 90 days. A rebuild keeps the
-sign-in, in a Docker volume that every container of the project on your machine shares. Git remotes must use HTTPS: the firewall refuses port 22 to every host, and the addresses
+sign-in, in a Docker volume that every container of the project on your machine shares: a key opens one repository, so with several
+repositories in a project, the last one approved is the one that works. Git remotes must use HTTPS: the firewall refuses port 22 to every host, and the addresses
 `ssh.github.com` had when the container started. `gh` never prompts there (`GH_PROMPT_DISABLED`): pass
 every value it needs as a flag, such as `gh issue create --title … --body …`. The agent can read the
 key and the tokens it gets, which open one repository only. When the instance does not answer, the

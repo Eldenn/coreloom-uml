@@ -1,28 +1,42 @@
+import { homedir } from 'node:os'
 import {
   CONTAINER_IMAGE,
   CONTAINER_USER,
   type ContainerGithubAccess,
   containerGithubAccess,
   DEVCONTAINER_FILE,
+  projectGithubAccess,
 } from '@coreloom-uml/catalog'
 import type { FetchLike, Generation } from './api.ts'
 import { githubBrowserLogin } from './browser-login.ts'
 import { CliError } from './errors.ts'
 import type { Io } from './io.ts'
 import { MANIFEST_FILE } from './manifest.ts'
+import { printable } from './printable.ts'
 import type { CommandResult, CommandRunner } from './run-command.ts'
-import { API_URL_ENV, githubKeyOf, githubLoginFiles, listInstances } from './settings.ts'
+import { API_URL_ENV, githubLoginFiles, isApiKey, listInstances } from './settings.ts'
 import { getJson, isRecord, isSecureUrl } from './tools-api.ts'
 
 /** Where the helper containers see the volume. */
 const MOUNT = '/access'
 
+/**
+ * What an agent in the container left there is not trusted: a link or a pipe is no key, and only
+ * the start of a file is read.
+ */
+export const READ = [
+  `cd ${MOUNT}`,
+  '{ [ -f config.json ] && [ ! -L config.json ] || exit 0; }',
+  'head -c 65536 config.json',
+].join(' && ')
+const READ_TIMEOUT_MS = 30_000
+
 /** Reads `config.json` on the first line and `gitconfig` after it, so the key is in no argument. */
-const WRITE = [
+export const WRITE = [
   'umask 077',
   `cd ${MOUNT}`,
   'IFS= read -r config',
-  'rm -f config.json gitconfig',
+  'rm -rf config.json gitconfig',
   `printf '%s\\n' "$config" >config.json`,
   'cat >gitconfig',
   `chown -hR ${CONTAINER_USER}:${CONTAINER_USER} .`,
@@ -44,7 +58,10 @@ export type ContainerAccessOptions = {
   fetch?: FetchLike
 }
 
-type Docker = (args: readonly string[], input?: string) => Promise<CommandResult>
+type Docker = (
+  args: readonly string[],
+  options?: { input?: string; timeoutMs?: number },
+) => Promise<CommandResult>
 
 /**
  * Signs the development container of a pulled generation in to GitHub, through the Docker volume it
@@ -56,13 +73,11 @@ export async function connectContainer(options: ContainerAccessOptions): Promise
   const file = generation.files.find(({ path }) => path === DEVCONTAINER_FILE)
   const access = file ? containerGithubAccess(file.content) : null
   if (!access || generation.projectId === null) return
-  // In that container already: it holds its own key, and has no Docker.
-  if (options.env[API_URL_ENV]?.trim() === access.apiUrl) return
   try {
     await connect(options, access, generation.projectId)
   } catch (error) {
     if (!(error instanceof CliError)) throw error
-    io.warn(`\nThe development container was not signed in to GitHub: ${error.message}`)
+    io.warn(`\nThe development container was not signed in to GitHub: ${printable(error.message)}`)
     io.warn(`Run "coreloom-uml pull" again, or ${IN_CONTAINER}.`)
   }
 }
@@ -73,27 +88,48 @@ async function connect(
   projectId: number,
 ): Promise<void> {
   const { io, apiUrl, run } = options
-  const docker: Docker = (args, input) =>
-    run('docker', args, { cwd: process.cwd(), ...(input !== undefined && { input }) })
+  // Not from the repository's folder, where Windows would look for a `docker.exe` first.
+  const docker: Docker = (args, extra) => run('docker', args, { cwd: homedir(), ...extra })
 
   if (!(await isChosenInstance(options))) {
     throw new CliError(
       `only ${MANIFEST_FILE} names ${apiUrl}. Connect to it first with "coreloom-uml login --api-url ${apiUrl}".`,
     )
   }
-  if (!isSecureUrl(apiUrl) || !isSecureUrl(access.apiUrl)) {
+  if (!isSecureUrl(apiUrl)) {
     throw new CliError(`GitHub tokens are only asked for over HTTPS, and ${apiUrl} is not.`)
   }
-  const stored = await readVolume(docker, access.volume)
-  const current = githubKeyOf(stored)
-  if (current?.apiUrl === access.apiUrl && (await isAccepted(current.key, options))) {
+  // The files come from the instance, which must not reach the key of another one or project.
+  const expected = projectGithubAccess(apiUrl, projectId)
+  if (access.volume !== expected?.volume || access.apiUrl !== expected.apiUrl) {
+    throw new CliError(
+      `the files are for project ${projectId} on ${apiUrl}, but their container uses ${access.apiUrl} and the volume ${access.volume}. Pull from the address the instance has in API_URL.`,
+    )
+  }
+  const listed = await docker(['volume', 'ls', '--quiet', `--filter=name=${access.volume}`])
+  if (listed.code === null) {
+    // In that container already: it has no Docker, and signs itself in.
+    if (options.env[API_URL_ENV]?.trim() === access.apiUrl) return
+    throw new CliError('Docker was not found here.')
+  }
+  if (listed.code !== 0) throw new CliError(`Docker did not answer (${reason(listed)}).`)
+  const exists = listed.stdout.split(/\r?\n/).includes(access.volume)
+  if (exists) await requireImage(docker, io)
+  const stored = exists ? await readVolume(docker, access.volume) : {}
+  const { githubKey } = stored
+  if (
+    typeof githubKey === 'string' &&
+    isApiKey(githubKey) &&
+    stored.githubApiUrl === access.apiUrl &&
+    (await isAccepted(githubKey, options))
+  ) {
     io.log('\nThe development container is signed in to GitHub.')
     return
   }
   if (!options.ask) {
     throw new CliError('that takes your approval in a browser, from a terminal and without --yes.')
   }
-  await requireImage(docker, io)
+  if (!exists) await requireImage(docker, io)
   io.log(
     '\nSigning the development container in to GitHub. Your files are written: Ctrl+C skips this.',
   )
@@ -105,17 +141,16 @@ async function connect(
     ...(options.fetch && { fetch: options.fetch }),
   })
   const { config, identity } = githubLoginFiles({ key: secret, apiUrl: access.apiUrl, git }, stored)
-  const written = await docker(
-    helper(access.volume, ['--interactive'], ['sh', '-c', WRITE]),
-    `${JSON.stringify(config)}\n${identity}`,
-  )
+  const written = await docker(helper(access.volume, ['--interactive'], ['sh', '-c', WRITE]), {
+    input: `${JSON.stringify(config)}\n${identity}`,
+  })
   if (written.code !== 0) {
     throw new CliError(
       `Docker could not store the key (${reason(written)}). Revoke it in the app, under Settings, API keys.`,
     )
   }
   io.log(
-    'Signed in to GitHub, for every development container of this project on this machine, for 90 days.',
+    'Signed in to GitHub, for every development container of this project on this machine, for 90 days, on the repository you chose.',
   )
 }
 
@@ -130,6 +165,7 @@ async function isChosenInstance({ env, apiUrl, named }: ContainerAccessOptions):
 const helper = (volume: string, flags: readonly string[], [entrypoint = '', ...args]: string[]) => [
   'run',
   '--rm',
+  '--init',
   '--network=none',
   ...flags,
   `--volume=${volume}:${MOUNT}`,
@@ -138,15 +174,10 @@ const helper = (volume: string, flags: readonly string[], [entrypoint = '', ...a
   ...args,
 ]
 
-/** What the volume's `config.json` holds; empty when there is no volume or no such file. */
+/** What the volume's `config.json` holds; empty without a usable one. */
 async function readVolume(docker: Docker, volume: string): Promise<Record<string, unknown>> {
-  // Listed first: running a container would create the volume, and may download the image.
-  const listed = await docker(['volume', 'ls', '--quiet', `--filter=name=${volume}`])
-  if (listed.code === null) throw new CliError('Docker was not found here.')
-  if (listed.code !== 0) throw new CliError(`Docker did not answer (${reason(listed)}).`)
-  if (!listed.stdout.split(/\r?\n/).includes(volume)) return {}
-  const read = await docker(helper(volume, [], ['cat', `${MOUNT}/config.json`]))
-  if (read.code !== 0) return {}
+  const read = await docker(helper(volume, [], ['sh', '-c', READ]), { timeoutMs: READ_TIMEOUT_MS })
+  if (read.code !== 0) throw new CliError(`Docker could not read its volume (${reason(read)}).`)
   try {
     const value = JSON.parse(read.stdout) as unknown
     return isRecord(value) ? value : {}
@@ -166,7 +197,10 @@ async function isAccepted(key: string, { apiUrl, fetch: doFetch }: ContainerAcce
     key,
     doFetch ?? fetch,
   )
-  return response.status !== 401
+  if (response.status === 403) return true
+  // A key accepted there is an ordinary one, which gets no GitHub token.
+  if (response.status === 401 || response.ok) return false
+  throw new CliError(`${apiUrl} could not check the key (HTTP ${response.status}).`)
 }
 
 /** Downloads the image before asking for an approval that would otherwise be lost. */

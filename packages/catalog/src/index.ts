@@ -85,6 +85,7 @@ export {
   type ContainerGithubAccess,
   containerGithubAccess,
   DEVCONTAINER_FILE,
+  projectGithubAccess,
   USER as CONTAINER_USER,
 } from './render/sandbox.ts'
 export { workflowSkillName } from './render/workflow.ts'

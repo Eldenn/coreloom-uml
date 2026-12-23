@@ -555,7 +555,9 @@ the instance and the project (`coreloom-uml-github-<host>-<port>-<project id>`; 
 any project), so a rebuild keeps the sign-in and every container of the project on the machine shares
 it. `coreloom-uml pull` (0.5.0) fills that volume from the owner's machine: when it holds no key the
 instance accepts, it opens the approval page, then writes the key through a throwaway container that
-has no network and sees the volume only. It never does so for an instance only the manifest names. The agent can read the key and the tokens: what bounds it is one
+has no network and sees the volume only. It never does so for an instance only the manifest names, nor when
+the files name the volume or address of another instance or project. A key opens one repository, so a
+project with several has one of them signed in at a time. The agent can read the key and the tokens: what bounds it is one
 repository, the App's rights (**Agents**, under the GitHub App) and revocation. Attaching it needs
 `agent-github` on and `API_URL` set (422 otherwise; in development it defaults to `http://localhost:<PORT>`); configurations that hold it keep it when the flag goes off.
 Command line tools come from a list in the catalog (`cli-tools.ts`), with their pinned installs, and

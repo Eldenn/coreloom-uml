@@ -153,7 +153,7 @@ export async function removeGithubLogin(
 }
 
 /** Printable ASCII only: `fetch` quotes a header value that holds a null or a line feed in its error. */
-function isApiKey(key: string): boolean {
+export function isApiKey(key: string): boolean {
   return key.startsWith(API_KEY_PREFIX) && /^[\x21-\x7e]+$/.test(key)
 }
 
@@ -182,7 +182,9 @@ export async function resolveSecretsKey(
 export async function resolveGithubKey(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<{ key: string; apiUrl: string } | null> {
-  return githubKeyOf(await readUserConfig(env))
+  const { githubKey, githubApiUrl } = await readUserConfig(env)
+  if (typeof githubKey !== 'string' || typeof githubApiUrl !== 'string') return null
+  return isApiKey(githubKey) ? { key: githubKey, apiUrl: normalizeApiUrl(githubApiUrl) } : null
 }
 
 /** Writes the key to the configuration file, readable by its owner only. */
@@ -222,15 +224,6 @@ export function githubLoginFiles(
     config: { ...others, githubKey: key, githubApiUrl: apiUrl },
     identity: `[user]\n\tname = ${gitConfigValue(git.name)}\n\temail = ${gitConfigValue(git.email)}\n`,
   }
-}
-
-/** The GitHub key a configuration holds, and the only API it is sent to. */
-export function githubKeyOf(
-  config: Record<string, unknown>,
-): { key: string; apiUrl: string } | null {
-  const { githubKey, githubApiUrl } = config
-  if (typeof githubKey !== 'string' || typeof githubApiUrl !== 'string') return null
-  return isApiKey(githubKey) ? { key: githubKey, apiUrl: normalizeApiUrl(githubApiUrl) } : null
 }
 
 /**
