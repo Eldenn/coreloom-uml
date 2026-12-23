@@ -5,7 +5,7 @@ import { DateTime } from 'luxon'
 import { AI_RUN_LIMITS } from '#app/ai-runs/constants/ai-runs'
 import type { OpenRepositorySandbox } from '#app/assistant/services/repository-sandbox'
 import RepositorySandbox from '#app/assistant/services/repository-sandbox'
-import { cloneAtCommit, type SourceCommit } from '#app/code-maps/services/code-source'
+import { CloneFailure, cloneAtCommit, type SourceCommit } from '#app/code-maps/services/code-source'
 import { TokenFlow } from '#app/github/services/repository-token'
 import {
   REQUIREMENT_REVIEW_LIMITS,
@@ -72,13 +72,13 @@ export async function liveSandboxCount(
 }
 
 /**
- * A new sandbox holding `target`'s commit, cut off every network: its id, or `unavailable` when
- * the commit could not be cloned, E2B started no sandbox or did not confirm it cut off.
+ * A new sandbox holding `target`'s commit, cut off every network: its id, or why there is none
+ * (`sandbox_unavailable` too when E2B did not confirm it cut off).
  */
 export async function openReviewSandbox(
   target: SourceCommit,
   user: User,
-): Promise<string | 'unavailable'> {
+): Promise<{ sandboxId: string } | { failed: CloneFailure }> {
   const cloned = await cloneAtCommit(
     target,
     user,
@@ -89,12 +89,12 @@ export async function openReviewSandbox(
     TokenFlow.RequirementReview,
     { onTimeout: 'kill', metadata: reviewSandboxMetadata() },
   )
-  if (typeof cloned === 'string') return 'unavailable'
+  if ('failed' in cloned) return cloned
   if (!(await cloned.sandbox.isolate())) {
     await cloned.sandboxes.kill(cloned.sandbox.sandboxId)
-    return 'unavailable'
+    return { failed: CloneFailure.SandboxUnavailable }
   }
-  return cloned.sandbox.sandboxId
+  return { sandboxId: cloned.sandbox.sandboxId }
 }
 
 /** Forgets a session's sandbox, unless another one was recorded meanwhile. */

@@ -51,7 +51,7 @@ Query, Tuyau, Playwright.
 - Produces:
   - `AiRunKind = { CodeRules: 'code_rules', RequirementVerdicts: 'requirement_verdicts' } as const`
   - `AiRunStatus = { Queued: 'queued', Running: 'running', Done: 'done', Failed: 'failed', Cancelled: 'cancelled' } as const`; `ACTIVE_RUN_STATUSES = ['queued', 'running']`
-  - `AiRunOutcome` (reason codes): `interrupted`, `time_limit`, `proposals_full`, `cap_reached`, `provider_failed`, `provider_problem`, `sandbox_unavailable`, `no_map`, `no_repository`, `no_commit`, `too_many_reviews`, `busy`, `error`
+  - `AiRunOutcome` (reason codes): `interrupted`, `time_limit`, `proposals_full`, `cap_reached`, `provider_failed`, `provider_problem`, `github_access`, `github_unreachable`, `clone_failed`, `sandbox_unavailable`, `no_map`, `no_repository`, `no_commit`, `too_many_reviews`, `busy`, `error`
   - `AI_RUN_LIMITS = { hardLimitMs: 7_200_000, listed: 10 } as const`
   - Model `AiRun`: `id, userId, projectId, kind, status, providerKind, providerModel, capUsd: number|null, params: Record<string, unknown>, progressDone, progressTotal, outcome: string|null, cancelRequestedAt, startedAt, endedAt, createdAt, updatedAt`
   - `startRun(project: Project, input: { kind; params; provider: {kind; model}; capUsd?: number }, job: (runId: number) => Promise<void>): Promise<AiRun | 'run_in_progress'>` — inserts the row (partial unique index catches a race → `run_in_progress`), then dispatches via `job`
