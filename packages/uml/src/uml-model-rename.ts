@@ -1,7 +1,8 @@
 // Changing an element's key rewrites every place a view names it. The key is the element's id in
 // the views, so a rename is the only operation of the model that rewrites views.
 import type { C4Diagram, SequenceDiagram, SequenceStep, UmlLayout, UmlSpec } from './uml.ts'
-import { isModelKey, MODEL_KEY_PATTERN } from './uml-model.ts'
+import { isModelKey, MODEL_KEY_PATTERN, type ModelElementKind } from './uml-model.ts'
+import { linkedKeys } from './uml-model-views.ts'
 
 const MODEL_RENAME_ERROR_CODES = ['invalid_key', 'key_in_use'] as const
 type ModelRenameErrorCode = (typeof MODEL_RENAME_ERROR_CODES)[number]
@@ -92,13 +93,23 @@ function renameSequence(view: SequenceDiagram, from: string, to: string): Sequen
 /**
  * The view with every reference to `oldKey` rewritten to `newKey`: C4 element and boundary ids,
  * `boundary` and `parent`, relation ends and layout entries; sequence participant ids and every
- * step that names one, inside nested blocks too. The view comes back unchanged when it doesn't use
- * `oldKey` (and for kinds other than C4 and sequence). Throws a `ModelRenameError` when `newKey`
- * is not a valid key (`invalid_key`) or another box of the view already has it (`key_in_use`).
+ * step that names one, inside nested blocks too. The view comes back unchanged (the same object)
+ * when it doesn't use `oldKey` (and for kinds other than C4 and sequence). Given `kind`, the kind
+ * of the model's element `oldKey`, it also comes back unchanged when it does not link that element
+ * (`linkedKeys`): a C4 box of that id but another kind is not the element. In a view that links
+ * it, every relation touching the box follows, whatever its other end. Throws a
+ * `ModelRenameError` when `newKey` is not a valid key (`invalid_key`) or another box of the view
+ * already has it (`key_in_use`).
  */
-function renameKeyInView(view: UmlSpec, oldKey: string, newKey: string): UmlSpec {
+function renameKeyInView(
+  view: UmlSpec,
+  oldKey: string,
+  newKey: string,
+  kind?: ModelElementKind,
+): UmlSpec {
   const ids = nodeIds(view)
   if (oldKey === newKey || !ids.has(oldKey)) return view
+  if (kind && !linkedKeys(view, { elements: [{ key: oldKey, kind }] }).has(oldKey)) return view
   if (!isModelKey(newKey)) throw new ModelRenameError('invalid_key', newKey)
   if (ids.has(newKey)) throw new ModelRenameError('key_in_use', newKey)
   // A deep copy first: the renamed view shares nothing with the input.

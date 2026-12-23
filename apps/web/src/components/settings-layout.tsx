@@ -17,6 +17,7 @@ interface SettingsNavItem {
 
 function SettingsLayout({
   title,
+  headingRef,
   description,
   nav,
   active,
@@ -26,6 +27,8 @@ function SettingsLayout({
 }: {
   /** `null` leaves the heading out, for a layout under a page that already has its title. */
   title?: React.ReactNode
+  /** Lets the page move the focus to its heading, when what held it goes away. */
+  headingRef?: React.Ref<HTMLHeadingElement>
   description?: React.ReactNode
   nav: SettingsNavItem[]
   /** id of the current section. */
@@ -41,7 +44,11 @@ function SettingsLayout({
     <div className={cn('flex flex-col gap-6', className)}>
       {heading !== null && (
         <div>
-          <h1 className="m-0 font-display text-[28px] leading-[1.15] font-semibold tracking-[-0.02em] text-foreground">
+          <h1
+            ref={headingRef}
+            tabIndex={headingRef ? -1 : undefined}
+            className="m-0 rounded-sm font-display text-[28px] leading-[1.15] font-semibold tracking-[-0.02em] text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+          >
             {heading}
           </h1>
           {!!description && (

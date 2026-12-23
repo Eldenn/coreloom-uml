@@ -214,7 +214,10 @@ export default await Env.create(new URL('../', import.meta.url), {
   | from the settings instead (stored encrypted with APP_KEY); when all six
   | variables are set, they win. With one missing, the settings decide.
   | API_URL is the API's public address, for the App's webhook URL; without
-  | it, the address the admin's request came to is used.
+  | it, the address the admin's request came to is used. Attaching the GitHub
+  | CLI to agent conventions needs it too: their development container signs in
+  | through it (https, or http for localhost). In development it defaults to
+  | http://localhost:<PORT> there.
   | GITHUB_APP_PRIVATE_KEY is the App's PEM, with its line breaks written \n
   | when the variable holds one line, or base64-encoded whole.
   */

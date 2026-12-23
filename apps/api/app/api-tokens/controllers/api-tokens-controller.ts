@@ -18,6 +18,7 @@ export default class ApiTokensController {
     const tokens = await ApiToken.query()
       .where('userId', user.id)
       .where('type', API_TOKEN_TYPE)
+      .preload('githubAgentKey', (query) => query.preload('project'))
       .orderBy('createdAt', 'desc')
       .orderBy('id', 'desc')
 

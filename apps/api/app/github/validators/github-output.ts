@@ -25,6 +25,47 @@ export type GithubConnectionStartOutput = { url: string }
 /** `POST /github/connection`: the connection, and the web app's page to go back to. */
 export type GithubConnectionCompleteOutput = GithubConnectionOutput & { returnTo: string }
 
+/** `GET /github/agent-connection`: whether the user's agents can act on GitHub. */
+export type GithubAgentConnectionOutput = {
+  /** False when agents cannot use GitHub here: no GitHub App or encryption key, or a flag off. */
+  available: boolean
+  /** The connected GitHub account, null when there is none. */
+  login: string | null
+  /**
+   * Rights the App's installations have not accepted yet, such as `contents:write`; null when
+   * they could not be read (`problem`).
+   */
+  missingPermissions: string[] | null
+  /** Why they could not be read; `refused`: GitHub refuses the authorization, connect it again. */
+  problem: 'unreachable' | 'unavailable' | 'refused' | null
+  /** Only when so: the API listens on localhost alone, where a container may not reach it. */
+  localhostOnly?: true
+}
+
+/** `DELETE /github/agent-connection` */
+export type GithubAgentDisconnectionOutput = {
+  /** False when GitHub did not confirm: what agents hold may work until it expires (8 hours). */
+  revoked: boolean
+}
+
+/** `POST /github/agent-connection`: the connection, and the web app's page to go back to. */
+export type GithubAgentConnectionCompleteOutput = GithubAgentConnectionOutput & {
+  returnTo: string
+}
+
+/** `GET /github/agent-connection/repositories`: what a key for an agent can be made for. */
+export type GithubAgentRepositoriesOutput = {
+  data: { id: number; owner: string; name: string }[]
+}
+
+/** `POST /github/agent-token`: what `gh` and Git use, for this one repository. */
+export type GithubAgentTokenOutput = {
+  token: string
+  expiresAt: string
+  /** `owner/name`, as GitHub names it now: a rename does not end the key. */
+  repository: string
+}
+
 /** The GitHub App this server uses, as the admin sees it. No secret, ever. */
 export type GithubAppOutput = {
   appId: number

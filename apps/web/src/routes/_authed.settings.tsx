@@ -4,6 +4,7 @@ import { PASSWORD_POLICY } from '@coreloom-uml/auth-policy'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { BookOpenIcon, InfoIcon } from 'lucide-react'
+import * as React from 'react'
 import { z } from 'zod'
 
 import { EvalSettingsSection } from '@/agent-configs/eval-settings-section'
@@ -17,7 +18,9 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { useAppForm } from '@/components/ui/form'
 import { toast } from '@/components/ui/sonner'
+import { AgentConnectionSection } from '@/github/agent-connection-section'
 import { GithubAppSection } from '@/github/github-app-section'
+import { API_TOKENS_QUERY_KEY } from '@/lib/api-tokens'
 import { connectCommands } from '@/lib/cli-commands'
 import { apiBaseUrl, client } from '@/lib/client'
 import { useFeature } from '@/lib/feature-flags'
@@ -37,10 +40,12 @@ function SettingsPage() {
   const codeMaps = useFeature('code-maps')
   const conventionEvals = useFeature('convention-evals')
   const agentTools = useFeature('agent-tools')
+  const heading = React.useRef<HTMLHeadingElement>(null)
   if (!user) return null
   return (
     <SettingsLayout
       title={t.settings.title}
+      headingRef={heading}
       description={t.settings.description}
       nav={[{ id: 'account', label: t.settings.account }]}
       active="account"
@@ -64,6 +69,7 @@ function SettingsPage() {
           </Link>
         </Button>
       </SettingsSection>
+      <AgentConnectionSection onRemoved={() => heading.current?.focus()} />
       <LlmProviderSection />
       <ImportExportSection />
       {user.isAdmin && codeMaps ? <GithubAppSection /> : null}
@@ -166,8 +172,6 @@ function PasswordSection() {
   )
 }
 
-const API_TOKENS_QUERY_KEY = ['account', 'api-tokens'] as const
-
 /** API keys (tokens) for scripts and agents: listed, created (secret shown once) and revoked. */
 function ApiTokensSection() {
   const t = useT()
@@ -222,7 +226,16 @@ function ApiTokensSection() {
         name: token.name,
         prefix: token.prefix,
         last4: token.hint,
-        scopes: token.abilities,
+        // Not among the form's scopes: `coreloom-uml login --github` makes these keys.
+        scopes: token.abilities.map((ability) =>
+          ability === 'github' ? t.settings.scopeGithub : ability,
+        ),
+        detail: token.github
+          ? t.settings.apiTokenGithub(
+              token.github.project.name,
+              `${token.github.repository.owner}/${token.github.repository.name}`,
+            )
+          : undefined,
         createdAt: new Date(token.createdAt),
         lastUsedAt: token.lastUsedAt ? new Date(token.lastUsedAt) : undefined,
         expiresAt: token.expiresAt ? new Date(token.expiresAt) : undefined,

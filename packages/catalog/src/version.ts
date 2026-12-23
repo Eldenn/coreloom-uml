@@ -4,10 +4,17 @@
  * `package.json` (a test checks it): bump both together whenever a rule pack, a line,
  * a template or the renderer changes its output.
  */
-export const CATALOG_VERSION = '0.29.1'
+export const CATALOG_VERSION = '0.30.0'
 
 /**
  * The `@coreloom-uml/cli` version the generated CI workflow pins: the first one with `check`. Raise
  * it (with `CATALOG_VERSION`) only when the workflow needs something a later CLI brought.
  */
 export const CLI_CHECK_VERSION = '0.1.0'
+
+/**
+ * The `@coreloom-uml/cli` version the development container installs to sign `gh` and Git in: the
+ * first one with `login --github` and `github`. Raise it, with `CATALOG_VERSION`, only when the
+ * container needs something a later CLI brought.
+ */
+export const GITHUB_CLI_VERSION_NEEDED = '0.4.0'

@@ -54,6 +54,8 @@ interface ApiKey {
   last4: string
   /** Scope values (see `scopes`). */
   scopes?: string[]
+  /** What the key is limited to, when it is made for one thing. */
+  detail?: string
   createdAt: Date
   lastUsedAt?: Date
   expiresAt?: Date
@@ -283,6 +285,7 @@ function ApiKeys({
                       {k.last4}
                     </span>
                   </code>
+                  {k.detail && <p className="m-0 text-[13px] text-muted-foreground">{k.detail}</p>}
                   {!!k.scopes?.length && (
                     <ul aria-label={t.scopes} className="m-0 flex list-none flex-wrap gap-1 p-0">
                       {k.scopes.map((s) => (

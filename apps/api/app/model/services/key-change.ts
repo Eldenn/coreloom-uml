@@ -28,12 +28,12 @@ import Project from '#app/projects/models/project'
  * Changing an element's key: the only operation of the model that rewrites views, since the key is
  * the element's id in them. One transaction: the project row, then the linked architectures of the
  * project by id, then their C4 and sequence views by id are locked (the order of every write under
- * the model, so a concurrent save of a view waits rather than deadlocks), every view that names
- * the old key is rewritten (`renameKeyInView`, checked again by `checkDiagramValue`, `version + 1`,
+ * the model, so a concurrent save of a view waits rather than deadlocks), every view that links
+ * the element is rewritten (`renameKeyInView`, checked again by `checkDiagramValue`, `version + 1`,
  * so a tab or a pending assistant change on it meets a conflict), with the code links, the review
  * findings and the decision parts of those views, then the element's key. Nothing is written when
  * anything is refused. Only views of linked architectures name the element: an unlinked one using
- * the same id is another thing and keeps it.
+ * the same id is another thing and keeps it, and so does a C4 box of that id but another kind.
  */
 
 export type KeyChangeResult =
@@ -41,7 +41,7 @@ export type KeyChangeResult =
   | { ok: false; reason: 'not_found' }
   /** The new key is not a key, or the model already has it (or the rename breaks a rule). */
   | { ok: false; reason: 'invalid'; problems: ModelProblem[] }
-  /** A view naming the old key already uses the new one for another of its boxes. */
+  /** A view linking the element already uses the new one for another of its boxes. */
   | { ok: false; reason: 'key_in_use'; view: { id: number; title: string } }
   /** A rewritten view would no longer pass the shared schema. */
   | {
@@ -116,10 +116,10 @@ function renamedModel(model: ArchitectureModel, oldKey: string, newKey: string):
 
 type Rewrite = { diagram: Diagram; before: UmlSpec; after: UmlSpec }
 
-/** The views of the linked architectures that name `oldKey`, rewritten, or why one can't be. */
+/** The views of the linked architectures that link `element`, rewritten, or why one can't be. */
 async function rewrites(
   projectId: number,
-  oldKey: string,
+  element: Pick<ModelElement, 'key' | 'kind'>,
   newKey: string,
   trx: TransactionClientContract,
 ): Promise<{ architectures: Architecture[]; rewrites: Rewrite[] } | Refused> {
@@ -145,7 +145,7 @@ async function rewrites(
     const view = { id: diagram.id, title: diagram.title }
     let renamed: UmlSpec
     try {
-      renamed = renameKeyInView(before, oldKey, newKey)
+      renamed = renameKeyInView(before, element.key, newKey, element.kind)
     } catch (error) {
       if (error instanceof ModelRenameError && error.code === 'key_in_use')
         return { ok: false, reason: 'key_in_use', view }
@@ -192,7 +192,7 @@ export async function renameElementIds(
     .update({ elementId: newKey })
 }
 
-/** Changes the key of an element of an owned project's model and every view that names it. */
+/** Changes the key of an element of an owned project's model and every view that links it. */
 export async function changeElementKey(
   project: Project,
   elementId: number,
@@ -211,7 +211,7 @@ export async function changeElementKey(
         return { ok: false, reason: 'invalid', problems: [keyProblem('duplicate_key', key)] }
 
       const oldKey = element.key
-      const found = await rewrites(project.id, oldKey, key, trx)
+      const found = await rewrites(project.id, element, key, trx)
       if ('ok' in found) return found
 
       const modelBefore = modelFromRows(elements, await projectRelations(project.id, trx))

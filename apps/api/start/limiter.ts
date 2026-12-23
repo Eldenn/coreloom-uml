@@ -5,6 +5,7 @@ import { TERMINAL_COMMANDS_PER_MINUTE } from '#app/assistant/constants/repositor
 import { CLI_LOGIN_REQUESTS_PER_MINUTE } from '#app/cli-logins/constants/cli-login'
 import { CODE_SOURCE_VIEW_LIMITS } from '#app/code-maps/constants/code-map'
 import { isCodePanelRequest } from '#app/code-maps/services/code-panel-request'
+import { GITHUB_AGENT_TOKEN } from '#app/github/constants/github'
 import { LLM_REQUESTS_PER_MINUTE } from '#app/llm/constants/llm'
 import { REQUIREMENT_REVIEW_LIMITS } from '#app/requirement-verdicts/constants/requirement-reviews'
 import { requirementVerdictsEnabled } from '#app/requirement-verdicts/services/requirement-verdicts-flag'
@@ -52,6 +53,17 @@ export const agentToolValuesThrottle = limiter.define('agent_tool_values', ({ au
     .allowRequests(AGENT_TOOL_VALUE_READS_PER_MINUTE)
     .every('1 minute')
     .usingKey(`tool_values_${token.identifier}`)
+})
+
+/**
+ * Per-account throttle on the GitHub tokens given to agents, whatever the key: each one costs the
+ * GitHub App several API calls.
+ */
+export const githubAgentTokenThrottle = limiter.define('github_agent_token', ({ auth }) => {
+  return limiter
+    .allowRequests(GITHUB_AGENT_TOKEN.requestsPerMinute)
+    .every('1 minute')
+    .usingKey(`github_agent_token_${auth.use('api').getUserOrFail().id}`)
 })
 
 /**
@@ -124,11 +136,11 @@ export const codeSourceViewHourlyThrottle = limiter.define('code_source_view_hou
 })
 
 /**
- * Per-account throttles on opening and reopening a requirement review session, a minute's and
- * an hour's: each makes a GitHub installation token for a private repository, starts a sandbox
- * and clones a commit. One at a time per account besides (`acquireOpening`). Only a request the
- * controller would answer counts: while the feature is off for the account it reads 404 without
- * spending anything.
+ * Per-account throttles on starting a run that opens a requirement review session (verdicts,
+ * rules found in the code), a minute's and an hour's: its job makes a GitHub installation token
+ * for a private repository, starts a sandbox and clones a commit. One opening at a time per
+ * account besides (`acquireOpening`). Only a request the controller would answer counts: while
+ * the feature is off for the account it reads 404 without spending anything.
  */
 function requirementReviewOpenLimit(name: string, requests: number, every: '1 minute' | '1 hour') {
   return limiter.define(name, async (ctx) => {

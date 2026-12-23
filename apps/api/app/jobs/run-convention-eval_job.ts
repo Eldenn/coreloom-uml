@@ -48,6 +48,7 @@ import { RunLedger } from '#app/convention-evals/services/run-ledger'
 import { taskStates } from '#app/convention-evals/services/task-store'
 import { userLanguageModel } from '#app/llm/services/language-models'
 import { resolveCredential } from '#app/llm-connections/services/llm-credential'
+import { JobStopped, stoppable } from '#app/queue-jobs/services/job-stop'
 import { assertOwner } from '#app/shared/authorization/assert-owner'
 import User from '#app/users/models/user'
 
@@ -85,6 +86,19 @@ export default class RunConventionEvalJob extends Job<RunConventionEvalJobData, 
     AbortSignal.timeout(CONVENTION_EVAL_LIMITS.hardLimitMs[path])
 
   async process(): Promise<void> {
+    await stoppable(this.job, (signal) => this.runTest(signal))
+  }
+
+  /** Stopped before its work began: nothing else would end the run, nor give its slot back. */
+  async onFailed(): Promise<void> {
+    if (!(this.error instanceof JobStopped)) return
+    const run = await ConventionEvalRun.find(this.data.runId)
+    if (run?.status !== EvalRunStatus.Queued) return
+    await this.end(run, EvalRunStatus.Cancelled, EvalFailureReason.Stopped)
+    await releaseEvalLock(run.userId, String(run.id))
+  }
+
+  private async runTest(signal: AbortSignal): Promise<void> {
     const run = await ConventionEvalRun.find(this.data.runId)
     if (!run) return
     const holder = String(run.id)
@@ -111,7 +125,7 @@ export default class RunConventionEvalJob extends Job<RunConventionEvalJobData, 
       await run.save()
 
       dir = await createRunFolder(run.id)
-      const outcome = await this.runTrials(run, user, config, dir)
+      const outcome = await this.runTrials(run, user, config, dir, signal)
       await this.end(run, outcome.status, outcome.reason)
     } catch (error) {
       const reason = error instanceof LlmCallError ? error.reason : EvalFailureReason.RunnerFailed
@@ -126,6 +140,8 @@ export default class RunConventionEvalJob extends Job<RunConventionEvalJobData, 
       if (run.path === EvalPath.Cli) await killRunSandboxes(run.id).catch(() => 0)
       await releaseEvalLock(run.userId, holder)
     }
+    // The run ended as stopped: so does its job.
+    if (run.failureReason === EvalFailureReason.Stopped) signal.throwIfAborted()
   }
 
   private async runTrials(
@@ -133,6 +149,7 @@ export default class RunConventionEvalJob extends Job<RunConventionEvalJobData, 
     user: User,
     config: AgentConfig,
     dir: string,
+    signal: AbortSignal,
   ): Promise<{ status: EvalRunStatus; reason: string | null }> {
     const provider: ProviderSettings = this.data.provider
     const route = routeOf(provider.kind)
@@ -162,7 +179,7 @@ export default class RunConventionEvalJob extends Job<RunConventionEvalJobData, 
     if (tasks.length + kept.length === 0) {
       return { status: EvalRunStatus.Failed, reason: EvalFailureReason.NothingToTest }
     }
-    const deadline = RunConventionEvalJob.deadlineOf(route.path)
+    const deadline = AbortSignal.any([RunConventionEvalJob.deadlineOf(route.path), signal])
     const price = priceOf(provider.kind, provider.model)
 
     if (route.path === EvalPath.Cli && route.agent !== EvalAgent.Harness && route.providerHost) {

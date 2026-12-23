@@ -2,6 +2,7 @@ import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import type { CodingTrialUsage } from '@coreloom-uml/llm'
 import { DateTime } from 'luxon'
+import { AI_RUN_LIMITS } from '#app/ai-runs/constants/ai-runs'
 import {
   REQUIREMENT_REVIEW_LIMITS,
   RequirementReviewRefusal,
@@ -26,9 +27,10 @@ import {
  * fails closed. Two requests at once cannot both pass the cap, whatever the Redis slot says.
  */
 
-/** Whether a session is older than `maxAgeMs`. */
+/** Whether a session is older than `maxAgeMs`, or, for a run's, than a run may last. */
 export function reviewExpired(review: RequirementReview, now = DateTime.now()): boolean {
-  return now.diff(review.createdAt).toMillis() > REQUIREMENT_REVIEW_LIMITS.maxAgeMs
+  const maxAgeMs = review.aiRunId ? AI_RUN_LIMITS.hardLimitMs : REQUIREMENT_REVIEW_LIMITS.maxAgeMs
+  return now.diff(review.createdAt).toMillis() > maxAgeMs
 }
 
 /** A bound in dollars as reserved (0 for a provider with no price table). */

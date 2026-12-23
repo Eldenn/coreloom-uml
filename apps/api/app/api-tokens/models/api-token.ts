@@ -1,6 +1,8 @@
-import { BaseModel, column } from '@adonisjs/lucid/orm'
+import { BaseModel, column, hasOne } from '@adonisjs/lucid/orm'
+import type { HasOne } from '@adonisjs/lucid/types/relations'
 import type { DateTime } from 'luxon'
 import type { ApiTokenAbility } from '#app/api-tokens/constants/api-token'
+import GithubAgentKey from '#app/github/models/github-agent-key'
 
 /**
  * A row of `auth_access_tokens`, read for the account page. Tokens are created
@@ -45,4 +47,8 @@ export default class ApiToken extends BaseModel {
 
   @column.dateTime()
   declare expiresAt: DateTime | null
+
+  /** The project and repository a `github` key was made for. */
+  @hasOne(() => GithubAgentKey, { foreignKey: 'tokenId' })
+  declare githubAgentKey: HasOne<typeof GithubAgentKey>
 }

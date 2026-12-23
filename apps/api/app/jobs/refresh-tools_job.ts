@@ -1,5 +1,6 @@
 import { Job } from '@nemoventures/adonis-jobs'
 import type { BullJobsOptions } from '@nemoventures/adonis-jobs/types'
+import { stoppable } from '#app/queue-jobs/services/job-stop'
 import { refreshToolCatalog, renderToolReport } from '#app/tools/services/tools-catalog'
 import { releaseToolsRefresh } from '#app/tools/services/tools-refresh-lock'
 
@@ -18,7 +19,7 @@ export default class RefreshToolsJob extends Job<RefreshToolsJobData, void> {
   }
 
   async process(): Promise<void> {
-    const report = await refreshToolCatalog()
+    const report = await stoppable(this.job, (signal) => refreshToolCatalog({ signal }))
     this.logger.info({ report }, `tool catalog refreshed: ${renderToolReport(report)}`)
     await releaseToolsRefresh()
   }

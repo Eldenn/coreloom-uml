@@ -1,3 +1,4 @@
+export { CLI_INSTALLS, type CliInstall, GITHUB_CLI_TOOL } from './cli-tools.ts'
 export { DIAGRAM_KINDS, type DiagramKind } from './diagram-kinds.ts'
 export {
   ROLE_SKILLS_MAX,
@@ -189,10 +190,13 @@ export {
 export {
   type AgentTool,
   agentToolSchema,
+  BUILTIN_TOOLS,
   CORELOOM_UML_KEY_ENV,
   CORELOOM_UML_TOOL,
+  isMcpTool,
   MCP_RUN_COMMAND,
   type McpServer,
+  type McpTool,
   mcpServers,
   needsValues,
   PackageRegistry,

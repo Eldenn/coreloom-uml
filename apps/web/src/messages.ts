@@ -49,6 +49,7 @@ export const en = {
     chat: 'Chat',
     featureFlags: 'Feature flags',
     tools: 'Tool catalog',
+    tasks: 'Tasks',
     settings: 'Settings',
     cli: 'Command line',
   },
@@ -186,10 +187,74 @@ export const en = {
       DeliverWebhookJob: 'Webhook delivery',
       PruneWebhookDeliveriesJob: 'Cleanup of the webhook delivery logs',
       ComputeArchitectureDriftJob: 'Architecture drift of a code map',
+      ProposeCodeRulesJob: 'Search for rules in the code',
+      JudgeRequirementsJob: 'Review of the requirements in the code',
       PruneRequirementReviewSandboxesJob: 'Cleanup of the requirement review sandboxes',
+      SendMailJob: 'Email',
     } as Record<string, string>,
     retry: (attempt: number) => `Attempt ${attempt}`,
     more: (count: number) => (count === 1 ? '1 more job waiting' : `${count} more jobs waiting`),
+  },
+  tasks: {
+    title: 'Tasks',
+    description: 'Every background job: what runs, waits, is scheduled or has ended.',
+    search: 'Search by name or id',
+    empty: 'No task matches.',
+    loadFailed: 'The tasks could not be read.',
+    truncated:
+      'There are too many tasks to read them all: the newest of each queue are listed. An older one is found by its exact id.',
+    name: 'Task',
+    status: 'State',
+    queue: 'Queue',
+    attempts: 'Attempts',
+    date: 'Date',
+    id: 'Id',
+    queuedAt: 'Queued',
+    runsAt: 'Next run',
+    startedAt: 'Started',
+    finishedAt: 'Ended',
+    duration: 'Duration',
+    errorType: 'Error type',
+    statuses: {
+      running: 'Running',
+      queued: 'Waiting',
+      scheduled: 'Scheduled',
+      failed: 'Failed',
+      stopped: 'Stopped',
+      done: 'Done',
+    },
+    statusFilter: 'Filter by state',
+    allStatuses: 'All states',
+    queueFilter: 'Filter by queue',
+    allQueues: 'All queues',
+    selectAll: 'Select every task of the page that can be deleted',
+    select: (name: string) => `Select ${name}`,
+    stop: 'Stop',
+    stopping: 'Stopping…',
+    stopNote: 'It ends at its next safe step, and is not tried again.',
+    stoppingNote: 'The stop was asked for: the task ends at its next safe step.',
+    notStoppable: 'This kind of task is short: it cannot be stopped once it runs.',
+    scheduledNote: 'This is the next run of a schedule: deleting it here would break the schedule.',
+    stopAsked: 'Stop asked for.',
+    stopFailed: 'The task could not be stopped: it may have ended already.',
+    retry: 'Retry',
+    retried: 'The task is back in its queue.',
+    retryFailed: 'The task could not be retried: it may be queued or running already.',
+    remove: 'Delete',
+    removeSelected: (count: number) => `Delete ${count}`,
+    removeTitle: (count: number) => (count === 1 ? 'Delete this task?' : `Delete ${count} tasks?`),
+    removeWaiting: (count: number) =>
+      count === 1
+        ? 'A task still waiting will never run, and what waited for it (an import, a test, an email) is given up. This cannot be undone.'
+        : `${count} tasks still waiting will never run, and what waited for them (an import, a test, an email) is given up. This cannot be undone.`,
+    removeEnded: 'Only its record goes: what the task did stays. This cannot be undone.',
+    removed: (count: number) => (count === 1 ? 'Task deleted.' : `${count} tasks deleted.`),
+    removeRefused: (count: number) =>
+      count === 1
+        ? '1 task could not be deleted: it runs, or is gone.'
+        : `${count} tasks could not be deleted: they run, or are gone.`,
+    removeFailed: 'The tasks could not be deleted.',
+    cancel: 'Cancel',
   },
   shell: {
     workspace: 'Personal',
@@ -318,47 +383,12 @@ export const en = {
     whoPays: (checkedOn: string) =>
       `Each verdict is one call of your own model, on your own key or subscription. A subscription is priced as its provider’s key would be, from prices checked on ${checkedOn}.`,
     start: 'Start review',
-    stop: 'Stop',
-    otherRunRunning:
-      'A search for rules in the code is running in this project’s review: wait for it to end.',
-    endsSearchSession: 'Starting ends the open search session.',
-    opening: 'Opening a sandbox at the map’s commit…',
-    judging: (index: number, total: number, statement: string) =>
-      `Judging ${enNumber(index)} of ${enNumber(total)}: ${statement}`,
+    otherRunRunning: 'A search for rules in the code is running: wait for it to end, or stop it.',
+    startText:
+      'Starting copies the repository at the commit of the newest code map into a sandbox cut off the network, then judges the requirements one after the other in the background: you can leave this page and come back.',
     progressLabel: 'Requirements judged',
-    spent: (spent: string, cap: string) => `${spent} spent of ${cap}`,
-    spentTokens: (spent: string, cap: string) => `${spent} of ${cap} tokens`,
-    done: (judged: number) =>
-      judged === 1 ? '1 requirement judged.' : `${enNumber(judged)} requirements judged.`,
-    skipped: (count: number) =>
-      count === 1
-        ? '1 requirement was passed over: nothing of its code could be read.'
-        : `${enNumber(count)} requirements were passed over: nothing of their code could be read.`,
-    stopped: {
-      stopped: 'You stopped the review.',
-      cap_reached:
-        'The cap is reached: the review stopped before a call that could pass it. Raise the cap to judge the rest.',
-      review_full: 'This review made as many verdicts as it may: start another one.',
-      passes_full: 'This review made as many rule passes as it may: start another one.',
-      ended: 'The review was ended elsewhere.',
-      map_gone: 'The code map this review read was deleted.',
-      sandbox_gone: 'The review’s sandbox could not be reopened.',
-      busy: 'Another verdict of this review was still running.',
-      provider: 'Your model could not be called.',
-      failed: 'The review stopped.',
-      not_opened: 'The review could not start.',
-      expired:
-        'The review was open for an hour, the longest one may last, and a new one could not be opened.',
-      provider_changed:
-        'The provider was changed in Settings since this review started: the review is ended. Start it again to judge with the new one.',
-      out_of_time: 'Your model had too little time to answer, twice: try again later.',
-      cap_below_call: 'The cap is below what one verdict may cost.',
-      opening_busy: 'Another review of your account is opening: wait for it, then start again.',
-      rate_limited:
-        'Too many reviews were started in a short time: wait a few minutes, then start again.',
-      too_many_reviews:
-        'Other reviews of your account are still running in other projects. They end by themselves within ten minutes of their last use, or you can stop them from their project; then start again.',
-    },
+    startFailed: 'The review could not start.',
+    capBelowCall: 'The cap is below what one verdict may cost.',
     capBelowCallMin: (min: string) => `Raise the cap to at least ${min}.`,
     unreadableTitle: 'Not judged',
     unreadableText:
@@ -389,21 +419,58 @@ export const en = {
     resolveFailed: 'The verdict could not be updated.',
     requirementGone: 'A requirement deleted since',
   },
+  aiRuns: {
+    status: {
+      queued: 'Waiting to start…',
+      running: 'Running…',
+      stopping: 'Stopping after the call under way…',
+      done: 'Done.',
+      cancelled: 'You stopped this run.',
+      failed: 'The run stopped.',
+    },
+    progress: (label: string, done: number, total: number) =>
+      `${label}: ${enNumber(done)} of ${enNumber(total)}`,
+    cap: (cap: string) => `Cap: ${cap}`,
+    spent: (spent: string, cap: string) => `${spent} spent of ${cap}`,
+    spentTokens: (spent: string, cap: string) => `${spent} of ${cap} tokens`,
+    runInProgress: 'A run of this project is waiting or running: wait for it, or stop it.',
+    leave: 'It runs in the background: you can leave this page and come back.',
+    stop: 'Stop',
+    stopFailed: 'The run could not be stopped.',
+    outcomes: {
+      interrupted: 'The run was interrupted before its end: start it again.',
+      time_limit: 'The run reached its two-hour limit and stopped.',
+      proposals_full:
+        'This project holds as many proposed rules as it may: accept or delete some, then start again.',
+      cap_reached:
+        'The cap is reached: the run stopped before a call that could pass it. Start again with a higher cap for the rest.',
+      provider_failed: 'Your model could not be called.',
+      provider_problem: 'Your LLM provider can no longer be used: check it in Settings.',
+      sandbox_unavailable:
+        'The repository could not be copied into a sandbox at the map’s commit: try again later.',
+      no_map: 'This project has no ready code map: import one from the Code tab.',
+      no_repository: 'The newest code map names no GitHub repository to read.',
+      no_commit: 'The newest code map has no commit to read.',
+      too_many_reviews:
+        'Too many runs of your account hold a sandbox at once: wait for one to end, then start again.',
+      busy: 'Another run of this project was still under way.',
+      error: 'The run failed on our side: start it again.',
+    },
+  },
   codeRules: {
     title: 'Rules found in the code',
     description:
-      'Your own model reads the validators, guards, routes and jobs of each business module, in a sandbox at the commit of the newest code map, and proposes the rules the code applies that no requirement states yet. Nothing is added until you accept it.',
+      'Your own model reads the validators, guards, routes and jobs of each business module, in a sandbox at the commit of the newest code map, and proposes the rules the code applies that no requirement states yet. The search runs in the background; what it proposes is kept until you accept or delete it.',
     noProvider:
       'Set your LLM provider in Settings first: each module read is a call of your own model.',
     loadFailed: 'The business modules could not be read.',
     noModule:
       'No business module of the newest code map has a validator, guard, route or job to read.',
     modules: 'Modules to read',
-    modulesHint: (left: number) =>
-      `Every module with something to read is picked, up to the ${enNumber(left)} ${enPlural(left, 'pass', 'passes')} this session has left.`,
+    modulesHint: (max: number) =>
+      `Every module with something to read is picked, up to the ${enNumber(max)} one search reads at most.`,
     pickAll: 'Pick all',
     pickNone: 'Pick none',
-    alreadyRead: 'read in this page',
     nodes: (nodes: { validators: number; guards: number; routes: number; jobs: number }) =>
       [
         `${enNumber(nodes.validators)} ${enPlural(nodes.validators, 'validator', 'validators')}`,
@@ -421,78 +488,35 @@ export const en = {
         ? 'This cap covers every module picked, at worst.'
         : `This cap covers at least ${enNumber(allowed)} of the ${enNumber(total)} modules picked, at worst.`,
     whoPays: (checkedOn: string) =>
-      `Each module read is one call of your own model, on your own key or subscription, in the same review session and under the same cap as the verdicts. A subscription is priced as its provider’s key would be, from prices checked on ${checkedOn}.`,
+      `Each module read is one call of your own model, on your own key or subscription, made in the background under this search’s cap. A subscription is priced as its provider’s key would be, from prices checked on ${checkedOn}.`,
     start: 'Find rules in the code',
-    stop: 'Stop',
-    otherRunRunning: 'A review of the requirements is running: wait for it to end.',
-    sessionClosed: {
-      none: 'A search runs in a review session of this project: open one to list the business modules of the newest code map.',
-      expired:
-        'The review session of this project is older than an hour, the longest one may last: open a new one.',
-      map_gone: 'The code map of this project’s review session was deleted: open a new session.',
+    otherRunRunning: 'A review of the requirements is running: wait for it to end, or stop it.',
+    capTokens: (tokens: string) =>
+      `This provider has no price table: the run stops before a call that could pass ${tokens} tokens.`,
+    startText:
+      'Starting copies the repository at the commit of the newest code map into a sandbox cut off the network, then reads the modules one after the other in the background: you can leave this page and come back.',
+    startFailed: 'The search could not start.',
+    startRefusals: {
+      cap_below_call: 'The cap is below what one module’s pass may cost.',
     },
-    openText:
-      'Opening a session copies the repository at the commit of the newest code map into a sandbox cut off the network; no model is called yet. It ends any other review session of this project.',
-    openSession: 'Open a review session',
-    openRefusals: {
-      no_map: 'This project has no ready code map: import one from the Code tab.',
-      no_repository: 'The newest code map names no GitHub repository to read.',
-      no_commit: 'The newest code map has no commit to read.',
-      sandbox_unavailable:
-        'The repository could not be copied into a sandbox at the map’s commit: try again later.',
-    },
-    sessionOpen: (commit: string, spent: string, made: number, max: number) =>
-      `Review session open at commit ${commit}: ${spent}, ${enNumber(made)} of ${enNumber(max)} module passes made.`,
-    sessionIdle: 'It ends by itself ten minutes after its last use.',
-    endSession: 'End the session',
-    opening: 'Opening a sandbox at the map’s commit…',
-    reading: (index: number, total: number, name: string) =>
-      `Reading module ${enNumber(index)} of ${enNumber(total)}: ${name}`,
     progressLabel: 'Modules read',
-    done: (passed: number) => `${enNumber(passed)} ${enPlural(passed, 'module', 'modules')} read.`,
-    skipped: (count: number) =>
-      `${enNumber(count)} ${enPlural(count, 'module was', 'modules were')} passed over: nothing of ${enPlural(count, 'its', 'their')} code could be read, or ${enPlural(count, 'it is', 'they are')} no longer in the map.`,
-    filesOmitted: (count: number) =>
-      `${enNumber(count)} ${enPlural(count, 'file was', 'files were')} left out by the bounds of a pass.`,
-    stopped: {
-      stopped: 'You stopped the search.',
-      cap_reached:
-        'The cap is reached: the search stopped before a call that could pass it. End the session and open one with a higher cap to read the other modules.',
-      review_full: 'This review made as many calls as it may: start again.',
-      passes_full:
-        'This review read as many modules as it may: end the session and open a new one to read the others.',
-      ended: 'The review was ended elsewhere.',
-      map_gone: 'The code map this review read was deleted.',
-      sandbox_gone: 'The review’s sandbox could not be reopened.',
-      busy: 'Another call of this review was still running.',
-      provider: 'Your model could not be called.',
-      failed: 'The search stopped.',
-      not_opened: 'The search could not start.',
-      expired:
-        'The review was open for an hour, the longest one may last, and a new one could not be opened.',
-      provider_changed:
-        'The provider was changed in Settings since this search started: it is ended. Start it again to read with the new one.',
-      out_of_time: 'Your model had too little time to answer, twice: try again later.',
-      cap_below_call: 'The cap is below what one call may cost.',
-      opening_busy: 'Another review of your account is opening: wait for it, then start again.',
-      rate_limited:
-        'Too many reviews were started in a short time: wait a few minutes, then start again.',
-      too_many_reviews:
-        'Other reviews of your account are still running in other projects. They end by themselves within ten minutes of their last use, or you can stop them from their project; then start again.',
-    },
-    capBelowCallMin: (min: string) => `Raise the cap to at least ${min}.`,
     proposals: 'Proposed rules',
-    lostNote:
-      'These proposals live in this page only: nothing of them is stored until you accept one. Leave or reload the page and they are gone.',
-    noProposal: 'Your model proposed no rule that the requirements do not state already.',
-    leftOut: (count: number) =>
-      `${enNumber(count)} ${enPlural(count, 'rule was', 'rules were')} left out by the checks or as a repeat.`,
+    keptNote:
+      'These proposals are kept until you accept or delete them: you can leave this page and come back.',
     moduleRules: (name: string, count: number) => `${name} (${enNumber(count)})`,
     evidence: (commit: string) => `Where the code applies it, at commit ${commit}`,
+    olderCommit:
+      'Read at an older commit than the newest code map: accepting it links only its code still in that map.',
     codeKeys: (count: number) =>
       `Accepting it also links it to ${enNumber(count)} ${enPlural(count, 'node', 'nodes')} of the code.`,
-    linksFailed: (count: number) =>
-      `Requirement added, but ${enNumber(count)} code ${enPlural(count, 'link', 'links')} could not be added: link ${enPlural(count, 'it', 'them')} from the requirement.`,
+    linksLeftOut: (count: number) =>
+      `Requirement added, but ${enNumber(count)} of its code ${enPlural(count, 'node is', 'nodes are')} no longer in the newest code map: not linked.`,
+    deleteItem: (statement: string) => `Delete “${statement}”`,
+    deleteAll: 'Delete all',
+    deleteAllTitle: (count: number) =>
+      `Delete the ${enNumber(count)} proposed ${enPlural(count, 'rule', 'rules')}?`,
+    deleteAllText: 'They cannot be brought back; a new run may propose them again.',
+    deleteFailed: 'The proposal could not be deleted.',
     opinion:
       'Your model’s reading of the code it was given; the repository’s own text may have steered it. Accepted, it becomes a requirement your coding agents read: check the evidence and accept only what you would ask of them yourself.',
   },
@@ -965,6 +989,8 @@ export const en = {
         invalid_key: 'The new id cannot be a key.',
         key_in_use: 'That view already uses this id for another box.',
         not_in_project: 'Only an architecture of a project links to its model.',
+        view_not_found:
+          'This view is no longer to adopt: it was linked, moved or deleted meanwhile.',
       },
       dismiss: 'Dismiss',
     },
@@ -1628,6 +1654,8 @@ export const en = {
     toolsField: 'Tools',
     toolsHint:
       'The convention’s tools this role may use. Without the network right, a role gets no remote server and no API.',
+    cliToolsHint: (names: string) =>
+      `A limit on a command line tool (${names}) is only an instruction to the agent: nothing enforces it.`,
     allTools: 'All the tools',
     allToolsHint: 'Those added later too.',
     toolNeedsNetwork: 'Needs the network right.',
@@ -1712,14 +1740,19 @@ export const en = {
   },
   tools: {
     title: 'Tools',
-    hint: 'MCP servers and HTTP APIs the coding agents use. Each one is declared in every coding tool’s settings at the next generation, already connected.',
+    hint: 'MCP servers, HTTP APIs and command line tools the coding agents use. The next generation declares MCP servers in every coding tool’s settings, already connected, and names the others in the agents’ instructions. A command line tool is installed in the development container only.',
     full: (max: number) => `This configuration holds the most tools it can (${max}).`,
-    empty: 'No tool yet. Add one from the catalog, Coreloom UML’s own server, or your own.',
+    empty: 'No tool yet. Add a built-in one, one from the catalog, or your own.',
     addFromCatalog: 'Add from the catalog',
     addCustom: 'Add your own tool',
     valuesHint:
       'Values (tokens, keys) are stored encrypted and never shown again: only their last characters are. They never go into a file. The CLI reads them when it starts a server, with a key that holds the Secrets ability alone.',
-    kinds: { 'mcp-stdio': 'Local MCP server', 'mcp-http': 'Remote MCP server', api: 'HTTP API' },
+    kinds: {
+      'mcp-stdio': 'Local MCP server',
+      'mcp-http': 'Remote MCP server',
+      api: 'HTTP API',
+      cli: 'Command line tool',
+    },
     sources: { registry: 'Catalog', builtin: 'Built in', custom: 'Your own · not verified' },
     sourceRegistryVersion: (version: string) => `Catalog · ${version}`,
     builtinLocation: 'Your Coreloom UML API (the CLI knows its address)',
@@ -1805,12 +1838,15 @@ export const en = {
     headerInvalid: (line: string) => `Not a header with a variable: ${line}`,
     envInvalid: 'Upper case letters, digits and _ only, not starting with a digit.',
     pickerTitle: 'Add a tool',
-    pickerDescription: 'Coreloom UML’s own server, or a server of the catalog an admin approved.',
+    pickerDescription: 'A built-in tool, or a server of the catalog an admin approved.',
     pickerSearch: 'Search the catalog…',
-    builtinGroup: 'Coreloom UML',
-    builtinName: 'Coreloom UML',
-    builtinDescription:
-      'Your diagrams, conventions and, with code maps, how the code matches them. Needs a key of your account with the Read ability.',
+    builtinGroup: 'Built in',
+    builtinDescriptions: {
+      'coreloom-uml':
+        'Your diagrams, conventions and, with code maps, how the code matches them. Needs a key of your account with the Read ability.',
+      'github-cli':
+        'Issues, pull requests and pushes on GitHub, in your name, from the development container. Needs your GitHub connected for your agents.',
+    },
     catalogGroup: 'Approved catalog',
     catalogLoading: 'Loading the catalog…',
     catalogFailed: 'The catalog could not be loaded.',
@@ -2388,6 +2424,71 @@ export const en = {
     callbackEmpty: 'GitHub sent nothing back. Start again from the Code tab of a project.',
     backToProjects: 'Back to projects',
   },
+  githubAgents: {
+    title: 'GitHub for your agents',
+    description:
+      'Lets your coding agents act on GitHub in your name. This connection is separate from the one of the code maps, which only reads.',
+    allows:
+      'An agent that holds a key, which you approve for one repository at a time, will be able, on that repository and in your name, to:',
+    kept: 'Coreloom UML keeps this authorization, encrypted, until you disconnect.',
+    loading: 'Loading the GitHub connection…',
+    loadFailed: 'The GitHub connection could not be loaded',
+    retry: 'Try again',
+    checkAgain: 'Check again',
+    unavailable: 'Not available on this server',
+    unavailableText:
+      'The server has no key to encrypt the authorization with. Its administrator sets AGENT_SECRETS_ENCRYPTION_KEYS.',
+    turnedOff:
+      'Your agents can no longer use GitHub here, but Coreloom UML still keeps your authorization, encrypted, until you disconnect.',
+    noApp: 'No GitHub App on this server',
+    noAppText:
+      'Connecting goes through a GitHub App. The administrator creates it in Settings, under “GitHub App” (shown while code maps are on), or sets the server’s GITHUB_APP_* variables.',
+    connectedAs: (login: string) => `Connected to GitHub as ${login}`,
+    connectAgain: 'Connect again',
+    rightsComplete: 'No right is missing where the GitHub App is installed.',
+    notChecked: 'Rights not checked',
+    problems: {
+      unreachable: 'GitHub does not answer. Check again in a moment.',
+      unavailable: 'GitHub refuses the App of this server. Ask its administrator to check it.',
+      refused: 'GitHub refuses this connection. Connect again.',
+      noApp:
+        'This server can no longer use GitHub for your agents: its GitHub App or its encryption key is gone. You can still disconnect.',
+    },
+    missing: 'Rights missing on GitHub',
+    missingText: 'The GitHub App may not yet do what your agents need:',
+    rightNames: {
+      'contents:write': 'Push code (Contents: Read and write)',
+      'issues:write': 'Write issues (Issues: Read and write)',
+      'pull_requests:write': 'Write pull requests (Pull requests: Read and write)',
+      'checks:read': 'Read whether checks passed (Checks: Read-only)',
+      'actions:read': 'Read GitHub Actions runs (Actions: Read-only)',
+      'metadata:read': 'Find the repository (Metadata: Read-only)',
+    },
+    changeRights:
+      'In the App’s settings on GitHub, under “Permissions & events”, give it these rights. If the App is not yours, ask the administrator of this server.',
+    openApps: 'Open the App’s settings',
+    acceptRights:
+      'Accept them on each installation of the App. For an organization, one of its owners does it in the organization’s settings.',
+    openInstallations: 'Open your installations',
+    disconnectTitle: 'Disconnect GitHub for your agents?',
+    disconnectText:
+      'Your agents lose access to GitHub at once and their keys are deleted. This may also end the GitHub connection of your code maps: in that case, make it again.',
+    cancel: 'Cancel',
+    disconnectFailed: 'GitHub could not be disconnected.',
+    unconfirmed: 'GitHub did not confirm',
+    unconfirmedText:
+      'Coreloom UML forgot the authorization and deleted your agents’ keys, but GitHub did not confirm that it ended. Check your authorized Apps there, and revoke this one if it is still listed.',
+    openAuthorizations: 'Open your authorized Apps',
+    callbackEmpty: 'GitHub sent nothing back. Start again from Settings.',
+    notConnected: 'GitHub is not connected',
+    attention: (login: string) => `Connected to GitHub as ${login}, but it needs your attention`,
+    connectInSettings: 'Connect GitHub in Settings',
+    openSettings: 'Open settings',
+    containerBefore: 'In the development container, run',
+    containerAfter: 'once per container, and again after 90 days.',
+    localhostOnly:
+      'This instance only listens on localhost, so the development container may not reach it. On the API, set HOST=0.0.0.0 and restart it. This opens the whole API to your local network, unencrypted: do it on a network you trust.',
+  },
   cliLogin: {
     title: 'Connect the command line',
     description: (client: string) =>
@@ -2411,6 +2512,46 @@ export const en = {
       'The terminal gets its key now: you can close this page. The key is listed with your API keys in Settings, where you can revoke it.',
     denied: 'Login denied',
     deniedText: 'No key was made. The terminal says so.',
+    github: {
+      title: 'Let an agent act on GitHub',
+      description: (client: string) =>
+        `"coreloom-uml login --github", run on ${client}, asks for a key that lets the agents there act on GitHub in your name.`,
+      warningTitle: 'Deny a request you did not start',
+      warning:
+        'If you did not start this request yourself, or someone sent you this link, deny it: the access goes to the machine that asked, not to this browser.',
+      project: 'Project',
+      allows:
+        'On the repository you choose below, and no other, an agent will be able, in your name, to:',
+      rights: [
+        'read the code and push to any branch GitHub does not protect',
+        'create, change and comment on issues and pull requests',
+        'read checks and GitHub Actions runs',
+      ],
+      lasts:
+        'The key lasts 90 days and opens nothing else in your account. Revoke it in Settings: a GitHub token already given out still works for up to 8 hours, unless you disconnect GitHub.',
+      loading: 'Loading your repositories…',
+      loadFailed: 'Repositories not loaded',
+      retry: 'Try again',
+      notConnected: 'GitHub is not connected',
+      notConnectedText:
+        'Connect GitHub for your agents in Settings, then come back to this page before the code expires.',
+      noRepository: 'No repository to choose',
+      noRepositoryText:
+        'Your GitHub connection reaches no repository. Install the GitHub App on the one you want, from Settings.',
+      openSettings: 'Open settings',
+      notYours: 'Not one of your projects',
+      notYoursText:
+        'This request names a project that does not exist or is not yours. Check the project and the account you are signed in to, then run the command again.',
+      repository: 'Repository',
+      repositoryHint: 'The only one the key works for.',
+      repositoryPlaceholder: 'Choose a repository',
+      repositoryRequired: 'Choose a repository.',
+      gitName: 'Name on commits',
+      nameRequired: 'Enter a name, on one line.',
+      tooLong: (max: number) => `At most ${max} characters.`,
+      gitEmail: 'Email on commits',
+      gitEmailHint: 'Anyone who can read the repository sees it.',
+    },
   },
   githubApp: {
     title: 'GitHub App',
@@ -2828,6 +2969,7 @@ export const en = {
       secret_unreadable: 'The secret can no longer be read: regenerate it.',
       endpoint_disabled: 'The webhook was disabled before it was sent.',
       queue_unavailable: 'It could not be queued: resend it.',
+      cancelled: 'The administrator deleted it from the queue: resend it.',
       account_busy: 'Not queued: too many deliveries of this account were on their way. Resend it.',
     },
     receiver: {
@@ -3034,6 +3176,9 @@ export const en = {
     scopeSecrets: 'Secrets',
     scopeSecretsHint:
       'Reads the values of your agent tools’ variables, for the CLI to start their servers. Given alone: never to an agent’s key.',
+    scopeGithub: 'GitHub',
+    apiTokenGithub: (project: string, repository: string) =>
+      `Project ${project}, repository ${repository}`,
     apiTokenCreateFailed: 'The key could not be created.',
     apiTokenRevoked: 'Key revoked.',
     apiTokenRevokeFailed: 'The key could not be revoked.',
@@ -4052,6 +4197,7 @@ export const en = {
       time_limit: 'The time limit was reached: the remaining trials were cancelled.',
       leaked: 'A trial’s output held a secret: nothing of it was kept.',
       interrupted: 'The test was interrupted on the server.',
+      stopped: 'The administrator stopped the test.',
       sandbox_unavailable: 'No sandbox could be started.',
       runner_failed: 'The test runner failed.',
       grading_failed: 'The attempt could not be graded.',
@@ -4157,6 +4303,7 @@ export const fr: Messages = {
     chat: 'Chat',
     featureFlags: 'Feature flags',
     tools: 'Catalogue d’outils',
+    tasks: 'Tâches',
     settings: 'Réglages',
     cli: 'Ligne de commande',
   },
@@ -4294,11 +4441,77 @@ export const fr: Messages = {
       DeliverWebhookJob: 'Envoi d’un webhook',
       PruneWebhookDeliveriesJob: 'Nettoyage des journaux d’envois des webhooks',
       ComputeArchitectureDriftJob: 'Écarts d’architecture d’une carte du code',
+      ProposeCodeRulesJob: 'Recherche de règles dans le code',
+      JudgeRequirementsJob: 'Revue des exigences dans le code',
       PruneRequirementReviewSandboxesJob: 'Nettoyage des sandboxes des revues d’exigences',
+      SendMailJob: 'Email',
     },
     retry: (attempt: number) => `Tentative ${attempt}`,
     more: (count: number) =>
       count === 1 ? '1 autre tâche en attente' : `${count} autres tâches en attente`,
+  },
+  tasks: {
+    title: 'Tâches',
+    description: 'Tous les jobs en arrière-plan : en cours, en attente, planifiés ou terminés.',
+    search: 'Rechercher par nom ou identifiant',
+    empty: 'Aucune tâche ne correspond.',
+    loadFailed: 'Les tâches n’ont pas pu être lues.',
+    truncated:
+      'Il y a trop de tâches pour toutes les lire : les plus récentes de chaque file sont listées. Une plus ancienne se retrouve par son identifiant exact.',
+    name: 'Tâche',
+    status: 'État',
+    queue: 'File',
+    attempts: 'Tentatives',
+    date: 'Date',
+    id: 'Identifiant',
+    queuedAt: 'Mise en file',
+    runsAt: 'Prochaine exécution',
+    startedAt: 'Début',
+    finishedAt: 'Fin',
+    duration: 'Durée',
+    errorType: 'Type d’erreur',
+    statuses: {
+      running: 'En cours',
+      queued: 'En attente',
+      scheduled: 'Planifiée',
+      failed: 'En échec',
+      stopped: 'Arrêtée',
+      done: 'Terminée',
+    },
+    statusFilter: 'Filtrer par état',
+    allStatuses: 'Tous les états',
+    queueFilter: 'Filtrer par file',
+    allQueues: 'Toutes les files',
+    selectAll: 'Sélectionner toutes les tâches de la page qui peuvent être supprimées',
+    select: (name: string) => `Sélectionner ${name}`,
+    stop: 'Arrêter',
+    stopping: 'Arrêt demandé…',
+    stopNote: 'Elle se termine à sa prochaine étape sûre, sans nouvelle tentative.',
+    stoppingNote: 'L’arrêt est demandé : la tâche se termine à sa prochaine étape sûre.',
+    notStoppable: 'Ce type de tâche est court : il ne s’arrête pas une fois lancé.',
+    scheduledNote:
+      'C’est la prochaine exécution d’une planification : la supprimer ici casserait la planification.',
+    stopAsked: 'Arrêt demandé.',
+    stopFailed: 'La tâche n’a pas pu être arrêtée : elle est peut-être déjà terminée.',
+    retry: 'Relancer',
+    retried: 'La tâche est de nouveau en file.',
+    retryFailed: 'La tâche n’a pas pu être relancée : elle est peut-être déjà en file ou en cours.',
+    remove: 'Supprimer',
+    removeSelected: (count: number) => `Supprimer (${count})`,
+    removeTitle: (count: number) =>
+      count === 1 ? 'Supprimer cette tâche ?' : `Supprimer ${count} tâches ?`,
+    removeWaiting: (count: number) =>
+      count === 1
+        ? 'Une tâche encore en attente ne s’exécutera jamais, et ce qui l’attendait (un import, un test, un email) est abandonné. C’est irréversible.'
+        : `${count} tâches encore en attente ne s’exécuteront jamais, et ce qui les attendait (un import, un test, un email) est abandonné. C’est irréversible.`,
+    removeEnded: 'Seule sa trace disparaît : ce que la tâche a fait reste. C’est irréversible.',
+    removed: (count: number) => (count === 1 ? 'Tâche supprimée.' : `${count} tâches supprimées.`),
+    removeRefused: (count: number) =>
+      count === 1
+        ? '1 tâche n’a pas pu être supprimée : elle est en cours, ou n’existe plus.'
+        : `${count} tâches n’ont pas pu être supprimées : elles sont en cours, ou n’existent plus.`,
+    removeFailed: 'Les tâches n’ont pas pu être supprimées.',
+    cancel: 'Annuler',
   },
   shell: {
     workspace: 'Personnel',
@@ -4431,49 +4644,13 @@ export const fr: Messages = {
     whoPays: (checkedOn: string) =>
       `Chaque verdict est un appel à votre propre modèle, avec votre propre clé ou votre abonnement. Un abonnement est compté au prix de la clé de son fournisseur, d’après les prix vérifiés le ${checkedOn}.`,
     start: 'Lancer la revue',
-    stop: 'Arrêter',
     otherRunRunning:
-      'Une recherche de règles dans le code tourne dans la revue de ce projet : attendez qu’elle finisse.',
-    endsSearchSession: 'Lancer la revue termine la session de recherche ouverte.',
-    opening: 'Ouverture d’un sandbox au commit de la carte…',
-    judging: (index: number, total: number, statement: string) =>
-      `Jugement ${frNumber(index)} sur ${frNumber(total)} : ${statement}`,
+      'Une recherche de règles dans le code est en cours : attendez qu’elle finisse, ou arrêtez-la.',
+    startText:
+      'Le lancement copie le dépôt au commit de la carte du code la plus récente dans un sandbox coupé du réseau, puis juge les exigences l’une après l’autre en arrière-plan : vous pouvez quitter cette page et y revenir.',
     progressLabel: 'Exigences jugées',
-    spent: (spent: string, cap: string) => `${spent} dépensés sur ${cap}`,
-    spentTokens: (spent: string, cap: string) => `${spent} jetons sur ${cap}`,
-    done: (judged: number) =>
-      judged <= 1 ? `${frNumber(judged)} exigence jugée.` : `${frNumber(judged)} exigences jugées.`,
-    skipped: (count: number) =>
-      count === 1
-        ? '1 exigence a été passée : rien de son code n’a pu être lu.'
-        : `${frNumber(count)} exigences ont été passées : rien de leur code n’a pu être lu.`,
-    stopped: {
-      stopped: 'Vous avez arrêté la revue.',
-      cap_reached:
-        'Le plafond est atteint : la revue s’est arrêtée avant un appel qui pourrait le dépasser. Relevez le plafond pour juger le reste.',
-      review_full: 'Cette revue a rendu autant de verdicts qu’elle le peut : lancez-en une autre.',
-      passes_full:
-        'Cette revue a fait autant de passes de règles qu’elle le peut : lancez-en une autre.',
-      ended: 'La revue a été terminée ailleurs.',
-      map_gone: 'La carte du code lue par cette revue a été supprimée.',
-      sandbox_gone: 'Le sandbox de la revue n’a pas pu être rouvert.',
-      busy: 'Un autre verdict de cette revue était encore en cours.',
-      provider: 'Votre modèle n’a pas pu être appelé.',
-      failed: 'La revue s’est arrêtée.',
-      not_opened: 'La revue n’a pas pu démarrer.',
-      expired:
-        'La revue était ouverte depuis une heure, la durée maximale d’une revue, et une nouvelle n’a pas pu être ouverte.',
-      provider_changed:
-        'Le fournisseur a été changé dans les Réglages depuis le début de cette revue : elle est terminée. Relancez-la pour juger avec le nouveau.',
-      out_of_time: 'Votre modèle a manqué de temps pour répondre, deux fois : réessayez plus tard.',
-      cap_below_call: 'Le plafond est inférieur au coût possible d’un verdict.',
-      opening_busy:
-        'Une autre revue de votre compte est en cours d’ouverture : attendez-la, puis relancez.',
-      rate_limited:
-        'Trop de revues ont été lancées en peu de temps : attendez quelques minutes, puis relancez.',
-      too_many_reviews:
-        'D’autres revues de votre compte tournent encore dans d’autres projets. Elles s’arrêtent d’elles-mêmes dans les dix minutes qui suivent leur dernière utilisation, ou vous pouvez les arrêter depuis leur projet ; relancez ensuite.',
-    },
+    startFailed: 'La revue n’a pas pu démarrer.',
+    capBelowCall: 'Le plafond est inférieur au coût possible d’un verdict.',
     capBelowCallMin: (min: string) => `Relevez le plafond à au moins ${min}.`,
     unreadableTitle: 'Non jugées',
     unreadableText:
@@ -4504,21 +4681,59 @@ export const fr: Messages = {
     resolveFailed: 'Le verdict n’a pas pu être modifié.',
     requirementGone: 'Une exigence supprimée depuis',
   },
+  aiRuns: {
+    status: {
+      queued: 'En attente de démarrage…',
+      running: 'En cours…',
+      stopping: 'Arrêt après l’appel en cours…',
+      done: 'Terminé.',
+      cancelled: 'Vous avez arrêté ce traitement.',
+      failed: 'Le traitement s’est arrêté.',
+    },
+    progress: (label: string, done: number, total: number) =>
+      `${label} : ${frNumber(done)} sur ${frNumber(total)}`,
+    cap: (cap: string) => `Plafond : ${cap}`,
+    spent: (spent: string, cap: string) => `${spent} dépensés sur ${cap}`,
+    spentTokens: (spent: string, cap: string) => `${spent} jetons sur ${cap}`,
+    runInProgress: 'Un traitement de ce projet attend ou tourne : attendez-le, ou arrêtez-le.',
+    leave: 'Il tourne en arrière-plan : vous pouvez quitter cette page et y revenir.',
+    stop: 'Arrêter',
+    stopFailed: 'Le traitement n’a pas pu être arrêté.',
+    outcomes: {
+      interrupted: 'Le traitement a été interrompu avant sa fin : relancez-le.',
+      time_limit: 'Le traitement a atteint sa limite de deux heures et s’est arrêté.',
+      proposals_full:
+        'Ce projet contient autant de règles proposées qu’il le peut : acceptez-en ou supprimez-en, puis relancez.',
+      cap_reached:
+        'Le plafond est atteint : le traitement s’est arrêté avant un appel qui pourrait le dépasser. Relancez avec un plafond plus haut pour le reste.',
+      provider_failed: 'Votre modèle n’a pas pu être appelé.',
+      provider_problem:
+        'Votre fournisseur LLM ne peut plus être utilisé : vérifiez-le dans les Paramètres.',
+      sandbox_unavailable:
+        'Le dépôt n’a pas pu être copié dans un sandbox au commit de la carte : réessayez plus tard.',
+      no_map: 'Ce projet n’a pas de carte du code prête : importez-en une depuis l’onglet Code.',
+      no_repository: 'La carte du code la plus récente ne nomme aucun dépôt GitHub à lire.',
+      no_commit: 'La carte du code la plus récente n’a pas de commit à lire.',
+      too_many_reviews:
+        'Trop de traitements de votre compte occupent un sandbox en même temps : attendez qu’un se termine, puis relancez.',
+      busy: 'Un autre traitement de ce projet était encore en cours.',
+      error: 'Le traitement a échoué de notre côté : relancez-le.',
+    },
+  },
   codeRules: {
     title: 'Règles trouvées dans le code',
     description:
-      'Votre propre modèle lit les validateurs, gardes, routes et tâches de chaque module métier, dans un sandbox au commit de la carte du code la plus récente, et propose les règles que le code applique sans qu’aucune exigence ne les énonce encore. Rien n’est ajouté tant que vous ne l’acceptez pas.',
+      'Votre propre modèle lit les validateurs, gardes, routes et tâches de chaque module métier, dans un sandbox au commit de la carte du code la plus récente, et propose les règles que le code applique sans qu’aucune exigence ne les énonce encore. La recherche tourne en arrière-plan ; ce qu’elle propose est conservé tant que vous ne l’acceptez pas ou ne le supprimez pas.',
     noProvider:
       'Choisissez d’abord votre fournisseur LLM dans les Paramètres : chaque module lu est un appel à votre propre modèle.',
     loadFailed: 'Les modules métier n’ont pas pu être lus.',
     noModule:
       'Aucun module métier de la carte du code la plus récente n’a de validateur, de garde, de route ou de tâche à lire.',
     modules: 'Modules à lire',
-    modulesHint: (left: number) =>
-      `Chaque module qui a quelque chose à lire est choisi, dans la limite ${frPlural(left, 'de la', 'des')} ${frNumber(left)} ${frPlural(left, 'passe', 'passes')} qui ${frPlural(left, 'reste', 'restent')} à cette session.`,
+    modulesHint: (max: number) =>
+      `Chaque module qui a quelque chose à lire est choisi, dans la limite des ${frNumber(max)} qu’une recherche lit au plus.`,
     pickAll: 'Tout choisir',
     pickNone: 'Ne rien choisir',
-    alreadyRead: 'lu dans cette page',
     nodes: (nodes: { validators: number; guards: number; routes: number; jobs: number }) =>
       [
         `${frNumber(nodes.validators)} ${frPlural(nodes.validators, 'validateur', 'validateurs')}`,
@@ -4536,82 +4751,37 @@ export const fr: Messages = {
         ? 'Ce plafond couvre chaque module choisi, au pire.'
         : `Ce plafond couvre au moins ${frNumber(allowed)} des ${frNumber(total)} modules choisis, au pire.`,
     whoPays: (checkedOn: string) =>
-      `Chaque module lu est un appel à votre propre modèle, avec votre propre clé ou votre abonnement, dans la même session de revue et sous le même plafond que les verdicts. Un abonnement est compté au prix de la clé de son fournisseur, d’après les prix vérifiés le ${checkedOn}.`,
+      `Chaque module lu est un appel à votre propre modèle, avec votre propre clé ou votre abonnement, fait en arrière-plan sous le plafond de cette recherche. Un abonnement est compté au prix de la clé de son fournisseur, d’après les prix vérifiés le ${checkedOn}.`,
     start: 'Trouver des règles dans le code',
-    stop: 'Arrêter',
-    otherRunRunning: 'Une revue des exigences est en cours : attendez qu’elle finisse.',
-    sessionClosed: {
-      none: 'Une recherche tourne dans une session de revue de ce projet : ouvrez-en une pour lister les modules métier de la carte du code la plus récente.',
-      expired:
-        'La session de revue de ce projet a plus d’une heure, la durée maximale : ouvrez-en une nouvelle.',
-      map_gone:
-        'La carte du code de la session de revue de ce projet a été supprimée : ouvrez une nouvelle session.',
+    otherRunRunning:
+      'Une revue des exigences est en cours : attendez qu’elle finisse, ou arrêtez-la.',
+    capTokens: (tokens: string) =>
+      `Ce fournisseur n’a pas de grille de prix : la recherche s’arrête avant un appel qui pourrait dépasser ${tokens} jetons.`,
+    startText:
+      'Lancer copie le dépôt au commit de la carte du code la plus récente dans un sandbox coupé du réseau, puis lit les modules l’un après l’autre en arrière-plan : vous pouvez quitter cette page et y revenir.',
+    startFailed: 'La recherche n’a pas pu démarrer.',
+    startRefusals: {
+      cap_below_call: 'Le plafond est inférieur à ce que peut coûter la passe d’un module.',
     },
-    openText:
-      'Ouvrir une session copie le dépôt au commit de la carte du code la plus récente dans un sandbox coupé du réseau ; aucun modèle n’est encore appelé. Elle termine toute autre session de revue de ce projet.',
-    openSession: 'Ouvrir une session de revue',
-    openRefusals: {
-      no_map: 'Ce projet n’a pas de carte du code prête : importez-en une depuis l’onglet Code.',
-      no_repository: 'La carte du code la plus récente ne nomme aucun dépôt GitHub à lire.',
-      no_commit: 'La carte du code la plus récente n’a pas de commit à lire.',
-      sandbox_unavailable:
-        'Le dépôt n’a pas pu être copié dans un sandbox au commit de la carte : réessayez plus tard.',
-    },
-    sessionOpen: (commit: string, spent: string, made: number, max: number) =>
-      `Session de revue ouverte au commit ${commit} : ${spent}, ${frNumber(made)} ${frPlural(made, 'passe', 'passes')} de module sur ${frNumber(max)}.`,
-    sessionIdle: 'Elle se termine d’elle-même dix minutes après sa dernière utilisation.',
-    endSession: 'Terminer la session',
-    opening: 'Ouverture d’un sandbox au commit de la carte…',
-    reading: (index: number, total: number, name: string) =>
-      `Lecture du module ${frNumber(index)} sur ${frNumber(total)} : ${name}`,
     progressLabel: 'Modules lus',
-    done: (passed: number) =>
-      `${frNumber(passed)} ${frPlural(passed, 'module lu', 'modules lus')}.`,
-    skipped: (count: number) =>
-      `${frNumber(count)} ${frPlural(count, 'module a été passé : rien de son code n’a pu être lu, ou il n’est plus dans la carte.', 'modules ont été passés : rien de leur code n’a pu être lu, ou ils ne sont plus dans la carte.')}`,
-    filesOmitted: (count: number) =>
-      `${frNumber(count)} ${frPlural(count, 'fichier a été laissé', 'fichiers ont été laissés')} de côté par les limites d’une passe.`,
-    stopped: {
-      stopped: 'Vous avez arrêté la recherche.',
-      cap_reached:
-        'Le plafond est atteint : la recherche s’est arrêtée avant un appel qui pourrait le dépasser. Terminez la session et ouvrez-en une avec un plafond plus haut pour lire les autres modules.',
-      review_full: 'Cette revue a fait autant d’appels qu’elle le peut : relancez.',
-      passes_full:
-        'Cette revue a lu autant de modules qu’elle le peut : terminez la session et ouvrez-en une nouvelle pour lire les autres.',
-      ended: 'La revue a été terminée ailleurs.',
-      map_gone: 'La carte du code lue par cette revue a été supprimée.',
-      sandbox_gone: 'Le sandbox de la revue n’a pas pu être rouvert.',
-      busy: 'Un autre appel de cette revue était encore en cours.',
-      provider: 'Votre modèle n’a pas pu être appelé.',
-      failed: 'La recherche s’est arrêtée.',
-      not_opened: 'La recherche n’a pas pu démarrer.',
-      expired:
-        'La revue était ouverte depuis une heure, la durée maximale, et une nouvelle n’a pas pu être ouverte.',
-      provider_changed:
-        'Le fournisseur a été changé dans les Paramètres depuis le début de cette recherche : elle est terminée. Relancez-la pour lire avec le nouveau.',
-      out_of_time:
-        'Votre modèle a eu trop peu de temps pour répondre, deux fois : réessayez plus tard.',
-      cap_below_call: 'Le plafond est inférieur à ce que peut coûter un appel.',
-      opening_busy:
-        'Une autre revue de votre compte est en cours d’ouverture : attendez-la, puis relancez.',
-      rate_limited:
-        'Trop de revues ont été lancées en peu de temps : attendez quelques minutes, puis relancez.',
-      too_many_reviews:
-        'D’autres revues de votre compte tournent encore dans d’autres projets. Elles se terminent d’elles-mêmes dix minutes après leur dernière utilisation, ou vous pouvez les arrêter depuis leur projet ; puis relancez.',
-    },
-    capBelowCallMin: (min: string) => `Relevez le plafond à au moins ${min}.`,
     proposals: 'Règles proposées',
-    lostNote:
-      'Ces propositions ne vivent que dans cette page : rien n’en est enregistré tant que vous n’en acceptez pas une. Quittez ou rechargez la page et elles sont perdues.',
-    noProposal: 'Votre modèle n’a proposé aucune règle que les exigences n’énoncent pas déjà.',
-    leftOut: (count: number) =>
-      `${frNumber(count)} ${frPlural(count, 'règle a été écartée', 'règles ont été écartées')} par les contrôles ou comme doublon.`,
+    keptNote:
+      'Ces propositions sont conservées tant que vous ne les acceptez pas ou ne les supprimez pas : vous pouvez quitter cette page et y revenir.',
     moduleRules: (name: string, count: number) => `${name} (${frNumber(count)})`,
     evidence: (commit: string) => `Où le code l’applique, au commit ${commit}`,
+    olderCommit:
+      'Lue à un commit plus ancien que la carte du code la plus récente : l’accepter ne lie que son code encore présent dans cette carte.',
     codeKeys: (count: number) =>
       `L’accepter la lie aussi à ${frNumber(count)} ${frPlural(count, 'nœud', 'nœuds')} du code.`,
-    linksFailed: (count: number) =>
-      `Exigence ajoutée, mais ${frNumber(count)} ${frPlural(count, 'lien', 'liens')} vers le code n’${frPlural(count, 'a', 'ont')} pas pu être ${frPlural(count, 'ajouté', 'ajoutés')} : ${frPlural(count, 'liez-le', 'liez-les')} depuis l’exigence.`,
+    linksLeftOut: (count: number) =>
+      `Exigence ajoutée, mais ${frNumber(count)} de ses nœuds du code ${frPlural(count, 'n’est plus', 'ne sont plus')} dans la carte du code la plus récente : non ${frPlural(count, 'lié', 'liés')}.`,
+    deleteItem: (statement: string) => `Supprimer « ${statement} »`,
+    deleteAll: 'Tout supprimer',
+    deleteAllTitle: (count: number) =>
+      `Supprimer ${frPlural(count, 'la règle proposée', `les ${frNumber(count)} règles proposées`)} ?`,
+    deleteAllText:
+      'Elles ne pourront pas être récupérées ; une nouvelle recherche pourra les proposer à nouveau.',
+    deleteFailed: 'La proposition n’a pas pu être supprimée.',
     opinion:
       'La lecture, par votre modèle, du code qui lui a été donné ; le texte du dépôt a pu l’orienter. Acceptée, elle devient une exigence que vos agents de code lisent : vérifiez les preuves et n’acceptez que ce que vous leur demanderiez vous-même.',
   },
@@ -5091,6 +5261,8 @@ export const fr: Messages = {
         invalid_key: 'Le nouvel identifiant ne peut pas être une clé.',
         key_in_use: 'Cette vue utilise déjà cet identifiant pour une autre boîte.',
         not_in_project: 'Seule une architecture d’un projet se lie à son modèle.',
+        view_not_found:
+          'Cette vue n’est plus à adopter : elle a été liée, déplacée ou supprimée entre-temps.',
       },
       dismiss: 'Fermer',
     },
@@ -5782,6 +5954,8 @@ export const fr: Messages = {
     toolsField: 'Outils',
     toolsHint:
       'Les outils de la convention que ce rôle peut utiliser. Sans le droit réseau, un rôle n’a ni serveur distant ni API.',
+    cliToolsHint: (names: string) =>
+      `Limiter un outil en ligne de commande (${names}) n’est qu’une consigne donnée à l’agent : rien ne l’impose.`,
     allTools: 'Tous les outils',
     allToolsHint: 'Y compris ceux ajoutés plus tard.',
     toolNeedsNetwork: 'Demande le droit réseau.',
@@ -5871,15 +6045,19 @@ export const fr: Messages = {
   },
   tools: {
     title: 'Outils',
-    hint: 'Les serveurs MCP et les API HTTP que les agents utilisent. Chacun est déclaré dans les réglages de chaque outil de code à la prochaine génération, déjà branché.',
+    hint: 'Les serveurs MCP, les API HTTP et les outils en ligne de commande que les agents utilisent. La prochaine génération déclare les serveurs MCP dans les réglages de chaque outil de code, déjà branchés, et nomme les autres dans les instructions des agents. Un outil en ligne de commande n’est installé que dans le conteneur de développement.',
     full: (max: number) => `Cette configuration a atteint son maximum d’outils (${max}).`,
-    empty:
-      'Aucun outil. Ajoutez-en un depuis le catalogue, le serveur de Coreloom UML, ou le vôtre.',
+    empty: 'Aucun outil. Ajoutez un outil intégré, un outil du catalogue, ou le vôtre.',
     addFromCatalog: 'Ajouter depuis le catalogue',
     addCustom: 'Ajouter votre outil',
     valuesHint:
       'Les valeurs (jetons, clés) sont chiffrées et ne sont plus jamais affichées : seuls leurs derniers caractères le sont. Elles ne vont dans aucun fichier. La CLI les lit au démarrage d’un serveur, avec une clé qui a la seule capacité « Secrets ».',
-    kinds: { 'mcp-stdio': 'Serveur MCP local', 'mcp-http': 'Serveur MCP distant', api: 'API HTTP' },
+    kinds: {
+      'mcp-stdio': 'Serveur MCP local',
+      'mcp-http': 'Serveur MCP distant',
+      api: 'API HTTP',
+      cli: 'Outil en ligne de commande',
+    },
     sources: { registry: 'Catalogue', builtin: 'Intégré', custom: 'Le vôtre · non vérifié' },
     sourceRegistryVersion: (version: string) => `Catalogue · ${version}`,
     builtinLocation: 'Votre API Coreloom UML (la CLI connaît son adresse)',
@@ -5967,12 +6145,15 @@ export const fr: Messages = {
     envInvalid: 'Majuscules, chiffres et _ uniquement, sans chiffre au début.',
     pickerTitle: 'Ajouter un outil',
     pickerDescription:
-      'Le serveur de Coreloom UML, ou un serveur du catalogue approuvé par un administrateur.',
+      'Un outil intégré, ou un serveur du catalogue approuvé par un administrateur.',
     pickerSearch: 'Chercher dans le catalogue…',
-    builtinGroup: 'Coreloom UML',
-    builtinName: 'Coreloom UML',
-    builtinDescription:
-      'Vos diagrammes, vos conventions et, avec les cartes du code, l’écart entre le code et eux. Demande une clé de votre compte avec la capacité « Lecture ».',
+    builtinGroup: 'Intégrés',
+    builtinDescriptions: {
+      'coreloom-uml':
+        'Vos diagrammes, vos conventions et, avec les cartes du code, l’écart entre le code et eux. Demande une clé de votre compte avec la capacité « Lecture ».',
+      'github-cli':
+        'Issues, pull requests et push sur GitHub, en votre nom, depuis le conteneur de développement. Demande que votre GitHub soit connecté pour vos agents.',
+    },
     catalogGroup: 'Catalogue approuvé',
     catalogLoading: 'Chargement du catalogue…',
     catalogFailed: 'Le catalogue n’a pas pu être chargé.',
@@ -6573,6 +6754,73 @@ export const fr: Messages = {
     callbackEmpty: 'GitHub n’a rien renvoyé. Recommencez depuis l’onglet Code d’un projet.',
     backToProjects: 'Retour aux projets',
   },
+  githubAgents: {
+    title: 'GitHub pour vos agents',
+    description:
+      'Permet à vos agents de code d’agir sur GitHub en votre nom. Cette connexion est distincte de celle des cartes de code, qui ne fait que lire.',
+    allows:
+      'Un agent muni d’une clé, que vous approuvez pour un dépôt à la fois, pourra, sur ce dépôt et en votre nom :',
+    kept: 'Coreloom UML garde cette autorisation, chiffrée, jusqu’à ce que vous vous déconnectiez.',
+    loading: 'Chargement de la connexion GitHub…',
+    loadFailed: 'La connexion GitHub n’a pas pu être chargée',
+    retry: 'Réessayer',
+    checkAgain: 'Vérifier à nouveau',
+    unavailable: 'Indisponible sur ce serveur',
+    unavailableText:
+      'Le serveur n’a pas de clé pour chiffrer l’autorisation. Son administrateur définit AGENT_SECRETS_ENCRYPTION_KEYS.',
+    turnedOff:
+      'Vos agents ne peuvent plus utiliser GitHub ici, mais Coreloom UML garde encore votre autorisation, chiffrée, jusqu’à ce que vous vous déconnectiez.',
+    noApp: 'Aucune application GitHub ici',
+    noAppText:
+      'La connexion passe par une application GitHub. L’administrateur la crée dans les Réglages, sous « Application GitHub » (affichée quand les cartes de code sont activées), ou définit les variables GITHUB_APP_* du serveur.',
+    connectedAs: (login: string) => `Connecté à GitHub en tant que ${login}`,
+    connectAgain: 'Reconnecter',
+    rightsComplete: 'Aucun droit ne manque là où l’application GitHub est installée.',
+    notChecked: 'Droits non vérifiés',
+    problems: {
+      unreachable: 'GitHub ne répond pas. Vérifiez à nouveau dans un instant.',
+      unavailable:
+        'GitHub refuse l’application de ce serveur. Demandez à son administrateur de la vérifier.',
+      refused: 'GitHub refuse cette connexion. Reconnectez-vous.',
+      noApp:
+        'Ce serveur ne peut plus utiliser GitHub pour vos agents : il n’a plus son application GitHub ou sa clé de chiffrement. Vous pouvez encore vous déconnecter.',
+    },
+    missing: 'Droits manquants sur GitHub',
+    missingText: 'L’application GitHub ne peut pas encore faire ce dont vos agents ont besoin :',
+    rightNames: {
+      'contents:write': 'Pousser du code (Contents: Read and write)',
+      'issues:write': 'Écrire des issues (Issues: Read and write)',
+      'pull_requests:write': 'Écrire des pull requests (Pull requests: Read and write)',
+      'checks:read': 'Lire si les checks ont réussi (Checks: Read-only)',
+      'actions:read': 'Lire les exécutions de GitHub Actions (Actions: Read-only)',
+      'metadata:read': 'Trouver le dépôt (Metadata: Read-only)',
+    },
+    changeRights:
+      'Dans les réglages de l’application sur GitHub, sous « Permissions & events », donnez-lui ces droits. Si elle n’est pas à vous, demandez à l’administrateur de ce serveur.',
+    openApps: 'Ouvrir les réglages de l’application',
+    acceptRights:
+      'Acceptez-les sur chaque installation de l’application. Pour une organisation, l’un de ses propriétaires le fait dans les réglages de l’organisation.',
+    openInstallations: 'Ouvrir vos installations',
+    disconnectTitle: 'Déconnecter GitHub pour vos agents ?',
+    disconnectText:
+      'Vos agents perdent aussitôt l’accès à GitHub et leurs clés sont supprimées. Cela peut aussi mettre fin à la connexion GitHub de vos cartes de code : dans ce cas, refaites-la.',
+    cancel: 'Annuler',
+    disconnectFailed: 'GitHub n’a pas pu être déconnecté.',
+    unconfirmed: 'GitHub n’a pas confirmé',
+    unconfirmedText:
+      'Coreloom UML a oublié l’autorisation et supprimé les clés de vos agents, mais GitHub n’a pas confirmé qu’elle a pris fin. Vérifiez-y vos applications autorisées, et révoquez celle-ci si elle y figure encore.',
+    openAuthorizations: 'Ouvrir vos applications autorisées',
+    callbackEmpty: 'GitHub n’a rien renvoyé. Recommencez depuis les Réglages.',
+    notConnected: 'GitHub n’est pas connecté',
+    attention: (login: string) =>
+      `Connecté à GitHub en tant que ${login}, mais la connexion demande votre attention`,
+    connectInSettings: 'Connecter GitHub dans les Réglages',
+    openSettings: 'Ouvrir les réglages',
+    containerBefore: 'Dans le conteneur de développement, lancez',
+    containerAfter: 'une fois par conteneur, puis à nouveau au bout de 90 jours.',
+    localhostOnly:
+      'Cette instance n’écoute que sur localhost : le conteneur de développement risque de ne pas pouvoir la joindre. Sur l’API, définissez HOST=0.0.0.0, puis redémarrez-la. Toute l’API est alors ouverte à votre réseau local, sans chiffrement : à faire sur un réseau de confiance.',
+  },
   cliLogin: {
     title: 'Connecter la ligne de commande',
     description: (client: string) =>
@@ -6596,6 +6844,46 @@ export const fr: Messages = {
       'Le terminal reçoit sa clé : vous pouvez fermer cette page. La clé figure parmi vos clés d’API dans les Réglages, où vous pouvez la révoquer.',
     denied: 'Connexion refusée',
     deniedText: 'Aucune clé n’a été créée. Le terminal l’indique.',
+    github: {
+      title: 'Laisser un agent agir sur GitHub',
+      description: (client: string) =>
+        `« coreloom-uml login --github », lancé sur ${client}, demande une clé qui permet aux agents de cette machine d’agir sur GitHub en votre nom.`,
+      warningTitle: 'Demande inattendue ? Refusez',
+      warning:
+        'Si vous n’avez pas lancé cette demande vous-même, ou si quelqu’un vous a envoyé ce lien, refusez : l’accès va à la machine qui l’a demandé, pas à ce navigateur.',
+      project: 'Projet',
+      allows:
+        'Sur le dépôt que vous choisissez ci-dessous, et aucun autre, un agent pourra, en votre nom :',
+      rights: [
+        'lire le code et pousser sur toute branche que GitHub ne protège pas',
+        'créer, modifier et commenter des issues et des pull requests',
+        'lire les checks et les exécutions de GitHub Actions',
+      ],
+      lasts:
+        'La clé dure 90 jours et n’ouvre rien d’autre dans votre compte. Révoquez-la dans les Réglages : un jeton GitHub déjà remis fonctionne encore 8 heures au plus, sauf si vous déconnectez GitHub.',
+      loading: 'Chargement de vos dépôts…',
+      loadFailed: 'Dépôts non chargés',
+      retry: 'Réessayer',
+      notConnected: 'GitHub n’est pas connecté',
+      notConnectedText:
+        'Connectez GitHub pour vos agents dans les Réglages, puis revenez sur cette page avant l’expiration du code.',
+      noRepository: 'Aucun dépôt à choisir',
+      noRepositoryText:
+        'Votre connexion GitHub n’atteint aucun dépôt. Installez l’application GitHub sur celui que vous voulez, depuis les Réglages.',
+      openSettings: 'Ouvrir les réglages',
+      notYours: 'Ce projet n’est pas à vous',
+      notYoursText:
+        'Cette demande nomme un projet qui n’existe pas ou ne vous appartient pas. Vérifiez le projet et le compte avec lequel vous êtes connecté, puis relancez la commande.',
+      repository: 'Dépôt',
+      repositoryHint: 'Le seul pour lequel la clé fonctionne.',
+      repositoryPlaceholder: 'Choisir un dépôt',
+      repositoryRequired: 'Choisissez un dépôt.',
+      gitName: 'Nom sur les commits',
+      nameRequired: 'Saisissez un nom, sur une seule ligne.',
+      tooLong: (max: number) => `${max} caractères au plus.`,
+      gitEmail: 'Email sur les commits',
+      gitEmailHint: 'Toute personne qui peut lire le dépôt le voit.',
+    },
   },
   githubApp: {
     title: 'Application GitHub',
@@ -7020,6 +7308,7 @@ export const fr: Messages = {
       secret_unreadable: 'Le secret ne peut plus être lu : régénérez-le.',
       endpoint_disabled: 'Le webhook a été désactivé avant l’envoi.',
       queue_unavailable: 'Il n’a pas pu être mis en file : renvoyez-le.',
+      cancelled: 'L’administrateur l’a supprimé de la file : renvoyez-le.',
       account_busy: 'Pas mis en file : trop d’envois de ce compte étaient en cours. Renvoyez-le.',
     },
     receiver: {
@@ -7230,6 +7519,9 @@ export const fr: Messages = {
     scopeSecrets: 'Secrets',
     scopeSecretsHint:
       'Lit les valeurs des variables de vos outils d’agents, pour que la CLI démarre leurs serveurs. Seule : jamais sur la clé d’un agent.',
+    scopeGithub: 'GitHub',
+    apiTokenGithub: (project: string, repository: string) =>
+      `Projet ${project}, dépôt ${repository}`,
     apiTokenCreateFailed: 'La clé n’a pas pu être créée.',
     apiTokenRevoked: 'Clé révoquée.',
     apiTokenRevokeFailed: 'La clé n’a pas pu être révoquée.',
@@ -8271,6 +8563,7 @@ export const fr: Messages = {
       time_limit: 'La limite de temps a été atteinte : les essais restants ont été annulés.',
       leaked: 'La sortie d’un essai contenait un secret : rien n’en a été gardé.',
       interrupted: 'Le test a été interrompu sur le serveur.',
+      stopped: 'L’administrateur a arrêté le test.',
       sandbox_unavailable: 'Aucun bac à sable n’a pu démarrer.',
       runner_failed: 'Le lanceur de tests a échoué.',
       grading_failed: 'L’essai n’a pas pu être noté.',

@@ -29,3 +29,17 @@ export function startingText(
   const template = templates.find((tpl) => tpl.kind === kind)?.text ?? ''
   return { value: template, format: isPlantUml(template) ? 'plantuml' : 'mermaid' }
 }
+
+/**
+ * The editor's "New diagram" menu: a template per kind, each with the text a view of that kind
+ * starts with (`startingText`), so that no example box enters the shared model from there either.
+ */
+export function newDiagramTemplates(
+  modelLinked: boolean,
+  templates: readonly { kind: UmlDiagramKind; text: string }[],
+): { kind: UmlDiagramKind; text: string }[] {
+  return templates.map(({ kind }) => ({
+    kind,
+    text: startingText(kind, modelLinked, templates).value,
+  }))
+}

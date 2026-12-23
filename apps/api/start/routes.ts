@@ -7,6 +7,7 @@ import {
   cliLoginThrottle,
   codeSourceViewHourlyThrottle,
   codeSourceViewThrottle,
+  githubAgentTokenThrottle,
   llmThrottle,
   requirementReviewOpenHourlyThrottle,
   requirementReviewOpenThrottle,
@@ -90,7 +91,8 @@ router
 |--------------------------------------------------------------------------
 |
 | The CLI starts a login and collects its key with no key of its own; the owner
-| answers it from the web page, with the session only.
+| answers it from the web page, with the session only. A login may ask instead for
+| a key that only gets GitHub tokens, for one project (`github-agent-keys.ts`).
 */
 const cliLoginsController = () => import('#app/cli-logins/controllers/cli-logins-controller')
 router
@@ -270,6 +272,35 @@ router
   .prefix('/github')
   .as('github')
   .use(middleware.auth())
+/*
+| `agent-connection` keeps the owner's GitHub authorization, sealed, so that their agents act in
+| their name (behind `agent-github` and `agent-tools`, but for seeing and ending what is stored).
+| Session only; no token is ever answered.
+| `agent-token` is where an agent gets one, narrowed to the repository of its `github` key: the
+| only route such a key opens, and the only one that answers a GitHub token.
+*/
+const githubAgentConnectionController = () =>
+  import('#app/github/controllers/github-agent-connection-controller')
+router
+  .group(() => {
+    router.get('/', [githubAgentConnectionController, 'show']).as('show')
+    router.post('/start', [githubAgentConnectionController, 'start']).as('start')
+    router.post('/', [githubAgentConnectionController, 'store']).as('store')
+    router
+      .get('/repositories', [githubAgentConnectionController, 'repositories'])
+      .as('repositories')
+    router.delete('/', [githubAgentConnectionController, 'destroy']).as('destroy')
+  })
+  .prefix('/github/agent-connection')
+  .as('github.agent_connection')
+  .use(middleware.auth())
+router
+  .post('/github/agent-token', [
+    () => import('#app/github/controllers/github-agent-token-controller'),
+    'store',
+  ])
+  .as('github.agent_token')
+  .use([middleware.auth({ guards: ['api'] }), githubAgentTokenThrottle])
 const adminGithubAppController = () => import('#app/github/controllers/admin-github-app-controller')
 router
   .group(() => {
@@ -414,12 +445,12 @@ router
   .use(middleware.auth())
 
 /*
-| Requirement verdicts (same flags): a review session holds one sandbox with the map's commit,
-| cloned once by the request that opens (or reopens) it and cut off every network; each verdict
-| is one call of the user's own model (provider kept in the session, its key the account's) on
-| the source of one requirement's confirmed nodes, within the session's cap. The source is never
-| stored, logged, traced or answered: a verdict keeps evidence as paths and lines. Session only;
-| a verdict is throttled with the other model calls.
+| Requirement verdicts (same flags): a run queued here (`JudgeRequirementsJob`, queue `ai`) makes
+| one call of the user's own model per requirement, in a review session of its own (one sandbox
+| with the map's commit, cloned once by the job and cut off every network; its cap), on the source
+| of the requirement's confirmed nodes. The source is never stored, logged, traced or answered: a
+| verdict keeps evidence as paths and lines. Session only; starting a run is throttled with the
+| model calls.
 */
 const requirementReviewsController = () =>
   import('#app/requirement-verdicts/controllers/requirement-reviews-controller')
@@ -428,24 +459,6 @@ router
     router
       .get('/projects/:id/requirement-reviews/estimate', [requirementReviewsController, 'estimate'])
       .as('projects.requirement_reviews.estimate')
-    router
-      .post('/projects/:id/requirement-reviews', [requirementReviewsController, 'store'])
-      .as('projects.requirement_reviews.store')
-      .use([requirementReviewOpenThrottle, requirementReviewOpenHourlyThrottle])
-    router
-      .post('/projects/:id/requirement-reviews/:reviewId/sandbox', [
-        requirementReviewsController,
-        'reopen',
-      ])
-      .as('projects.requirement_reviews.sandbox')
-      .where('reviewId', router.matchers.number())
-      .use([requirementReviewOpenThrottle, requirementReviewOpenHourlyThrottle])
-    router
-      .get('/requirement-reviews/:id', [requirementReviewsController, 'show'])
-      .as('requirement_reviews.show')
-    router
-      .delete('/requirement-reviews/:id', [requirementReviewsController, 'destroy'])
-      .as('requirement_reviews.destroy')
     router
       .get('/projects/:id/requirement-verdicts', [requirementReviewsController, 'verdicts'])
       .as('projects.requirement_verdicts.index')
@@ -456,18 +469,22 @@ router
   .where('id', router.matchers.number())
   .use(middleware.auth())
 router
-  .post('/requirement-reviews/:id/verdicts', [requirementReviewsController, 'judge'])
-  .as('requirement_reviews.verdicts.store')
+  .post('/projects/:id/verdict-runs', [requirementReviewsController, 'start'])
+  .as('projects.verdict_runs.store')
   .where('id', router.matchers.number())
-  .use([middleware.auth(), llmThrottle])
+  .use([
+    middleware.auth(),
+    llmThrottle,
+    requirementReviewOpenThrottle,
+    requirementReviewOpenHourlyThrottle,
+  ])
 
 /*
-| Rules found in the code without a requirement (same flags, and `code-graph`): one call of the
-| user's own model per business module, in a review session (its sandbox, its cap, one call at a
-| time with its verdicts), on the source of the module's validators, guards, routes and jobs. The
-| rules are answered, never stored: the owner accepts each one through `POST
-| /projects/:id/requirements`. Session only; a pass and the module list (which reads the stored
-| map and graph) are throttled with the other model calls.
+| Rules found in the code without a requirement (same flags, and `code-graph`): a run queued here
+| (`ProposeCodeRulesJob`, queue `ai`) makes one call of the user's own model per business module,
+| in a review session of its own (its sandbox, its cap), on the source of the module's validators,
+| guards, routes and jobs, and stores the rules as proposals (below). Session only; starting a run
+| and the module list (which reads the stored map and graph) are throttled with the model calls.
 */
 const requirementRuleProposalsController = () =>
   import('#app/requirement-verdicts/controllers/requirement-rule-proposals-controller')
@@ -480,10 +497,53 @@ router
   .where('id', router.matchers.number())
   .use([middleware.auth(), llmThrottle])
 router
-  .post('/requirement-reviews/:id/rule-proposals', [requirementRuleProposalsController, 'store'])
-  .as('requirement_reviews.rule_proposals.store')
+  .post('/projects/:id/code-rule-runs', [requirementRuleProposalsController, 'start'])
+  .as('projects.code_rule_runs.store')
   .where('id', router.matchers.number())
-  .use([middleware.auth(), llmThrottle])
+  .use([
+    middleware.auth(),
+    llmThrottle,
+    requirementReviewOpenThrottle,
+    requirementReviewOpenHourlyThrottle,
+  ])
+
+/*
+| The rules found in the code, stored until the owner accepts one (it becomes a requirement, its
+| code keys still in the newest ready map linked) or deletes it. Same flags as the passes; session
+| only, owner-scoped (404). No model call.
+*/
+const codeRuleProposalsController = () =>
+  import('#app/requirement-verdicts/controllers/code-rule-proposals-controller')
+router
+  .group(() => {
+    router
+      .get('/projects/:id/code-rule-proposals', [codeRuleProposalsController, 'index'])
+      .as('projects.code_rule_proposals.index')
+    router
+      .delete('/projects/:id/code-rule-proposals', [codeRuleProposalsController, 'destroyAll'])
+      .as('projects.code_rule_proposals.destroy_all')
+    router
+      .delete('/code-rule-proposals/:id', [codeRuleProposalsController, 'destroy'])
+      .as('code_rule_proposals.destroy')
+    router
+      .post('/code-rule-proposals/:id/accept', [codeRuleProposalsController, 'accept'])
+      .as('code_rule_proposals.accept')
+  })
+  .where('id', router.matchers.number())
+  .use(middleware.auth())
+
+/*
+| Runs of the owner's model as jobs (queue `ai`), behind the flags of their kind: read and
+| cancelled here, each kind started by a route of its own. Session only, owner-scoped (404).
+*/
+const aiRunsController = () => import('#app/ai-runs/controllers/ai-runs-controller')
+router
+  .group(() => {
+    router.get('/projects/:id/ai-runs', [aiRunsController, 'index']).as('projects.ai_runs.index')
+    router.post('/ai-runs/:id/cancel', [aiRunsController, 'cancel']).as('ai_runs.cancel')
+  })
+  .where('id', router.matchers.number())
+  .use(middleware.auth())
 
 /*
 |--------------------------------------------------------------------------
@@ -1175,6 +1235,23 @@ const adminQueueJobsController = () =>
 router
   .get('/admin/jobs', [adminQueueJobsController, 'index'])
   .as('admin.jobs.index')
+  .use([middleware.auth(), middleware.admin()])
+
+/*
+| The admin's Tasks page: every job of every queue, searched and filtered, and what the admin does
+| with them (stop a running one, retry a failed one, delete the others). An id holds colons, so it
+| travels in the body.
+*/
+const adminTasksController = () => import('#app/queue-jobs/controllers/admin-tasks-controller')
+router
+  .group(() => {
+    router.get('/', [adminTasksController, 'index']).as('index')
+    router.post('/stops', [adminTasksController, 'stop']).as('stop')
+    router.post('/retries', [adminTasksController, 'retry']).as('retry')
+    router.post('/removals', [adminTasksController, 'remove']).as('remove')
+  })
+  .prefix('/admin/tasks')
+  .as('admin.tasks')
   .use([middleware.auth(), middleware.admin()])
 
 /*

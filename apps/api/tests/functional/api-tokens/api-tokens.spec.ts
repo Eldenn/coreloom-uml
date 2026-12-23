@@ -80,6 +80,9 @@ test.group('API tokens - management', (group) => {
       { name: 'x', abilities: [], expiresInDays: 30 },
       { name: 'x', abilities: ['admin'], expiresInDays: 30 },
       { name: 'x', abilities: ['read'], expiresInDays: 400 },
+      // Made by `coreloom-uml login --github` only, for one project and repository.
+      { name: 'x', abilities: ['github'], expiresInDays: 30 },
+      { name: 'x', abilities: ['read', 'github'], expiresInDays: 30 },
     ]) {
       const response = await client
         .post('/account/api-tokens')

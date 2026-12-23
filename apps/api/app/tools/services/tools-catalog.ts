@@ -2,6 +2,7 @@ import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import type { AgentTool } from '@coreloom-uml/catalog'
 import { DateTime } from 'luxon'
+import { stoppableFetch } from '#app/queue-jobs/services/job-stop'
 import {
   RegistryStatus,
   TOOL_REASON_MAX_LENGTH,
@@ -44,6 +45,8 @@ export type ToolRefreshReport = {
 export type RefreshOptions = {
   fetch?: typeof fetch
   onProgress?: (message: string) => void
+  /** Checked between two steps: once aborted, the run throws and stores nothing more. */
+  signal?: AbortSignal
 }
 
 /**
@@ -54,7 +57,9 @@ export type RefreshOptions = {
  * when the last page was read, so a read cut short is read again from the same point.
  */
 export async function refreshToolCatalog(options: RefreshOptions = {}): Promise<ToolRefreshReport> {
-  const fetchFn = options.fetch ?? fetch
+  const fetchFn = options.signal
+    ? stoppableFetch(options.fetch ?? fetch, options.signal)
+    : (options.fetch ?? fetch)
   const last = await db
     .from('tool_registry_reads')
     .where('complete', true)

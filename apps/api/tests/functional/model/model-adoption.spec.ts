@@ -478,6 +478,9 @@ test.group('Model adoption', (group) => {
 
     const inLinked = await item({ action: 'rename', key: 'api', diagramId: linkedView.id, to: 'x' })
     inLinked.assertStatus(404)
+    assert.deepEqual(inLinked.body(), {
+      error: { message: 'View not found', code: 'view_not_found' },
+    })
 
     const outside = await architecture(client, user, null)
     const refusedOutside = await link(outside.id)
@@ -514,10 +517,19 @@ test.group('Model adoption', (group) => {
       // Each view is of an unlinked architecture: only its project keeps it out.
       const create = await item({ action: 'create', key: 'api', diagramId: view.id })
       create.assertStatus(404)
+      assert.deepEqual(create.body(), {
+        error: { message: 'View not found', code: 'view_not_found' },
+      })
       const link = await item({ action: 'link', key: 'api', diagramId: view.id })
       link.assertStatus(404)
+      assert.deepEqual(link.body(), {
+        error: { message: 'View not found', code: 'view_not_found' },
+      })
       const rename = await item({ action: 'rename', key: 'api', diagramId: view.id, to: 'x' })
       rename.assertStatus(404)
+      assert.deepEqual(rename.body(), {
+        error: { message: 'View not found', code: 'view_not_found' },
+      })
       assert.equal((await storedView(view.id)).version, view.version)
     }
     assert.lengthOf(await elementsOf(project.id), 0)

@@ -288,8 +288,10 @@ test.group('Export and import - architecture model', (group) => {
     await updateFlag(FeatureFlagKey.ArchitectureModel, OFF, third)
     const skipped = await upload(client, third, bundle)
     assert.equal(skipped.body().imported.skipped.model, 10)
-    const architecture = await Architecture.query().where('userId', third.id).firstOrFail()
-    const none = await Milestone.query().where('architectureId', architecture.id).firstOrFail()
+    // The account holds two architectures: only the one that came linked has the milestone.
+    const none = await Milestone.query()
+      .whereIn('architectureId', Architecture.query().where('userId', third.id).select('id'))
+      .firstOrFail()
     assert.isNull(none.model)
   })
 })

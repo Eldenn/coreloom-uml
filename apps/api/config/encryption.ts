@@ -45,10 +45,10 @@ const encryptionConfig = defineConfig({
             : [env.get('APP_KEY')],
     }),
     /**
-     * The values of the agent tools' variables (`agent_config_tool_values`), separate from both
-     * keys above, rotated the same way. Development and test fall back to `APP_KEY`; production
-     * without its keys has none, so saving or reading a value answers 503
-     * (`agentSecretsProblem`) while everything else runs.
+     * The values of the agent tools' variables (`agent_config_tool_values`) and the owners' GitHub
+     * tokens (`github_user_tokens`), separate from both keys above, rotated the same way.
+     * Development and test fall back to `APP_KEY`; production without its keys has none, so
+     * saving or reading a value answers 503 (`agentSecretsProblem`) while everything else runs.
      */
     agentSecrets: drivers.aes256gcm({
       id: 'agts',

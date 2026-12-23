@@ -60,11 +60,11 @@ edits a changelog by hand. In short:
    `apps/api/CHANGELOG.md` / `apps/web/CHANGELOG.md`.
 3. **Merging that "Version Packages" PR is the release.** With no changesets
    left pending, `changesets.yml` runs `scripts/tag-release.mjs` instead,
-   which tags the commit `vX.Y.Z` and pushes the tag. Then, if the
-   repository secret `NPM_TOKEN` is set, `pnpm changeset publish` publishes
-   `@coreloom-uml/cli`, the only public package, when its version is not on
-   npm yet (it versions on its own, outside the `fixed` group); every other
-   package is private.
+   which tags the commit `vX.Y.Z` and pushes the tag. Then it publishes
+   `@coreloom-uml/cli`, the only public package, through npm's trusted
+   publishing (no npm token), when the version on `main` is not on npm yet (it
+   versions on its own, outside the `fixed` group); every other package is
+   private.
 4. The pushed tag runs **`.github/workflows/release.yml`** (reruns CI against
    the tagged commit, publishes a GitHub Release from the matching changelog
    sections), which on success runs **`.github/workflows/deploy-production.yml`**
@@ -106,6 +106,36 @@ metrics from the spans.
 On **staging**, SigNoz runs inside the Coolify stack (see below), and the `api`
 service exports to `http://signoz-otel-collector:4318` over the Compose network
 out of the box — no `OTEL_*` variable to set.
+
+## GitHub for coding agents
+
+Off by default: the `agent-github` flag, on top of `agent-tools`, lets owners attach the GitHub CLI to
+their agent conventions ([how it works](features.md#github-app-private-repositories-pushes)). Before
+turning it on:
+
+1. **`API_URL` on the `api` service**: the API's public address. Attaching the tool answers 422
+   without it, except in development, where it defaults to `http://localhost:<PORT>`. The development container signs in through it, so it must be `https`, or
+   `http://localhost:<port>` for an instance on your own machine; with any other address the
+   container is generated without access to the instance. The staging and production compose files set
+   it. A generation keeps the address it was made with: generate again after changing it.
+2. **`AGENT_SECRETS_ENCRYPTION_KEYS` on the `api` service**: it seals the owners' GitHub
+   authorizations as well as the values of agent tools. In production, connecting answers 503 without
+   it. The first key seals and all of them open: rotate by putting the new one first. Owners whose
+   authorization was sealed with a key you remove have to connect again. Without any key, owners can
+   still disconnect, but have to end the authorization on GitHub themselves.
+3. **A GitHub App with the agents' rights.** One made before keeps its read-only rights:
+   [give it the new ones](features.md#github-app-private-repositories-pushes) on GitHub. Its user
+   access tokens must also expire: that is an option in the App's settings on GitHub. An App whose
+   user tokens never expire gets no refresh token, and cannot be connected for agents (422).
+4. **`@coreloom-uml/cli` on npm, at the version the container installs**
+   (`GITHUB_CLI_VERSION_NEEDED` in `packages/catalog/src/version.ts`, 0.4.0 today). Until it is
+   published, creating a container with the tool fails: check with
+   `npm view @coreloom-uml/cli@0.4.0 version`.
+
+**An instance on your own machine** is `host.docker.internal` for a container, so an API that listens
+on `localhost` alone may not answer it. Set `HOST=0.0.0.0` in the API's environment; the
+tool's card says so when it is needed. The whole API, sign-in included, is then open to your local network,
+over plain HTTP: do it on a network you trust, or close the port to other machines with your firewall.
 
 ## Staging on Coolify
 

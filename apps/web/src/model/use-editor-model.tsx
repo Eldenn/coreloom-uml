@@ -8,10 +8,11 @@
 import { parseDiagramText, type UmlParseResult, type UmlSpec } from '@coreloom-uml/uml'
 import * as React from 'react'
 
-import type { DiagramFormat } from '@/components/diagram-editor'
+import { DIAGRAM_TEMPLATES, type DiagramFormat } from '@/components/diagram-editor'
 import type { DiagramWorkspaceModel } from '@/components/diagram-workspace'
 import { toast } from '@/components/ui/sonner'
 import type { ArchitectureDetail } from '@/lib/architectures'
+import { newDiagramTemplates } from '@/lib/diagram-start'
 import { useFeature } from '@/lib/feature-flags'
 import { useT } from '@/lib/locale'
 import { type ModelElement, useProjectModel } from '@/lib/model'
@@ -130,8 +131,11 @@ export function useEditorModel(architecture: ArchitectureDetail, autosave: Autos
     setClosedKey(element.key)
     setOpen(element.id)
   }
+  // Whether or not the model is loaded: a view of a linked architecture is saved into it anyway.
+  const templates = newDiagramTemplates(architecture.modelLinked, DIAGRAM_TEMPLATES)
   const workspace: DiagramWorkspaceModel = data
     ? {
+        templates,
         modelElements: palette,
         reservedIds: keys,
         onSheetOpen: (id) => {
@@ -143,7 +147,7 @@ export function useEditorModel(architecture: ArchitectureDetail, autosave: Autos
         },
         onElementOpen: drill.onElementOpen,
       }
-    : {}
+    : { templates }
   const noticeClash = useClashNotices(keys, (clash) => {
     const element = byKey(clash.key)
     const action = element && {
@@ -159,7 +163,7 @@ export function useEditorModel(architecture: ArchitectureDetail, autosave: Autos
   })
 
   return {
-    /** The workspace's shared-model props: none for an architecture outside the model. */
+    /** The workspace's shared-model props: only "New diagram" for one outside the model. */
     workspace,
     /**
      * The views with their linked elements (the marks), for a linked architecture, and the open

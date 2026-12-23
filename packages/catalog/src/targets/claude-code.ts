@@ -5,7 +5,7 @@ import { deniedRights } from '../roles/matrix.ts'
 import type { Right, Role } from '../roles/role.ts'
 import { deniedTools, roleTools } from '../roles/tools.ts'
 import { Target } from '../targets.ts'
-import { mcpServers, ToolKind } from '../tools.ts'
+import { isMcpTool, mcpServers, ToolKind } from '../tools.ts'
 import {
   jsonServers,
   liveAccess,
@@ -224,7 +224,8 @@ function renderRole(
     has('run-checks') || starts
       ? []
       : denied
-          .filter((tool) => tool.kind !== ToolKind.Api || !has('network'))
+          // A command line tool is only ever an instruction, whatever the tool list leaves out.
+          .filter((tool) => isMcpTool(tool) || (tool.kind === ToolKind.Api && !has('network')))
           .map((tool) => tool.slug)
   const frontmatter = [
     // A JSON string is a YAML double-quoted scalar: a slug such as `true` or `123` stays a string,
