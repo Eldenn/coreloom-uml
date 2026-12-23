@@ -79,6 +79,20 @@ function proposal(project: Project, overrides: Partial<CodeRuleProposal> = {}) {
   })
 }
 
+/** Fills the project up to `count` requirements. */
+function requirements(project: Project, count: number) {
+  return Requirement.createMany(
+    Array.from({ length: count }, (_, i) => ({
+      projectId: project.id,
+      userId: project.userId,
+      category: 'functional' as const,
+      priority: 'must' as const,
+      statement: `Requirement ${String(i)}`,
+      measure: null,
+    })),
+  )
+}
+
 test.group('Rule proposals', (group) => {
   group.each.setup(() => withDefaultFlags())
   group.each.setup(() => {
@@ -183,16 +197,7 @@ test.group('Rule proposals', (group) => {
     assert,
   }) => {
     const { user, project } = await owner()
-    await Requirement.createMany(
-      Array.from({ length: REQUIREMENT_LIMITS.perProject }, (_, i) => ({
-        projectId: project.id,
-        userId: user.id,
-        category: 'functional' as const,
-        priority: 'must' as const,
-        statement: `Requirement ${String(i)}`,
-        measure: null,
-      })),
-    )
+    await requirements(project, REQUIREMENT_LIMITS.perProject)
     const row = await proposal(project)
 
     const response = await client
@@ -201,6 +206,29 @@ test.group('Rule proposals', (group) => {
       .loginAs(user)
     response.assertStatus(409)
     assert.isNotNull(await CodeRuleProposal.find(row.id))
+  })
+
+  test('an accept and a creation at once at 499 make one requirement', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await owner()
+    await requirements(project, 499)
+    const row = await proposal(project)
+
+    const responses = await Promise.all([
+      client.post(`/code-rule-proposals/${row.id}/accept`).headers(json).loginAs(user),
+      client
+        .post(`/projects/${project.id}/requirements`)
+        .headers(json)
+        .loginAs(user)
+        .json({ category: 'functional', priority: 'must', statement: 'Typed by hand.' }),
+    ])
+    assert.sameMembers(
+      responses.map((response) => response.status()),
+      [201, 409],
+    )
+    assert.lengthOf(await Requirement.query().where('projectId', project.id), 500)
   })
 
   test('two accepts of one proposal at once make one requirement; a deleted one reads 404', async ({

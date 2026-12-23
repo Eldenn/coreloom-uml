@@ -337,6 +337,70 @@ test.group('Export and import', (group) => {
     )
   })
 
+  test('an import of 500 requirements is taken, 501 refused', async ({ client, assert }) => {
+    const user = await makeUser()
+    await updateFlag(FeatureFlagKey.DesignRecords, ON, user)
+    const file = (count: number) => ({
+      format: 'coreloom-uml-export',
+      version: 1,
+      exportedAt: '2026-12-23T10:00:00.000Z',
+      projects: [
+        {
+          name: 'Large',
+          description: null,
+          architectures: [],
+          agentConfig: null,
+          requirements: Array.from({ length: count }, (_, index) => ({
+            ref: index + 1,
+            category: 'functional',
+            priority: 'must',
+            statement: `Rule ${index + 1}`,
+            measure: null,
+          })),
+          decisions: [1, count].map((ref) => ({
+            ref,
+            title: `Serves rule ${ref}`,
+            context: null,
+            options: [{ name: 'Queue', pros: null, cons: null }],
+            chosen: 'Queue',
+            consequences: null,
+            status: 'accepted',
+            origin: 'owner',
+            supersededByRef: null,
+            supersedesRef: null,
+            requirementRefs: [ref],
+            diagramRefs: [],
+            parts: [],
+          })),
+        },
+      ],
+      architectures: [],
+      agentConfigs: [],
+    })
+
+    const refused = await upload(client, user, file(501))
+    refused.assertStatus(422)
+    assert.lengthOf(await Project.query().where('userId', user.id), 0)
+
+    const imported = await upload(client, user, file(500))
+    imported.assertStatus(201)
+    const project = await Project.query().where('userId', user.id).firstOrFail()
+    const requirements = await Requirement.query().where('projectId', project.id).orderBy('id')
+    assert.lengthOf(requirements, 500)
+    const statements = new Map(requirements.map((row) => [row.id, row.statement]))
+    const decisions = await withLinks(Decision.query().where('projectId', project.id))
+    assert.sameDeepMembers(
+      decisions.map(({ title, requirements: served }) => [
+        title,
+        served.map((row) => statements.get(row.id)).join(),
+      ]),
+      [
+        ['Serves rule 1', 'Rule 1'],
+        ['Serves rule 500', 'Rule 500'],
+      ],
+    )
+  })
+
   test('conventions shared by two projects travel once, and stay shared', async ({
     client,
     assert,

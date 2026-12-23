@@ -22,7 +22,7 @@ export const REQUIREMENT_LIMITS = {
   statementLength: 500,
   measureLength: 300,
   /** A project holds at most this many. */
-  perProject: 100,
+  perProject: 500,
 } as const
 
 /** What each category means, as the model that reads a document is told. */

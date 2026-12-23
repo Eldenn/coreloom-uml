@@ -150,6 +150,29 @@ test.group('Requirements', (group) => {
     response.assertStatus(409)
   })
 
+  test('two requirements created at once at 499 make one', async ({ client, assert }) => {
+    const { user, project } = await setup('req-last-place@example.com')
+    await Requirement.createMany(
+      Array.from({ length: 499 }, (_, index) => ({
+        projectId: project.id,
+        userId: user.id,
+        category: 'constraint' as const,
+        priority: 'should' as const,
+        statement: `Constraint ${index}`,
+        measure: null,
+      })),
+    )
+
+    const create = () =>
+      client.post(`/projects/${project.id}/requirements`).headers(json).loginAs(user).json(body)
+    const responses = await Promise.all([create(), create()])
+    assert.sameMembers(
+      responses.map((response) => response.status()),
+      [201, 409],
+    )
+    assert.lengthOf(await Requirement.query().where('projectId', project.id), 500)
+  })
+
   test('goes with its project', async ({ client, assert }) => {
     const { user, project } = await setup('req-cascade@example.com')
     const created = await client

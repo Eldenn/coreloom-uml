@@ -100,10 +100,10 @@ export async function deleteProjectRuleProposals(projectId: number): Promise<voi
 }
 
 /**
- * Makes the proposal a requirement of `project` and deletes it, in one transaction that first
- * locks the proposal's row (`not_found` when another accept or a deletion took it meanwhile;
- * `full` at the requirements limit, the proposal kept); then links each of its code keys that is
- * a node of the project's newest ready map. `leftOut` counts the keys absent from it (all of them
+ * Makes the proposal a requirement of `project` and deletes it, in one transaction that locks
+ * the project's row, then the proposal's (`not_found` when another accept or a deletion took it
+ * meanwhile; `full` at the requirements limit, the proposal kept); then links each of its code
+ * keys that is a node of the project's newest ready map. `leftOut` counts the keys absent from it (all of them
  * without a ready map), those the requirement had no room for and those a failure left unlinked.
  */
 export async function acceptRuleProposal(
@@ -111,6 +111,8 @@ export async function acceptRuleProposal(
   project: Project,
 ): Promise<{ requirement: Requirement; linked: number; leftOut: number } | 'full' | 'not_found'> {
   const requirement = await db.transaction(async (trx) => {
+    // The project's row before the proposal's, as every write of both: they would deadlock.
+    await trx.from('projects').where('id', project.id).forUpdate().first()
     const locked = await CodeRuleProposal.query({ client: trx })
       .where('id', proposal.id)
       .forUpdate()
