@@ -40,6 +40,9 @@ const VISIBILITY: Partial<Record<string, ClassVisibility>> = {
   '#': 'protected',
   '~': 'package',
 }
+/** The entity codes `escapeMermaidText` writes, `#37;` and `#35;`, at the start of a member. */
+const ENTITY_CODE = /^#3[57];/
+
 const SIGN: Record<ClassVisibility, string> = {
   public: '+',
   private: '-',
@@ -62,14 +65,15 @@ interface ClassState {
 
 /** `+getName()$ String` → a method member: public, static, `getName() String`. */
 function parseMember(input: string): ClassMember {
+  const text = input.trim()
+  const visibility = VISIBILITY[text.charAt(0)]
+  return visibility ? { visibility, ...unsignedMember(text.slice(1)) } : unsignedMember(text)
+}
+
+/** A member without its visibility sign. */
+function unsignedMember(input: string): ClassMember {
   let text = input.trim()
   const member: ClassMember = { text }
-  const sign = text.charAt(0)
-  const visibility = VISIBILITY[sign]
-  if (visibility) {
-    member.visibility = visibility
-    text = text.slice(1).trim()
-  }
   const classifier = match(/\)\s*([$*])/, text) ?? match(/([$*])$/, text)
   const [whole = '', mark] = classifier ?? []
   if (whole) {
@@ -82,7 +86,9 @@ function parseMember(input: string): ClassMember {
 }
 
 function memberText(m: ClassMember): string {
-  const sign = m.visibility ? SIGN[m.visibility] : ''
+  let sign = m.visibility ? SIGN[m.visibility] : ''
+  // A space keeps the protected sign from making an entity code of the text: `# 37;x`.
+  if (sign === '#' && ENTITY_CODE.test(`#${m.text}`)) sign = '# '
   let classifier = ''
   if (m.static) classifier = '$'
   else if (m.abstract) classifier = '*'
@@ -106,7 +112,8 @@ function ensureClass(state: ClassState, id: string): UmlClass {
 }
 
 function addMember(cls: UmlClass, raw: string) {
-  const member = parseMember(raw)
+  // The `#` of an entity code is not the protected sign.
+  const member = ENTITY_CODE.test(raw.trim()) ? unsignedMember(raw) : parseMember(raw)
   if (isMethod(member.text)) cls.methods = [...(cls.methods ?? []), member]
   else cls.attributes = [...(cls.attributes ?? []), member]
 }

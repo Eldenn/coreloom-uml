@@ -16,6 +16,7 @@
 // reader turns them back. Line ends are normalised to `\n` first: PlantUML starts a line at a lone
 // `\r` too, and the writers only flatten `\n`.
 import type { UmlSpec } from './uml.ts'
+import { mapDiagram } from './uml-text.ts'
 
 /** What the writer encodes, and how; `&#` first, so the others are never encoded twice. */
 const AMPERSAND = '&#38;'
@@ -40,29 +41,6 @@ function escapePlantText(text: string): string {
 /** The text a PlantUML reference stood for: `&#37;` → `%`, `&#33;` → `!`, `&#38;` → `&`. */
 function unescapePlantText(text: string): string {
   return text.replace(REFERENCE, (_all, code: string) => String.fromCharCode(Number(code)))
-}
-
-/**
- * Every string value through `change`. Object keys are never changed: the only record keyed by id
- * in the model is the diagram's top-level `layout`, which is left out whole, since the layout line
- * is a comment that keeps the original ids (a test keeps it the only one).
- */
-function mapTexts(value: unknown, change: (text: string) => string): unknown {
-  if (typeof value === 'string') return change(value)
-  if (Array.isArray(value)) return value.map((item) => mapTexts(item, change))
-  if (value === null || typeof value !== 'object') return value
-  return Object.fromEntries(
-    Object.entries(value).map(([key, item]) => [key, mapTexts(item, change)]),
-  )
-}
-
-/** The diagram with `change` applied to every string but those of its top-level `layout`. */
-function mapDiagram<D extends UmlSpec>(diagram: D, change: (text: string) => string): D {
-  const mapped = mapTexts(diagram, change) as D
-  // Put the original layout back over the mapped copy.
-  return 'layout' in diagram && diagram.layout !== undefined
-    ? { ...mapped, layout: diagram.layout }
-    : mapped
 }
 
 /**
