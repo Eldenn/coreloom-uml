@@ -22,19 +22,6 @@ class ModelRemoveError extends Error {
   }
 }
 
-/**
- * Whether a view draws a box of that id: a C4 element or boundary, or a sequence participant (the
- * boxes `renameKeyInView` rewrites, so the views a key change would rewrite).
- */
-function drawsKey(view: UmlSpec, key: string): boolean {
-  if (view.kind === 'c4')
-    return (
-      view.elements.some((e) => e.id === key) || (view.boundaries ?? []).some((b) => b.id === key)
-    )
-  if (view.kind === 'sequence') return view.participants.some((p) => p.id === key)
-  return false
-}
-
 /** Every participant id the steps name, inside nested blocks too. */
 function namedInSteps(steps: readonly SequenceStep[], out = new Set<string>()): Set<string> {
   for (const step of steps) {
@@ -96,7 +83,7 @@ function removeFromC4(source: C4Diagram, { key, kind }: RemovedElement): C4Diagr
 }
 
 function removeFromSequence(source: SequenceDiagram, key: string): SequenceDiagram {
-  if (!drawsKey(source, key)) return source
+  if (!source.participants.some((p) => p.id === key)) return source
   if (namedInSteps(source.steps).has(key)) throw new ModelRemoveError('participant_in_use', key)
   const view = structuredClone(source)
   return { ...view, participants: view.participants.filter((p) => p.id !== key) }
@@ -188,7 +175,6 @@ function relabelRelationInView(view: UmlSpec, ref: LinkedRelationRef, label: str
 }
 
 export {
-  drawsKey,
   type LinkedRelationRef,
   MODEL_REMOVE_ERROR_CODES,
   ModelRemoveError,
