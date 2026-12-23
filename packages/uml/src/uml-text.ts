@@ -23,11 +23,40 @@ function match(re: RegExp, text: string): Groups | null {
   return m ? [...m] : null
 }
 
+/**
+ * Every string value through `change`. Object keys are never changed: the only record keyed by id
+ * in the model is the diagram's top-level `layout`, which is left out whole, since the layout line
+ * is a comment that keeps the original ids (a test keeps it the only one).
+ */
+function mapTexts(value: unknown, change: (text: string) => string): unknown {
+  if (typeof value === 'string') return change(value)
+  if (Array.isArray(value)) return value.map((item) => mapTexts(item, change))
+  if (value === null || typeof value !== 'object') return value
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [key, mapTexts(item, change)]),
+  )
+}
+
+/** The diagram with `change` applied to every string but those of its top-level `layout`. */
+function mapDiagram<D extends UmlSpec>(diagram: D, change: (text: string) => string): D {
+  const mapped = mapTexts(diagram, change) as D
+  // Put the original layout back over the mapped copy.
+  return 'layout' in diagram && diagram.layout !== undefined
+    ? { ...mapped, layout: diagram.layout }
+    : mapped
+}
+
+/** A line up to its `%%` comment; as in Mermaid, `%%` between quotes is text. */
+function withoutComment(line: string): string {
+  for (const m of line.matchAll(/"[^"]*"|%%/g)) if (m[0] === '%%') return line.slice(0, m.index)
+  return line
+}
+
 /** The lines worth reading: trimmed, without `%%` comments and blank lines. */
 function sourceLines(input: string): SourceLine[] {
   const out: SourceLine[] = []
   input.split(/\r?\n/).forEach((raw, i) => {
-    const text = raw.replace(/%%.*$/, '').trim()
+    const text = withoutComment(raw).trim()
     if (text) out.push({ no: i + 1, text })
   })
   return out
@@ -85,6 +114,12 @@ function problem(
 /** Lines a parser recognises as styling or interactivity, which Coreloom draws its own way. */
 const STYLING = /^(classDef|style|cssClass|linkStyle|click|callback|link|accTitle|accDescr)\b/
 
+/** A front-matter title: YAML refuses one that starts with `%`, so `titleBlock` quotes `%%…`. */
+function readTitle(value: string): string {
+  const quoted = match(/^"(\s*%%.*)"$/s, value.trim())
+  return quoted?.[1]?.replace(/\\(["\\])/g, '$1') ?? unquote(value)
+}
+
 /** The `title:` of a `---` front-matter block at the top, and the text after it. */
 function frontMatter(input: string): { title?: string; body: string; offset: number } {
   const lines = input.split(/\r?\n/)
@@ -92,7 +127,7 @@ function frontMatter(input: string): { title?: string; body: string; offset: num
   const end = lines.findIndex((l, i) => i > 0 && l.trim() === '---')
   if (end < 0) return { body: input, offset: 0 }
   const titleLine = lines.slice(1, end).find((l) => /^\s*title\s*:/.test(l))
-  const title = titleLine ? unquote(titleLine.replace(/^\s*title\s*:/, '')) : undefined
+  const title = titleLine ? readTitle(titleLine.replace(/^\s*title\s*:/, '')) : undefined
   // The body keeps its blank lines so line numbers still point into the full text.
   const body = [...lines.slice(0, end + 1).map(() => ''), ...lines.slice(end + 1)].join('\n')
   return { ...(title ? { title } : {}), body, offset: end + 1 }
@@ -100,7 +135,10 @@ function frontMatter(input: string): { title?: string; body: string; offset: num
 
 /** The front-matter block for a title, or nothing. */
 function titleBlock(title: string | undefined): string[] {
-  return title ? ['---', `title: ${title.replace(/\r?\n/g, ' ')}`, '---'] : []
+  if (!title) return []
+  const line = title.replace(/\r?\n/g, ' ')
+  const value = /^\s*%%/.test(line) ? `"${line.replace(/["\\]/g, '\\$&')}"` : line
+  return ['---', `title: ${value}`, '---']
 }
 
 /**
@@ -114,7 +152,10 @@ const LAYOUT_LINE = /^[ \t]*(?:%%|')[ \t]*coreloom-layout[ \t]+(.+?)[ \t]*$/m
 function layoutLine(diagram: UmlSpec, comment: '%%' | "'"): string | null {
   if (diagram.kind === 'sequence' || !diagram.layout) return null
   if (!Object.keys(diagram.layout).length) return null
-  return `${comment} ${LAYOUT_MARK} ${JSON.stringify(diagram.layout)}`
+  const json = JSON.stringify(diagram.layout)
+  // Mermaid runs a `%%{…}` directive even in a comment; `JSON.parse` reads `\u007b` back as `{`.
+  const safe = comment === '%%' ? json.replaceAll('%%{', '%%\\u007b') : json
+  return `${comment} ${LAYOUT_MARK} ${safe}`
 }
 
 function isPoint(value: unknown): value is { x: number; y: number } {
@@ -164,6 +205,7 @@ export {
   layoutLine,
   lineBreaks,
   macroArgs,
+  mapDiagram,
   match,
   oneLine,
   problem,

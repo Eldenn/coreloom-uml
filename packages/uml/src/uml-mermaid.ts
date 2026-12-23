@@ -17,6 +17,11 @@ import type {
 import { c4Level, c4ToMermaid, parseC4Diagram } from './uml-mermaid-c4.ts'
 import { classToMermaid, parseClassDiagram } from './uml-mermaid-class.ts'
 import { erToMermaid, parseErDiagram } from './uml-mermaid-er.ts'
+import {
+  escapeMermaidDiagram,
+  escapeMermaidText,
+  unescapeMermaidDiagram,
+} from './uml-mermaid-escape.ts'
 import { activityToMermaid, isFlowchart, parseFlowchart } from './uml-mermaid-flowchart.ts'
 import { parseSequenceDiagram, sequenceToMermaid } from './uml-mermaid-sequence.ts'
 import { parseStateDiagram, stateToMermaid } from './uml-mermaid-state.ts'
@@ -24,11 +29,16 @@ import { frontMatter, layoutLine, sourceLines, withLayoutLine } from './uml-text
 
 /** Reads Mermaid text whose first line names one of the supported diagram types. */
 function parseMermaid(input: string): UmlParseResult {
-  return withLayoutLine(readMermaid(input), input)
+  const { diagram, problems } = readMermaid(input)
+  // The layout line is a comment that keeps the original ids, so it is read last.
+  const read = { diagram: diagram && unescapeMermaidDiagram(diagram), problems }
+  return withLayoutLine(read, input)
 }
 
 function readMermaid(input: string): UmlParseResult {
-  const { title, body } = frontMatter(input)
+  const { title: shown, body } = frontMatter(input)
+  // Mermaid decodes nothing in the front matter: escaped here, the title comes out as it was.
+  const title = shown === undefined ? undefined : escapeMermaidText(shown)
   const all = sourceLines(body)
   const header = all.at(0)
   const lines = all.slice(1)
@@ -99,12 +109,13 @@ function asFlowchart(d: FlowchartOnly): ActivityDiagram {
  * lacks, come out as a flowchart (see `isMermaidSpec`).
  */
 function toMermaid(diagram: UmlSpec): string {
-  const text = mermaidText(diagram)
+  const drawn = isMermaidSpec(diagram) ? diagram : asFlowchart(diagram)
+  const text = mermaidText(escapeMermaidDiagram(drawn))
   const line = layoutLine(diagram, '%%')
   return line ? `${text.replace(/\n*$/, '')}\n${line}\n` : text
 }
 
-function mermaidText(diagram: UmlSpec): string {
+function mermaidText(diagram: MermaidSpec): string {
   switch (diagram.kind) {
     case 'class':
       return classToMermaid(diagram)
@@ -118,11 +129,6 @@ function mermaidText(diagram: UmlSpec): string {
       return c4ToMermaid(diagram)
     case 'activity':
       return activityToMermaid(diagram)
-    case 'usecase':
-    case 'deployment':
-    case 'component':
-    case 'package':
-      return activityToMermaid(asFlowchart(diagram))
   }
 }
 
