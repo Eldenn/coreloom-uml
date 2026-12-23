@@ -89,7 +89,9 @@ measure, the links to the code with their actions, the verdict with its evidence
 
 Search on the title; filter on status. A row shows title, status and chosen option. The sheet holds
 the options, consequences, links, elements and parts, Edit and Delete. Decisions proposed by coding
-agents come first in the list, marked, with Keep and Dismiss on the row. **[proposed]**
+agents come first in the list, marked, with Keep and Dismiss on the row and, when one would replace
+a decision, the name of that decision. **[proposed]** The form that links requirements to a
+decision searches among them: it can hold 500.
 
 ### Rules to sort
 
@@ -103,6 +105,9 @@ agents come first in the list, marked, with Keep and Dismiss on the row. **[prop
   the bar says how many to deselect.
 - Accept and Delete also stay on each rule, in its sheet. "Delete all" goes away: select all, then
   Delete, does the same.
+- Modules keep their names whether or not the run's dialog was opened. With no provider set, their
+  keys are shown, as today.
+- A rule read at an older commit than the newest map is marked on its row.
 - The warning repeated on every card today is said once above the list. Risks found in a statement
   are marked on the row and explained in the sheet. A selection holding risky rules asks for a
   confirmation before Accept, with their number. **[proposed]**
@@ -110,9 +115,18 @@ agents come first in the list, marked, with Keep and Dismiss on the row. **[prop
 
 ### Review
 
-What needs attention, most severe first: what the records say against themselves, what the model
-found in the views, the verdicts other than "met". The counter counts the open ones. A filter shows
-those done or dismissed. **[proposed]**
+Three groups, in this order. **[proposed]**
+
+1. **Verdicts to handle**: every verdict other than "met", and any stale one whatever its value.
+   Each keeps Done, Dismiss and, when stale, Judge again (also in the requirement's sheet). The
+   requirements a review cannot read are listed under them, with the reason.
+2. **Found in the views** by the owner's model: open first, then by severity, as today.
+3. **What the records say against themselves**: grouped by kind, each kind folded with its count.
+   Accepting 300 rules can add hundreds of them, and they cannot be dismissed: they go away when
+   the record is completed.
+
+The view's counter adds the open items of groups 1 and 2 only. A filter shows those done or
+dismissed. The notice about deprecated calls stays above the views.
 
 ### Runs of the owner's model
 
@@ -120,6 +134,10 @@ those done or dismissed. **[proposed]**
 cap, what is sent. Once started, the dialog closes and the view shows one line: progress, spending,
 Stop. The last run's result stays readable there. One run at a time per project, as today; the
 other button says why it waits. No provider set: the button leads to the settings.
+
+The review of the views stays what it is: calls made by the page, one per architecture, with no cap
+and no Stop. It starts from the Review view. Its progress and error survive a change of view inside
+the tab, not leaving the page. Making it a job is out of scope. **[proposed]**
 
 ## The API
 
@@ -135,8 +153,10 @@ Two routes, session only, owner-scoped, behind the flags of the existing rule ro
 
 Rows are inserted in bulk, never one query per rule. Links are part of the transaction, unlike the
 single accept today, where a failed link is only logged. A batch must not end half linked.
-**[proposed]** The existing routes keep their behaviour and shape. Creating a requirement takes the
-same project lock, so that two writers cannot pass the limit together.
+**[proposed]** The existing routes keep their behaviour and shape. Creating a requirement
+takes the same project lock, so that two writers cannot pass the limit together. Every path takes
+the project's lock first, then the proposals': the single accept locks its proposal first today,
+and would deadlock against a batch.
 
 ## 500 requirements
 
@@ -150,13 +170,20 @@ same project lock, so that two writers cannot pass the limit together.
   ("must" before "should"), and already says how many were left out. Today they can take all the
   room and leave none to the decisions. Requirements take at most 8,000 when there are decisions.
   **[proposed]**
-- **Extraction from a document and design review with the model.** Both send every requirement. Each
+- **Extraction from a document and design review with the model.** Extraction sends
+  every requirement, the review every one that is not functional. Each
   gets a bound of 12,000 characters, "must" first, saying how many were left out. Extraction still
   compares its proposals with the whole list in code. **[proposed]**
 - **Generated agent files.** Already bounded, no change.
-- **MCP `list_requirements`.** Still answers the whole list, up to five times longer.
-- **Reviews.** One call per requirement, so a full review can cost up to five times more. The
-  spending cap is unchanged and is what stops it.
+- **Assistant's `read_project_design` tool.** Answers every requirement today: it gets the same
+  bound of 12,000 characters, and says how many were left out. **[proposed]**
+- **MCP `list_requirements`, `list_requirement_status` and the CLI check.** Still answer the whole
+  list, up to five times longer.
+- **Judging the requirements.** One call each, in a run that stops after two hours: 500 may not
+  fit. Today a run without a selection takes every requirement it can judge, so a second run pays
+  again for those already judged. A run therefore judges by default only the requirements with no
+  verdict or a stale one; "judge all again" stays a choice in the dialog. The estimate follows the
+  choice. **[proposed]** The spending cap is unchanged.
 - **Import and export.** The import accepts 500.
 - **Specification layer of the graph.** Its time budget is tested with 100 requirements: the test
   goes to 500, and the figures are reported.
@@ -173,8 +200,8 @@ reported.
 ## How it is checked
 
 - API over HTTP on the test database, for each new route: success, invalid body, no session,
-  another user's project, ids of another project, not enough room (nothing written), two accepts at
-  once.
+  another user's project, ids of another project, not enough room (nothing written), two batches at
+  once, a batch and a single accept at once. A second review judges only what the first left.
 - Unit tests for filtering, selection, room left and the prompt bounds.
 - Browser tests: sort a long list by batch, refusal when room is short, filters kept after a
   reload, keyboard path, no serious accessibility violation. The existing specs of the tab
