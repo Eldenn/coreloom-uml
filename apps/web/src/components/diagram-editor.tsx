@@ -645,7 +645,7 @@ function DiagramEditor({
       )}
       style={panes.style}
     >
-      {owned.breadcrumb !== undefined && <BreadcrumbSlot>{owned.breadcrumb}</BreadcrumbSlot>}
+      {owned.breadcrumb != null && <BreadcrumbSlot>{owned.breadcrumb}</BreadcrumbSlot>}
       <FileTools
         t={t}
         format={format}

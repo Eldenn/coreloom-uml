@@ -1,7 +1,7 @@
 import { linkedKeys, parseDiagramText } from '@coreloom-uml/uml'
 import { describe, expect, it } from 'vitest'
 
-import { startingText } from '@/lib/diagram-start'
+import { newDiagramTemplates, startingText } from '@/lib/diagram-start'
 
 const TEMPLATES = [
   { kind: 'c4' as const, text: 'C4Context\n  Person(user, "User")' },
@@ -37,5 +37,20 @@ describe('startingText', () => {
 
   it('opens empty when no template exists for the kind', () => {
     expect(startingText('er', false, TEMPLATES)).toEqual({ value: '', format: 'mermaid' })
+  })
+})
+
+describe('newDiagramTemplates', () => {
+  it('empties the C4 and sequence templates of a linked architecture, and only those', () => {
+    expect(newDiagramTemplates(true, TEMPLATES)).toEqual([
+      { kind: 'c4', text: 'C4Context' },
+      { kind: 'sequence', text: 'sequenceDiagram' },
+      TEMPLATES[2],
+      TEMPLATES[3],
+    ])
+  })
+
+  it('keeps every template of an architecture outside the model', () => {
+    expect(newDiagramTemplates(false, TEMPLATES)).toEqual(TEMPLATES)
   })
 })
