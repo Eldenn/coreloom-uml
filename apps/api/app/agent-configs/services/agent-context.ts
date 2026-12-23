@@ -132,6 +132,7 @@ export async function projectContext(
     .preload('diagrams', (query) => query.orderBy('position', 'asc').orderBy('id', 'asc'))
   const owner = project && (await User.findOrFail(config.userId))
   return {
+    ...(project && { id: project.id }),
     name: project?.name ?? config.name,
     description: project?.description ?? null,
     architectures: architectures.map((architecture) => ({

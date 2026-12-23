@@ -608,6 +608,7 @@ test.describe('the conventions', () => {
   test('tell the owner to connect GitHub, and what to run in the container', async ({ page }) => {
     await openTools(page)
     await expect(card(page).getByText('GitHub is not connected')).toBeVisible()
+    await expect(card(page).getByText('coreloom-uml pull')).toBeVisible()
     await expect(card(page).getByText('coreloom-uml login --github')).toBeVisible()
     await expect(card(page).getByText(/90 days/)).toBeVisible()
     await expectNoViolation(page)

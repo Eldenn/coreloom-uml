@@ -46,6 +46,8 @@ import { placeOf, renderTeams, WORKFLOWS_OF_MAIN } from './team.ts'
 import { renderWorkflow, workflowSkillName } from './workflow.ts'
 
 export type AgentContextProject = {
+  /** Absent outside any project, and from inputs stored before the container needed it. */
+  id?: number
   name: string
   description: string | null
   architectures: {
@@ -338,6 +340,7 @@ export function renderAgentContext(input: AgentContextInput): AgentContextOutput
       toolHosts: toolHosts(tools, instance),
       cliTools,
       instance,
+      projectId: input.project.id,
     })
     for (const { path, content } of sandbox.files) {
       files.push({

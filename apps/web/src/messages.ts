@@ -2489,8 +2489,11 @@ export const en = {
     attention: (login: string) => `Connected to GitHub as ${login}, but it needs your attention`,
     connectInSettings: 'Connect GitHub in Settings',
     openSettings: 'Open settings',
-    containerBefore: 'In the development container, run',
-    containerAfter: 'once per container, and again after 90 days.',
+    pullBefore: 'In a terminal on your machine,',
+    pullAfter:
+      'signs the development container in too: approve it once in your browser, then every 90 days (CLI 0.5.0 or later, with Docker).',
+    containerBefore: 'Otherwise, in the container, run',
+    containerAfter: 'instead.',
     localhostOnly:
       'This instance only listens on localhost, so the development container may not reach it. On the API, set HOST=0.0.0.0 and restart it. This opens the whole API to your local network, unencrypted: do it on a network you trust.',
   },
@@ -2520,7 +2523,7 @@ export const en = {
     github: {
       title: 'Let an agent act on GitHub',
       description: (client: string) =>
-        `"coreloom-uml login --github", run on ${client}, asks for a key that lets the agents there act on GitHub in your name.`,
+        `"coreloom-uml", run on ${client}, asks for a key that lets the agents there act on GitHub in your name.`,
       warningTitle: 'Deny a request you did not start',
       warning:
         'If you did not start this request yourself, or someone sent you this link, deny it: the access goes to the machine that asked, not to this browser.',
@@ -6826,8 +6829,11 @@ export const fr: Messages = {
       `Connecté à GitHub en tant que ${login}, mais la connexion demande votre attention`,
     connectInSettings: 'Connecter GitHub dans les Réglages',
     openSettings: 'Ouvrir les réglages',
-    containerBefore: 'Dans le conteneur de développement, lancez',
-    containerAfter: 'une fois par conteneur, puis à nouveau au bout de 90 jours.',
+    pullBefore: 'Dans un terminal de votre machine,',
+    pullAfter:
+      'connecte aussi le conteneur de développement : donnez votre accord une fois dans le navigateur, puis tous les 90 jours (CLI 0.5.0 ou plus récente, avec Docker).',
+    containerBefore: 'Sinon, dans le conteneur, lancez',
+    containerAfter: 'à la place.',
     localhostOnly:
       'Cette instance n’écoute que sur localhost : le conteneur de développement risque de ne pas pouvoir la joindre. Sur l’API, définissez HOST=0.0.0.0, puis redémarrez-la. Toute l’API est alors ouverte à votre réseau local, sans chiffrement : à faire sur un réseau de confiance.',
   },
@@ -6857,7 +6863,7 @@ export const fr: Messages = {
     github: {
       title: 'Laisser un agent agir sur GitHub',
       description: (client: string) =>
-        `« coreloom-uml login --github », lancé sur ${client}, demande une clé qui permet aux agents de cette machine d’agir sur GitHub en votre nom.`,
+        `« coreloom-uml », lancé sur ${client}, demande une clé qui permet aux agents de cette machine d’agir sur GitHub en votre nom.`,
       warningTitle: 'Demande inattendue ? Refusez',
       warning:
         'Si vous n’avez pas lancé cette demande vous-même, ou si quelqu’un vous a envoyé ce lien, refusez : l’accès va à la machine qui l’a demandé, pas à ce navigateur.',
