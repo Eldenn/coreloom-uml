@@ -1,5 +1,5 @@
 // On the GitHub CLI's card: whether the owner's GitHub is connected for their agents, and the
-// command that signs the container in. Both are needed before `gh` works there.
+// commands that sign the container in. Both are needed before `gh` works there.
 import { Link } from '@tanstack/react-router'
 
 import { Button } from '@/components/ui/button'
@@ -18,15 +18,18 @@ export function GithubCliStatus() {
     <div className="flex flex-col items-start gap-1.5 text-[13px] text-muted-foreground">
       <ConnectionLine />
       <p className="m-0">
-        {t.containerBefore}{' '}
-        <code className="rounded-sm bg-secondary px-1 font-mono text-[0.9em]">
-          coreloom-uml login --github
-        </code>{' '}
-        {t.containerAfter}
+        {t.pullBefore} <Command>coreloom-uml pull</Command> {t.pullAfter}
+      </p>
+      <p className="m-0">
+        {t.containerBefore} <Command>coreloom-uml login --github</Command> {t.containerAfter}
       </p>
       {connection.data?.localhostOnly && <p className="m-0 text-warning">{t.localhostOnly}</p>}
     </div>
   )
+}
+
+function Command({ children }: { children: string }) {
+  return <code className="rounded-sm bg-secondary px-1 font-mono text-[0.9em]">{children}</code>
 }
 
 function ConnectionLine() {

@@ -13,7 +13,13 @@ export type CommandResult = {
 export type CommandRunner = (
   command: string,
   args: readonly string[],
-  options: { cwd: string; env?: NodeJS.ProcessEnv; timeoutMs?: number },
+  options: {
+    cwd: string
+    env?: NodeJS.ProcessEnv
+    timeoutMs?: number
+    /** Written on its standard input: what must not show in the arguments. */
+    input?: string
+  },
 ) => Promise<CommandResult>
 
 /** Longest a command may run before it is stopped. */
@@ -24,20 +30,23 @@ export const runCommand: CommandRunner = (command, args, options) =>
     const child = spawn(command, [...args], {
       cwd: options.cwd,
       env: options.env ?? process.env,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
       timeout: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
       windowsHide: true,
     })
     const stdout: Buffer[] = []
     const stderr: Buffer[] = []
-    child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk))
-    child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk))
+    child.stdout?.on('data', (chunk: Buffer) => stdout.push(chunk))
+    child.stderr?.on('data', (chunk: Buffer) => stderr.push(chunk))
     const done = (code: number | null, extra = '') =>
       resolve({
         code,
         stdout: Buffer.concat(stdout).toString('utf8'),
         stderr: Buffer.concat(stderr).toString('utf8') + extra,
       })
+    // A program that ends without reading its input is judged by its exit code.
+    child.stdin?.on('error', () => {})
+    child.stdin?.end(options.input)
     child.on('error', (error) => done(null, error.message))
     child.on('close', (code, signal) => done(code ?? (signal ? 1 : 0)))
   })

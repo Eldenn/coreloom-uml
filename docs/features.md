@@ -365,7 +365,8 @@ App on, and a project can **follow** one: each push on its branch reads it into 
     refresh token, the row and the agents' keys are deleted and the owner has to connect again.
     The same happens when GitHub's answer to a refresh is lost, or cannot be written to the database:
     the refresh token kept here is spent, so the next refresh is refused, the connection ends, the
-    account's agent keys go with it, and each container needs `login --github` again.
+    account's agent keys go with it, and the containers have to be signed in again (`pull`, or
+    `login --github`).
   - **End.** Disconnecting, deleting the account and removing the App delete the row and the agents'
     keys, then revoke the whole authorization on GitHub, which is meant to stop the tokens already
     given out too. `DELETE` answers `{ revoked }`, false when GitHub did not confirm it: the owner
@@ -549,8 +550,14 @@ instance (`API_URL`) through on its port only, and refuses port 22 and the addre
 sandboxed one. Creating it stops when `gh`'s package does not have the SHA-256 the catalog holds; it
 starts, with a warning, when the instance does not answer. `gh` is a wrapper there, and Git has a
 credential helper for `https://github.com` only: each asks the API for a token at every command and
-writes none to disk. The key and the commit identity are kept in a Docker volume of the repository,
-so a rebuild keeps the sign-in. The agent can read the key and the tokens: what bounds it is one
+writes none to disk. The key and the commit identity are kept in a Docker volume named after
+the instance and the project (`coreloom-uml-github-<host>-<port>-<project id>`; one per container outside
+any project), so a rebuild keeps the sign-in and every container of the project on the machine shares
+it. `coreloom-uml pull` (0.5.0) fills that volume from the owner's machine: when it holds no key the
+instance accepts, it opens the approval page, then writes the key through a throwaway container that
+has no network and sees the volume only. It never does so for an instance only the manifest names, nor when
+the files name the volume or address of another instance or project. A key opens one repository, so a
+project with several has one of them signed in at a time. The agent can read the key and the tokens: what bounds it is one
 repository, the App's rights (**Agents**, under the GitHub App) and revocation. Attaching it needs
 `agent-github` on and `API_URL` set (422 otherwise; in development it defaults to `http://localhost:<PORT>`); configurations that hold it keep it when the flag goes off.
 Command line tools come from a list in the catalog (`cli-tools.ts`), with their pinned installs, and

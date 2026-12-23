@@ -497,6 +497,23 @@ test.group('Agent configs - the GitHub CLI', (group) => {
     assert.include(contents(now), 'INSTANCE_HOST="api.uml.example.com"')
     assert.include(contents(before), 'gh_2.108.0')
     assert.notMatch(contents(before), /INSTANCE|api\.uml\.example\.com/)
+
+    // Its key sits in a volume of the project, which `coreloom-uml pull` fills; no project, no name.
+    assert.notProperty(generation.inputs.project, 'id')
+    assert.include(contents(now), 'source=coreloom-uml-$')
+    const project = await Project.create({
+      userId: user.id,
+      name: 'Shop',
+      description: null,
+      agentConfigId: configId,
+    })
+    const { inputs } = await stored()
+    assert.equal(inputs.project.id, project.id)
+    assert.include(
+      contents(render({ ...inputs, ready: container }).files),
+      `source=coreloom-uml-github-api.uml.example.com-443-${project.id},`,
+    )
+    assert.include(contents(before), 'source=coreloom-uml-$')
   })
 
   test('is no server to launch', async ({ client }) => {
