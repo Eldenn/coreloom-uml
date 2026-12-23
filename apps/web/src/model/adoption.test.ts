@@ -81,6 +81,46 @@ describe('linkPreview', () => {
     expect(preview.differences.map((difference) => difference.key)).toEqual(['web'])
     expect(preview.unreadable).toEqual([inA])
   })
+
+  const preview = (values: { value: string; inModel: boolean; views: AdoptionView[] }[]) =>
+    linkPreview({ elements: [], differences: [{ key: 'db', values }], unreadableViews: [] }, 1)
+      .differences
+
+  it('keeps the model’s value and those drawn here, with the views of this architecture only', () => {
+    expect(
+      preview([
+        { value: 'Postgres', inModel: true, views: [inB] },
+        { value: 'MySQL', inModel: false, views: [inA, inB] },
+        { value: 'SQLite', inModel: false, views: [inB] },
+      ]),
+    ).toEqual([
+      {
+        key: 'db',
+        values: [
+          { value: 'Postgres', inModel: true, views: [] },
+          { value: 'MySQL', inModel: false, views: [inA] },
+        ],
+      },
+    ])
+  })
+
+  it('drops a difference that is only one between architectures', () => {
+    expect(
+      preview([
+        { value: 'Postgres', inModel: false, views: [inA] },
+        { value: 'MySQL', inModel: false, views: [inB] },
+      ]),
+    ).toEqual([])
+  })
+
+  it('drops a difference where this architecture draws the model’s value', () => {
+    expect(
+      preview([
+        { value: 'Postgres', inModel: true, views: [inA] },
+        { value: 'MySQL', inModel: false, views: [inB] },
+      ]),
+    ).toEqual([])
+  })
 })
 
 describe('viewsById', () => {

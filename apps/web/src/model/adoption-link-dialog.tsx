@@ -143,7 +143,6 @@ function LinkPreview({ adoption, architectureId }: { adoption: Adoption; archite
   const t = useT().model
   const list = useListFormat()
   const preview = linkPreview(adoption, architectureId)
-  const here = (view: { architectureId: number }) => view.architectureId === architectureId
   return (
     <div className="flex flex-col gap-3">
       <PreviewList title={t.adoption.linkCreates} empty={t.adoption.linkCreatesNone}>
@@ -165,22 +164,20 @@ function LinkPreview({ adoption, architectureId }: { adoption: Adoption; archite
           <li key={`${difference.key}:${difference.field}`}>
             <code>{difference.key}</code> {t.adoption.differenceFields[difference.field]}
             <ul className="m-0 flex list-[circle] flex-col gap-0.5 pl-5">
-              {difference.values
-                .filter((value) => value.inModel || value.views.some(here))
-                .map((value) => (
-                  <li key={`${String(value.value)}:${String(value.inModel)}`}>
-                    <span className="text-foreground">
-                      {differenceValueText(value.value, difference.field, t.adoption)}
-                    </span>{' '}
-                    {value.inModel ? (
-                      <Badge variant="secondary">{t.adoption.modelVariant}</Badge>
-                    ) : (
-                      <span className="text-muted-foreground">
-                        {list(value.views.filter(here).map((view) => view.title))}
-                      </span>
-                    )}
-                  </li>
-                ))}
+              {difference.values.map((value) => (
+                <li key={`${String(value.value)}:${String(value.inModel)}`}>
+                  <span className="text-foreground">
+                    {differenceValueText(value.value, difference.field, t.adoption)}
+                  </span>{' '}
+                  {value.inModel ? (
+                    <Badge variant="secondary">{t.adoption.modelVariant}</Badge>
+                  ) : (
+                    <span className="text-muted-foreground">
+                      {list(value.views.map((view) => view.title))}
+                    </span>
+                  )}
+                </li>
+              ))}
             </ul>
           </li>
         ))}
