@@ -1,15 +1,18 @@
 import type { RequirementVerdictValue } from '@coreloom-uml/llm'
 import type { RequirementVerdictResolution } from '#app/requirement-verdicts/constants/requirement-reviews'
 
-/** `GET /projects/:id/requirement-reviews/estimate?kind=&model=&capUsd=` */
+/** `GET /projects/:id/requirement-reviews/estimate?kind=&model=&capUsd=&scope=` */
 export type RequirementReviewEstimateOutput = {
   /** The newest ready map a session would read, or null when the project has none. */
   codeMapId: number | null
   /**
-   * The requirements a session can judge: a confirmed link to a node of the newest map that
-   * names a file (folders, a domain or a module, are not read). Only these are counted.
+   * The requirements a run with this `scope` judges: a confirmed link to a node of the newest map
+   * that names a file (folders, a domain or a module, are not read) and, unless the scope is
+   * `all`, no current verdict. Only these are counted.
    */
   requirementIds: number[]
+  /** Requirements left out because their verdict is current; 0 when the scope is `all`. */
+  upToDate: number
   /** Requirements with confirmed links that name no file a verdict can read: not counted. */
   unreadableRequirementIds: number[]
   /** Whether the provider has a price table: if not, the cap is in tokens. */

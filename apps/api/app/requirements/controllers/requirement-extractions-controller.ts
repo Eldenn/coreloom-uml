@@ -50,8 +50,13 @@ export default class RequirementExtractionsController {
       return response.badGateway(llmFailure(built.reason))
     }
 
-    // A project holds at most a hundred: the list is whole.
-    const existing = await Requirement.query().where('projectId', project.id).select('statement')
+    // The whole list, which the proposals are compared with; the prompt carries what fits of it,
+    // the ones that must hold first.
+    const existing = await Requirement.query()
+      .where('projectId', project.id)
+      .orderBy('priority', 'asc')
+      .orderBy('id', 'asc')
+      .select('statement')
     const started = performance.now()
     try {
       const result = await extractRequirements(built.model, {

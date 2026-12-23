@@ -284,4 +284,49 @@ test.group('Assistant actions - requirements and decisions', (group) => {
     assert.equal(refused.body().error.code, 'conflict')
     assert.lengthOf(await Decision.query().where('projectId', f.project.id), 1)
   })
+
+  test('reads as many requirements as fit, the musts first, and says how many are left', async ({
+    client,
+    assert,
+  }) => {
+    const f = await setup('design-actions-large@example.com')
+    await Requirement.createMany(
+      Array.from({ length: 499 }, (_, index) => ({
+        projectId: f.project.id,
+        userId: f.user.id,
+        category: 'functional' as const,
+        priority: index < 400 ? ('should' as const) : ('must' as const),
+        statement: `Rule ${index} `.padEnd(200, 'x'),
+        measure: null,
+      })),
+    )
+    const read = async () => {
+      const { model } = await send(client, f, [
+        call('read_project_design', { projectId: f.project.id }),
+        { text: 'Read.' },
+      ])
+      const results = model.doGenerateCalls
+        .at(-1)
+        ?.prompt.flatMap((part) => (part.role === 'tool' ? part.content : []))
+      const result = results?.at(-1)
+      if (result?.type !== 'tool-result' || result.output.type !== 'text')
+        throw new Error('the tool answered no text')
+      // Whole: an answer cut short would not parse.
+      return { length: result.output.value.length, design: JSON.parse(result.output.value) }
+    }
+
+    const { design } = await read()
+    assert.equal(design.requirements.length + design.requirementsLeftOut, 500)
+    assert.isAbove(design.requirements.length, 10)
+    assert.isTrue(
+      design.requirements.every((item: { priority: string }) => item.priority === 'must'),
+    )
+    assert.lengthOf(design.decisions, 1)
+
+    await f.decision.delete()
+    const alone = await read()
+    assert.isAtMost(alone.length, 12_000)
+    assert.isAbove(alone.design.requirements.length, design.requirements.length)
+    assert.equal(alone.design.requirements.length + alone.design.requirementsLeftOut, 500)
+  })
 })

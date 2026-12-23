@@ -219,6 +219,11 @@ export {
   type Passage,
 } from './file-search.ts'
 export {
+  DESIGN_REQUIREMENTS_MAX_LENGTH,
+  fittingItems,
+  REQUIREMENTS_PROMPT_MAX_LENGTH,
+} from './fitting.ts'
+export {
   cleanImportedRules,
   describeGroups,
   IMPORT_EVIDENCE_MAX_LENGTH,

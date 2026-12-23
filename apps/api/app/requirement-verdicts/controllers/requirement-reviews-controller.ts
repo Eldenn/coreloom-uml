@@ -14,6 +14,7 @@ import {
   REQUIREMENT_REVIEW_CAP,
   REQUIREMENT_REVIEW_LIMITS,
   RequirementReviewRefusal,
+  type VerdictRunScope,
 } from '#app/requirement-verdicts/constants/requirement-reviews'
 import RequirementVerdict from '#app/requirement-verdicts/models/requirement-verdict'
 import { readLinkableMap } from '#app/requirement-verdicts/services/linkable-nodes'
@@ -55,8 +56,8 @@ import Requirement from '#app/requirements/models/requirement'
  */
 export default class RequirementReviewsController {
   /**
-   * `GET /projects/:id/requirement-reviews/estimate?kind=&model=&capUsd=`: the requirements a
-   * run can judge and the most it may cost, before anything is launched. No model call.
+   * `GET /projects/:id/requirement-reviews/estimate?kind=&model=&capUsd=&scope=`: the requirements
+   * a run would judge and the most it may cost, before anything is launched. No model call.
    */
   async estimate({ params, request, auth, response }: HttpContext) {
     const user = auth.getUserOrFail()
@@ -64,13 +65,14 @@ export default class RequirementReviewsController {
       return response.notFound(REQUIREMENT_VERDICTS_NOT_FOUND)
     const project = await findOwnedProject(params.id, user)
     if (!project) return response.notFound(PROJECT_NOT_FOUND)
-    const { kind, model, capUsd } = await request.validateUsing(reviewEstimateInput)
+    const { kind, model, capUsd, scope } = await request.validateUsing(reviewEstimateInput)
     const latest = await latestReadyCodeMap(project.id)
-    const { readable: requirementIds, unreadable } = await judgeable(project.id, latest)
+    const { requirementIds, unreadable, upToDate } = await judgeable(project.id, latest, scope)
     const estimate = reviewEstimate(requirementIds.length, kind, model, capUsd)
     const answer: RequirementReviewEstimateOutput = {
       codeMapId: latest?.id ?? null,
       requirementIds,
+      upToDate,
       unreadableRequirementIds: unreadable,
       ...estimate,
       defaultCapUsd: estimate.priced ? REQUIREMENT_REVIEW_CAP.defaultUsd : null,
@@ -84,8 +86,8 @@ export default class RequirementReviewsController {
 
   /**
    * `POST /projects/:id/verdict-runs`: queues a run on the requirements named (those the estimate
-   * counts when none is), with the provider the browser keeps and the run's cap. Nothing is cloned
-   * and no model is called here: the job does both. 422 for an id that is not a requirement of the
+   * counts for the same `scope` when none is), with the provider the browser keeps and the run's
+   * cap. Nothing is cloned and no model is called here: the job does both. 422 for an id that is not a requirement of the
    * project, a cap below one call or a provider that cannot be used; 409 without a ready map, a
    * GitHub repository or a commit, with nothing to judge (`nothing_to_judge`), and while a run of
    * the project is queued or running (`run_in_progress`); 503 when the job could not be queued.
@@ -96,7 +98,7 @@ export default class RequirementReviewsController {
       return response.notFound(REQUIREMENT_VERDICTS_NOT_FOUND)
     const project = await findOwnedProject(params.id, user)
     if (!project) return response.notFound(PROJECT_NOT_FOUND)
-    const { requirementIds, provider, capUsd, locale } =
+    const { requirementIds, scope, provider, capUsd, locale } =
       await request.validateUsing(startVerdictsInput)
     // The cap the run takes: the one asked, else the default, which may be below one call too.
     const cap = runCapUsd(provider.kind, provider.model, capUsd)
@@ -107,7 +109,7 @@ export default class RequirementReviewsController {
     if (!latest) return refuseReview(response, RequirementReviewRefusal.NoMap)
     const target = sourceCommit(latest)
     if (typeof target === 'string') return refuseReview(response, target)
-    const ids = requirementIds ?? (await judgeable(project.id, latest)).readable
+    const ids = requirementIds ?? (await judgeable(project.id, latest, scope)).requirementIds
     if (requirementIds?.length) {
       const own = await Requirement.query()
         .where('projectId', project.id)
@@ -184,18 +186,30 @@ const REQUIREMENTS_NOT_OF_PROJECT = {
 } as const
 
 /**
- * The requirements a run can judge on `codeMap` (at most a run's worth, in id order), and those
- * whose confirmed links name no file a verdict can read.
+ * The requirements a run judges on `codeMap` (at most a run's worth, in id order), those left out
+ * because their verdict is current (none with the scope `all`), and those whose confirmed links
+ * name no file a verdict can read.
  */
 async function judgeable(
   projectId: number,
   codeMap: CodeMap | null,
-): Promise<{ readable: number[]; unreadable: number[] }> {
+  scope: VerdictRunScope = 'pending',
+): Promise<{ requirementIds: number[]; upToDate: number; unreadable: number[] }> {
   const read = codeMap ? await readLinkableMap(codeMap) : 'no_graph'
-  if (read === 'no_graph') return { readable: [], unreadable: [] }
+  if (read === 'no_graph') return { requirementIds: [], upToDate: 0, unreadable: [] }
   const { readable, unreadable } = await judgeableRequirements(projectId, read.nodes)
+  const verdicts =
+    scope === 'all'
+      ? []
+      : await RequirementVerdict.query()
+          .where('projectId', projectId)
+          .whereNull('staleAt')
+          .select('requirementId')
+  const judged = new Set(verdicts.map((verdict) => verdict.requirementId))
+  const asked = readable.filter((id) => !judged.has(id))
   return {
-    readable: readable.slice(0, REQUIREMENT_REVIEW_LIMITS.requirementsPerReview),
+    requirementIds: asked.slice(0, REQUIREMENT_REVIEW_LIMITS.requirementsPerReview),
+    upToDate: readable.length - asked.length,
     unreadable,
   }
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { LlmCallError } from './failure.ts'
+import { REQUIREMENTS_PROMPT_MAX_LENGTH } from './fitting.ts'
 import {
   cleanRequirementProposals,
   extractRequirements,
@@ -60,7 +61,28 @@ const sent = (existing: string[] = [], text = TEXT) => ({
   ...CHOICES,
 })
 
+/** 500 statements of 200 characters: more than a prompt carries. */
+const MANY = Array.from({ length: 500 }, (_, index) => `Rule ${String(index)} `.padEnd(200, 'x'))
+
 describe('requirementExtractionPrompt', () => {
+  it('carries at most 12,000 characters of the requirements held, the first ones', () => {
+    const prompt = requirementExtractionPrompt(source({ existing: MANY }))
+    const [, held = '', left] =
+      /<existing>\n([\s\S]*)\((\d+) more not sent\)\n<\/existing>/.exec(prompt) ?? []
+    expect(held.length).toBeLessThanOrEqual(REQUIREMENTS_PROMPT_MAX_LENGTH)
+    expect(held).toContain('- Rule 0 ')
+    expect(held.trimEnd().split('\n').length + Number(left)).toBe(MANY.length)
+  })
+
+  it('drops a proposal that repeats a requirement the prompt had no room for', async () => {
+    const existing = [...MANY, 'A project keeps its five most recent code maps.']
+    const model = answeringModel(JSON.stringify({ requirements: [proposal()] }))
+    const result = await extractRequirements(model, source({ existing }))
+    expect(requirementExtractionPrompt(source({ existing }))).not.toContain(`- ${existing.at(-1)}`)
+    expect(result.proposals).toEqual([])
+    expect(result.dropped.duplicate).toBe(1)
+  })
+
   it('wraps the document as data whose closing tags, spaced or not, cannot end a block', () => {
     const prompt = requirementExtractionPrompt(
       source({

@@ -33,6 +33,7 @@ import {
   REQUIREMENT_REVIEW_SANDBOX_METADATA,
 } from '#app/requirement-verdicts/constants/requirement-reviews'
 import RequirementReview from '#app/requirement-verdicts/models/requirement-review'
+import RequirementVerdict from '#app/requirement-verdicts/models/requirement-verdict'
 import { judgeInReview } from '#app/requirement-verdicts/services/judge-in-review'
 import {
   acquireOpening,
@@ -259,7 +260,12 @@ function start(
   client: Client,
   user: User,
   projectId: number,
-  body: { requirementIds?: number[]; capUsd?: number; provider?: object } = {},
+  body: {
+    requirementIds?: number[]
+    capUsd?: number
+    provider?: object
+    scope?: string
+  } = {},
 ) {
   return client
     .post(`/projects/${projectId}/verdict-runs`)
@@ -512,6 +518,68 @@ test.group('Requirement verdicts', (group) => {
     assert.equal(calls.length, 1)
   })
 
+  test('without ids a run leaves out the requirements whose verdict is current, unless asked for all', async ({
+    client,
+    assert,
+  }) => {
+    useSandboxes()
+    useModel(echoingModel().model)
+    const { user, project } = await owner(client)
+    const current = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    const stale = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    const never = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    await run(client, user, project.id, { requirementIds: [current, stale] })
+    await RequirementVerdict.query().where('requirementId', stale).update({ staleAt: new Date() })
+    const estimate = async (query: { scope?: string } = {}) => {
+      const response = await client
+        .get(`/projects/${project.id}/requirement-reviews/estimate`)
+        .qs({ ...PROVIDER, ...query })
+        .headers(json)
+        .loginAs(user)
+      response.assertStatus(200)
+      const { requirementIds, upToDate, totalTokens, perCall } =
+        response.body() as RequirementReviewEstimateOutput
+      assert.equal(
+        totalTokens,
+        requirementIds.length * (perCall.inputTokens + perCall.outputTokens),
+      )
+      return { requirementIds, upToDate }
+    }
+
+    assert.deepEqual(await estimate(), { requirementIds: [stale, never], upToDate: 1 })
+    assert.deepEqual(await estimate({ scope: 'pending' }), await estimate())
+    assert.deepEqual(await estimate({ scope: 'all' }), {
+      requirementIds: [current, stale, never],
+      upToDate: 0,
+    })
+    const unknown = await start(client, user, project.id, { scope: 'some' })
+    unknown.assertStatus(422)
+
+    const pending = await run(client, user, project.id)
+    assert.deepEqual(pending.params, { requirementIds: [stale, never], locale: 'en' })
+    assert.equal(pending.progressDone, 2)
+
+    // Every verdict is current now: nothing is left by default, everything with `all`.
+    assert.deepEqual(await estimate(), { requirementIds: [], upToDate: 3 })
+    const nothing = await start(client, user, project.id)
+    nothing.assertStatus(409)
+    assert.equal(codeOf(nothing), 'nothing_to_judge')
+    const named = await start(client, user, project.id, {
+      requirementIds: [current],
+      scope: 'pending',
+    })
+    named.assertStatus(201)
+    const { id, params } = await AiRun.findOrFail((named.body() as AiRunOutput).id)
+    assert.deepEqual(params, { requirementIds: [current], locale: 'en' })
+    await runJob(id)
+    const all = await start(client, user, project.id, { scope: 'all' })
+    all.assertStatus(201)
+    assert.deepEqual((await AiRun.findOrFail((all.body() as AiRunOutput).id)).params, {
+      requirementIds: [current, stale, never],
+      locale: 'en',
+    })
+  })
+
   test('ids that are not the project’s are refused, and so is a run with nothing to judge', async ({
     client,
     assert,
@@ -627,7 +695,7 @@ test.group('Requirement verdicts', (group) => {
       // Once it ended, the other kind may start, and then holds the project in its turn.
       await runJob((first.body() as AiRunOutput).id)
       ;(await startRules()).assertStatus(201)
-      const refused = await start(client, user, project.id)
+      const refused = await start(client, user, project.id, { scope: 'all' })
       refused.assertStatus(409)
       assert.equal(codeOf(refused), 'run_in_progress')
       assert.lengthOf(queued.sent, 1)

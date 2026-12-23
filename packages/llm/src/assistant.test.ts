@@ -20,6 +20,7 @@ import {
 } from './assistant.ts'
 import type { UIMessageChunk } from './assistant-stream.ts'
 import { LlmCallError } from './failure.ts'
+import { DESIGN_REQUIREMENTS_MAX_LENGTH } from './fitting.ts'
 import {
   answeringModel,
   failingModel,
@@ -306,16 +307,42 @@ describe('askAssistant', () => {
       statement: `${'x'.repeat(400)} ${String(index)}`,
       measure: null,
     }))
-    const late = 'Late '.repeat(30)
+    const late = 'Late '.repeat(1000)
     const decisions = [
       { title: late, status: 'accepted' as const, chosen: 'A', consequences: null },
     ]
     const block = designBlock({ requirements, decisions })
     expect(block.length).toBeLessThan(DESIGN_BLOCK_MAX_LENGTH + 200)
-    expect(block).toMatch(/\(7\d more not sent\)\n<\/requirements>/)
+    expect(block).toMatch(/\(8\d more not sent\)\n<\/requirements>/)
     expect(block).toContain('<decisions>\n(1 more not sent)\n</decisions>')
     expect(designBlock(null)).toBe('')
     expect(designBlock({ requirements: [], decisions: [] })).toBe('')
+  })
+
+  it('keeps room for the decisions of a project of 500 requirements', () => {
+    const requirements = Array.from({ length: 500 }, (_, index) => ({
+      priority: 'must',
+      category: 'functional',
+      statement: String(index).padEnd(200, 'x'),
+      measure: null,
+    }))
+    const decisions = Array.from({ length: 5 }, (_, index) => ({
+      title: `Question ${String(index)}`,
+      status: 'accepted' as const,
+      chosen: 'Queue',
+      consequences: null,
+    }))
+    const requirementsPart = (block: string) =>
+      /<requirements>\n([\s\S]*)\(\d+ more not sent\)\n<\/requirements>/.exec(block)?.[1] ?? ''
+
+    const block = designBlock({ requirements, decisions })
+    for (const { title } of decisions) expect(block).toContain(title)
+    expect(requirementsPart(block).length).toBeLessThanOrEqual(DESIGN_REQUIREMENTS_MAX_LENGTH)
+    expect(requirementsPart(block).length).toBeGreaterThan(DESIGN_REQUIREMENTS_MAX_LENGTH - 300)
+
+    const alone = requirementsPart(designBlock({ requirements, decisions: [] }))
+    expect(alone.length).toBeLessThanOrEqual(DESIGN_BLOCK_MAX_LENGTH)
+    expect(alone.length).toBeGreaterThan(DESIGN_BLOCK_MAX_LENGTH - 300)
   })
 
   it('carries the keys of the model after the design, closing tags broken', async () => {
