@@ -1,5 +1,48 @@
 # @coreloom-uml/web
 
+## 0.5.0
+
+### Minor Changes
+
+- 22a023c: The requirements' verdicts and the rules found in the code now run as jobs of the owner's model (`ai_runs`, on a new `ai` queue listened to by the default queue worker): the Design tab starts a run, follows what it spent against its cap, can stop it, and can be left and found again, instead of driving a review session from the browser one request at a time. The rules a run finds are stored until the owner accepts one (it becomes a requirement, its code keys linked) or deletes them, so leaving or reloading the page no longer loses them. The routes that opened, reopened, judged in and ended a review session from the browser are gone.
+- c9f1fb8: Coding agents can work on GitHub in their owner's name. Attach the GitHub CLI to agent conventions, and the generated development container installs `gh` and signs it and Git in through Coreloom UML, without `gh auth login`: agents write issues, push branches and open pull requests. Connect GitHub under Settings, GitHub for your agents, then run `coreloom-uml login --github` in the container and approve one repository. An agent gets tokens for that repository only, for 8 hours at most, and Disconnect ends the authorization.
+  
+  Off by default: turn on the `agent-github` and `agent-tools` flags. First set `API_URL` on the API and, in production, `AGENT_SECRETS_ENCRYPTION_KEYS`, which encrypts the GitHub authorization. A GitHub App created before keeps its read-only rights: give it the new ones in its settings on GitHub, then accept them on each installation.
+  
+  The CLI gains `login --github`, `github run` and `github credential`, the last two called by the container, and `logout` forgets the GitHub key too.
+- 13df800: A Tasks page for the admin: every background job of every queue, searched and filtered, with the long ones stopped at their next safe step, waiting and ended ones deleted, and failed ones retried.
+
+### Patch Changes
+
+- 6aeee01: Bringing existing views into the architecture model: a view that draws a model element with another shape than the model's, a plain box included, is now listed as a difference, and a plain box written out no longer counts as one. The confirmation of an architecture's link shows only the differences that concern that architecture. An item about a view linked or deleted meanwhile is refused with the code `view_not_found`, said in the owner's language, and a refusal code added to the API without its translation now fails the web app's type check.
+- bfbeac4: Changing the key of an element of the architecture model no longer renames a box of a C4 view that has the same id but another kind, and the views listed before the change no longer count it.
+- 2a03b4f: An instance on your own machine needs less setup for the GitHub CLI: in development, `API_URL` defaults to `http://localhost:<PORT>`, and the tool's card warns when the API only listens on localhost, where the development container may not reach it.
+- 7916388: Mermaid text written from a diagram keeps the texts that hold `%%`. Read back, such a label was cut at the `%%`, and a note or a state description that started with it was lost, since `%%` starts a comment.
+  
+  Each `%` of a run of two or more is now written `#37;`, which Mermaid shows as `%`. A text that already holds `#37;` is written with `#35;37#59;` in its place, which Mermaid shows as `#37;`. Reading the text back gives the original in both cases.
+  
+  What users see:
+  - The Mermaid text shown in the editor's text panel, served by the API's text source and given to agents by MCP `get_diagram`, holds `#37;` where the diagram's texts hold `%%`. A lone `%`, and every diagram without `%%` or such a code, are written as before.
+  - The label, description and technology of a C4 element, and a title written in the front matter, keep their `%%`: Mermaid shows it there and does not decode `#37;`. A front-matter title that starts with `%%` is quoted.
+  - In those C4 texts, a literal `#37;` and a `%%{` are still encoded, and Mermaid shows their codes instead of the characters. They read back unchanged.
+  - The label of a sequence block that holds `%%` can show a broken code, since Mermaid may wrap the label in the middle of it (`alt x%%%`).
+  - `#37;` in Mermaid text written by hand is read as `%`, as Mermaid shows it, but in the C4 texts above, where Mermaid shows the code. `%%` between quotes is read as text.
+  - The ids of a flowchart (activity, use case, component, deployment and package diagrams) are written as they are, but for an id that holds `%%{`: Mermaid refuses that diagram rather than run a directive.
+  - The line that keeps the positions can no longer carry a Mermaid directive: a `%%{` in an id is written `%%\u007b` there.
+  - A protected class member whose text starts with `37;` or `35;` is written with a space after its `#`.
+  - A label stored with a literal `#37;` (for example from a Mermaid file imported before this change) is now shown as `#37;` by Mermaid. Such labels are rare and are not migrated.
+- c39288c: In an architecture linked to its project's model, "New diagram" now starts a C4 or sequence view empty: the example boxes no longer enter the shared model at the next save. Other architectures keep the examples.
+- Updated dependencies [6aeee01]
+- Updated dependencies [22a023c]
+- Updated dependencies [c9f1fb8]
+- Updated dependencies [bfbeac4]
+- Updated dependencies [2a03b4f]
+- Updated dependencies [7916388]
+- Updated dependencies [c39288c]
+- Updated dependencies [8973397]
+- Updated dependencies [13df800]
+  - @coreloom-uml/api@0.5.0
+
 ## 0.4.0
 
 ### Minor Changes
