@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { type Bundle, followedConfigs, pickAll, pickBundle } from '@/lib/transfers'
+import { type Bundle, followedConfigs, pickAll, pickBundle, readBundleFile } from '@/lib/transfers'
 
 vi.mock('@/lib/client', () => ({ client: {} }))
 
@@ -14,6 +14,7 @@ const bundle = {
     { ref: 4, name: 'Loose' },
     { ref: 5, name: 'Shared' },
   ],
+  workflowTemplates: [{ name: 'Feature' }, { name: 'Hotfix' }],
 } as unknown as Bundle
 
 describe('pickBundle', () => {
@@ -27,5 +28,26 @@ describe('pickBundle', () => {
   it('leaves them out with the project that follows them', () => {
     const blog = { ...pickAll(bundle, false), projects: [false, true] }
     expect(pickBundle(bundle, blog).agentConfigs).toEqual([])
+  })
+
+  it('keeps only the workflow templates ticked', () => {
+    const one = { ...pickAll(bundle, false), workflowTemplates: [false, true] }
+    expect(pickBundle(bundle, one).workflowTemplates.map(({ name }) => name)).toEqual(['Hotfix'])
+    expect(pickBundle(bundle, pickAll(bundle)).workflowTemplates).toHaveLength(2)
+  })
+})
+
+describe('readBundleFile', () => {
+  const older = { format: 'coreloom-uml-export', projects: [], architectures: [], agentConfigs: [] }
+  const read = (value: unknown) => readBundleFile(new File([JSON.stringify(value)], 'export.json'))
+
+  it('reads a file from before workflow templates were exported as holding none', async () => {
+    expect(await read(older)).toEqual({ ...older, workflowTemplates: [] })
+  })
+
+  it('refuses lists that are not lists', async () => {
+    expect(await read({ ...older, workflowTemplates: 'none' })).toBeNull()
+    expect(await read({ ...older, workflowTemplates: null })).toBeNull()
+    expect(await read({ ...older, projects: undefined })).toBeNull()
   })
 })

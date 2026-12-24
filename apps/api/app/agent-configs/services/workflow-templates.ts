@@ -37,12 +37,18 @@ export type TemplateOutcome =
   | { template: WorkflowTemplate }
 
 type TemplateFields = Omit<WorkflowFields, 'slug'>
-/** What a template is made from: a workflow of the caller's, another template or a drawing. */
+/** A whole template: its agents are the caller's to check (`checkRole`, `organisationProblem`). */
+type Source = { fields: TemplateFields; roles: Role[]; teams: Team[] }
+/**
+ * What a template is made from: a workflow of the caller's, another template, a drawing, or a
+ * whole template (one of an export file).
+ */
 export type TemplateSource =
   | { workflowId: number }
   | { builtin: string }
   | { templateId: number }
   | TemplateFields
+  | Source
 
 /** A template has no slug: the workflow made from it gets one. */
 const SLUG = 'template'
@@ -81,13 +87,12 @@ function named(graph: WorkflowGraph, from: { roles: readonly Role[]; teams: read
   return { roles, teams }
 }
 
-type Source = { fields: TemplateFields; roles: Role[]; teams: Team[] }
-
 async function readSource(
   from: TemplateSource,
   user: User,
   trx: TransactionClientContract,
 ): Promise<Source | { notFound: true } | { refused: Refusal }> {
+  if ('fields' in from) return from
   if ('builtin' in from) {
     const builtin = WORKFLOW_TEMPLATES.find((item) => item.slug === from.builtin)
     if (!builtin) return refused(`Unknown template: ${from.builtin}`)
@@ -116,9 +121,16 @@ async function readSource(
   return { fields: from, roles: [], teams: [] }
 }
 
-/** Adds a template to the account (`POST /workflow-templates`). */
-export function createTemplate(user: User, from: TemplateSource): Promise<TemplateOutcome> {
-  return db.transaction(async (trx) => {
+/**
+ * Adds a template to the account (`POST /workflow-templates`, and the import of an export file, in
+ * a savepoint of its transaction, `client`). A name the account has already gets a number.
+ */
+export function createTemplate(
+  user: User,
+  from: TemplateSource,
+  client?: TransactionClientContract,
+): Promise<TemplateOutcome> {
+  return (client ?? db).transaction(async (trx) => {
     // Locked so that two requests at once never pass the limit together.
     await User.query({ client: trx }).where('id', user.id).forUpdate().firstOrFail()
     const own = await templatesOf(user, trx).select('name')

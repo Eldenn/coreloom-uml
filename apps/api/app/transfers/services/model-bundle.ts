@@ -1,5 +1,7 @@
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
+import { codePatternProblem } from '@coreloom-uml/codemap'
 import type { ArchitectureModel, ModelElement as ModelElementSpec } from '@coreloom-uml/uml'
+import { projectCodeLinks } from '#app/model/services/element-code-links'
 import { projectElements, projectRelations } from '#app/model/services/model-rows'
 import { createModel, MODEL_ELEMENTS_FULL } from '#app/model/services/model-writes'
 import type Project from '#app/projects/models/project'
@@ -13,11 +15,40 @@ import type { ProjectBundle } from '#app/transfers/validators/transfers-input'
 
 export type ModelBundle = NonNullable<ProjectBundle['model']>
 
-/** The model of a project as the file holds it; undefined for a project without one. */
-export async function exportModel(projectId: number): Promise<ModelBundle | undefined> {
+/** The `codeLinks` of an owner among `rows`, by its id; no such key for one without any. */
+export function linksBy<Row, Link>(
+  rows: readonly Row[],
+  ownerOf: (row: Row) => number,
+  linkOf: (row: Row) => Link,
+): (owner: number) => { codeLinks?: Link[] } {
+  const byOwner = new Map<number, Link[]>()
+  for (const row of rows) {
+    const own = byOwner.get(ownerOf(row))
+    if (own) own.push(linkOf(row))
+    else byOwner.set(ownerOf(row), [linkOf(row)])
+  }
+  return (owner) => {
+    const codeLinks = byOwner.get(owner)
+    return codeLinks ? { codeLinks } : {}
+  }
+}
+
+/**
+ * The model of a project as the file holds it, its links to code included `withCodeLinks`;
+ * undefined for a project without one.
+ */
+export async function exportModel(
+  projectId: number,
+  { withCodeLinks }: { withCodeLinks: boolean },
+): Promise<ModelBundle | undefined> {
   const elements = await projectElements(projectId)
   const relations = await projectRelations(projectId)
   if (elements.length === 0 && relations.length === 0) return undefined
+  const codeLinks = linksBy(
+    withCodeLinks ? await projectCodeLinks(projectId) : [],
+    (link) => link.owner,
+    (link) => link.pattern,
+  )
   return {
     elements: elements.map((element) => ({
       ref: element.id,
@@ -33,6 +64,7 @@ export async function exportModel(projectId: number): Promise<ModelBundle | unde
       owner: element.owner,
       tags: element.tags,
       links: element.links,
+      ...codeLinks(element.id),
     })),
     relations: relations.map((relation) => ({
       fromRef: relation.fromId,
@@ -125,6 +157,20 @@ export function modelOf(bundle: ModelBundle): ArchitectureModel | string {
     })
   }
   return { elements, relations }
+}
+
+/** Why the links to code of the file's model cannot be stored, or null. */
+export function codeLinksProblem(bundle: ModelBundle): string | null {
+  const held = new Set<string>()
+  for (const { key, codeLinks = [] } of bundle.elements) {
+    for (const pattern of codeLinks) {
+      const problem = codePatternProblem(pattern)
+      if (problem) return `the element ${key}: ${problem}`
+      if (held.has(pattern)) return `two links of its architecture model name ${pattern}.`
+      held.add(pattern)
+    }
+  }
+  return null
 }
 
 /**

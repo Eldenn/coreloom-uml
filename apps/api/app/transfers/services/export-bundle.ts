@@ -1,23 +1,31 @@
 import AgentConfig from '#app/agent-configs/models/agent-config'
+import WorkflowTemplate from '#app/agent-configs/models/workflow-template'
 import { agentRolesEnabled } from '#app/agent-configs/services/roles-flag'
 import { agentTeamsEnabled } from '#app/agent-configs/services/teams-flag'
 import { agentWorkflowsEnabled } from '#app/agent-configs/services/workflows-flag'
 import Architecture from '#app/architectures/models/architecture'
+import DiagramCodeLink from '#app/code-maps/models/diagram-code-link'
+import { codeMapsEnabled } from '#app/code-maps/services/code-maps-flag'
 import Decision from '#app/decisions/models/decision'
 import { withLinks } from '#app/decisions/services/decision-writes'
 import Milestone from '#app/milestones/models/milestone'
+import { codeLinksEnabled } from '#app/model/services/element-code-links'
 import { hydrateStoredViews, viewsLinked } from '#app/model/services/linked-views'
 import { modelEnabled } from '#app/model/services/model-flag'
 import Project from '#app/projects/models/project'
+import { RequirementLinkState } from '#app/requirement-verdicts/constants/requirement-code-links'
+import RequirementCodeLink from '#app/requirement-verdicts/models/requirement-code-link'
+import { requirementVerdictsEnabled } from '#app/requirement-verdicts/services/requirement-verdicts-flag'
 import Requirement from '#app/requirements/models/requirement'
 import { designRecordsEnabled } from '#app/requirements/services/design-records-flag'
 import { TRANSFER_FORMAT, TRANSFER_VERSION } from '#app/transfers/constants/transfer'
-import { bundleOfModel, exportModel } from '#app/transfers/services/model-bundle'
+import { bundleOfModel, exportModel, linksBy } from '#app/transfers/services/model-bundle'
 import type {
   AgentConfigBundle,
   ArchitectureBundle,
-  Bundle,
+  ExportedBundle,
   ProjectBundle,
+  WorkflowTemplateBundle,
 } from '#app/transfers/validators/transfers-input'
 import type User from '#app/users/models/user'
 
@@ -25,17 +33,43 @@ export type ExportSelection = {
   projectIds?: number[]
   architectureIds?: number[]
   agentConfigIds?: number[]
+  workflowTemplateIds?: number[]
 }
 
-/** `withModel`: `architecture-model` is on for the caller, so a milestone's kept model comes. */
+/** What the caller's flags let out. */
+type Flags = {
+  records: boolean
+  roles: boolean
+  teams: boolean
+  workflows: boolean
+  model: boolean
+  viewLinks: boolean
+  modelLinks: boolean
+  requirementLinks: boolean
+}
+
 async function architectureBundle(
   architecture: Architecture,
-  withModel: boolean,
+  flags: Flags,
 ): Promise<ArchitectureBundle> {
   const diagrams = await architecture.related('diagrams').query().orderBy('position', 'asc')
   const milestones = await Milestone.query()
     .where('architectureId', architecture.id)
     .orderBy('id', 'asc')
+  const links = flags.viewLinks
+    ? await DiagramCodeLink.query()
+        .whereIn(
+          'diagramId',
+          diagrams.map((diagram) => diagram.id),
+        )
+        .orderBy('elementId', 'asc')
+        .orderBy('codeKey', 'asc')
+    : []
+  const codeLinks = linksBy(
+    links,
+    (link) => link.diagramId,
+    ({ elementId, codeKey, status }) => ({ elementId, codeKey, status }),
+  )
   // A linked view as it reads (hydrated), so the file reads the same where the model is off.
   const linked = await viewsLinked(architecture)
   const contents = linked ? await hydrateStoredViews(diagrams) : null
@@ -49,6 +83,7 @@ async function architectureBundle(
       kind,
       format,
       content: contents ? (contents.get(id) ?? null) : content,
+      ...codeLinks(id),
     })),
     milestones: milestones.map((milestone) => ({
       name: milestone.name,
@@ -60,18 +95,9 @@ async function architectureBundle(
         format,
         content,
       })),
-      ...(withModel && milestone.model ? { model: bundleOfModel(milestone.model) } : {}),
+      ...(flags.model && milestone.model ? { model: bundleOfModel(milestone.model) } : {}),
     })),
   }
-}
-
-/** What the caller's flags let out. */
-type Flags = {
-  records: boolean
-  roles: boolean
-  teams: boolean
-  workflows: boolean
-  model: boolean
 }
 
 async function agentConfigBundle(config: AgentConfig, flags: Flags) {
@@ -106,20 +132,43 @@ async function agentConfigBundle(config: AgentConfig, flags: Flags) {
   } satisfies AgentConfigBundle
 }
 
+function templateBundle(
+  { name, description, graph, roles, teams }: WorkflowTemplate,
+  flags: Flags,
+): WorkflowTemplateBundle {
+  return { name, description, graph, roles, teams: flags.teams ? teams : [] }
+}
+
 async function projectBundle(project: Project, flags: Flags): Promise<ProjectBundle> {
   const architectures = await Architecture.query().where('projectId', project.id).orderBy('id')
   const requirements = flags.records
     ? await Requirement.query().where('projectId', project.id).orderBy('id')
     : []
+  const links = flags.requirementLinks
+    ? await RequirementCodeLink.query()
+        .where('projectId', project.id)
+        .whereNot('state', RequirementLinkState.Proposed)
+        .orderBy('id', 'asc')
+    : []
+  const codeLinks = linksBy(
+    // The query leaves the proposals out already: this narrows the type of `state`.
+    links.flatMap(({ requirementId, codeKey, state, origin }) =>
+      state === RequirementLinkState.Proposed ? [] : [{ requirementId, codeKey, state, origin }],
+    ),
+    (link) => link.requirementId,
+    ({ codeKey, state, origin }) => ({ codeKey, state, origin }),
+  )
   const decisions = flags.records
     ? await withLinks(Decision.query().where('projectId', project.id)).orderBy('id')
     : []
-  const model = flags.model ? await exportModel(project.id) : undefined
+  const model = flags.model
+    ? await exportModel(project.id, { withCodeLinks: flags.modelLinks })
+    : undefined
   return {
     name: project.name,
     description: project.description,
     architectures: await Promise.all(
-      architectures.map((architecture) => architectureBundle(architecture, flags.model)),
+      architectures.map((architecture) => architectureBundle(architecture, flags)),
     ),
     agentConfigRef: project.agentConfigId,
     requirements: requirements.map(({ id, category, priority, statement, measure }) => ({
@@ -128,6 +177,7 @@ async function projectBundle(project: Project, flags: Flags): Promise<ProjectBun
       priority,
       statement,
       measure,
+      ...codeLinks(id),
     })),
     decisions: decisions.map((decision) => ({
       ref: decision.id,
@@ -157,18 +207,25 @@ async function projectBundle(project: Project, flags: Flags): Promise<ProjectBun
 /**
  * The export file of what `selection` names among the caller's work (everything when it names
  * nothing). A project comes whole, with the agent conventions it follows; an architecture named by id
- * comes by itself unless its project already comes. Requirements, decisions, roles, teams and workflows
- * are left out while their flag is off for the caller, as their routes would answer 404.
+ * comes by itself unless its project already comes. Workflow templates are the account's, in no project.
+ * Requirements, decisions, roles, teams, workflows and links to code are left out while their flags
+ * are off for the caller, as their routes would answer 404.
  *
  * ponytail: a few queries per project and per architecture; batch them if an export gets slow.
  */
-export async function exportBundle(user: User, selection: ExportSelection): Promise<Bundle> {
+export async function exportBundle(
+  user: User,
+  selection: ExportSelection,
+): Promise<ExportedBundle> {
   const flags = {
     records: await designRecordsEnabled(user),
     roles: await agentRolesEnabled(user),
     teams: await agentTeamsEnabled(user),
     workflows: await agentWorkflowsEnabled(user),
     model: await modelEnabled(user),
+    viewLinks: await codeMapsEnabled(user),
+    modelLinks: await codeLinksEnabled(user),
+    requirementLinks: await requirementVerdictsEnabled(user),
   }
   const projects = await Project.query()
     .where('userId', user.id)
@@ -197,6 +254,14 @@ export async function exportBundle(user: User, selection: ExportSelection): Prom
       else query.orWhereDoesntHave('projects', () => {})
     })
     .orderBy('id')
+  const templates = flags.workflows
+    ? await WorkflowTemplate.query()
+        .where('userId', user.id)
+        .if(selection.workflowTemplateIds, (query) =>
+          query.whereIn('id', selection.workflowTemplateIds ?? []),
+        )
+        .orderBy('id')
+    : []
 
   return {
     format: TRANSFER_FORMAT,
@@ -204,8 +269,9 @@ export async function exportBundle(user: User, selection: ExportSelection): Prom
     exportedAt: new Date().toISOString(),
     projects: await Promise.all(projects.map((project) => projectBundle(project, flags))),
     architectures: await Promise.all(
-      architectures.map((architecture) => architectureBundle(architecture, flags.model)),
+      architectures.map((architecture) => architectureBundle(architecture, flags)),
     ),
     agentConfigs: await Promise.all(configs.map((config) => agentConfigBundle(config, flags))),
+    workflowTemplates: templates.map((template) => templateBundle(template, flags)),
   }
 }

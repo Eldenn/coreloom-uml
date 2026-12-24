@@ -305,6 +305,6 @@ Each pull request of this repository carries its changeset, and its text for AGE
 - A step does not name skills yet: the renderer knows neither the held skills nor the names they
   install under. The instruction can name one; a picker comes later if it is missed.
 - `git push` is held by the role's rights, not by a setting of its own.
-- The owner's templates are private to the account, and not part of the export file yet.
+- The owner's templates are private to the account, and travel in its export file.
 - An explicit save, not an autosave, as the other parts of a configuration do.
 - A draft can be saved, but is never generated.

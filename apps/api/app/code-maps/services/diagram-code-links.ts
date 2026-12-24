@@ -64,6 +64,31 @@ export function duplicateLink<T extends { elementId: string; codeKey: string }>(
   return null
 }
 
+/** Rows sent in one INSERT: PostgreSQL takes at most 65,535 parameters in a statement. */
+const LINKS_PER_INSERT = 1_000
+
+/** Adds links (none listed twice) to diagrams that hold none of them, in `trx`. */
+export async function insertDiagramLinks(
+  links: readonly (LinkInput & { diagramId: number })[],
+  trx: TransactionClientContract,
+): Promise<void> {
+  const now = new Date()
+  const rows = links.map(({ diagramId, elementId, codeKey, status }) => ({
+    diagram_id: diagramId,
+    element_id: elementId,
+    code_key: codeKey,
+    status,
+    created_at: now,
+    updated_at: now,
+  }))
+  for (let start = 0; start < rows.length; start += LINKS_PER_INSERT) {
+    await trx
+      .insertQuery()
+      .table('diagram_code_links')
+      .multiInsert(rows.slice(start, start + LINKS_PER_INSERT))
+  }
+}
+
 /**
  * `PUT /code-maps/:id/links`: replaces the diagram's links with `links`, all of them (none
  * listed twice), in `client` or a transaction of its own. Answers the links now stored.
@@ -75,12 +100,10 @@ export async function replaceDiagramLinks(
 ): Promise<DiagramCodeLink[]> {
   const write = async (trx: TransactionClientContract) => {
     await DiagramCodeLink.query({ client: trx }).where('diagramId', diagram.id).delete()
-    if (links.length > 0) {
-      await DiagramCodeLink.createMany(
-        links.map((link) => ({ diagramId: diagram.id, ...link })),
-        { client: trx },
-      )
-    }
+    await insertDiagramLinks(
+      links.map((link) => ({ diagramId: diagram.id, ...link })),
+      trx,
+    )
     return diagramLinks(diagram, trx)
   }
   return client ? write(client) : db.transaction(write)

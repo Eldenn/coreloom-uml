@@ -39,9 +39,9 @@ import type User from '#app/users/models/user'
 /*
  * Links from the elements of a project's architecture model to its code
  * (`model_element_code_links`). This file is the only writer of that table (the element's sheet
- * through `PUT …/code-links`, and an accepted `link_code` of an architecture proposal), and it
- * reads them against the project's newest ready code map with the pure functions of
- * `packages/codemap` (`codeOwners`, `pathOwner`, `suggestCodeLinks`): no model call.
+ * through `PUT …/code-links`, an accepted `link_code` of an architecture proposal, and the import
+ * of an export file), and it reads them against the project's newest ready code map with the pure
+ * functions of `packages/codemap` (`codeOwners`, `pathOwner`, `suggestCodeLinks`): no model call.
  *
  * A pattern is a code key of format version 2 (`app:<folder>`, `domain:<folder>` or a file's
  * path), stored with `match = 'exact'`. An element holds at most `MODEL_CODE_LINK_LIMITS.perElement`
@@ -162,10 +162,11 @@ export async function setElementCodeLinks(
       if (gone.length)
         await ModelElementCodeLink.query({ client: trx }).whereIn('id', gone).delete()
       const present = new Set(kept.filter(stays).map((link) => link.codeKeyPattern))
-      await insertLinks(
+      await insertElementLinks(
         project,
-        element.id,
-        wanted.filter((p) => !present.has(p)),
+        wanted
+          .filter((pattern) => !present.has(pattern))
+          .map((pattern) => ({ owner: element.id, pattern })),
         trx,
       )
       return { ok: true }
@@ -178,23 +179,35 @@ export async function setElementCodeLinks(
   }
 }
 
-async function insertLinks(
+/** Rows sent in one INSERT: PostgreSQL takes at most 65,535 parameters in a statement. */
+const LINKS_PER_INSERT = 1_000
+
+/**
+ * Adds exact links to elements of the project, as `projectCodeLinks` reads them. The caller has
+ * checked the patterns (`codePatternProblem`, the limit, no pattern on two elements) and holds the
+ * project's row lock, or made the project in `trx`.
+ */
+export async function insertElementLinks(
   project: Project,
-  elementId: number,
-  patterns: readonly string[],
+  links: readonly CodeLink<number>[],
   trx: TransactionClientContract,
-) {
-  if (patterns.length === 0) return
-  await ModelElementCodeLink.createMany(
-    patterns.map((codeKeyPattern) => ({
-      modelElementId: elementId,
-      projectId: project.id,
-      userId: project.userId,
-      codeKeyPattern,
-      match: ModelCodeLinkMatch.Exact,
-    })),
-    { client: trx },
-  )
+): Promise<void> {
+  const now = new Date()
+  const rows = links.map(({ owner, pattern }) => ({
+    model_element_id: owner,
+    project_id: project.id,
+    user_id: project.userId,
+    code_key_pattern: pattern,
+    match: ModelCodeLinkMatch.Exact,
+    created_at: now,
+    updated_at: now,
+  }))
+  for (let start = 0; start < rows.length; start += LINKS_PER_INSERT) {
+    await trx
+      .insertQuery()
+      .table('model_element_code_links')
+      .multiInsert(rows.slice(start, start + LINKS_PER_INSERT))
+  }
 }
 
 /** What adding one pattern to an element did, or why it could not. */
@@ -244,7 +257,7 @@ export async function addElementCodeLink(
       message: `An element holds at most ${MODEL_CODE_LINK_LIMITS.perElement} code patterns.`,
     }
   }
-  await insertLinks(project, element.id, [pattern], trx)
+  await insertElementLinks(project, [{ owner: element.id, pattern }], trx)
   return { ok: true, written: true }
 }
 

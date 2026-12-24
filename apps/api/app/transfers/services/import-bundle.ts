@@ -1,32 +1,43 @@
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
-import { draftTeamSchema, organisationProblem } from '@coreloom-uml/catalog'
+import { draftTeamSchema, organisationProblem, teamSchema } from '@coreloom-uml/catalog'
 import { DateTime } from 'luxon'
 import AgentConfig from '#app/agent-configs/models/agent-config'
 import { cleanNotes } from '#app/agent-configs/services/agent-config-writes'
-import { createRole } from '#app/agent-configs/services/agent-roles'
+import { checkRole, createRole, roleFromFields } from '#app/agent-configs/services/agent-roles'
 import { addRule, replaceReadyRules } from '#app/agent-configs/services/agent-rules'
 import { replaceAgentSkills } from '#app/agent-configs/services/agent-skills'
 import { insertTeams } from '#app/agent-configs/services/agent-teams'
 import { createWorkflow, withoutTools } from '#app/agent-configs/services/agent-workflows'
 import { agentRolesEnabled } from '#app/agent-configs/services/roles-flag'
 import { agentTeamsEnabled } from '#app/agent-configs/services/teams-flag'
+import { createTemplate } from '#app/agent-configs/services/workflow-templates'
 import { agentWorkflowsEnabled } from '#app/agent-configs/services/workflows-flag'
 import { ArchitectureVisibility } from '#app/architectures/constants/visibility'
 import Architecture from '#app/architectures/models/architecture'
+import { codeMapsEnabled } from '#app/code-maps/services/code-maps-flag'
+import { duplicateLink, insertDiagramLinks } from '#app/code-maps/services/diagram-code-links'
 import type Decision from '#app/decisions/models/decision'
 import { createDecision, updateDecision } from '#app/decisions/services/decision-writes'
 import { checkDiagramValue } from '#app/diagrams/services/diagram-content'
 import Milestone from '#app/milestones/models/milestone'
+import { codeLinksEnabled, insertElementLinks } from '#app/model/services/element-code-links'
 import { modelEnabled } from '#app/model/services/model-flag'
 import { indexViews } from '#app/model/services/view-index'
 import type Project from '#app/projects/models/project'
 import { createProject } from '#app/projects/services/project-writes'
+import {
+  REQUIREMENT_LINK_LIMITS,
+  RequirementLinkState,
+} from '#app/requirement-verdicts/constants/requirement-code-links'
+import { insertDecidedLinks } from '#app/requirement-verdicts/services/requirement-code-links'
+import { requirementVerdictsEnabled } from '#app/requirement-verdicts/services/requirement-verdicts-flag'
 import { designRecordsEnabled } from '#app/requirements/services/design-records-flag'
 import { createRequirements } from '#app/requirements/services/requirement-writes'
 import CatalogSkill from '#app/skills/models/catalog-skill'
 import { INSTALLABLE_SQL } from '#app/skills/services/skills-query'
 import {
+  codeLinksProblem,
   importModel,
   type ModelBundle,
   modelOf,
@@ -37,6 +48,7 @@ import type {
   ArchitectureBundle,
   Bundle,
   ProjectBundle,
+  WorkflowTemplateBundle,
 } from '#app/transfers/validators/transfers-input'
 import type User from '#app/users/models/user'
 
@@ -51,6 +63,7 @@ export type ImportResult = {
   projects: number
   architectures: number
   agentConfigs: number
+  workflowTemplates: number
   /** What the file held and this account or instance cannot take. */
   skipped: {
     /** Skills this instance serves no approved copy of. */
@@ -63,21 +76,40 @@ export type ImportResult = {
     teams: number
     /** Workflows, while `agent-workflows` is off for the caller. */
     workflows: number
+    /** Workflow templates of the account, while `agent-workflows` is off for the caller. */
+    workflowTemplates: number
     /** Elements and relations of architecture models, while `architecture-model` is off. */
     model: number
+    /**
+     * Links to code: of views while `code-maps` is off, of model elements and of requirements
+     * while the flags of their own routes are.
+     */
+    codeLinks: number
   }
 }
 
 type Run = {
   user: User
   trx: TransactionClientContract
-  flags: { records: boolean; roles: boolean; teams: boolean; workflows: boolean; model: boolean }
+  flags: {
+    records: boolean
+    roles: boolean
+    teams: boolean
+    workflows: boolean
+    model: boolean
+    viewLinks: boolean
+    modelLinks: boolean
+    requirementLinks: boolean
+  }
   /** The new id of each view, by its reference in the file. */
   diagrams: Map<number, number>
   /** The new id of each of the file's agent conventions, by its reference. */
   agentConfigs: Map<number, number>
   result: ImportResult
 }
+
+const codeLinkCount = (items: readonly { codeLinks?: readonly unknown[] }[]) =>
+  items.reduce((total, { codeLinks }) => total + (codeLinks?.length ?? 0), 0)
 
 /** The checked content of a view of the file, or a refusal naming it. */
 function checkedContent(content: unknown, title: string) {
@@ -102,8 +134,28 @@ function keptModel(run: Run, bundle: ModelBundle | undefined, name: string) {
   return null
 }
 
+/** The links to code of the file's views, on the views just `created` from them, in order. */
+async function importViewLinks(
+  run: Run,
+  views: ArchitectureBundle['diagrams'],
+  created: readonly { id: number }[],
+) {
+  for (const { title, codeLinks = [] } of views) {
+    const twice = duplicateLink(codeLinks)
+    if (twice) refuse(`The view "${title}": ${twice.elementId} has the same code link twice.`)
+  }
+  if (!run.flags.viewLinks) {
+    run.result.skipped.codeLinks += codeLinkCount(views)
+    return
+  }
+  const links = views.flatMap(({ codeLinks = [] }, index) =>
+    codeLinks.map((link) => ({ ...link, diagramId: created[index].id })),
+  )
+  await insertDiagramLinks(links, run.trx)
+}
+
 /**
- * A new private architecture, with no code, holding the file's views and milestones. `linked`
+ * A new private architecture, with no access code, holding the file's views and milestones. `linked`
  * (one that came linked, into a project whose model was imported): its views are linked to the
  * model and indexed, nothing written to the model.
  */
@@ -145,6 +197,7 @@ async function importArchitecture(
     run.diagrams.set(diagram.ref, created[index].id)
   }
   if (linked) await indexViews(projectId, created, run.trx)
+  await importViewLinks(run, bundle.diagrams, created)
 
   for (const milestone of bundle.milestones) {
     const createdAt = DateTime.fromISO(milestone.createdAt)
@@ -255,6 +308,41 @@ async function importAgentConfig(run: Run, bundle: AgentConfigBundle): Promise<n
   return config.id
 }
 
+/**
+ * The file's workflow templates as new ones of the account, each checked whole with the catalog:
+ * its roles, its teams among them, then its graph (`createTemplate`).
+ */
+async function importTemplates(run: Run, templates: readonly WorkflowTemplateBundle[]) {
+  if (!run.flags.workflows) {
+    run.result.skipped.workflowTemplates += templates.length
+    return
+  }
+  for (const { roles: fileRoles, teams, ...fields } of templates) {
+    const refused = (message: string, [problem]: readonly string[] = []) =>
+      refuse(`The workflow template "${fields.name}": ${message}${problem ? `: ${problem}` : ''}`)
+    const roles = fileRoles.map((role) => {
+      const checked = checkRole(roleFromFields(role))
+      if (!('refused' in checked)) return checked.role
+      const { message, problems } = checked.refused.error
+      return refused(message, problems)
+    })
+    const slugs = roles.map((role) => role.slug)
+    if (new Set(slugs).size < slugs.length) refused('two roles have the same slug.')
+    const problem =
+      teams.map((team) => teamSchema.safeParse(team).error?.issues[0]?.message).find(Boolean) ??
+      organisationProblem({ teams, head: null }, slugs)
+    if (problem) refused(problem)
+    if (!run.flags.teams) run.result.skipped.teams += teams.length
+
+    const source = { fields, roles, teams: run.flags.teams ? teams : [] }
+    const outcome = await createTemplate(run.user, source, run.trx)
+    if ('refused' in outcome) {
+      refused(outcome.refused.error.message, outcome.refused.error.problems)
+    }
+    run.result.workflowTemplates += 1
+  }
+}
+
 /** The requirements and decisions of the file, their links pointed at the new rows. */
 async function importDesignRecords(
   run: Run,
@@ -268,6 +356,13 @@ async function importDesignRecords(
   const requirements = new Map(
     bundle.requirements.map(({ ref }, index) => [ref, created[index].id] as const),
   )
+  if (run.flags.requirementLinks) {
+    const links = bundle.requirements.map(({ codeLinks = [] }, index) => ({
+      requirement: created[index],
+      codeLinks,
+    }))
+    await insertDecidedLinks(links, trx)
+  }
 
   const resolve = (ids: Map<number, number>, ref: number, title: string) =>
     ids.get(ref) ??
@@ -331,12 +426,40 @@ async function followedConfig(run: Run, { name, agentConfig, agentConfigRef }: P
   return run.agentConfigs.get(ref) ?? refuse(`${name}: its agent conventions are not in the file.`)
 }
 
-async function importProject(run: Run, bundle: ProjectBundle) {
-  // A model that does not hold together refuses the file, whether it is imported or left out.
-  if (bundle.model) {
-    const model = modelOf(bundle.model)
-    if (typeof model === 'string') refuse(`${bundle.name}: ${model}`)
+/**
+ * A model or code links that do not hold together refuse the file, whether they are imported or
+ * left out.
+ */
+function checkProject({ name, model, requirements }: ProjectBundle) {
+  if (model) {
+    const read = modelOf(model)
+    const problem = typeof read === 'string' ? read : codeLinksProblem(model)
+    if (problem) refuse(`${name}: ${problem}`)
   }
+  for (const { statement, codeLinks = [] } of requirements) {
+    const confirmed = codeLinks.filter((link) => link.state === RequirementLinkState.Confirmed)
+    if (confirmed.length > REQUIREMENT_LINK_LIMITS.perRequirement) {
+      refuse(`${name}: too many confirmed code links on the requirement "${statement}".`)
+    }
+  }
+}
+
+/** The links to code of the file's model, on the new `elements` by their `ref`. */
+async function importModelLinks(
+  run: Run,
+  project: Project,
+  model: ModelBundle,
+  elements: ReadonlyMap<number, number>,
+) {
+  const links = model.elements.flatMap(({ ref, codeLinks = [] }) => {
+    const owner = elements.get(ref)
+    return owner === undefined ? [] : codeLinks.map((pattern) => ({ owner, pattern }))
+  })
+  await insertElementLinks(project, links, run.trx)
+}
+
+async function importProject(run: Run, bundle: ProjectBundle) {
+  checkProject(bundle)
   const project = await createProject(run.user, bundle, run.trx)
   // The model first, so the views that came linked are linked to it.
   let elements: Map<number, number> | null = null
@@ -344,8 +467,12 @@ async function importProject(run: Run, bundle: ProjectBundle) {
     const created = await importModel(project, bundle.model, run.trx)
     if (typeof created === 'string') refuse(`${bundle.name}: ${created}`)
     elements = created
+    if (run.flags.modelLinks) await importModelLinks(run, project, bundle.model, elements)
   } else {
     run.result.skipped.model += modelRows(bundle.model)
+  }
+  if (!run.flags.modelLinks) {
+    run.result.skipped.codeLinks += codeLinkCount(bundle.model?.elements ?? [])
   }
   for (const architecture of bundle.architectures) {
     const linked = run.flags.model && architecture.modelLinked === true
@@ -355,13 +482,16 @@ async function importProject(run: Run, bundle: ProjectBundle) {
   await project.save()
   if (run.flags.records) await importDesignRecords(run, project, bundle, elements)
   else run.result.skipped.designRecords += bundle.requirements.length + bundle.decisions.length
+  if (!run.flags.requirementLinks) {
+    run.result.skipped.codeLinks += codeLinkCount(bundle.requirements)
+  }
   run.result.projects += 1
 }
 
 /**
  * Creates everything a checked export file holds as new work of `user`, in one transaction: it
  * never changes or replaces what the account already has, and a file refused (`ImportRefusal`)
- * leaves nothing behind. Architectures arrive private, with no link and no code.
+ * leaves nothing behind. Architectures arrive private, with no share link and no access code.
  */
 export async function importBundle(user: User, bundle: Bundle): Promise<ImportResult> {
   const flags = {
@@ -370,6 +500,9 @@ export async function importBundle(user: User, bundle: Bundle): Promise<ImportRe
     teams: await agentTeamsEnabled(user),
     workflows: await agentWorkflowsEnabled(user),
     model: await modelEnabled(user),
+    viewLinks: await codeMapsEnabled(user),
+    modelLinks: await codeLinksEnabled(user),
+    requirementLinks: await requirementVerdictsEnabled(user),
   }
   return db.transaction(async (trx) => {
     const run: Run = {
@@ -382,7 +515,17 @@ export async function importBundle(user: User, bundle: Bundle): Promise<ImportRe
         projects: 0,
         architectures: 0,
         agentConfigs: 0,
-        skipped: { skills: [], designRecords: 0, roles: 0, teams: 0, workflows: 0, model: 0 },
+        workflowTemplates: 0,
+        skipped: {
+          skills: [],
+          designRecords: 0,
+          roles: 0,
+          teams: 0,
+          workflows: 0,
+          workflowTemplates: 0,
+          model: 0,
+          codeLinks: 0,
+        },
       },
     }
     // The conventions first: the projects that follow them name them.
@@ -395,6 +538,7 @@ export async function importBundle(user: User, bundle: Bundle): Promise<ImportRe
     for (const project of bundle.projects) await importProject(run, project)
     for (const architecture of bundle.architectures)
       await importArchitecture(run, null, architecture)
+    await importTemplates(run, bundle.workflowTemplates ?? [])
     run.result.skipped.skills = [...new Set(run.result.skipped.skills)]
     return run.result
   })
