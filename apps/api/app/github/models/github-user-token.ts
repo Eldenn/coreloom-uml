@@ -3,6 +3,9 @@ import type { DateTime } from 'luxon'
 
 /** Postgres answers `bigint` as a string; GitHub's ids fit a JS number. */
 const bigint = { consume: (value: string | number) => Number(value) }
+const nullableBigint = {
+  consume: (value: string | number | null) => (value === null ? null : Number(value)),
+}
 
 /** An owner's GitHub authorization for their agents (see the `github_user_tokens` migration). */
 export default class GithubUserToken extends BaseModel {
@@ -11,6 +14,10 @@ export default class GithubUserToken extends BaseModel {
 
   @column()
   declare userId: number
+
+  /** The GitHub App it was obtained through; null when written before this was kept. */
+  @column(nullableBigint)
+  declare appId: number | null
 
   @column(bigint)
   declare githubUserId: number

@@ -132,12 +132,13 @@ function suggestedName(web: URL): string {
 }
 
 /**
- * Keeps the App GitHub created: the only one, its secrets encrypted. Forgets every user's
- * repositories and the projects following one: a grant names an installation of the App it was
- * obtained through, for which GitHub refuses the new App a token.
+ * Keeps the App GitHub created: the only one, its secrets encrypted. Forgets what every user
+ * reached through a former one, for which GitHub refuses the new App: their repositories, the
+ * projects following one, and the authorizations kept for their agents. Those cannot be revoked,
+ * the former App's credentials being gone: they are logged.
  */
 export async function saveRegistration(app: GithubCreatedApp, user: User): Promise<void> {
-  await db.transaction(async (trx) => {
+  const held = await db.transaction(async (trx) => {
     await GithubCodeMapFollow.query({ client: trx }).delete()
     await GithubRepositoryGrant.query({ client: trx }).delete()
     await GithubAppRegistration.query({ client: trx }).delete()
@@ -154,7 +155,9 @@ export async function saveRegistration(app: GithubCreatedApp, user: User): Promi
       },
       { client: trx },
     )
+    return dropAuthorizations(trx, (query) => query)
   })
+  await revokeAuthorizations(null, held)
 }
 
 /**

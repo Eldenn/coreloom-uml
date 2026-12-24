@@ -63,10 +63,11 @@ export async function mintGithubAgentKey(
   { name, expiresInDays }: { name: string; expiresInDays: number },
   { projectId, connectionId, repository }: GithubAgentGrant,
 ): Promise<{ status: 'minted'; secret: string } | { status: 'gone' } | { status: 'limit' }> {
+  const config = await githubAppConfig()
   return db.transaction(async (trx) => {
     // A disconnection takes the same locks: it comes before, and no key is made, or after, and
     // deletes this one.
-    if (!(await holdConnection(trx, user, connectionId))) return { status: 'gone' }
+    if (!(await holdConnection(trx, config, user, connectionId))) return { status: 'gone' }
     const project = await Project.query({ client: trx })
       .where('id', projectId)
       .where('userId', user.id)
