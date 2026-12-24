@@ -13,10 +13,13 @@ import { useT } from '@/lib/locale'
 export function ProposalActions({
   projectId,
   proposal,
+  onDismiss,
   onReviewed,
 }: {
   projectId: number
   proposal: Decision
+  /** Before the dismissal is asked. */
+  onDismiss?: () => void
   /** Once it is kept or dismissed: its buttons are gone, focus goes elsewhere. */
   onReviewed: () => void
 }) {
@@ -53,6 +56,7 @@ export function ProposalActions({
         destructive
         align="end"
         onConfirm={async () => {
+          onDismiss?.()
           try {
             await dismiss.mutateAsync(proposal.id)
             toast.success(t.proposalDismissed)

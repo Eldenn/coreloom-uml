@@ -97,8 +97,7 @@ export function DesignTab({
           search={search}
           onSearch={onSearch}
           requirements={requirements}
-          verdicts={verdicts.data ?? []}
-          verdictsOn={verdictsOn}
+          verdicts={verdictsOn ? verdicts : null}
           runActive={isActiveRun(verdictRun) || isActiveRun(ruleRun)}
           onAdd={() => {
             setRequirement({})
@@ -114,7 +113,7 @@ export function DesignTab({
           search={search}
           onSearch={onSearch}
           decisions={decisions}
-          requirements={requirements.data ?? []}
+          requirements={requirements}
           diagrams={diagrams}
           onAdd={() => {
             setDecision({})
@@ -140,8 +139,8 @@ export function DesignTab({
           projectId={projectId}
           search={search}
           onSearch={onSearch}
-          requirements={requirements.data ?? []}
-          decisions={decisions.data ?? []}
+          requirements={requirements}
+          decisions={decisions}
           diagrams={diagrams}
           review={records.review}
           verdicts={verdictsOn ? verdicts : null}

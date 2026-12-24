@@ -54,7 +54,7 @@ export function ListState<T>({
   if (query.isError)
     return (
       <Alert variant="destructive">
-        <AlertTitle>{failed ?? t.loadFailed}</AlertTitle>
+        <AlertTitle className="line-clamp-none">{failed ?? t.loadFailed}</AlertTitle>
         <AlertDescription>
           <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
             {t.retry}

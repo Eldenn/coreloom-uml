@@ -3,9 +3,9 @@ import { useLocale, useT } from '@/lib/locale'
 import { useReviewEstimate } from '@/lib/requirement-verdicts'
 import { useStartVerdictRun } from '@/lib/verdict-runs'
 
-/** Judging one requirement again, whether it can be asked now and why not. */
+/** Judging one requirement again, and why it cannot be asked now. */
 export interface VerdictRerun {
-  allowed: boolean
+  /** Null once it can be asked. */
   reason: string | null
   onRun: () => void
 }
@@ -27,29 +27,28 @@ export function useVerdictRerun(
   const reasonNot = (requirementId: number): string | null => {
     if (!provider) return t.requirementVerdicts.noProvider
     if (busy) return t.aiRuns.runInProgress
-    if (data && !data.requirementIds.includes(requirementId))
-      return t.requirementVerdicts.rerunNotLinked
+    if (!data)
+      return estimate.isError
+        ? t.requirementVerdicts.rerunCheckFailed
+        : t.requirementVerdicts.rerunChecking
+    if (!data.requirementIds.includes(requirementId)) return t.requirementVerdicts.rerunNotLinked
     return null
   }
   return {
     estimate: data,
     /** Why the last one could not start. */
     refused: held ? null : starter.error,
-    rerunOf: (requirementId: number): VerdictRerun => {
-      const reason = reasonNot(requirementId)
-      return {
-        allowed: reason === null && data !== undefined,
-        reason,
-        onRun: () => {
-          if (!provider || !data) return
-          starter.mutate({
-            provider,
-            requirementIds: [requirementId],
-            locale: locale === 'fr' ? 'fr' : 'en',
-            capUsd: data.priced ? (data.defaultCapUsd ?? undefined) : undefined,
-          })
-        },
-      }
-    },
+    rerunOf: (requirementId: number): VerdictRerun => ({
+      reason: reasonNot(requirementId),
+      onRun: () => {
+        if (!provider || !data) return
+        starter.mutate({
+          provider,
+          requirementIds: [requirementId],
+          locale: locale === 'fr' ? 'fr' : 'en',
+          capUsd: data.priced ? (data.defaultCapUsd ?? undefined) : undefined,
+        })
+      },
+    }),
   }
 }

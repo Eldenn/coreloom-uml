@@ -53,6 +53,7 @@ export function RowAction({
   word,
   name,
   disabled,
+  describedBy,
   onClick,
 }: {
   icon: React.ReactNode
@@ -60,12 +61,21 @@ export function RowAction({
   /** What it does and to which finding. */
   name: string
   disabled: boolean
+  /** The id of what says why it is held. */
+  describedBy?: string
   onClick: () => void
 }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button variant="ghost" size="sm" disabled={disabled} aria-label={name} onClick={onClick}>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={disabled}
+          aria-label={name}
+          aria-describedby={describedBy}
+          onClick={onClick}
+        >
           {icon}
           <span className="md:sr-only">{word}</span>
         </Button>

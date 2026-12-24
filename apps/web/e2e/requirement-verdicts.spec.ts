@@ -448,6 +448,61 @@ test('a stale verdict shows its badge, and judging it again starts a run on it a
   expect(api.unhandled).toEqual([])
 })
 
+test('a link dismissed reads the verdicts again: the one that relied on it is stale', async ({
+  page,
+}) => {
+  const state: State = {
+    links: [link(1, 11, ownerCheck, 'confirmed')],
+    verdicts: [verdict(201, 11, 'met')],
+  }
+  const api = await openDesign(page, ['requirement-verdicts'], state)
+  api.on('PATCH', '/requirement-code-links/1', () => {
+    state.links = [link(1, 11, ownerCheck, 'dismissed')]
+    state.verdicts = [verdict(201, 11, 'met', { stale: true })]
+    return { body: { link: state.links[0] } }
+  })
+  await page.goto(DESIGN_TAB)
+  const sheet = await openRequirement(page, requirements[0].statement)
+  await sheet.getByRole('button', { name: 'Dismiss the link to assertOwner' }).click()
+  await expect(sheet.getByText('The code or the requirement changed since.')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('link', { name: 'Review 1' })).toBeVisible()
+  expect(api.unhandled).toEqual([])
+})
+
+test('“Judge again” says why it is held while the estimate is read, and once it failed', async ({
+  page,
+}) => {
+  const state: State = {
+    links: [link(1, 11, ownerCheck, 'confirmed')],
+    verdicts: [verdict(201, 11, 'met', { stale: true })],
+  }
+  const api = await openDesign(page, ['requirement-verdicts'], state)
+  let release: () => void = () => undefined
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  api.on('GET', ESTIMATE, async () => {
+    await held
+    return { status: 422, body: { error: { message: 'Refused' } } }
+  })
+  await page.goto(REVIEW)
+  const panel = page.getByRole('region', { name: 'Verdicts to handle' })
+  const again = panel.getByRole('button', { name: /^Judge .* again$/ })
+  await expect(again).toBeDisabled()
+  await expect(again).toHaveAccessibleDescription('Checking whether it can be judged…')
+  release()
+  const failed = 'Could not check whether it can be judged: reload the page to try again.'
+  await expect(again).toHaveAccessibleDescription(failed)
+  await expect(panel.getByText(failed)).toBeVisible()
+  await expectNoSeriousViolation(page)
+
+  api.on('GET', ESTIMATE, { body: { ...estimate, requirementIds: [] } })
+  await page.reload()
+  await expect(again).toHaveAccessibleDescription('Confirm a code link first.')
+  expect(api.unhandled).toEqual([])
+})
+
 test('the settings say what is up to date, and judging all again is a choice', async ({ page }) => {
   const state: State = {
     links: [link(1, 11, ownerCheck, 'confirmed')],

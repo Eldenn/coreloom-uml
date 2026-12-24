@@ -1,12 +1,15 @@
 // Everything a decision holds: why the question came up, the options weighed, what the choice
 // costs, what it is linked to; then Edit and Delete or, for one a coding agent proposed, Keep and
 // Dismiss.
+import type { UseQueryResult } from '@tanstack/react-query'
+
 import { Badge } from '@/components/ui/badge'
 import { toast } from '@/components/ui/sonner'
 import { DecisionElements, DecisionParts } from '@/design/decision-parts'
 import { ItemSheet, SheetField } from '@/design/item-sheet'
 import { ProposalActions } from '@/design/proposal-actions'
 import { RecordActions } from '@/design/record-actions'
+import { ListState } from '@/design/view-parts'
 import {
   awaitsReview,
   type Decision,
@@ -24,6 +27,7 @@ export function DecisionSheet({
   diagrams,
   onEdit,
   onDelete,
+  onHandled,
   onClose,
   onClosed,
 }: {
@@ -31,11 +35,16 @@ export function DecisionSheet({
   decision: Decision | undefined
   /** The title of the decision a proposal would replace. */
   replaces: string | undefined
-  requirements: readonly Requirement[]
+  requirements: UseQueryResult<Requirement[]>
   diagrams: readonly ProjectDiagram[]
   onEdit: (decision: Decision) => void
-  /** Before the decision leaves its place: deleted, dismissed or kept. */
+  /** Before the deletion, or the dismissal, is asked. */
   onDelete: (decision: Decision) => void
+  /**
+   * Once it is deleted, dismissed or kept: this sheet may be closed by then, or show another
+   * decision.
+   */
+  onHandled: (decision: Decision) => void
   onClose: () => void
   onClosed: (decision: Decision) => void
 }) {
@@ -50,7 +59,16 @@ export function DecisionSheet({
       onClosed={onClosed}
       footer={(item) =>
         awaitsReview(item) ? (
-          <ProposalActions projectId={projectId} proposal={item} onReviewed={onClose} />
+          <ProposalActions
+            projectId={projectId}
+            proposal={item}
+            onDismiss={() => {
+              onDelete(item)
+            }}
+            onReviewed={() => {
+              onHandled(item)
+            }}
+          />
         ) : (
           <RecordActions
             name={item.title}
@@ -62,7 +80,7 @@ export function DecisionSheet({
               onDelete(item)
               await remove.mutateAsync(item.id)
               toast.success(t.decisionDeleted)
-              onClose()
+              onHandled(item)
             }}
           />
         )
@@ -88,11 +106,10 @@ function DecisionDetails({
 }: {
   decision: Decision
   replaces: string | undefined
-  requirements: readonly Requirement[]
+  requirements: UseQueryResult<Requirement[]>
   diagrams: readonly ProjectDiagram[]
 }) {
   const t = useT().design
-  const served = requirements.filter((item) => decision.requirementIds.includes(item.id))
   const shaped = diagrams.filter((item) => decision.diagramIds.includes(item.id))
   return (
     <>
@@ -122,7 +139,17 @@ function DecisionDetails({
       {decision.consequences && (
         <SheetField label={t.consequences}>{decision.consequences}</SheetField>
       )}
-      <Linked label={t.linkedRequirements} rows={served} text={(item) => item.statement} />
+      {decision.requirementIds.length > 0 && (
+        <ListState query={requirements} failed={t.requirementsFailed}>
+          {(all) => (
+            <Linked
+              label={t.linkedRequirements}
+              rows={all.filter((item) => decision.requirementIds.includes(item.id))}
+              text={(item) => item.statement}
+            />
+          )}
+        </ListState>
+      )}
       <Linked
         label={t.linkedDiagrams}
         rows={shaped}

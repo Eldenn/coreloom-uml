@@ -41,8 +41,8 @@ export function ReviewView({
   projectId: number
   search: DesignSearch
   onSearch: (change: Partial<DesignSearch>) => void
-  requirements: readonly Requirement[]
-  decisions: readonly Decision[]
+  requirements: UseQueryResult<Requirement[]>
+  decisions: UseQueryResult<Decision[]>
   diagrams: readonly ProjectDiagram[]
   review: UseQueryResult<DesignReview>
   /** Null while links and verdicts are off. */
@@ -119,10 +119,7 @@ export function ReviewView({
             projectId={projectId}
             verdicts={verdicts}
             shown={shown}
-            statementOf={(id) =>
-              requirements.find((item) => item.id === id)?.statement ??
-              t.requirementVerdicts.requirementGone
-            }
+            requirements={requirements}
             unreadableIds={estimate?.unreadableRequirementIds ?? []}
             focus={focus}
             rerunOf={rerunOf}
@@ -150,13 +147,16 @@ export function ReviewView({
       </div>
       <RequirementSheet
         projectId={projectId}
-        requirement={requirements.find((item) => item.id === search.item)}
-        verdict={verdicts?.data?.find((verdict) => verdict.requirementId === search.item)}
-        codeLinks={verdicts !== null}
+        requirement={requirements.data?.find((item) => item.id === search.item)}
+        verdicts={verdicts}
         runActive={runActive}
         onEdit={onEdit}
         onDelete={(item) => {
           focus.markRemoved(placeOf(item))
+        }}
+        onDeleted={(item) => {
+          onSearch({ item: undefined })
+          focus.onRecordGone(placeOf(item))
         }}
         onClose={() => {
           onSearch({ item: undefined })

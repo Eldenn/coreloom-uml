@@ -36,13 +36,13 @@ export function DecisionsView({
   search: DesignSearch
   onSearch: (change: Partial<DesignSearch>) => void
   decisions: UseQueryResult<Decision[]>
-  requirements: readonly Requirement[]
+  requirements: UseQueryResult<Requirement[]>
   diagrams: readonly ProjectDiagram[]
   onAdd: () => void
   onEdit: (decision: Decision) => void
 }) {
   const t = useT().design
-  const { listRef, titleRef, markRemoved, onSheetClosed, onRowGone } = useRowFocus()
+  const { listRef, titleRef, markRemoved, onSheetClosed, onRowGone, onRecordGone } = useRowFocus()
   const all = decisions.data ?? []
   const waiting = all.filter(awaitsReview)
   const shown = filterDecisions([...waiting, ...all.filter((item) => !awaitsReview(item))], search)
@@ -134,6 +134,10 @@ export function DecisionsView({
         onEdit={onEdit}
         onDelete={(item) => {
           markRemoved(placeOf(item))
+        }}
+        onHandled={(item) => {
+          onSearch({ item: undefined })
+          onRecordGone(placeOf(item))
         }}
         onClose={() => {
           onSearch({ item: undefined })

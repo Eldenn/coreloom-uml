@@ -53,7 +53,7 @@ export function RequirementVerdict({
             variant="outline"
             size="sm"
             className="ml-auto"
-            disabled={!rerun.allowed}
+            disabled={rerun.reason !== null}
             aria-label={t.rerunOf(statement)}
             onClick={rerun.onRun}
           >

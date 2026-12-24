@@ -118,6 +118,15 @@ const list = (page: Page, name: string) => page.getByRole('list', { name, exact:
 const row = (page: Page, statement: string) =>
   page.getByRole('button', { name: statement, exact: true })
 
+/** An answer the test holds back until it calls `release`. */
+function hold() {
+  let release: () => void = () => undefined
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  return { held, release }
+}
+
 async function expectNoSeriousViolation(page: Page) {
   const axe = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
@@ -510,6 +519,258 @@ test('with code-graph off there is no Rules view, and its address shows Requirem
     'aria-current',
     'page',
   )
+  expect(api.unhandled).toEqual([])
+})
+
+test('dismissed from its sheet, a decision leaves the focus on the row now at its place', async ({
+  page,
+}) => {
+  const proposed = { origin: 'agent', status: 'proposed' } as const
+  const { api } = await openDesign(page, {
+    decisions: [
+      decision(204, 'Mails through a queue?', proposed),
+      decision(203, 'A cache for the graph?', proposed),
+      decision(201, 'How are mails sent?'),
+    ],
+  })
+  await page.goto(`${DESIGN_TAB}&list=decisions`)
+  await row(page, 'A cache for the graph?').click()
+  const sheet = page.getByRole('dialog', { name: 'A cache for the graph?' })
+  await sheet.getByRole('button', { name: /^Dismiss/ }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Dismiss' }).click()
+  await expect(sheet).toHaveCount(0)
+  await expect(row(page, 'How are mails sent?')).toBeFocused()
+  expect(api.unhandled).toEqual([])
+})
+
+for (const [view, statements] of [
+  ['requirements', manyRequirements(3).map((item) => item.statement)],
+  ['decisions', ['Which shape?', 'Which queue?', 'Which cache?']],
+] as const) {
+  test(`${view}: a deletion that ends late leaves the next sheet, and the focus, alone`, async ({
+    page,
+  }) => {
+    const { api, stored } = await openDesign(page, {
+      requirements: manyRequirements(3),
+      decisions: ['Which shape?', 'Which queue?', 'Which cache?'].map((title, index) =>
+        decision(1001 + index, title),
+      ),
+    })
+    const [one, two, three] = statements
+    let answer = hold()
+    api.on('DELETE', new RegExp(`^/${view}/\\d+$`), async (url) => {
+      await answer.held
+      const id = Number(url.pathname.split('/').at(-1))
+      stored.requirements = stored.requirements.filter((item) => item.id !== id)
+      stored.decisions = stored.decisions.filter((item) => item.id !== id)
+      return { status: 204, body: null }
+    })
+    await page.goto(`${DESIGN_TAB}&list=${view}`)
+    /** Asks for the deletion, then closes the sheet without waiting for it. */
+    const removeAndLeave = async (statement: string) => {
+      await row(page, statement).click()
+      const sheet = page.getByRole('dialog', { name: statement })
+      await sheet.getByRole('button', { name: /^Delete/ }).click()
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()
+      await sheet.getByRole('button', { name: 'Close', exact: true }).click()
+      await expect(sheet).toHaveCount(0)
+    }
+
+    await removeAndLeave(one)
+    await row(page, two).click()
+    const next = page.getByRole('dialog', { name: two })
+    await expect(next).toBeFocused()
+    answer.release()
+    await expect(page.getByText(/deleted\.$/)).toBeVisible()
+    await expect(next).toBeFocused()
+    await expect(page).toHaveURL(/item=1002/)
+    await page.keyboard.press('Escape')
+    await expect(row(page, one)).toHaveCount(0)
+    await expect(row(page, two)).toBeFocused()
+
+    // Nothing else opened: the row that had the focus is gone, the one now at its place takes it.
+    answer = hold()
+    await removeAndLeave(two)
+    await expect(row(page, two)).toBeFocused()
+    answer.release()
+    await expect(row(page, two)).toHaveCount(0)
+    await expect(row(page, three)).toBeFocused()
+    expect(api.unhandled).toEqual([])
+  })
+}
+
+test('closing a sheet leaves no step behind: Back does not open it again', async ({ page }) => {
+  const requirements = manyRequirements(2)
+  await openDesign(page, { requirements })
+  await page.goto(`${DESIGN_TAB}&list=decisions`)
+  await views(page)
+    .getByRole('link', { name: /^Requirements/ })
+    .click()
+  await row(page, requirements[0].statement).click()
+  const sheet = page.getByRole('dialog', { name: requirements[0].statement })
+  await expect(sheet).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(sheet).toHaveCount(0)
+  await page.goBack()
+  await expect(sheet).toHaveCount(0)
+  await page.goBack()
+  await expect(page).toHaveURL(/list=decisions/)
+  // Opened, it is a step of its own: Back closes it.
+  await views(page)
+    .getByRole('link', { name: /^Requirements/ })
+    .click()
+  await row(page, requirements[0].statement).click()
+  await expect(sheet).toBeVisible()
+  await page.goBack()
+  await expect(sheet).toHaveCount(0)
+  await expect(page).toHaveURL(/list=requirements/)
+})
+
+test('a requirement deleted or edited changes its verdict in Review without a reload', async ({
+  page,
+}) => {
+  const requirements = manyRequirements(3)
+  const [first, second] = requirements
+  const { api, stored } = await openDesign(page, {
+    requirements,
+    verdicts: [verdict(1, first.id, 'not_met'), verdict(2, second.id, 'met')],
+    review: { findings: [], modelFindings: [viewFinding(71, { resolution: 'dismissed' })] },
+  })
+  api
+    .on('DELETE', `/requirements/${String(first.id)}`, () => {
+      stored.requirements = stored.requirements.filter((item) => item.id !== first.id)
+      stored.verdicts = stored.verdicts.filter((item) => item.requirementId !== first.id)
+      return { status: 204, body: null }
+    })
+    // The API: a verdict on another statement or measure is stale.
+    .on('PATCH', `/requirements/${String(second.id)}`, () => {
+      stored.verdicts = stored.verdicts.map((item) => ({ ...item, stale: true }))
+      return { body: { requirement: second } }
+    })
+  await page.goto(DESIGN_TAB)
+  await expect(views(page).getByRole('link', { name: 'Review 1' })).toBeVisible()
+  await row(page, first.statement).click()
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /^Delete/ })
+    .click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()
+  await expect(views(page).getByRole('link', { name: 'Review 0' })).toBeVisible()
+  await views(page).getByRole('link', { name: 'Review 0' }).click()
+  await expect(page.getByText('No verdict to handle.')).toBeVisible()
+  // The one finding of the views was dismissed: not the same as none yet.
+  await expect(page.getByText('Nothing left to handle.')).toBeVisible()
+  await expect(page.getByText('No finding yet.')).toHaveCount(0)
+
+  await views(page)
+    .getByRole('link', { name: /^Requirements/ })
+    .click()
+  await row(page, second.statement).click()
+  const sheet = page.getByRole('dialog', { name: second.statement })
+  await sheet.getByRole('button', { name: /^Edit/ }).click()
+  const form = page.getByRole('dialog', { name: 'Edit the requirement' })
+  await form.getByLabel('Measure').fill('Under a second')
+  await form.getByRole('button', { name: 'Save' }).click()
+  await expect(form).toHaveCount(0)
+  await expect(sheet.getByText('The code or the requirement changed since.')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(views(page).getByRole('link', { name: 'Review 1' })).toBeVisible()
+  expect(api.unhandled).toEqual([])
+})
+
+test('Review: requirements being read, or not read, are never said to be deleted', async ({
+  page,
+}) => {
+  const requirements = manyRequirements(2)
+  const { api } = await openDesign(page, {
+    requirements,
+    verdicts: [verdict(1, requirements[0].id, 'not_met')],
+  })
+  const { held, release } = hold()
+  api.on('GET', `${PROJECT}/requirements`, async () => {
+    await held
+    return { status: 422, body: { error: { message: 'Refused' } } }
+  })
+  await page.goto(`${DESIGN_TAB}&list=review`)
+  const verdicts = page.getByRole('region', { name: 'Verdicts to handle' })
+  const found = page.getByRole('region', { name: 'Found in the views' })
+  const wrong = page.getByText(/deleted since|Add a requirement or a decision/)
+  await expect(verdicts.getByRole('status', { name: 'Loading' })).toBeVisible()
+  await expect(found.getByRole('status', { name: 'Loading' })).toBeVisible()
+  await expect(wrong).toHaveCount(0)
+  release()
+  for (const group of [verdicts, found])
+    await expect(group.getByRole('alert')).toContainText('could not be loaded')
+  await expect(verdicts.getByText('The requirements could not be loaded.')).toBeVisible()
+  await expect(wrong).toHaveCount(0)
+  // What needs no requirement is there.
+  await expect(page.getByText('Nothing to report.')).toBeVisible()
+  await expect(views(page).getByRole('link', { name: 'Review 1' })).toBeVisible()
+  await expectNoSeriousViolation(page)
+
+  api.on('GET', `${PROJECT}/requirements`, { body: paginated(requirements) })
+  await verdicts.getByRole('button', { name: 'Retry' }).click()
+  await expect(row(page, requirements[0].statement)).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(api.unhandled).toEqual([])
+})
+
+test('Review: a finding about a decision shows while the requirements cannot be read', async ({
+  page,
+}) => {
+  const { api } = await openDesign(page, {
+    decisions: [decision(201, 'Which shape?', { requirementIds: [1001] })],
+    review: { findings: [], modelFindings: [viewFinding(71, { decisionId: 201 })] },
+  })
+  api.on('GET', `${PROJECT}/requirements`, {
+    status: 422,
+    body: { error: { message: 'Refused' } },
+  })
+  await page.goto(`${DESIGN_TAB}&list=review`)
+  const found = page.getByRole('region', { name: 'Found in the views' })
+  await expect(found.getByText('Which shape?')).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+
+  // The decision's sheet says it could not read those it serves, and shows the rest.
+  await page.goto(`${DESIGN_TAB}&list=decisions&item=201`)
+  const sheet = page.getByRole('dialog', { name: 'Which shape?' })
+  await expect(sheet.getByRole('alert')).toContainText('could not be loaded')
+  await expect(sheet.getByText('One database to operate.')).toBeVisible()
+  expect(api.unhandled).toEqual([])
+})
+
+test('Requirements: the verdict filter waits for the verdicts, and says when they fail', async ({
+  page,
+}) => {
+  const { api } = await openDesign(page, { requirements: manyRequirements(3) })
+  const { held, release } = hold()
+  api.on('GET', `${PROJECT}/requirement-verdicts`, async () => {
+    await held
+    return { status: 422, body: { error: { message: 'Refused' } } }
+  })
+  await page.goto(`${DESIGN_TAB}&verdict=unjudged`)
+  await expect(page.getByRole('combobox', { name: 'Verdict: Not judged' })).toBeVisible()
+  await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible()
+  await expect(list(page, 'Requirements')).toHaveCount(0)
+  release()
+  const alert = page.getByRole('alert')
+  await expect(alert).toContainText('The verdicts could not be loaded.')
+  await expect(list(page, 'Requirements')).toHaveCount(0)
+  await expectNoSeriousViolation(page)
+
+  // Without that filter the requirements show, and what is missing on them is said.
+  await page.getByRole('button', { name: 'Clear the “Verdict” filter' }).click()
+  await expect(list(page, 'Requirements').getByRole('listitem')).toHaveCount(3)
+  await expect(alert).toBeVisible()
+
+  api.on('GET', `${PROJECT}/requirement-verdicts`, {
+    body: { verdicts: [verdict(1, 1001, 'not_met')] },
+  })
+  await choose(page, 'Verdict', 'Not met')
+  await expect(list(page, 'Requirements')).toHaveCount(0)
+  await alert.getByRole('button', { name: 'Retry' }).click()
+  await expect(list(page, 'Requirements').getByRole('listitem')).toHaveCount(1)
+  await expect(alert).toHaveCount(0)
   expect(api.unhandled).toEqual([])
 })
 

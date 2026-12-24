@@ -32,7 +32,6 @@ export function RequirementsView({
   onSearch,
   requirements,
   verdicts,
-  verdictsOn,
   runActive,
   onAdd,
   onEdit,
@@ -41,9 +40,8 @@ export function RequirementsView({
   search: DesignSearch
   onSearch: (change: Partial<DesignSearch>) => void
   requirements: UseQueryResult<Requirement[]>
-  /** The current verdicts, once read. */
-  verdicts: readonly RequirementVerdict[]
-  verdictsOn: boolean
+  /** Null while links and verdicts are off. */
+  verdicts: UseQueryResult<RequirementVerdict[]> | null
   /** A run of the project waits or runs: nothing can be judged again meanwhile. */
   runActive: boolean
   onAdd: () => void
@@ -51,12 +49,16 @@ export function RequirementsView({
 }) {
   const t = useT().design
   const tLayer = useT().specLayer
-  const { listRef, titleRef, markRemoved, onSheetClosed } = useRowFocus()
-  const states = verdictStates(verdicts)
+  const tVerdicts = useT().requirementVerdicts
+  const { listRef, titleRef, markRemoved, onSheetClosed, onRecordGone } = useRowFocus()
+  const current = verdicts?.data
   const all = requirements.data ?? []
-  const shown = filterRequirements(all, search, verdictsOn ? states : null)
+  const shown = filterRequirements(all, search, current ? verdictStates(current) : null)
+  // Until the verdicts are read, nothing can be said to be judged, or not.
+  const verdictsUnread = verdicts !== null && current === undefined
+  const filterWaits = verdictsUnread && search.verdict !== undefined
   const placeOf = (item: Requirement) => shown.findIndex((row) => row.id === item.id)
-  const judged = new Map(verdicts.map((verdict) => [verdict.requirementId, verdict]))
+  const judged = new Map((current ?? []).map((verdict) => [verdict.requirementId, verdict]))
 
   const fields: DesignFilter[] = [
     {
@@ -70,7 +72,7 @@ export function RequirementsView({
       options: REQUIREMENT_PRIORITIES.map((value) => ({ value, label: t.priorities[value] })),
     },
   ]
-  if (verdictsOn)
+  if (verdicts)
     fields.push({
       name: 'verdict',
       label: tLayer.verdict,
@@ -104,7 +106,14 @@ export function RequirementsView({
                 shown={shown.length}
                 total={all.length}
               />
-              {shown.length === 0 ? (
+              {verdictsUnread && (filterWaits || verdicts.isError) && (
+                <div className="py-4">
+                  <ListState query={verdicts} failed={tVerdicts.verdictsFailed}>
+                    {() => null}
+                  </ListState>
+                </div>
+              )}
+              {!filterWaits && shown.length === 0 && (
                 <div className="pt-4">
                   <NoRow
                     title={t.noMatch}
@@ -114,7 +123,8 @@ export function RequirementsView({
                     }}
                   />
                 </div>
-              ) : (
+              )}
+              {!filterWaits && shown.length > 0 && (
                 <WindowList
                   ref={listRef}
                   aria-label={t.requirements}
@@ -126,7 +136,7 @@ export function RequirementsView({
                       requirement={item}
                       verdict={judged.get(item.id)}
                       // No column of blanks before the first verdict.
-                      verdictShown={verdictsOn && verdicts.length > 0}
+                      verdictShown={judged.size > 0}
                       onOpen={() => {
                         onSearch({ item: item.id })
                       }}
@@ -141,12 +151,15 @@ export function RequirementsView({
       <RequirementSheet
         projectId={projectId}
         requirement={all.find((item) => item.id === search.item)}
-        verdict={search.item === undefined ? undefined : judged.get(search.item)}
-        codeLinks={verdictsOn}
+        verdicts={verdicts}
         runActive={runActive}
         onEdit={onEdit}
         onDelete={(item) => {
           markRemoved(placeOf(item))
+        }}
+        onDeleted={(item) => {
+          onSearch({ item: undefined })
+          onRecordGone(placeOf(item))
         }}
         onClose={() => {
           onSearch({ item: undefined })

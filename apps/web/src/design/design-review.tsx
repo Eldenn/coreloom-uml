@@ -1,6 +1,7 @@
 // The Review view's other groups: what the owner's own model finds in the views of each
 // architecture, to mark done or ignore, then what the requirements and decisions say against
 // themselves, read by the API with no model.
+import type { UseQueryResult } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -9,6 +10,7 @@ import { toast } from '@/components/ui/sonner'
 import { Spinner } from '@/components/ui/spinner'
 import { Fold, type Resolution, ResolveActions, ReviewGroup } from '@/design/review-parts'
 import { useRowFocus } from '@/design/use-row-focus'
+import { ListState } from '@/design/view-parts'
 import { WindowList } from '@/design/window-list'
 import { getErrorMessage } from '@/lib/client'
 import { designFindingKey } from '@/lib/design-finding-key'
@@ -22,7 +24,7 @@ import {
 } from '@/lib/design-records'
 import { openFirst } from '@/lib/design-views'
 import { useCoreloomI18n } from '@/lib/i18n'
-import { providerCallFailure, useStoredProvider } from '@/lib/llm-provider'
+import { providerCallFailure, type StoredProvider, useStoredProvider } from '@/lib/llm-provider'
 import { useLocale, useT } from '@/lib/locale'
 import type { ProjectDiagram } from '@/lib/project-diagrams'
 import { cn } from '@/lib/utils'
@@ -31,6 +33,21 @@ import { useProviderFailureText } from '@/llm/provider-failure'
 const SEVERITY_RANK = { high: 0, medium: 1, low: 2 } as const
 
 export type ModelDesignReview = ReturnType<typeof useModelDesignReview>
+
+type RecordList = UseQueryResult<Requirement[]> | UseQueryResult<Decision[]>
+
+const firstUnread = (lists: readonly RecordList[]) => lists.find((list) => list.data === undefined)
+
+/** The list some finding's subject is in, not read yet or not readable: it is not "deleted since". */
+const unreadSubjects = (
+  findings: readonly DesignModelFinding[],
+  requirements: UseQueryResult<Requirement[]>,
+  decisions: UseQueryResult<Decision[]>,
+) =>
+  firstUnread([
+    ...(findings.some((finding) => finding.decisionId !== null) ? [decisions] : []),
+    ...(findings.some((finding) => finding.requirementId !== null) ? [requirements] : []),
+  ])
 
 /** The owner's model on the views: the review, then its findings, open and most severe first. */
 export function ViewFindings({
@@ -46,13 +63,12 @@ export function ViewFindings({
   findings: readonly DesignModelFinding[]
   /** Those done or ignored show too. */
   handled: boolean
-  requirements: readonly Requirement[]
-  decisions: readonly Decision[]
+  requirements: UseQueryResult<Requirement[]>
+  decisions: UseQueryResult<Decision[]>
   diagrams: readonly ProjectDiagram[]
   run: ModelDesignReview
 }) {
   const t = useT().design
-  const { locale } = useLocale()
   const provider = useStoredProvider()
   const failureText = useProviderFailureText()
   const resolve = useResolveDesignFinding(projectId)
@@ -63,15 +79,19 @@ export function ViewFindings({
   const architectureIds = [...new Set(drawn.map((diagram) => diagram.architectureId))]
   const titleOf = (architectureId: number) =>
     diagrams.find((diagram) => diagram.architectureId === architectureId)?.architecture ?? ''
-  const ready = architectureIds.length > 0 && requirements.length + decisions.length > 0
+  const recorded = [requirements, decisions].some((list) => list.data && list.data.length > 0)
+  const ready = architectureIds.length > 0 && recorded
   const subjectOf = (finding: DesignModelFinding) =>
-    decisions.find((decision) => decision.id === finding.decisionId)?.title ??
-    requirements.find((requirement) => requirement.id === finding.requirementId)?.statement ??
+    decisions.data?.find((decision) => decision.id === finding.decisionId)?.title ??
+    requirements.data?.find((requirement) => requirement.id === finding.requirementId)?.statement ??
     t.modelReviewGone
   const shown = openFirst(
     [...findings].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]),
     handled,
   )
+  const subjectsUnread = unreadSubjects(shown, requirements, decisions)
+  // Until both are read, nothing says either that no record is there.
+  const unread = subjectsUnread ?? (recorded ? undefined : firstUnread([requirements, decisions]))
   const mark = (finding: DesignModelFinding, resolution: Resolution, index: number) => {
     resolve
       .mutateAsync({ id: finding.id, resolution })
@@ -89,28 +109,17 @@ export function ViewFindings({
       text={provider ? t.modelReviewText(provider.model) : t.modelReviewNoProvider}
       titleRef={titleRef}
       action={
-        provider ? (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!ready || run.isPending}
-            onClick={() => {
-              run.mutate({ provider, architectureIds, locale: locale === 'fr' ? 'fr' : 'en' })
-            }}
-          >
-            {run.isPending && <Spinner />}
-            {t.modelReviewStart}
-          </Button>
-        ) : (
-          <Button variant="outline" size="sm" asChild>
-            <Link to="/settings">{t.modelReviewStart}</Link>
-          </Button>
-        )
+        <StartReview
+          provider={provider}
+          architectureIds={architectureIds}
+          ready={ready}
+          run={run}
+        />
       }
     >
       <p role="status" className="m-0 text-[13px] text-muted-foreground empty:absolute">
         {run.current !== null && t.modelReviewRunning(titleOf(run.current))}
-        {provider && !ready && t.modelReviewNothing}
+        {provider && !ready && !unread && t.modelReviewNothing}
       </p>
       {run.isError && (
         <Alert variant="destructive">
@@ -118,9 +127,13 @@ export function ViewFindings({
           <AlertDescription>{failureText(providerCallFailure(run.error))}</AlertDescription>
         </Alert>
       )}
-      {shown.length === 0 ? (
-        <p className="m-0 text-[13px] text-muted-foreground">{t.modelReviewNone}</p>
-      ) : (
+      {unread && <ListState query={unread}>{() => null}</ListState>}
+      {shown.length === 0 && (
+        <p className="m-0 text-[13px] text-muted-foreground">
+          {findings.length === 0 ? t.modelReviewNone : t.modelReviewHandled}
+        </p>
+      )}
+      {shown.length > 0 && !subjectsUnread && (
         <WindowList
           ref={listRef}
           aria-label={t.inViews}
@@ -144,6 +157,42 @@ export function ViewFindings({
         />
       )}
     </ReviewGroup>
+  )
+}
+
+/** Starts the review, or leads to the settings while no provider is set. */
+function StartReview({
+  provider,
+  architectureIds,
+  ready,
+  run,
+}: {
+  provider: StoredProvider | null
+  architectureIds: readonly number[]
+  /** There is something to read, and something to read it against. */
+  ready: boolean
+  run: ModelDesignReview
+}) {
+  const t = useT().design
+  const { locale } = useLocale()
+  if (!provider)
+    return (
+      <Button variant="outline" size="sm" asChild>
+        <Link to="/settings">{t.modelReviewStart}</Link>
+      </Button>
+    )
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={!ready || run.isPending}
+      onClick={() => {
+        run.mutate({ provider, architectureIds, locale: locale === 'fr' ? 'fr' : 'en' })
+      }}
+    >
+      {run.isPending && <Spinner />}
+      {t.modelReviewStart}
+    </Button>
   )
 }
 
