@@ -75,6 +75,8 @@ const APP_ENV = {
   GITHUB_APP_WEBHOOK_SECRET: WEBHOOK_SECRET,
 } as const
 
+const OTHER_APP = { ...APP_ENV, GITHUB_APP_ID: '654321' }
+
 const SHOP = {
   installationId: 77,
   repositoryId: 9001,
@@ -153,10 +155,11 @@ async function setup(flag = true) {
   return { user, project }
 }
 
-function grant(user: User, overrides: Partial<typeof SHOP> = {}) {
+function grant(user: User, overrides: Partial<typeof SHOP> = {}, appId: number | null = null) {
   const repository = { ...SHOP, ...overrides }
   return GithubRepositoryGrant.create({
     userId: user.id,
+    appId,
     githubUserId: 501,
     githubLogin: 'octo',
     installationId: repository.installationId,
@@ -448,6 +451,62 @@ test.group('GitHub App: connection', (group) => {
     assert.include(github.calls, 'revoke-user:user-token')
   })
 
+  test('repositories reached through another App read as not connected', async ({
+    client,
+    assert,
+  }) => {
+    useFakeGithub()
+    const { user, project } = await setup()
+    const connected = await client
+      .post('/github/connection')
+      .headers(json)
+      .loginAs(user)
+      .json({ code: CODE, state: createGithubState(user, undefined) })
+    connected.assertStatus(200)
+    await follow(user, project)
+    const show = async () => {
+      const connection = await client.get('/github/connection').headers(json).loginAs(user)
+      const followed = await client
+        .get(`/projects/${String(project.id)}/code-maps/github/follow`)
+        .headers(json)
+        .loginAs(user)
+      return {
+        connection: connection.body() as GithubConnectionOutput,
+        follow: (followed.body() as { follow: GithubFollowOutput | null }).follow,
+      }
+    }
+    const before = await show()
+    assert.equal(before.connection.login, 'octo')
+    assert.lengthOf(before.connection.repositories, 1)
+    assert.isTrue(before.follow?.active)
+
+    const restore = withGithubApp(OTHER_APP)
+    const after = await show().finally(restore)
+    assert.deepEqual(after.connection, { available: true, login: null, repositories: [] })
+    assert.isFalse(after.follow?.active)
+  })
+
+  test("a repository that names no App is still the user's", async ({ client, assert }) => {
+    const { user } = await setup()
+    await grant(user, {}, null)
+    const response = await client.get('/github/connection').headers(json).loginAs(user)
+    const body = response.body() as GithubConnectionOutput
+    assert.equal(body.login, 'octo')
+    assert.lengthOf(body.repositories, 1)
+  })
+
+  test("disconnecting forgets the repositories of another App too, and only the user's", async ({
+    client,
+    assert,
+  }) => {
+    const [{ user }, { user: other }] = [await setup(), await setup()]
+    for (const account of [user, other]) await grant(account, {}, 654321)
+    const response = await client.delete('/github/connection').headers(json).loginAs(user)
+    response.assertStatus(204)
+    assert.lengthOf(await GithubRepositoryGrant.query().where('userId', user.id), 0)
+    assert.lengthOf(await GithubRepositoryGrant.query().where('userId', other.id), 1)
+  })
+
   test('disconnecting forgets the repositories and stops following', async ({ client, assert }) => {
     const { user, project } = await setup()
     await grant(user)
@@ -686,6 +745,17 @@ test.group('GitHub App: private repositories and follows', (group) => {
     assert.deepEqual(github.calls, [])
     assert.notInclude(JSON.stringify(sandboxes.runs.map((run) => run.envs)), 'GIT_CONFIG')
     assert.lengthOf(sandboxes.writes, 0)
+  })
+
+  test('a repository granted through another App is read without a token', async ({ assert }) => {
+    const github = useFakeGithub()
+    const { user, project } = await setup()
+    await grant(user, { private: false }, 654321)
+    const codeMap = await pendingMap(user, project)
+    assert.isNull(await runImport(codeMap.id))
+    assert.deepEqual(github.calls, [])
+    assert.lengthOf(sandboxes.writes, 0)
+    assert.equal((await CodeMap.findOrFail(codeMap.id)).status, CodeMapStatus.Ready)
   })
 
   test('the token is revoked when the sandbox fails too', async ({ assert }) => {

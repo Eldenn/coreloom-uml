@@ -20,16 +20,13 @@ import GithubApi, {
 } from '#app/github/services/github-api'
 import type { GithubAppConfig } from '#app/github/services/github-app-config'
 import { createGithubAgentState, createGithubState } from '#app/github/services/github-state'
-import {
-  forgetUserTokens,
-  saveUserTokens,
-  withUserToken,
-} from '#app/github/services/github-user-token'
+import { forgetUserTokens, withUserToken } from '#app/github/services/github-user-token'
 import Project from '#app/projects/models/project'
 import { listensOnLocalhostOnly } from '#app/shared/http/public-api-url'
 import User from '#app/users/models/user'
 import env from '#start/env'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
+import { saveUserTokens } from '#tests/helpers/github-user-tokens'
 import { captureLogs, dumpDatabase } from '#tests/helpers/leaks'
 
 /**
@@ -79,6 +76,7 @@ function pair(name: string, hours = 8): GithubUserTokens {
 }
 
 const EXPIRED = -1
+const OTHER_APP = { GITHUB_APP_ID: '654321' }
 const DENIED = { ok: false, failure: GithubFailure.Denied } as const
 const UNREACHABLE = { ok: false, failure: GithubFailure.Unreachable } as const
 const UNAVAILABLE = { ok: false, failure: GithubFailure.Unavailable } as const
@@ -785,5 +783,123 @@ test.group('GitHub for agents', (group) => {
     assert.isNotNull(await ApiToken.find(key))
     assert.equal(await usedToken(user), `ghu_new${MARK}`)
     assert.isFalse(github.calls.some((call) => call.startsWith('revoke')))
+  })
+
+  test('an authorization of another App reads as not connected and never reaches GitHub', async ({
+    client,
+    assert,
+  }) => {
+    for (const hours of [8, EXPIRED]) {
+      const user = await makeUser()
+      await saveUserTokens(user, OCTO, pair('former', hours))
+      const restore = withEnv(OTHER_APP)
+      try {
+        assert.deepEqual(await usedToken(user), { problem: 'not_connected' })
+        const shown = await client.get('/github/agent-connection').headers(json).loginAs(user)
+        shown.assertStatus(200)
+        assert.deepEqual(shown.body(), NOT_CONNECTED)
+      } finally {
+        restore()
+      }
+      assert.deepEqual(github.calls, [])
+      // Kept: it works again when its App comes back.
+      assert.isNotNull(await rowOf(user))
+    }
+  })
+
+  test('disconnecting ends an authorization of another App here, and logs what is left', async ({
+    client,
+    assert,
+  }) => {
+    const user = await makeUser()
+    await saveUserTokens(user, OCTO, pair('former', EXPIRED))
+    const key = await makeAgentKey(user)
+    const restore = withEnv(OTHER_APP)
+    const logs = captureLogs()
+    const gone = await client
+      .delete('/github/agent-connection')
+      .headers(json)
+      .loginAs(user)
+      .finally(() => {
+        logs.restore()
+        restore()
+      })
+    gone.assertStatus(200)
+    assert.deepEqual(gone.body(), { revoked: false })
+    assert.deepEqual(github.calls, [])
+    assert.isNull(await rowOf(user))
+    assert.isNull(await ApiToken.find(key))
+    const line = logs.lines.find((entry) => entry.includes('not revoked')) ?? '[]'
+    assert.deepEqual(JSON.parse(line)[0], {
+      userId: user.id,
+      githubUserId: OCTO.id,
+      failure: 'unavailable',
+    })
+    assert.notInclude(logs.lines.join('\n'), MARK)
+  })
+
+  test('deleting the account never sends GitHub an authorization of another App', async ({
+    client,
+    assert,
+  }) => {
+    const user = await makeUser()
+    await saveUserTokens(user, OCTO, pair('former'))
+    const restore = withEnv(OTHER_APP)
+    const response = await client
+      .delete('/account')
+      .headers(json)
+      .loginAs(user)
+      .json({ password: PASSWORD })
+      .finally(restore)
+    response.assertStatus(204)
+    assert.isNull(await rowOf(user))
+    assert.deepEqual(github.calls, [])
+  })
+
+  test('the same GitHub account connected through another App drops the former keys', async ({
+    client,
+    assert,
+  }) => {
+    const [user, other] = [await makeUser(), await makeUser()]
+    await saveUserTokens(user, OCTO, pair('former'))
+    await saveUserTokens(other, HUBOT, pair('theirs'))
+    const [key, otherKey] = [await makeAgentKey(user), await makeAgentKey(other)]
+    const former = await rowOf(user)
+    const restore = withEnv(OTHER_APP)
+    try {
+      ;(await connect(client, user)).assertStatus(200)
+      assert.equal(await usedToken(user), `ghu_new${MARK}`)
+    } finally {
+      restore()
+    }
+    const current = await rowOf(user)
+    assert.notEqual(current?.id, former?.id)
+    assert.equal(current?.appId, Number(OTHER_APP.GITHUB_APP_ID))
+    assert.isNull(await ApiToken.find(key))
+    assert.isFalse(github.calls.some((call) => call.startsWith('revoke')))
+    assert.isNotNull(await rowOf(other))
+    assert.isNotNull(await ApiToken.find(otherKey))
+  })
+
+  test('an authorization that names no App still works, and names it once written', async ({
+    client,
+    assert,
+  }) => {
+    const user = await makeUser()
+    await saveUserTokens(user, OCTO, pair('first'))
+    const key = await makeAgentKey(user)
+    const forgetApp = () => GithubUserToken.query().where('userId', user.id).update({ appId: null })
+    for (const write of ['refresh', 'connection'] as const) {
+      await saveUserTokens(user, OCTO, pair('old', write === 'refresh' ? EXPIRED : 8))
+      await forgetApp()
+      if (write === 'connection') {
+        assert.equal(await usedToken(user), `ghu_old${MARK}`)
+        ;(await connect(client, user)).assertStatus(200)
+      } else {
+        assert.equal(await usedToken(user), `ghu_refreshed${MARK}`)
+      }
+      assert.equal((await rowOf(user))?.appId, Number(APP_ENV.GITHUB_APP_ID))
+      assert.isNotNull(await ApiToken.find(key))
+    }
   })
 })

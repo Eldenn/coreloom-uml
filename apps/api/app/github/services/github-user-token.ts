@@ -10,7 +10,11 @@ import { GITHUB_USER_TOKEN, GithubFailure } from '#app/github/constants/github'
 import GithubAgentKey from '#app/github/models/github-agent-key'
 import GithubUserToken from '#app/github/models/github-user-token'
 import GithubApi, { type GithubUserTokens } from '#app/github/services/github-api'
-import { type GithubAppConfig, githubAppConfig } from '#app/github/services/github-app-config'
+import {
+  type GithubAppConfig,
+  githubAppConfig,
+  isOfCurrentApp,
+} from '#app/github/services/github-app-config'
 import { withRedisLock } from '#app/shared/redis/redis-lock'
 import User from '#app/users/models/user'
 
@@ -21,6 +25,9 @@ import User from '#app/users/models/user'
  *
  * The keys made for agents (`github_agent_keys`) go whenever the authorization they were made
  * under goes, so a key never acts as another GitHub account connected later.
+ *
+ * An authorization belongs to the GitHub App it was given to: one of another App than the current
+ * one is read as absent, and its tokens are never sent to GitHub with the current credentials.
  */
 
 type Owner = Pick<User, 'id'>
@@ -33,6 +40,8 @@ export type GithubUserTokenProblem = {
 /** An authorization whose row is deleted, still to be ended on GitHub. */
 export type HeldAuthorization = {
   userId: number
+  /** The App it was given to; null when not known. */
+  appId: number | null
   githubUserId: number
   /** Null when they cannot be opened here: GitHub cannot be told. */
   tokens: GithubUserTokens | null
@@ -63,17 +72,18 @@ function isEnding(tokens: GithubUserTokens): boolean {
 }
 
 /**
- * Keeps the authorization the user just gave. The same GitHub account takes the new tokens and
- * keeps the agents' keys; another one replaces the first, whose keys and authorization end.
+ * Keeps the authorization the user just gave to the App `config`. The same GitHub account takes the
+ * new tokens and keeps the agents' keys; another account, or another App, replaces the first, whose
+ * keys and authorization end.
  */
 export async function saveUserTokens(
+  config: GithubAppConfig,
   user: User,
   account: { id: number; login: string },
   tokens: GithubUserTokens,
 ): Promise<void> {
   const sealedTokens = seal(user.id, tokens)
-  // Read first: once committed, nothing may fail, or the caller would take the tokens as lost.
-  const config = await githubAppConfig()
+  const appId = Number(config.appId)
   const replaced = await db.transaction(async (trx) => {
     await lockAccount(trx, user)
     const row = await GithubUserToken.query({ client: trx })
@@ -81,8 +91,8 @@ export async function saveUserTokens(
       .where('githubUserId', account.id)
       .forUpdate()
       .first()
-    if (row) {
-      row.merge({ githubLogin: account.login, sealedTokens, version: row.version + 1 })
+    if (row && isOfCurrentApp(row.appId, config)) {
+      row.merge({ appId, githubLogin: account.login, sealedTokens, version: row.version + 1 })
       await row.save()
       return []
     }
@@ -90,6 +100,7 @@ export async function saveUserTokens(
     await GithubUserToken.create(
       {
         userId: user.id,
+        appId,
         githubUserId: account.id,
         githubLogin: account.login,
         sealedTokens,
@@ -119,10 +130,12 @@ export async function withUserToken<T>(
 
 /**
  * Locks the account, then its connection, until `trx` ends; whether that connection is still the
- * one of this id. Another GitHub account, or a disconnection in between, makes another id.
+ * one of this id, given to the App `config`. Another GitHub account, or a disconnection in between,
+ * makes another id.
  */
 export async function holdConnection(
   trx: TransactionClientContract,
+  config: GithubAppConfig | null,
   user: Owner,
   connectionId: number,
 ): Promise<boolean> {
@@ -130,15 +143,16 @@ export async function holdConnection(
   const row = await GithubUserToken.query({ client: trx })
     .where('id', connectionId)
     .where('userId', user.id)
-    .select('id')
+    .select('id', 'appId')
     .forUpdate()
     .first()
-  return row !== null
+  return row !== null && isOfCurrentApp(row.appId, config)
 }
 
 /** The connected GitHub account, whether or not its token still works; null when there is none. */
 export async function connectedLogin(user: Owner): Promise<string | null> {
-  return (await GithubUserToken.findBy('userId', user.id))?.githubLogin ?? null
+  const row = await GithubUserToken.findBy('userId', user.id)
+  return row && isOfCurrentApp(row.appId, await githubAppConfig()) ? row.githubLogin : null
 }
 
 /**
@@ -186,6 +200,7 @@ export async function dropAuthorizations(
   )
   return rows.map((row) => ({
     userId: row.userId,
+    appId: row.appId,
     githubUserId: row.githubUserId,
     tokens: open(row),
   }))
@@ -194,8 +209,8 @@ export async function dropAuthorizations(
 /**
  * Ends authorizations on GitHub, the tokens already given to agents included. Never inside a
  * transaction. One that fails is logged by ids: its rows are gone, and what was given out stops
- * by itself within 8 hours. Never throws, since the rows are already deleted; whether GitHub
- * confirmed them all.
+ * by itself within 8 hours. So does one given to another App than `config`, which cannot end it.
+ * Never throws, since the rows are already deleted; whether GitHub confirmed them all.
  */
 export async function revokeAuthorizations(
   config: GithubAppConfig | null,
@@ -207,9 +222,11 @@ export async function revokeAuthorizations(
   for (let start = 0; start < held.length; start += GITHUB_USER_TOKEN.revocationsAtOnce) {
     const batch = held.slice(start, start + GITHUB_USER_TOKEN.revocationsAtOnce)
     await Promise.all(
-      batch.map(async ({ userId, githubUserId, tokens }) => {
+      batch.map(async ({ userId, appId, githubUserId, tokens }) => {
         const failure =
-          config && tokens ? await revoke(config, tokens).catch(nameOf) : GithubFailure.Unavailable
+          config && tokens && isOfCurrentApp(appId, config)
+            ? await revoke(config, tokens).catch(nameOf)
+            : GithubFailure.Unavailable
         if (failure) {
           allRevoked = false
           logger.warn({ userId, githubUserId, failure }, 'GitHub authorization not revoked')
@@ -262,9 +279,12 @@ type Ending = { status: 'ending'; row: GithubUserToken; tokens: GithubUserTokens
 
 const problem = (reason: Unusable['problem']): Unusable => ({ status: 'problem', problem: reason })
 
-async function readToken(user: Owner): Promise<Usable | Ending | Unusable> {
+async function readToken(
+  config: GithubAppConfig | null,
+  user: Owner,
+): Promise<Usable | Ending | Unusable> {
   const row = await GithubUserToken.findBy('userId', user.id)
-  if (!row) return problem('not_connected')
+  if (!row || !isOfCurrentApp(row.appId, config)) return problem('not_connected')
   const tokens = open(row)
   if (!tokens) return problem('reconnect')
   return isEnding(tokens)
@@ -274,9 +294,10 @@ async function readToken(user: Owner): Promise<Usable | Ending | Unusable> {
 
 async function usableToken(user: Owner): Promise<Usable | Unusable> {
   if (!agentSecretsAvailable()) return problem('unavailable')
-  const read = await readToken(user)
-  if (read.status !== 'ending') return read
+  // Read once: the App a row is checked against is the one its tokens are sent with.
   const config = await githubAppConfig()
+  const read = await readToken(config, user)
+  if (read.status !== 'ending') return read
   if (!config) return problem('unavailable')
   const refreshed = await withRedisLock(
     {
@@ -287,7 +308,7 @@ async function usableToken(user: Owner): Promise<Usable | Unusable> {
     },
     async () => {
       // The call that held the lock before may have refreshed it.
-      const current = await readToken(user)
+      const current = await readToken(config, user)
       return current.status === 'ending' ? refresh(config, current) : current
     },
   )
@@ -303,9 +324,9 @@ async function refresh(config: GithubAppConfig, { row, tokens }: Ending) {
     const dropped = await db.transaction((trx) =>
       dropAuthorizations(trx, (query) => query.where('id', row.id).where('version', row.version)),
     )
-    return dropped.length > 0 ? problem('reconnect') : tokenWrittenMeanwhile(row)
+    return dropped.length > 0 ? problem('reconnect') : tokenWrittenMeanwhile(config, row)
   }
-  if (await writeOver(row, answer.value)) {
+  if (await writeOver(config, row, answer.value)) {
     return {
       status: 'usable',
       accessToken: answer.value.accessToken,
@@ -313,15 +334,21 @@ async function refresh(config: GithubAppConfig, { row, tokens }: Ending) {
     } as const
   }
   await endOrphan(config, row, answer.value)
-  return tokenWrittenMeanwhile(row)
+  return tokenWrittenMeanwhile(config, row)
 }
 
 /** Writes the pair only over the version that was read; whether it was written. */
-async function writeOver(row: GithubUserToken, tokens: GithubUserTokens): Promise<boolean> {
+async function writeOver(
+  config: GithubAppConfig,
+  row: GithubUserToken,
+  tokens: GithubUserTokens,
+): Promise<boolean> {
   const updated = await GithubUserToken.query()
     .where('id', row.id)
     .where('version', row.version)
     .update({
+      // GitHub took the refresh token with this App's credentials, so a row that names none is its.
+      appId: Number(config.appId),
       sealedTokens: seal(row.userId, tokens),
       version: row.version + 1,
       updatedAt: new Date(),
@@ -336,18 +363,21 @@ async function endOrphan(
   tokens: GithubUserTokens,
 ): Promise<void> {
   const current = await GithubUserToken.findBy('userId', row.userId)
-  if (current?.githubUserId === row.githubUserId) {
+  if (current?.githubUserId === row.githubUserId && isOfCurrentApp(current.appId, config)) {
     // Connected again as the same account: ending the authorization would end that one too.
     const github = await app.container.make(GithubApi)
     await github.revokeUserToken(config, tokens.accessToken)
     return
   }
   await revokeAuthorizations(config, [
-    { userId: row.userId, githubUserId: row.githubUserId, tokens },
+    { userId: row.userId, appId: row.appId, githubUserId: row.githubUserId, tokens },
   ])
 }
 
-async function tokenWrittenMeanwhile(row: GithubUserToken): Promise<Usable | Unusable> {
-  const current = await readToken({ id: row.userId })
+async function tokenWrittenMeanwhile(
+  config: GithubAppConfig,
+  row: GithubUserToken,
+): Promise<Usable | Unusable> {
+  const current = await readToken(config, { id: row.userId })
   return current.status === 'ending' ? problem('unreachable') : current
 }

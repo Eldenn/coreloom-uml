@@ -14,10 +14,11 @@ import GithubApi, {
   type GithubConnection,
   type GithubResult,
 } from '#app/github/services/github-api'
-import { forgetUserTokens, saveUserTokens } from '#app/github/services/github-user-token'
+import { forgetUserTokens } from '#app/github/services/github-user-token'
 import Project from '#app/projects/models/project'
 import User from '#app/users/models/user'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
+import { saveUserTokens } from '#tests/helpers/github-user-tokens'
 import { captureLogs, dumpDatabase } from '#tests/helpers/leaks'
 
 /**
