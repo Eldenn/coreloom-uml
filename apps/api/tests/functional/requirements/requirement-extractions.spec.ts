@@ -217,6 +217,25 @@ test.group('Requirements from a document', (group) => {
     assert.notInclude(stored, 'five most recent code maps')
   })
 
+  test('the model reads the requirements that must hold first', async ({ client, assert }) => {
+    const { user, project } = await setup('extract-order@example.com')
+    for (const priority of ['should', 'must'] as const) {
+      await Requirement.create({
+        projectId: project.id,
+        userId: user.id,
+        category: 'security',
+        priority,
+        statement: `This ${priority} hold.`,
+        measure: null,
+      })
+    }
+    const model = answeringModel(ANSWER)
+    useModel(model)
+    ;(await extract(client, user, project.id)).assertStatus(200)
+    const prompt = JSON.stringify(model.doGenerateCalls[0]?.prompt)
+    assert.include(prompt, '- This must hold.\\n- This should hold.')
+  })
+
   test('still proposes when the project is full, and says no room is left', async ({
     client,
     assert,

@@ -80,14 +80,26 @@ silently.
   the design review. A decision that does not hold together is refused (422): an accepted
   one names its option, a superseded one may name the decision of the project that replaced it. The
   diagram assistant reads the requirements and the decisions still standing before it draws a view
-  of the project. At most a hundred of each per project. These routes call no model. Behind the
-  `design-records` feature flag, off by default; session only.
+  of the project. At most 500 requirements and 100 decisions per project; a prompt carries those
+  that fit, the `must` ones first, and says how many were left out. These routes call no model.
+  Behind the `design-records` feature flag, off by default; session only.
   **Design review**: `GET /projects/:id/design-review` says, with no model, what the records say
   against themselves (a `must` requirement no accepted decision serves, an accepted decision that
   names no diagram, a superseded one still named, a part its view no longer has);
   `POST /architectures/:id/design-review` has the owner's model read the architecture's views
   against the requirements and decisions, and stores its findings (`PATCH /design-findings/:id`
   marks one done or dismissed).
+  **Design tab**: four views, each with its address (requirements, decisions, rules to sort,
+  review), with a search, filters and a side sheet per record.
+  **Rules found in the code**: with `requirement-verdicts`, `code-maps` and `code-graph`, a run of
+  the owner's model reads business modules and stores the rules no requirement states, up to 500
+  waiting per project. `POST /projects/:id/code-rule-proposals/accept` and `/delete` take the ids of
+  1 to 500 of them: accepted, they become requirements linked to their code, all or none (409 when
+  the project has no room for all).
+  **Verdicts**: `POST /projects/:id/verdict-runs` judges the requirements with no current verdict;
+  `scope: "all"` judges the others again too, `requirementIds` only those named. A verdict becomes
+  stale, so judged again by default, when the code it read changes in a new map, or when its
+  requirement's statement, measure or confirmed links change.
 - **Milestones.** An architecture keeps named states of all its views (a release, a target, a
   state before a migration): `GET`/`POST /architectures/:id/milestones`,
   `GET`/`DELETE /architectures/:id/milestones/:milestoneId` and

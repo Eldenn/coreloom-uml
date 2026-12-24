@@ -13,6 +13,7 @@ import {
   linkByHand,
   projectRequirementLinks,
   REQUIREMENT_LINK_NOT_FOUND,
+  removeLink,
   requirementLinks,
   serializeRequirementLink,
   storeProposedLinks,
@@ -215,7 +216,7 @@ export default class RequirementCodeLinksController {
       return response.notFound(REQUIREMENT_VERDICTS_NOT_FOUND)
     const link = await findOwnedRequirementLink(params.id, user)
     if (!link) return response.notFound(REQUIREMENT_LINK_NOT_FOUND)
-    await link.delete()
+    await removeLink(link)
     return response.noContent()
   }
 }

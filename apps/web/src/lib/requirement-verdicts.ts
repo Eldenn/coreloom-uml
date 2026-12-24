@@ -10,6 +10,7 @@ import { designReviewKey } from '@/lib/design-records'
 import { useFeature } from '@/lib/feature-flags'
 import { MODEL_CALL, type StoredProvider } from '@/lib/llm-provider'
 import { callBody } from '@/lib/llm-provider-body'
+import { requirementReviewKeys as keys } from '@/lib/requirement-verdict-keys'
 
 type LinksBody = Awaited<ReturnType<typeof client.api.projects.requirementCodeLinks.index>>
 export type RequirementCodeLink = LinksBody['links'][number]
@@ -21,6 +22,9 @@ export type ReviewEstimate = Awaited<
 export type LinkProposal = Awaited<
   ReturnType<typeof client.api.requirements.codeLinks.proposals.store>
 >
+
+/** What a run judges: `pending` leaves out the requirements whose verdict is current. */
+export type VerdictRunScope = 'pending' | 'all'
 
 /** Same limit as the API (`CODE_MAP_LIMITS.codeKey`). */
 export const CODE_KEY_MAX_LENGTH = 1300
@@ -36,20 +40,10 @@ export function useRequirementVerdictsOn(): boolean {
   return verdicts && designRecords && codeMaps
 }
 
-const keys = {
-  /** Every project's links, verdicts and estimates. */
-  root: ['requirement-verdicts'] as const,
-  all: (projectId: number) => ['requirement-verdicts', projectId] as const,
-  links: (projectId: number) => [...keys.all(projectId), 'links'] as const,
-  verdicts: (projectId: number) => [...keys.all(projectId), 'verdicts'] as const,
-  estimate: (projectId: number, provider: StoredProvider | null) =>
-    [...keys.all(projectId), 'estimate', provider?.kind ?? null, provider?.model ?? null] as const,
-}
-
-/** The project's query keys of links, verdicts and estimates: what a review's write refreshes. */
-export const requirementReviewKeys = keys
-
-/** After a write: the links, the verdicts, the estimate (what can be judged) and the design review. */
+/**
+ * After a write: the links, the verdicts (one is stale once the confirmed links of its requirement
+ * change), the estimate (what can be judged) and the design review.
+ */
 function useRefresh(projectId: number) {
   const queryClient = useQueryClient()
   return React.useCallback(
@@ -124,6 +118,7 @@ export function useRequirementVerdicts(projectId: number, enabled: boolean) {
   return useQuery({
     queryKey: keys.verdicts(projectId),
     queryFn: () => client.api.projects.requirementVerdicts.index({ params: { id: projectId } }),
+    select: (body) => body.verdicts,
     enabled,
   })
 }
@@ -151,20 +146,22 @@ export function useResolveVerdict(projectId: number) {
   })
 }
 
-/** What a review would judge and the most it may cost with `provider` and `capUsd`. */
+/** What a review of `scope` would judge and the most it may cost with `provider` and `capUsd`. */
 export function useReviewEstimate(
   projectId: number,
   provider: StoredProvider | null,
   capUsd: number | null,
+  scope: VerdictRunScope = 'pending',
 ) {
   return useQuery({
-    queryKey: [...keys.estimate(projectId, provider), capUsd] as const,
+    queryKey: [...keys.estimate(projectId, provider), capUsd, scope] as const,
     queryFn: () =>
       client.api.projects.requirementReviews.estimate({
         params: { id: projectId },
         query: {
           kind: provider?.kind ?? 'anthropic',
           model: provider?.model ?? '',
+          scope,
           ...(capUsd === null ? {} : { capUsd }),
         },
       }),

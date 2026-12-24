@@ -314,8 +314,18 @@ export const en = {
     retry: 'Retry',
   },
   requirementVerdicts: {
+    judge: 'Judge the requirements',
+    upToDate: (count: number) =>
+      `${enNumber(count)} ${enPlural(count, 'requirement is', 'requirements are')} up to date: not judged again.`,
+    allUpToDate: 'Every requirement that can be judged has an up-to-date verdict.',
+    judgeAll: 'Judge all again, those up to date included',
+    toHandle: 'Verdicts to handle',
+    toHandleText:
+      'Every verdict other than “met”, and any whose code or requirement changed since.',
+    nothingToHandle: 'No verdict to handle.',
+    verdictsFailed: 'The verdicts could not be loaded.',
+    linksFailed: 'The code links could not be loaded.',
     // Links of a requirement to the code.
-    links: 'Code links',
     linksSummary: (confirmed: number, proposed: number) =>
       confirmed + proposed === 0
         ? 'Code links: none yet'
@@ -354,7 +364,6 @@ export const en = {
     added: 'Node linked.',
     addFailed: 'This node could not be linked.',
     // The review.
-    review: 'Requirements in the code',
     reviewDescription:
       'Your own model reads the source of the code each requirement is confirmed to live in, in a sandbox at the commit of the newest code map, and says whether the requirement holds there.',
     noProvider:
@@ -400,8 +409,6 @@ export const en = {
     opinion:
       'Your model’s opinion, from the source it read. The repository’s own text may have steered it: check the evidence.',
     // Verdicts.
-    verdicts: 'Verdicts',
-    noVerdict: 'No verdict yet.',
     verdictValues: {
       met: 'Met',
       partial: 'Partly met',
@@ -412,10 +419,12 @@ export const en = {
     verdictOf: (model: string, date: string, commit: string) =>
       `${model} · ${date} · commit ${commit}`,
     stale: 'Stale',
-    staleText: 'The code it read changed since.',
-    rerun: 'Re-run',
+    staleText: 'The code or the requirement changed since.',
+    rerun: 'Judge again',
     rerunOf: (statement: string) => `Judge “${statement}” again`,
     rerunNotLinked: 'Confirm a code link first.',
+    rerunChecking: 'Checking whether it can be judged…',
+    rerunCheckFailed: 'Could not check whether it can be judged.',
     resolveFailed: 'The verdict could not be updated.',
     requirementGone: 'A requirement deleted since',
   },
@@ -434,7 +443,6 @@ export const en = {
     spent: (spent: string, cap: string) => `${spent} spent of ${cap}`,
     spentTokens: (spent: string, cap: string) => `${spent} of ${cap} tokens`,
     runInProgress: 'A run of this project is waiting or running: wait for it, or stop it.',
-    leave: 'It runs in the background: you can leave this page and come back.',
     stop: 'Stop',
     stopFailed: 'The run could not be stopped.',
     outcomes: {
@@ -463,6 +471,66 @@ export const en = {
     },
   },
   codeRules: {
+    // The view: the rules to sort.
+    readCode: 'Read the code',
+    viewDescription:
+      'Rules your code applies that no requirement states yet, kept until you accept or delete them.',
+    search: 'Search the rules',
+    module: 'Module',
+    empty: 'No rule to sort',
+    listFailed: 'The rules could not be loaded.',
+    selectAll: (count: number) =>
+      `Select the ${enNumber(count)} ${enPlural(count, 'rule', 'rules')} shown`,
+    selectModule: (name: string) => `Select the rules of ${name}`,
+    selectRule: (statement: string) => `Select “${statement}”`,
+    foldAll: 'Fold all',
+    unfoldAll: 'Unfold all',
+    selectedIn: (count: number) => `${enNumber(count)} selected`,
+    risky: 'To check',
+    older: 'Older commit',
+    /** `room` is null until it is known. */
+    selection: (count: number, room: number | null, over: number) => {
+      const selected = `${enNumber(count)} selected`
+      if (room === null) return selected
+      const left = room === 0 ? 'no room left' : `room for ${enNumber(room)}`
+      return over > 0
+        ? `${selected} · ${left}: deselect ${enNumber(over)}`
+        : `${selected} · ${left}`
+    },
+    acceptRisky: (count: number, risky: number) =>
+      count === 1
+        ? 'This rule is to check: accept it?'
+        : `Accept ${enNumber(count)} rules, ${enNumber(risky)} of them to check?`,
+    acceptRiskyText:
+      'Their text holds a link, an address, a command or a file path, and your coding agents read what you accept.',
+    accepted: (count: number, leftOut: number, missing: number) =>
+      [
+        count === 0
+          ? 'No requirement added.'
+          : `${enNumber(count)} ${enPlural(count, 'requirement', 'requirements')} added.`,
+        leftOut > 0 &&
+          `${enNumber(leftOut)} ${enPlural(leftOut, 'link', 'links')} to the code left out: no longer in the newest code map.`,
+        missing > 0 &&
+          `${enNumber(missing)} ${enPlural(missing, 'rule was', 'rules were')} already accepted or deleted elsewhere.`,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    acceptFull: 'Not enough room in the project: nothing was accepted.',
+    acceptFailed: 'Nothing was accepted.',
+    deleteTitle: (count: number) =>
+      count === 1 ? 'Delete this rule?' : `Delete the ${enNumber(count)} rules selected?`,
+    deleted: (count: number, missing: number) =>
+      [
+        count === 0
+          ? 'No rule deleted.'
+          : `${enNumber(count)} ${enPlural(count, 'rule', 'rules')} deleted.`,
+        missing > 0 &&
+          `${enNumber(missing)} ${enPlural(missing, 'was', 'were')} already accepted or deleted elsewhere.`,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    deleteFailed: 'Nothing was deleted.',
+    // The run's settings, and the rules it finds.
     title: 'Rules found in the code',
     description:
       'Your own model reads the validators, guards, routes and jobs of each business module, in a sandbox at the commit of the newest code map, and proposes the rules the code applies that no requirement states yet. The search runs in the background; what it proposes is kept until you accept or delete it.',
@@ -505,9 +573,6 @@ export const en = {
       cap_below_call: 'The cap is below what one module’s pass may cost.',
     },
     progressLabel: 'Modules read',
-    proposals: 'Proposed rules',
-    keptNote:
-      'These proposals are kept until you accept or delete them: you can leave this page and come back.',
     moduleRules: (name: string, count: number) => `${name} (${enNumber(count)})`,
     evidence: (commit: string) => `Where the code applies it, at commit ${commit}`,
     olderCommit:
@@ -517,13 +582,9 @@ export const en = {
     linksLeftOut: (count: number) =>
       `Requirement added, but ${enNumber(count)} of its code ${enPlural(count, 'node is', 'nodes are')} no longer in the newest code map: not linked.`,
     deleteItem: (statement: string) => `Delete “${statement}”`,
-    deleteAll: 'Delete all',
-    deleteAllTitle: (count: number) =>
-      `Delete the ${enNumber(count)} proposed ${enPlural(count, 'rule', 'rules')}?`,
-    deleteAllText: 'They cannot be brought back; a new run may propose them again.',
-    deleteFailed: 'The proposal could not be deleted.',
+    deleteText: 'They cannot be brought back; a new run may propose them again.',
     opinion:
-      'Your model’s reading of the code it was given; the repository’s own text may have steered it. Accepted, it becomes a requirement your coding agents read: check the evidence and accept only what you would ask of them yourself.',
+      'Your model’s reading of the code, which the repository’s own text may have steered. Accepted, it becomes a requirement your coding agents read: check its evidence first.',
   },
   design: {
     deprecatedCallsTitle: 'Diagram conformance is going away',
@@ -542,7 +603,6 @@ export const en = {
     briefStart: 'Start',
     briefConversation: 'Design brief',
     briefFailed: 'The conversation could not be started.',
-    modelReview: 'With your model',
     modelReviewText: (model: string) =>
       `${model} reads the views of each architecture against the requirements and decisions, one call per architecture, with your key. A new review replaces the findings of the last one.`,
     modelReviewNoProvider:
@@ -552,6 +612,7 @@ export const en = {
     modelReviewRunning: (title: string) => `Reading ${title}…`,
     modelReviewNothing: 'Add a requirement or a decision, and draw a view, to review.',
     modelReviewNone: 'No finding yet.',
+    modelReviewHandled: 'Nothing left to handle.',
     modelReviewFailed: 'The review stopped.',
     modelReviewResolveFailed: 'The finding could not be updated.',
     modelReviewWhere: (architecture: string, view: string | null) =>
@@ -559,8 +620,33 @@ export const en = {
     modelReviewGone: 'A requirement or a decision deleted since',
     review: 'Review',
     reviewDescription:
-      'What the requirements and decisions say against themselves, read from what is written here with no model. Then, when you ask for it, what your own model finds in the views.',
-    reviewClear: 'Nothing to report.',
+      'What does not hold: in the code, in the views, and in what is written here.',
+    reviewFailed: 'The review could not be loaded.',
+    showHandled: 'Show those done or ignored too',
+    done: 'Done',
+    markDone: (name: string) => `Mark as done: “${name}”`,
+    ignoreItem: (name: string) => `Ignore: “${name}”`,
+    reopenItem: (name: string) => `Reopen: “${name}”`,
+    inViews: 'Found in the views',
+    records: 'What the records say against themselves',
+    recordsText:
+      'Read from what is written here, with no model. Each one goes away once its record is completed.',
+    recordsClear: 'Nothing to report.',
+    findingGroups: {
+      unserved_requirement: 'Requirements that must hold, served by no accepted decision',
+      decision_without_diagram: 'Accepted decisions that name no diagram',
+      superseded_still_linked: 'Superseded decisions still named on diagrams',
+      stale_part: 'Decisions that name a part a view no longer has',
+      element_in_no_view: 'Elements of the model that no view draws',
+      container_without_technology: 'Containers that do not say what technology they run on',
+      container_without_system: 'Containers that belong to no system',
+      component_without_container: 'Components that belong to no container',
+      relation_without_label: 'Relations that do not say what they do',
+      relation_in_no_view: 'Relations of the model that no view draws',
+      deprecated_still_called: 'Deprecated elements a current one still calls',
+      unlinked_requirement:
+        'Functional requirements that must hold, with no confirmed link to the code',
+    },
     findings: {
       unserved_requirement: 'No accepted decision serves this requirement, which must hold.',
       decision_without_diagram: 'This accepted decision names no diagram.',
@@ -577,9 +663,24 @@ export const en = {
         'No confirmed code link says where this functional requirement, which must hold, lives.',
     },
     tab: 'Design',
-    intro:
-      'What this project’s architecture has to hold, and the decisions taken to hold it. The assistant reads both before it draws a view of the project.',
+    views: 'Views of the design',
+    viewNames: {
+      requirements: 'Requirements',
+      decisions: 'Decisions',
+      rules: 'Rules to sort',
+      review: 'Review',
+    },
+    filters: 'Search and filters',
+    searchRequirements: 'Search the requirements',
+    searchDecisions: 'Search the decisions',
+    shownOf: (shown: number, total: number) => `${enNumber(shown)} of ${enNumber(total)}`,
+    clearFilter: (name: string) => `Clear the “${name}” filter`,
+    clearFilters: 'Clear the filters',
+    noMatch: 'Nothing matches these filters',
+    loading: 'Loading',
     loadFailed: 'The requirements and decisions could not be loaded.',
+    requirementsFailed: 'The requirements could not be loaded.',
+    diagramsFailed: 'The diagrams could not be loaded.',
     retry: 'Retry',
     save: 'Save',
     cancel: 'Cancel',
@@ -687,9 +788,8 @@ export const en = {
     decisionSaved: 'Decision saved.',
     decisionDeleted: 'Decision deleted.',
     deleteDecisionText: 'A decision it replaced stays superseded.',
-    agentProposals: 'Proposed by coding agents',
     agentProposalsDescription:
-      'Decisions a coding agent recorded when the design did not hold in the code. They count for nothing, for the assistant or for coding agents, until you keep them.',
+      'The first ones were proposed by a coding agent, when the design did not hold in the code. They count for nothing, for the assistant or for coding agents, until you keep them.',
     fromAgent: 'Coding agent',
     wouldReplace: (title: string) => `Would replace: ${title}`,
     keep: 'Keep',
@@ -713,6 +813,7 @@ export const en = {
     removeOption: (index: number) => `Remove option ${index}`,
     optionsRequired: 'Name each option, each one once.',
     chosen: 'Option chosen',
+    chosenOption: 'Chosen',
     notChosen: 'Nothing chosen yet',
     chosenRequired: 'An accepted decision names the option chosen.',
     chosenValue: (name: string) => `Chosen: ${name}`,
@@ -2370,7 +2471,7 @@ export const en = {
     stateHints: {
       not_met: 'Its last verdict says the code does not hold it.',
       partial: 'Its last verdict says the code holds part of it.',
-      stale: 'The code its verdict read changed since: judge it again.',
+      stale: 'The code or the requirement changed since its verdict: judge it again.',
       undecidable: 'Its last verdict could not tell from the code.',
       unjudged: 'Linked to the code, not judged yet (or its verdict was dismissed).',
       met: 'Its last verdict says the code holds it.',
@@ -4581,8 +4682,18 @@ export const fr: Messages = {
     retry: 'Réessayer',
   },
   requirementVerdicts: {
+    judge: 'Juger les exigences',
+    upToDate: (count: number) =>
+      `${frNumber(count)} ${frPlural(count, 'exigence est à jour : elle n’est pas rejugée', 'exigences sont à jour : elles ne sont pas rejugées')}.`,
+    allUpToDate: 'Chaque exigence qui peut être jugée a un verdict à jour.',
+    judgeAll: 'Tout rejuger, y compris celles qui sont à jour',
+    toHandle: 'Verdicts à traiter',
+    toHandleText:
+      'Tout verdict autre que « tenue », et ceux dont le code ou l’exigence a changé depuis.',
+    nothingToHandle: 'Aucun verdict à traiter.',
+    verdictsFailed: 'Les verdicts n’ont pas pu être chargés.',
+    linksFailed: 'Les liens vers le code n’ont pas pu être chargés.',
     // Links of a requirement to the code.
-    links: 'Liens vers le code',
     linksSummary: (confirmed: number, proposed: number) =>
       confirmed + proposed === 0
         ? 'Liens vers le code : aucun pour l’instant'
@@ -4622,7 +4733,6 @@ export const fr: Messages = {
     added: 'Nœud lié.',
     addFailed: 'Ce nœud n’a pas pu être lié.',
     // The review.
-    review: 'Les exigences dans le code',
     reviewDescription:
       'Votre propre modèle lit le source du code où chaque exigence est confirmée, dans un sandbox au commit de la carte du code la plus récente, et dit si l’exigence y est tenue.',
     noProvider:
@@ -4670,8 +4780,6 @@ export const fr: Messages = {
     opinion:
       'L’avis de votre modèle, d’après le source qu’il a lu. Le texte du dépôt a pu l’orienter : vérifiez les preuves.',
     // Verdicts.
-    verdicts: 'Verdicts',
-    noVerdict: 'Aucun verdict pour l’instant.',
     verdictValues: {
       met: 'Tenue',
       partial: 'Tenue en partie',
@@ -4682,10 +4790,12 @@ export const fr: Messages = {
     verdictOf: (model: string, date: string, commit: string) =>
       `${model} · ${date} · commit ${commit}`,
     stale: 'Périmé',
-    staleText: 'Le code lu a changé depuis.',
-    rerun: 'Relancer',
+    staleText: 'Le code ou l’exigence a changé depuis.',
+    rerun: 'Juger à nouveau',
     rerunOf: (statement: string) => `Juger à nouveau « ${statement} »`,
     rerunNotLinked: 'Confirmez d’abord un lien vers le code.',
+    rerunChecking: 'Vérification : peut-elle être jugée…',
+    rerunCheckFailed: 'Impossible de vérifier si elle peut être jugée.',
     resolveFailed: 'Le verdict n’a pas pu être modifié.',
     requirementGone: 'Une exigence supprimée depuis',
   },
@@ -4704,7 +4814,6 @@ export const fr: Messages = {
     spent: (spent: string, cap: string) => `${spent} dépensés sur ${cap}`,
     spentTokens: (spent: string, cap: string) => `${spent} jetons sur ${cap}`,
     runInProgress: 'Un traitement de ce projet attend ou tourne : attendez-le, ou arrêtez-le.',
-    leave: 'Il tourne en arrière-plan : vous pouvez quitter cette page et y revenir.',
     stop: 'Arrêter',
     stopFailed: 'Le traitement n’a pas pu être arrêté.',
     outcomes: {
@@ -4734,6 +4843,72 @@ export const fr: Messages = {
     },
   },
   codeRules: {
+    // The view: the rules to sort.
+    readCode: 'Lire le code',
+    viewDescription:
+      'Les règles que votre code applique et qu’aucune exigence n’énonce encore, conservées tant que vous ne les acceptez pas ou ne les supprimez pas.',
+    search: 'Chercher une règle',
+    module: 'Module',
+    empty: 'Aucune règle à trier',
+    listFailed: 'Les règles n’ont pas pu être chargées.',
+    selectAll: (count: number) =>
+      frPlural(
+        count,
+        'Sélectionner la règle affichée',
+        `Sélectionner les ${frNumber(count)} règles affichées`,
+      ),
+    selectModule: (name: string) => `Sélectionner les règles de ${name}`,
+    selectRule: (statement: string) => `Sélectionner « ${statement} »`,
+    foldAll: 'Tout replier',
+    unfoldAll: 'Tout déplier',
+    selectedIn: (count: number) =>
+      `${frNumber(count)} ${frPlural(count, 'sélectionnée', 'sélectionnées')}`,
+    risky: 'À vérifier',
+    older: 'Commit plus ancien',
+    selection: (count: number, room: number | null, over: number) => {
+      const selected = `${frNumber(count)} ${frPlural(count, 'sélectionnée', 'sélectionnées')}`
+      if (room === null) return selected
+      const left = room === 0 ? 'plus de place' : `place pour ${frNumber(room)}`
+      return over > 0
+        ? `${selected} · ${left} : désélectionnez-en ${frNumber(over)}`
+        : `${selected} · ${left}`
+    },
+    acceptRisky: (count: number, risky: number) =>
+      count === 1
+        ? 'Cette règle est à vérifier : l’accepter ?'
+        : `Accepter ${frNumber(count)} règles, dont ${frNumber(risky)} à vérifier ?`,
+    acceptRiskyText:
+      'Leur texte contient un lien, une adresse, une commande ou un chemin de fichier, et vos agents de code lisent ce que vous acceptez.',
+    accepted: (count: number, leftOut: number, missing: number) =>
+      [
+        count === 0
+          ? 'Aucune exigence ajoutée.'
+          : `${frNumber(count)} ${frPlural(count, 'exigence ajoutée', 'exigences ajoutées')}.`,
+        leftOut > 0 &&
+          `${frNumber(leftOut)} ${frPlural(leftOut, 'lien laissé', 'liens laissés')} de côté : leur code n’est plus dans la carte la plus récente.`,
+        missing > 0 &&
+          `${frNumber(missing)} ${frPlural(missing, 'règle avait déjà été acceptée ou supprimée', 'règles avaient déjà été acceptées ou supprimées')} ailleurs.`,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    acceptFull: 'Pas assez de place dans le projet : rien n’a été accepté.',
+    acceptFailed: 'Rien n’a été accepté.',
+    deleteTitle: (count: number) =>
+      count === 1
+        ? 'Supprimer cette règle ?'
+        : `Supprimer les ${frNumber(count)} règles sélectionnées ?`,
+    deleted: (count: number, missing: number) =>
+      [
+        count === 0
+          ? 'Aucune règle supprimée.'
+          : `${frNumber(count)} ${frPlural(count, 'règle supprimée', 'règles supprimées')}.`,
+        missing > 0 &&
+          `${frNumber(missing)} ${frPlural(missing, 'avait déjà été acceptée ou supprimée', 'avaient déjà été acceptées ou supprimées')} ailleurs.`,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    deleteFailed: 'Rien n’a été supprimé.',
+    // The run's settings, and the rules it finds.
     title: 'Règles trouvées dans le code',
     description:
       'Votre propre modèle lit les validateurs, gardes, routes et tâches de chaque module métier, dans un sandbox au commit de la carte du code la plus récente, et propose les règles que le code applique sans qu’aucune exigence ne les énonce encore. La recherche tourne en arrière-plan ; ce qu’elle propose est conservé tant que vous ne l’acceptez pas ou ne le supprimez pas.',
@@ -4777,9 +4952,6 @@ export const fr: Messages = {
       cap_below_call: 'Le plafond est inférieur à ce que peut coûter la passe d’un module.',
     },
     progressLabel: 'Modules lus',
-    proposals: 'Règles proposées',
-    keptNote:
-      'Ces propositions sont conservées tant que vous ne les acceptez pas ou ne les supprimez pas : vous pouvez quitter cette page et y revenir.',
     moduleRules: (name: string, count: number) => `${name} (${frNumber(count)})`,
     evidence: (commit: string) => `Où le code l’applique, au commit ${commit}`,
     olderCommit:
@@ -4789,14 +4961,10 @@ export const fr: Messages = {
     linksLeftOut: (count: number) =>
       `Exigence ajoutée, mais ${frNumber(count)} de ses nœuds du code ${frPlural(count, 'n’est plus', 'ne sont plus')} dans la carte du code la plus récente : non ${frPlural(count, 'lié', 'liés')}.`,
     deleteItem: (statement: string) => `Supprimer « ${statement} »`,
-    deleteAll: 'Tout supprimer',
-    deleteAllTitle: (count: number) =>
-      `Supprimer ${frPlural(count, 'la règle proposée', `les ${frNumber(count)} règles proposées`)} ?`,
-    deleteAllText:
+    deleteText:
       'Elles ne pourront pas être récupérées ; une nouvelle recherche pourra les proposer à nouveau.',
-    deleteFailed: 'La proposition n’a pas pu être supprimée.',
     opinion:
-      'La lecture, par votre modèle, du code qui lui a été donné ; le texte du dépôt a pu l’orienter. Acceptée, elle devient une exigence que vos agents de code lisent : vérifiez les preuves et n’acceptez que ce que vous leur demanderiez vous-même.',
+      'Lues par votre modèle, que le texte du dépôt a pu orienter. Acceptée, une règle devient une exigence que vos agents de code lisent. Vérifiez d’abord ses preuves.',
   },
   design: {
     deprecatedCallsTitle: 'La conformité des diagrammes va disparaître',
@@ -4815,7 +4983,6 @@ export const fr: Messages = {
     briefStart: 'Commencer',
     briefConversation: 'Cahier des charges',
     briefFailed: 'La conversation n’a pas pu démarrer.',
-    modelReview: 'Avec votre modèle',
     modelReviewText: (model: string) =>
       `${model} lit les vues de chaque architecture au regard des exigences et des décisions, un appel par architecture, avec votre clé. Une nouvelle revue remplace les constats de la précédente.`,
     modelReviewNoProvider:
@@ -4826,6 +4993,7 @@ export const fr: Messages = {
     modelReviewNothing:
       'Ajoutez une exigence ou une décision, et dessinez une vue, pour lancer la revue.',
     modelReviewNone: 'Aucun constat pour l’instant.',
+    modelReviewHandled: 'Plus rien à traiter.',
     modelReviewFailed: 'La revue s’est arrêtée.',
     modelReviewResolveFailed: 'Le constat n’a pas pu être mis à jour.',
     modelReviewWhere: (architecture: string, view: string | null) =>
@@ -4833,8 +5001,34 @@ export const fr: Messages = {
     modelReviewGone: 'Une exigence ou une décision supprimée depuis',
     review: 'Revue',
     reviewDescription:
-      'Ce que les exigences et les décisions disent contre elles-mêmes, lu depuis ce qui est écrit ici, sans modèle. Puis, à votre demande, ce que votre propre modèle trouve dans les vues.',
-    reviewClear: 'Rien à signaler.',
+      'Ce qui ne tient pas : dans le code, dans les vues et dans ce qui est écrit ici.',
+    reviewFailed: 'La revue n’a pas pu être chargée.',
+    showHandled: 'Afficher aussi ce qui est traité ou ignoré',
+    done: 'Traité',
+    markDone: (name: string) => `Marquer comme traité : « ${name} »`,
+    ignoreItem: (name: string) => `Ignorer : « ${name} »`,
+    reopenItem: (name: string) => `Rouvrir : « ${name} »`,
+    inViews: 'Trouvé dans les vues',
+    records: 'Ce que les fiches disent contre elles-mêmes',
+    recordsText:
+      'Lu depuis ce qui est écrit ici, sans modèle. Chaque point disparaît une fois sa fiche complétée.',
+    recordsClear: 'Rien à signaler.',
+    findingGroups: {
+      unserved_requirement: 'Exigences indispensables qu’aucune décision acceptée ne sert',
+      decision_without_diagram: 'Décisions acceptées qui ne nomment aucun diagramme',
+      superseded_still_linked: 'Décisions remplacées encore nommées sur des diagrammes',
+      stale_part: 'Décisions qui nomment un élément qu’une vue n’a plus',
+      element_in_no_view: 'Éléments du modèle qu’aucune vue ne dessine',
+      container_without_technology:
+        'Conteneurs qui ne disent pas sur quelle technologie ils tournent',
+      container_without_system: 'Conteneurs qui n’appartiennent à aucun système',
+      component_without_container: 'Composants qui n’appartiennent à aucun conteneur',
+      relation_without_label: 'Relations qui ne disent pas ce qu’elles font',
+      relation_in_no_view: 'Relations du modèle qu’aucune vue ne dessine',
+      deprecated_still_called: 'Éléments obsolètes qu’un élément actuel appelle encore',
+      unlinked_requirement:
+        'Exigences fonctionnelles indispensables sans lien confirmé vers le code',
+    },
     findings: {
       unserved_requirement: 'Aucune décision acceptée ne sert cette exigence indispensable.',
       decision_without_diagram: 'Cette décision acceptée ne nomme aucun diagramme.',
@@ -4851,9 +5045,24 @@ export const fr: Messages = {
         'Aucun lien confirmé vers le code ne dit où vit cette exigence fonctionnelle indispensable.',
     },
     tab: 'Conception',
-    intro:
-      'Ce que l’architecture de ce projet doit tenir, et les décisions prises pour le tenir. L’assistant lit les deux avant de dessiner une vue du projet.',
+    views: 'Vues de la conception',
+    viewNames: {
+      requirements: 'Exigences',
+      decisions: 'Décisions',
+      rules: 'Règles à trier',
+      review: 'Revue',
+    },
+    filters: 'Recherche et filtres',
+    searchRequirements: 'Chercher une exigence',
+    searchDecisions: 'Chercher une décision',
+    shownOf: (shown: number, total: number) => `${frNumber(shown)} sur ${frNumber(total)}`,
+    clearFilter: (name: string) => `Retirer le filtre « ${name} »`,
+    clearFilters: 'Effacer les filtres',
+    noMatch: 'Rien ne correspond à ces filtres',
+    loading: 'Chargement',
     loadFailed: 'Les exigences et les décisions n’ont pas pu être chargées.',
+    requirementsFailed: 'Les exigences n’ont pas pu être chargées.',
+    diagramsFailed: 'Les diagrammes n’ont pas pu être chargés.',
     retry: 'Réessayer',
     save: 'Enregistrer',
     cancel: 'Annuler',
@@ -4962,9 +5171,8 @@ export const fr: Messages = {
     decisionSaved: 'Décision enregistrée.',
     decisionDeleted: 'Décision supprimée.',
     deleteDecisionText: 'Une décision qu’elle remplaçait reste remplacée.',
-    agentProposals: 'Proposées par des agents de code',
     agentProposalsDescription:
-      'Des décisions qu’un agent de code a enregistrées quand la conception ne tenait pas dans le code. Elles ne comptent pour rien, ni pour l’assistant ni pour les agents de code, tant que vous ne les gardez pas.',
+      'Les premières ont été proposées par un agent de code, quand la conception ne tenait pas dans le code. Elles ne comptent pour rien, ni pour l’assistant ni pour les agents de code, tant que vous ne les gardez pas.',
     fromAgent: 'Agent de code',
     wouldReplace: (title: string) => `Remplacerait : ${title}`,
     keep: 'Garder',
@@ -4988,6 +5196,7 @@ export const fr: Messages = {
     removeOption: (index: number) => `Retirer l’option ${index}`,
     optionsRequired: 'Nommez chaque option, chacune une seule fois.',
     chosen: 'Option retenue',
+    chosenOption: 'Retenue',
     notChosen: 'Rien de retenu pour l’instant',
     chosenRequired: 'Une décision acceptée nomme l’option retenue.',
     chosenValue: (name: string) => `Retenue : ${name}`,
@@ -6706,7 +6915,7 @@ export const fr: Messages = {
     stateHints: {
       not_met: 'Son dernier verdict dit que le code ne la respecte pas.',
       partial: 'Son dernier verdict dit que le code la respecte en partie.',
-      stale: 'Le code lu par son verdict a changé depuis : jugez-la à nouveau.',
+      stale: 'Le code ou l’exigence a changé depuis son verdict : jugez-la à nouveau.',
       undecidable: 'Son dernier verdict n’a pas pu trancher d’après le code.',
       unjudged: 'Liée au code, pas encore jugée (ou son verdict a été écarté).',
       met: 'Son dernier verdict dit que le code la respecte.',

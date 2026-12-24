@@ -3,6 +3,7 @@ import { generateText, type LanguageModel, type ModelMessage, Output } from 'ai'
 import { z } from 'zod'
 import { type AssistantStreamOptions, completeText } from './assistant-stream.ts'
 import { failureReason, LlmCallError } from './failure.ts'
+import { DESIGN_REQUIREMENTS_MAX_LENGTH, fitting } from './fitting.ts'
 
 /** Past this estimate of the input (characters / 4), views are left out whole. */
 export const ASSISTANT_MAX_INPUT_TOKENS = 32_000
@@ -440,22 +441,10 @@ export function filesBlock(files: readonly ConversationFileContext[] = []): stri
 /** The requirements and the decisions one prompt carries, in characters. */
 export const DESIGN_BLOCK_MAX_LENGTH = 12_000
 
-/** The lines that fit in `room` characters, then how many did not. */
-function fitting(lines: readonly string[], room: number): string {
-  let used = 0
-  const kept: string[] = []
-  for (const line of lines) {
-    if (used + line.length > room) break
-    used += line.length
-    kept.push(line)
-  }
-  const left = lines.length - kept.length
-  return kept.join('') + (left > 0 ? `(${String(left)} more not sent)\n` : '')
-}
-
 /**
  * The project's requirements and decisions: stable from one message to the next. Requirements
- * come first and take the room they need; decisions get what is left.
+ * come first and take the room they need, up to `DESIGN_REQUIREMENTS_MAX_LENGTH` when there are
+ * decisions, which get what is left.
  */
 export function designBlock(design?: DesignContext | null): string {
   if (!design) return ''
@@ -464,7 +453,7 @@ export function designBlock(design?: DesignContext | null): string {
       (item) =>
         `- [${item.priority}] (${item.category}) ${breakTags(item.statement)}${item.measure ? ` Measure: ${breakTags(item.measure)}` : ''}\n`,
     ),
-    DESIGN_BLOCK_MAX_LENGTH,
+    design.decisions.length > 0 ? DESIGN_REQUIREMENTS_MAX_LENGTH : DESIGN_BLOCK_MAX_LENGTH,
   )
   const decisions = fitting(
     design.decisions.map((item) => {

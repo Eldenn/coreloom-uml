@@ -19,11 +19,13 @@ import { parseGithubRepository } from '#app/code-maps/services/github-repository
 import { GITHUB_SOURCE_LIMITS } from '#app/github/constants/github'
 import { isRepositoryPath } from '#app/github/services/github-api'
 import { findOwnedProject } from '#app/projects/services/owned-project'
+import { RequirementLinkState } from '#app/requirement-verdicts/constants/requirement-code-links'
 import {
   REQUIREMENT_REVIEW_LIMITS,
   REQUIREMENT_VERDICT_LOCK_SPACE,
   RequirementVerdictResolution,
 } from '#app/requirement-verdicts/constants/requirement-reviews'
+import RequirementCodeLink from '#app/requirement-verdicts/models/requirement-code-link'
 import type RequirementReview from '#app/requirement-verdicts/models/requirement-review'
 import RequirementVerdict, {
   type ReadNode,
@@ -32,17 +34,19 @@ import type { LinkNode } from '#app/requirement-verdicts/services/linkable-nodes
 import { VERDICT_CALL } from '#app/requirement-verdicts/services/review-cost'
 import { settleCall } from '#app/requirement-verdicts/services/review-spend'
 import type { RequirementVerdictOutput } from '#app/requirement-verdicts/validators/requirement-reviews-output'
+import Requirement from '#app/requirements/models/requirement'
 import type User from '#app/users/models/user'
 
 /*
  * Verdicts on requirements: what a session reads for one (`readForVerdict`, the files of the
  * confirmed nodes, with `READ_FILE` only, in the session's sandbox) and what it keeps
- * (`storeVerdict`, the only writer of `requirement_verdicts` with `markStaleVerdicts`): the
- * verdict, the cleaned comment, evidence as path and lines, and what was read: the content hash
- * of each file sent and of each node read in it. Both writers run one at a time per project
- * (`lockProjectVerdicts`), so a verdict stored while a new map becomes ready is judged against
- * that map either way. The source itself lives in the request only: never a row, a log, a trace
- * or an answer.
+ * (`storeVerdict`): the verdict, the cleaned comment, evidence as path and lines, and what was
+ * read: the content hash of each file sent and of each node read in it. A verdict becomes stale
+ * with a new map (`markStaleVerdicts`), or with a change of what it judged of its requirement: the
+ * statement, the measure, the confirmed links (`markVerdictStale`). Those changes and the verdicts
+ * are written one at a time per project (`lockProjectVerdicts`), so a verdict stored during any of
+ * them is compared with it either way. The source itself lives in the request only: never a row, a
+ * log, a trace or an answer.
  */
 
 export const REQUIREMENT_VERDICT_NOT_FOUND = {
@@ -67,7 +71,10 @@ export function readableNodes(linked: readonly { key: string; node: LinkNode }[]
   )
 }
 
-/** Takes the project's verdict lock for the rest of `trx`. */
+/**
+ * Takes the project's verdict lock for the rest of `trx`: always before any row lock (the
+ * requirement's, then its links', then its verdict's), so that two writers cannot deadlock.
+ */
 export async function lockProjectVerdicts(
   projectId: number,
   trx: TransactionClientContract,
@@ -198,17 +205,45 @@ export async function newestMapFor(review: RequirementReview): Promise<NewestMap
   return { id: latest.id, map: mapHashes(await readCodeMapFile(latest.storageKey)) }
 }
 
+/** What a verdict was asked on: the requirement as sent, and the code keys of its confirmed links. */
+export type JudgedRequirement = {
+  id: number
+  projectId: number
+  userId: number
+  statement: string
+  measure: string | null
+  confirmedKeys: readonly string[]
+}
+
+/** Whether the requirement stored now is another than the one judged; under the verdict lock. */
+async function changedSinceJudged(
+  judged: JudgedRequirement,
+  trx: TransactionClientContract,
+): Promise<boolean> {
+  const stored = await Requirement.query({ client: trx }).where('id', judged.id).first()
+  if (stored?.statement !== judged.statement || stored.measure !== judged.measure) return true
+  const links = await RequirementCodeLink.query({ client: trx })
+    .where('requirementId', judged.id)
+    .where('state', RequirementLinkState.Confirmed)
+    .select('codeKey')
+  const confirmed = new Set(links.map((link) => link.codeKey))
+  return (
+    confirmed.size !== judged.confirmedKeys.length ||
+    judged.confirmedKeys.some((key) => !confirmed.has(key))
+  )
+}
+
 /**
  * Settles the call's reservation and stores the requirement's verdict in one transaction,
  * replacing the one before (same row, resolution open again), under the project's verdict lock
  * and the session's row lock. `newest` was read before the call (`newestMapFor`); under the lock
  * only its id is checked again, and the map read again only when a newer one became ready during
  * the call. Not stale on the session's own map; against another, `verdictStale`; with no ready
- * map left, stale.
+ * map left, or when the requirement or its confirmed links changed during the call, stale.
  */
 export async function storeVerdict(
   review: RequirementReview,
-  requirement: { id: number; projectId: number; userId: number },
+  requirement: JudgedRequirement,
   result: RequirementVerdictResult,
   readNodes: readonly ReadNode[],
   newestBefore: NewestMap,
@@ -218,12 +253,13 @@ export async function storeVerdict(
     const latest = await latestReadyCodeMap(review.projectId)
     const newest =
       (latest?.id ?? null) === newestBefore.id ? newestBefore : await newestMapFor(review)
-    const stale =
+    const codeStale =
       newest.id === null
         ? true
         : newest.map === null
           ? false
           : verdictStale({ commit: review.commit, readNodes }, newest.map)
+    const stale = codeStale || (await changedSinceJudged(requirement, trx))
     const settled = await settleCall(review.id, result.usage, VERDICT_CALL, trx)
     const fields = {
       projectId: requirement.projectId,
@@ -284,6 +320,20 @@ export async function markStaleVerdicts(codeMap: CodeMap, map: CodeMapValue): Pr
     }
     return stale.length
   })
+}
+
+/**
+ * What the requirement's verdict judged changed in `trx`, which holds the project's verdict lock:
+ * the verdict becomes stale, unless it already is or there is none.
+ */
+export async function markVerdictStale(
+  requirementId: number,
+  trx: TransactionClientContract,
+): Promise<void> {
+  await RequirementVerdict.query({ client: trx })
+    .where('requirementId', requirementId)
+    .whereNull('staleAt')
+    .update({ staleAt: new Date(), updatedAt: new Date() })
 }
 
 /** A line range of a file at a commit on GitHub; null for a repository that is not github.com. */

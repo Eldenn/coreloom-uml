@@ -5,6 +5,7 @@ import app from '@adonisjs/core/services/app'
 import logger from '@adonisjs/core/services/logger'
 import drive from '@adonisjs/drive/services/main'
 import db from '@adonisjs/lucid/services/db'
+import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import {
   buildArchitectureGraph,
   type CodeMap as CodeMapValue,
@@ -20,6 +21,7 @@ import AiRun from '#app/ai-runs/models/ai-run'
 import { finishRun, requestCancel } from '#app/ai-runs/services/ai-runs'
 import type { AiRunOutput, AiRunsOutput } from '#app/ai-runs/validators/ai-runs-output'
 import RepositorySandbox from '#app/assistant/services/repository-sandbox'
+import CodeMap from '#app/code-maps/models/code-map'
 import type { CodeMapOutput } from '#app/code-maps/validators/code-maps-output'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
 import JudgeRequirementsJob from '#app/jobs/judge-requirements_job'
@@ -32,8 +34,15 @@ import {
   REQUIREMENT_REVIEW_LIMITS,
   REQUIREMENT_REVIEW_SANDBOX_METADATA,
 } from '#app/requirement-verdicts/constants/requirement-reviews'
+import RequirementCodeLink from '#app/requirement-verdicts/models/requirement-code-link'
 import RequirementReview from '#app/requirement-verdicts/models/requirement-review'
+import RequirementVerdict from '#app/requirement-verdicts/models/requirement-verdict'
 import { judgeInReview } from '#app/requirement-verdicts/services/judge-in-review'
+import {
+  linkByHand,
+  storeProposedLinks,
+} from '#app/requirement-verdicts/services/requirement-code-links'
+import { editRequirement } from '#app/requirement-verdicts/services/requirement-edits'
 import {
   acquireOpening,
   acquireReview,
@@ -42,6 +51,10 @@ import {
 } from '#app/requirement-verdicts/services/requirement-review-lock'
 import { reviewSandboxMetadata } from '#app/requirement-verdicts/services/requirement-review-session'
 import { endReview } from '#app/requirement-verdicts/services/requirement-reviews'
+import {
+  lockProjectVerdicts,
+  storeVerdict,
+} from '#app/requirement-verdicts/services/requirement-verdicts'
 import {
   callBoundUsd,
   runCapUsd,
@@ -58,6 +71,7 @@ import { type FakeSourceSandboxes, useFakeSourceSandbox } from '#tests/helpers/f
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
 import { captureLogs } from '#tests/helpers/leaks'
 import { saveTestLlmKey } from '#tests/helpers/llm-key'
+import { committedProject, whileLocked } from '#tests/helpers/project-lock'
 import { openSession, tryOpenSession } from '#tests/helpers/requirement-reviews'
 import { stubDispatch } from '#tests/helpers/webhooks'
 
@@ -259,7 +273,12 @@ function start(
   client: Client,
   user: User,
   projectId: number,
-  body: { requirementIds?: number[]; capUsd?: number; provider?: object } = {},
+  body: {
+    requirementIds?: number[]
+    capUsd?: number
+    provider?: object
+    scope?: string
+  } = {},
 ) {
   return client
     .post(`/projects/${projectId}/verdict-runs`)
@@ -344,6 +363,30 @@ async function verdicts(client: Client, user: User, projectId: number) {
     .loginAs(user)
   response.assertStatus(200)
   return (response.body() as RequirementVerdictsOutput).verdicts
+}
+
+const verdictOf = (requirementId: number) =>
+  RequirementVerdict.query().where('requirementId', requirementId).firstOrFail()
+
+async function edit(client: Client, user: User, requirementId: number, fields: object) {
+  const response = await client
+    .patch(`/requirements/${requirementId}`)
+    .headers(json)
+    .loginAs(user)
+    .json(fields)
+  response.assertStatus(200)
+}
+
+/** What the estimate says a run with the default scope judges. */
+async function pendingOf(client: Client, user: User, projectId: number) {
+  const response = await client
+    .get(`/projects/${projectId}/requirement-reviews/estimate`)
+    .qs(PROVIDER)
+    .headers(json)
+    .loginAs(user)
+  response.assertStatus(200)
+  const { requirementIds, upToDate } = response.body() as RequirementReviewEstimateOutput
+  return { requirementIds, upToDate }
 }
 
 const codeOf = (response: { body(): unknown }) =>
@@ -512,6 +555,68 @@ test.group('Requirement verdicts', (group) => {
     assert.equal(calls.length, 1)
   })
 
+  test('without ids a run leaves out the requirements whose verdict is current, unless asked for all', async ({
+    client,
+    assert,
+  }) => {
+    useSandboxes()
+    useModel(echoingModel().model)
+    const { user, project } = await owner(client)
+    const current = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    const stale = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    const never = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    await run(client, user, project.id, { requirementIds: [current, stale] })
+    await RequirementVerdict.query().where('requirementId', stale).update({ staleAt: new Date() })
+    const estimate = async (query: { scope?: string } = {}) => {
+      const response = await client
+        .get(`/projects/${project.id}/requirement-reviews/estimate`)
+        .qs({ ...PROVIDER, ...query })
+        .headers(json)
+        .loginAs(user)
+      response.assertStatus(200)
+      const { requirementIds, upToDate, totalTokens, perCall } =
+        response.body() as RequirementReviewEstimateOutput
+      assert.equal(
+        totalTokens,
+        requirementIds.length * (perCall.inputTokens + perCall.outputTokens),
+      )
+      return { requirementIds, upToDate }
+    }
+
+    assert.deepEqual(await estimate(), { requirementIds: [stale, never], upToDate: 1 })
+    assert.deepEqual(await estimate({ scope: 'pending' }), await estimate())
+    assert.deepEqual(await estimate({ scope: 'all' }), {
+      requirementIds: [current, stale, never],
+      upToDate: 0,
+    })
+    const unknown = await start(client, user, project.id, { scope: 'some' })
+    unknown.assertStatus(422)
+
+    const pending = await run(client, user, project.id)
+    assert.deepEqual(pending.params, { requirementIds: [stale, never], locale: 'en' })
+    assert.equal(pending.progressDone, 2)
+
+    // Every verdict is current now: nothing is left by default, everything with `all`.
+    assert.deepEqual(await estimate(), { requirementIds: [], upToDate: 3 })
+    const nothing = await start(client, user, project.id)
+    nothing.assertStatus(409)
+    assert.equal(codeOf(nothing), 'nothing_to_judge')
+    const named = await start(client, user, project.id, {
+      requirementIds: [current],
+      scope: 'pending',
+    })
+    named.assertStatus(201)
+    const { id, params } = await AiRun.findOrFail((named.body() as AiRunOutput).id)
+    assert.deepEqual(params, { requirementIds: [current], locale: 'en' })
+    await runJob(id)
+    const all = await start(client, user, project.id, { scope: 'all' })
+    all.assertStatus(201)
+    assert.deepEqual((await AiRun.findOrFail((all.body() as AiRunOutput).id)).params, {
+      requirementIds: [current, stale, never],
+      locale: 'en',
+    })
+  })
+
   test('ids that are not the project’s are refused, and so is a run with nothing to judge', async ({
     client,
     assert,
@@ -627,7 +732,7 @@ test.group('Requirement verdicts', (group) => {
       // Once it ended, the other kind may start, and then holds the project in its turn.
       await runJob((first.body() as AiRunOutput).id)
       ;(await startRules()).assertStatus(201)
-      const refused = await start(client, user, project.id)
+      const refused = await start(client, user, project.id, { scope: 'all' })
       refused.assertStatus(409)
       assert.equal(codeOf(refused), 'run_in_progress')
       assert.lengthOf(queued.sent, 1)
@@ -680,6 +785,158 @@ test.group('Requirement verdicts', (group) => {
       (await verdicts(client, user, project.id)).map((v) => [v.requirementId, v.stale]),
     )
     assert.deepEqual(staleOf, { [processed]: true, [entity]: true })
+  })
+
+  test('staleness: a new statement or measure makes the verdict stale, nothing else of the requirement does', async ({
+    client,
+    assert,
+  }) => {
+    useSandboxes()
+    const { model, calls } = echoingModel()
+    useModel(model)
+    const { user, project } = await owner(client)
+    const restated = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    const measured = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    const same = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    await run(client, user, project.id)
+    assert.deepEqual(await pendingOf(client, user, project.id), {
+      requirementIds: [],
+      upToDate: 3,
+    })
+
+    const { statement } = await Requirement.findOrFail(same)
+    // The text as stored once trimmed, an empty measure stored as none.
+    await edit(client, user, same, { statement: `  ${statement} `, measure: '' })
+    await edit(client, user, same, { category: 'security', priority: 'should' })
+    assert.isNull((await verdictOf(same)).staleAt)
+
+    await edit(client, user, restated, { statement: 'Only the owner deletes a project.' })
+    await edit(client, user, measured, { measure: 'p95 under 300 ms' })
+    assert.isNull((await verdictOf(same)).staleAt)
+    assert.deepEqual(await pendingOf(client, user, project.id), {
+      requirementIds: [restated, measured],
+      upToDate: 1,
+    })
+
+    // Changed again: it is stale since the first change.
+    const since = DateTime.now().minus({ hours: 1 }).startOf('second')
+    await RequirementVerdict.query()
+      .where('requirementId', restated)
+      .update({ staleAt: since.toJSDate() })
+    await edit(client, user, restated, { statement: 'Only an admin deletes a project.' })
+    assert.equal((await verdictOf(restated)).staleAt?.toMillis(), since.toMillis())
+
+    const again = await run(client, user, project.id)
+    assert.deepEqual(again.params, { requirementIds: [restated, measured], locale: 'en' })
+    assert.include(calls[3], 'Only an admin deletes a project.')
+    assert.isNull((await verdictOf(restated)).staleAt)
+    assert.isNull((await verdictOf(measured)).staleAt)
+  })
+
+  test('staleness: a change of the confirmed links makes the verdict stale, a proposed link does not', async ({
+    client,
+    assert,
+  }) => {
+    useSandboxes()
+    useModel(echoingModel().model)
+    const { user, project } = await owner(client)
+    const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    await run(client, user, project.id)
+    const requirement = await Requirement.findOrFail(requirementId)
+    const link = (codeKey: string) =>
+      client
+        .post(`/requirements/${requirementId}/code-links`)
+        .headers(json)
+        .loginAs(user)
+        .json({ codeKey })
+    const linkId = async (codeKey: string) =>
+      (await RequirementCodeLink.query().where({ requirementId, codeKey }).firstOrFail()).id
+    const decide = async (codeKey: string, state: string) =>
+      (
+        await client
+          .patch(`/requirement-code-links/${await linkId(codeKey)}`)
+          .headers(json)
+          .loginAs(user)
+          .json({ state })
+      ).assertStatus(200)
+    const remove = async (codeKey: string) =>
+      (
+        await client
+          .delete(`/requirement-code-links/${await linkId(codeKey)}`)
+          .headers(json)
+          .loginAs(user)
+      ).assertStatus(204)
+    /** Whether the last change made the verdict stale; current again after. */
+    const wentStale = async () => {
+      const stale = (await verdictOf(requirementId)).staleAt !== null
+      await RequirementVerdict.query().where({ requirementId }).update({ staleAt: null })
+      return stale
+    }
+    const propose = () =>
+      storeProposedLinks(requirement, [TARGETS.entity.key], { commit: COMMIT, provider: PROVIDER })
+
+    // Proposed, refused, removed, or confirmed twice: the confirmed links stay the same.
+    assert.equal(await propose(), 1)
+    assert.isFalse(await wentStale())
+    await decide(TARGETS.entity.key, 'dismissed')
+    assert.isFalse(await wentStale())
+    await remove(TARGETS.entity.key)
+    assert.isFalse(await wentStale())
+    await decide(TARGETS.process.key, 'confirmed')
+    ;(await link(TARGETS.process.key)).assertStatus(200)
+    assert.isFalse(await wentStale())
+
+    await propose()
+    await decide(TARGETS.entity.key, 'confirmed')
+    assert.isTrue(await wentStale())
+    await decide(TARGETS.entity.key, 'dismissed')
+    assert.isTrue(await wentStale())
+    ;(await link(TARGETS.entity.key)).assertStatus(200)
+    assert.isTrue(await wentStale())
+    await remove(TARGETS.entity.key)
+    assert.isTrue(await wentStale())
+    ;(await link(TARGETS.entity.key)).assertStatus(201)
+    assert.isTrue(await wentStale())
+  })
+
+  test('a requirement or its confirmed links changed while the model judges it ends with a stale verdict', async ({
+    client,
+    assert,
+  }) => {
+    useSandboxes()
+    const { user, project } = await owner(client)
+    const requirementId = await linkedRequirement(client, user, project.id, TARGETS.process.key)
+    const requirement = await Requirement.findOrFail(requirementId)
+    const staleAfter = async (onCall: () => Promise<void>) => {
+      useModel(echoingModel({ onCall }).model)
+      const ended = await run(client, user, project.id, { requirementIds: [requirementId] })
+      assert.equal(ended.status, 'done')
+      return (await verdictOf(requirementId)).staleAt !== null
+    }
+
+    assert.isTrue(await staleAfter(() => edit(client, user, requirementId, { statement: 'New.' })))
+    assert.isTrue(await staleAfter(() => edit(client, user, requirementId, { measure: 'p95' })))
+    assert.isFalse(
+      await staleAfter(() => edit(client, user, requirementId, { priority: 'should' })),
+    )
+    assert.isFalse(
+      await staleAfter(async () => {
+        await storeProposedLinks(requirement, [TARGETS.entity.key], {
+          commit: COMMIT,
+          provider: PROVIDER,
+        })
+      }),
+    )
+    assert.isTrue(
+      await staleAfter(async () => {
+        const linked = await client
+          .post(`/requirements/${requirementId}/code-links`)
+          .headers(json)
+          .loginAs(user)
+          .json({ codeKey: TARGETS.entity.key })
+        linked.assertStatus(200)
+      }),
+    )
   })
 
   test('staleness: a map of the same commit without hashes leaves the verdict current', async ({
@@ -1459,5 +1716,93 @@ test.group('Requirement verdicts', (group) => {
       .json({ resolution: 'dismissed' })
     response.assertStatus(200)
     assert.equal((await verdicts(client, user, project.id))[0]?.resolution, 'dismissed')
+  })
+})
+
+test.group('Requirement verdicts - two writers at once', () => {
+  /** A committed project with a ready map, a session on it, and a requirement as judged there. */
+  async function judgedProject(remove: (cleanup: () => Promise<void>) => void) {
+    const committed = await committedProject(`verdict-race-${unique()}@example.com`)
+    remove(async () => {
+      await committed.remove()
+    })
+    const { project } = committed
+    const owned = { projectId: project.id, userId: project.userId }
+    const codeMap = await CodeMap.create({
+      ...owned,
+      source: 'cli',
+      repositoryUrl: REPOSITORY,
+      commitSha: COMMIT,
+      extractor: 'test',
+      extractorVersion: '1',
+      status: 'ready',
+      nodeCount: 0,
+      edgeCount: 0,
+      storageKey: `code-maps/${unique()}`,
+    })
+    const review = await RequirementReview.create({
+      ...owned,
+      codeMapId: codeMap.id,
+      repositoryUrl: REPOSITORY,
+      commit: COMMIT,
+      providerKind: PROVIDER.kind,
+      providerModel: PROVIDER.model,
+      capUsd: 1,
+      capTokens: null,
+      spentUsd: 0,
+      inputTokens: 0,
+      cachedInputTokens: 0,
+      cacheWriteTokens: 0,
+      outputTokens: 0,
+      calls: 1,
+    })
+    const requirement = await Requirement.create({
+      ...owned,
+      category: 'functional',
+      priority: 'must',
+      statement: 'Only the owner deletes a project.',
+      measure: null,
+    })
+    const judged = {
+      id: requirement.id,
+      ...owned,
+      statement: requirement.statement,
+      measure: requirement.measure,
+      confirmedKeys: [],
+    }
+    const result = {
+      verdict: 'met' as const,
+      comment: '',
+      missing: [],
+      evidence: [],
+      usage: { input: 1, cachedInput: 0, cacheWrite: 0, output: 1 },
+      dropped: { evidence: 0, sentences: 0 },
+    }
+    const store = () => storeVerdict(review, judged, result, [], { id: codeMap.id, map: null })
+    const hold = (trx: TransactionClientContract) => lockProjectVerdicts(project.id, trx)
+    return { requirement, store, hold }
+  }
+
+  test('a verdict stored beside an edit or a new link is stale, whichever is first', async ({
+    assert,
+    cleanup,
+  }) => {
+    const { requirement, store, hold } = await judgedProject(cleanup)
+    await store()
+    assert.isNull((await verdictOf(requirement.id)).staleAt, 'nothing changed yet')
+
+    const restate = () => editRequirement(requirement, { statement: 'Anyone deletes a project.' })
+    await whileLocked(hold, store, restate)
+    assert.isNotNull((await verdictOf(requirement.id)).staleAt)
+
+    await editRequirement(requirement, { statement: requirement.statement })
+    await store()
+    assert.isNull((await verdictOf(requirement.id)).staleAt)
+    await whileLocked(hold, restate, store)
+    assert.isNotNull((await verdictOf(requirement.id)).staleAt)
+
+    await editRequirement(requirement, { statement: requirement.statement })
+    await whileLocked(hold, store, () => linkByHand(requirement, 'app/shop.ts'))
+    assert.isNotNull((await verdictOf(requirement.id)).staleAt)
   })
 })

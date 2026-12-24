@@ -1,4 +1,9 @@
-import { AssistantToolKind } from '@coreloom-uml/llm'
+import {
+  AssistantToolKind,
+  DESIGN_REQUIREMENTS_MAX_LENGTH,
+  fittingItems,
+  REQUIREMENTS_PROMPT_MAX_LENGTH,
+} from '@coreloom-uml/llm'
 import { z } from 'zod'
 import {
   type ActionApplied,
@@ -117,18 +122,24 @@ function created(result: Awaited<ReturnType<typeof createDecision>>): Decision |
   return result
 }
 
+/**
+ * The requirements `read_project_design` answers for a project without decisions, in characters
+ * of JSON: what the model reads of an answer (`ASSISTANT_READ_RESULT_MAX_LENGTH`) is cut past the
+ * same bound, the names of its fields included.
+ */
+const REQUIREMENTS_ALONE_MAX_LENGTH = REQUIREMENTS_PROMPT_MAX_LENGTH - 100
+
 export const DESIGN_ACTIONS: readonly AssistantAction[] = [
   readAction({
     name: 'read_project_design',
     description:
-      "Reads the requirements of one of the owner's projects (id, category, must or should, the sentence, its measure) and its decisions (id, question, status, the options' names, the one chosen, the decision that replaced it, the ids of the requirements and views it names, the parts of views it names, the elements of the architecture model it names (id, key, label, kind)). Read it before proposing a requirement or a decision, so none is proposed twice.",
+      "Reads the requirements of one of the owner's projects (id, category, must or should, the sentence, its measure; requirementsLeftOut counts those left out for lack of room) and its decisions (id, question, status, the options' names, the one chosen, the decision that replaced it, the ids of the requirements and views it names, the parts of views it names, the elements of the architecture model it names (id, key, label, kind)). Read it before proposing a requirement or a decision, so none is proposed twice.",
     input: z.object({ projectId: idInput() }),
     kind: AssistantToolKind.Read,
     available,
     async read({ projectId }, user) {
       const project = await findOwnedProject(projectId, user)
       if (!project) return { error: NOT_FOUND_SENTENCE }
-      // A project holds at most `perProject` of each: both lists are whole.
       const [requirements, decisions] = await Promise.all([
         Requirement.query()
           .where('projectId', project.id)
@@ -136,14 +147,21 @@ export const DESIGN_ACTIONS: readonly AssistantAction[] = [
           .orderBy('id', 'asc'),
         withLinks(reviewed(Decision.query().where('projectId', project.id))).orderBy('id', 'asc'),
       ])
-      return {
-        requirements: requirements.map(({ id, category, priority, statement, measure }) => ({
+      const sent = fittingItems(
+        requirements.map(({ id, category, priority, statement, measure }) => ({
           id,
           category,
           priority,
           statement,
           measure,
         })),
+        decisions.length > 0 ? DESIGN_REQUIREMENTS_MAX_LENGTH : REQUIREMENTS_ALONE_MAX_LENGTH,
+        (requirement) => JSON.stringify(requirement).length + 1,
+      )
+      return {
+        // First, so that an answer cut short still says it.
+        requirementsLeftOut: requirements.length - sent.length,
+        requirements: sent,
         decisions: decisions.map((decision) => ({
           id: decision.id,
           title: decision.title,

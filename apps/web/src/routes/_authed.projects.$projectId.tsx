@@ -35,6 +35,7 @@ import {
   useCodeConformance,
 } from '@/lib/code-maps'
 import { projectCrumbs } from '@/lib/crumbs'
+import { type DesignSearch, designSearchSchema } from '@/lib/design-views'
 import { useFeature } from '@/lib/feature-flags'
 import { useT } from '@/lib/locale'
 import { isProjectTab, PROJECT_TABS, visibleTab } from '@/lib/project-tabs'
@@ -55,7 +56,8 @@ export const Route = createFileRoute('/_authed/projects/$projectId')({
   // `?tab=code` shows the code maps, with `view`, `map=<id>`, `diagram=<id>` and `review=<id>`
   // (the code graph instead with `code-graph`, with `requirement=<id>` for a requirement shown on
   // it and `pick=true` to link a node to it by choosing it in the graph);
-  // `?tab=design` shows the requirements and decisions; `?tab=model` the architecture model, with
+  // `?tab=design` shows the requirements and decisions, with `list=<view>`, the open `item=<id>` and
+  // the view's search and filters (`designSearchSchema`); `?tab=model` the architecture model, with
   // `element=<id>` for an element's sheet; `?tab=settings` the project's settings.
   validateSearch: z.object({
     new: z.boolean().optional().catch(undefined),
@@ -73,6 +75,7 @@ export const Route = createFileRoute('/_authed/projects/$projectId')({
     element: z.coerce.number().int().positive().optional().catch(undefined),
     requirement: z.coerce.number().int().positive().optional().catch(undefined),
     pick: z.boolean().optional().catch(undefined),
+    ...designSearchSchema.shape,
   }),
   // The project's name, for the breadcrumbs; the page shows its own error if it can't load.
   loader: ({ context: { queryClient }, params: { projectId } }) =>
@@ -226,7 +229,7 @@ function ProjectView({ project }: { project: Project }) {
         )}
         {designRecords && (
           <TabsContent value="design">
-            <DesignTab projectId={project.id} />
+            <ProjectDesign projectId={project.id} />
           </TabsContent>
         )}
         {architectureModel && (
@@ -376,6 +379,36 @@ function ProjectCode({
   if (codeGraph)
     return <CodeGraphTab projectId={projectId} spec={spec} onSpecChange={onSpecChange} />
   return <CodeTab projectId={projectId} state={state} onStateChange={onStateChange} />
+}
+
+/** The Design tab, bound to its part of the address. */
+function ProjectDesign({ projectId }: { projectId: number }) {
+  const router = useRouter()
+  const navigate = useNavigate({ from: Route.fullPath })
+  const search = Route.useSearch()
+  /** Whether the address still shows the item it did when this was rendered. */
+  const itemStillOpen = () => {
+    const { pathname, search: now } = router.latestLocation
+    const { item, list } = designSearchSchema.parse(now)
+    return (
+      pathname === router.buildLocation({ to: Route.fullPath, params: { projectId } }).pathname &&
+      item === search.item &&
+      list === search.list
+    )
+  }
+  const setSearch = (change: Partial<DesignSearch>) => {
+    const closing = 'item' in change && change.item === undefined
+    // An item also closes once a request on it ends: by then the owner may have closed it, opened
+    // another or left the page.
+    if (closing && !itemStillOpen()) return
+    void navigate({
+      search: (previous) => ({ ...previous, ...change }),
+      // A view or an item opened is a step to go back from; anything else replaces the last one.
+      replace: change.list === undefined && change.item === undefined,
+      resetScroll: false,
+    })
+  }
+  return <DesignTab projectId={projectId} search={search} onSearch={setSearch} />
 }
 
 /** "Needs regenerating" next to the tab's name, in words, when the latest files are stale. */

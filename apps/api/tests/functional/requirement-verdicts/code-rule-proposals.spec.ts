@@ -3,6 +3,7 @@ import app from '@adonisjs/core/services/app'
 import drive from '@adonisjs/drive/services/main'
 import { FeatureFlagKey } from '@coreloom-uml/feature-flags'
 import { test } from '@japa/runner'
+import type { TestContext } from '@japa/runner/core'
 import { AiRunKind, AiRunStatus } from '#app/ai-runs/constants/ai-runs'
 import AiRun from '#app/ai-runs/models/ai-run'
 import { latestReadyCodeMap } from '#app/code-maps/services/code-conformance'
@@ -14,18 +15,22 @@ import RequirementCodeLink from '#app/requirement-verdicts/models/requirement-co
 import RequirementReview from '#app/requirement-verdicts/models/requirement-review'
 import {
   acceptRuleProposal,
+  acceptRuleProposals,
   storedStatements,
   storeRuleProposals,
 } from '#app/requirement-verdicts/services/code-rule-proposals'
 import { readLinkableMap } from '#app/requirement-verdicts/services/linkable-nodes'
 import type {
   AcceptedCodeRuleOutput,
+  AcceptedCodeRulesOutput,
   CodeRuleProposalsOutput,
 } from '#app/requirement-verdicts/validators/code-rule-proposals-output'
 import { REQUIREMENT_LIMITS } from '#app/requirements/constants/requirement'
 import Requirement from '#app/requirements/models/requirement'
+import { createRequirement } from '#app/requirements/services/requirement-writes'
 import User from '#app/users/models/user'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
+import { committedProject, whileProjectLocked } from '#tests/helpers/project-lock'
 
 /* The rules found in the code, stored until the owner accepts one or deletes it. */
 
@@ -77,6 +82,20 @@ function proposal(project: Project, overrides: Partial<CodeRuleProposal> = {}) {
     repositoryUrl: REPOSITORY,
     ...overrides,
   })
+}
+
+/** Fills the project up to `count` requirements. */
+function requirements(project: Project, count: number) {
+  return Requirement.createMany(
+    Array.from({ length: count }, (_, i) => ({
+      projectId: project.id,
+      userId: project.userId,
+      category: 'functional' as const,
+      priority: 'must' as const,
+      statement: `Requirement ${String(i)}`,
+      measure: null,
+    })),
+  )
 }
 
 test.group('Rule proposals', (group) => {
@@ -183,16 +202,7 @@ test.group('Rule proposals', (group) => {
     assert,
   }) => {
     const { user, project } = await owner()
-    await Requirement.createMany(
-      Array.from({ length: REQUIREMENT_LIMITS.perProject }, (_, i) => ({
-        projectId: project.id,
-        userId: user.id,
-        category: 'functional' as const,
-        priority: 'must' as const,
-        statement: `Requirement ${String(i)}`,
-        measure: null,
-      })),
-    )
+    await requirements(project, REQUIREMENT_LIMITS.perProject)
     const row = await proposal(project)
 
     const response = await client
@@ -303,5 +313,284 @@ test.group('Rule proposals', (group) => {
     assert.equal(kept[0]?.aiRunId, run.id)
     assert.equal(kept[0]?.commit, COMMIT)
     assert.lengthOf(await storedStatements(project.id), CODE_RULE_PROPOSAL_LIMITS.perProject)
+  })
+})
+
+type Client = TestContext['client']
+
+const batch = (
+  client: Client,
+  user: User,
+  project: Project,
+  action: 'accept' | 'delete',
+  ids: unknown,
+) =>
+  client
+    .post(`/projects/${project.id}/code-rule-proposals/${action}`)
+    .headers(json)
+    .loginAs(user)
+    .json({ ids })
+
+const waiting = (project: Project) =>
+  CodeRuleProposal.query().where('projectId', project.id).orderBy('id')
+const held = (project: Project) => Requirement.query().where('projectId', project.id).orderBy('id')
+const linksOf = (project: Project) => RequirementCodeLink.query().where('projectId', project.id)
+
+/** Uploads the committed map to the project and answers the first `count` keys a link may name. */
+async function mappedKeys(client: Client, user: User, project: Project, count: number) {
+  const upload = await client
+    .post(`/projects/${project.id}/code-maps`)
+    .headers(json)
+    .loginAs(user)
+    .file('file', COMMITTED_MAP, { filename: 'map.json.gz' })
+  upload.assertStatus(201)
+  const codeMap = await latestReadyCodeMap(project.id)
+  const read = codeMap ? await readLinkableMap(codeMap) : 'no_graph'
+  if (read === 'no_graph') throw new Error('the map has no graph')
+  const keys = [...read.nodes.keys()].slice(0, count)
+  if (keys.length < count) throw new Error('the map has too few linkable nodes')
+  return keys
+}
+
+test.group('Rule proposals by batch', (group) => {
+  group.each.setup(() => withDefaultFlags())
+  group.each.setup(() => {
+    drive.fake()
+    return () => drive.restore()
+  })
+
+  test('accept makes the requirements, links their keys and deletes the rules', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project } = await owner()
+    const [first, second] = await mappedKeys(client, user, project, 2)
+    const rules = [
+      await proposal(project, { statement: 'One', codeKeys: [first, first], priority: 'should' }),
+      await proposal(project, { statement: 'Two', codeKeys: [second, 'domain:gone'] }),
+      await proposal(project, { statement: 'Three', category: 'security' }),
+    ]
+
+    const response = await batch(
+      client,
+      user,
+      project,
+      'accept',
+      rules.map((rule) => rule.id).reverse(),
+    )
+    response.assertStatus(200)
+    assert.deepEqual(response.body() as AcceptedCodeRulesOutput, {
+      accepted: 3,
+      missing: 0,
+      linked: 2,
+      leftOut: 1,
+    })
+    assert.lengthOf(await waiting(project), 0)
+    const made = await held(project)
+    assert.deepEqual(
+      made.map(({ statement, category, priority, userId }) => [
+        statement,
+        category,
+        priority,
+        userId,
+      ]),
+      [
+        ['One', 'functional', 'should', user.id],
+        ['Two', 'functional', 'must', user.id],
+        ['Three', 'security', 'must', user.id],
+      ],
+    )
+    assert.sameDeepMembers(
+      (await linksOf(project)).map((link) => [
+        link.requirementId,
+        link.codeKey,
+        link.state,
+        link.origin,
+      ]),
+      [
+        [made[0]?.id, first, 'confirmed', 'owner'],
+        [made[1]?.id, second, 'confirmed', 'owner'],
+      ],
+    )
+  })
+
+  test('delete removes the rules named and only them', async ({ client, assert }) => {
+    const { user, project } = await owner()
+    const [one, two, kept] = [
+      await proposal(project),
+      await proposal(project),
+      await proposal(project),
+    ]
+    const response = await batch(client, user, project, 'delete', [one.id, two.id])
+    response.assertStatus(200)
+    assert.deepEqual(response.body(), { deleted: 2 })
+    assert.deepEqual(
+      (await waiting(project)).map((rule) => rule.id),
+      [kept.id],
+    )
+    assert.lengthOf(await held(project), 0)
+  })
+
+  for (const action of ['accept', 'delete'] as const) {
+    test(`${action} refuses an invalid body, a guest, a stranger and a flag off`, async ({
+      client,
+      assert,
+    }) => {
+      const { user, project } = await owner()
+      const rule = await proposal(project)
+      const invalid = [
+        [],
+        Array.from({ length: 501 }, (_, i) => i + 1),
+        [rule.id, rule.id],
+        ['one'],
+        [String(rule.id)],
+        [1.5],
+        [0],
+        [2 ** 31],
+        undefined,
+      ]
+      for (const ids of invalid) {
+        ;(await batch(client, user, project, action, ids)).assertStatus(422)
+      }
+      const guest = await client
+        .post(`/projects/${project.id}/code-rule-proposals/${action}`)
+        .headers(json)
+        .json({ ids: [rule.id] })
+      guest.assertStatus(401)
+      const stranger = await account()
+      ;(await batch(client, stranger, project, action, [rule.id])).assertStatus(404)
+      for (const flag of FLAGS) {
+        await updateFlag(flag, { enabled: false, rollout: 0, rules: [] }, user)
+        ;(await batch(client, user, project, action, [rule.id])).assertStatus(404)
+        await updateFlag(flag, ON, user)
+      }
+      assert.lengthOf(await waiting(project), 1)
+      assert.lengthOf(await held(project), 0)
+    })
+  }
+
+  test("another project's rules are missing, and stay", async ({ client, assert }) => {
+    const { user, project } = await owner()
+    const other = await Project.create({ userId: user.id, name: 'Other', description: null })
+    const mine = await proposal(project)
+    const elsewhere = await proposal(other)
+
+    const deleted = await batch(client, user, project, 'delete', [elsewhere.id])
+    deleted.assertStatus(200)
+    assert.deepEqual(deleted.body(), { deleted: 0 })
+    const accepted = await batch(client, user, project, 'accept', [mine.id, elsewhere.id])
+    accepted.assertStatus(200)
+    assert.deepEqual(accepted.body(), { accepted: 1, missing: 1, linked: 0, leftOut: 0 })
+    assert.lengthOf(await waiting(other), 1)
+    assert.lengthOf(await held(other), 0)
+  })
+
+  test('accept past the room left answers 409 and writes nothing', async ({ client, assert }) => {
+    const { user, project } = await owner()
+    const [key] = await mappedKeys(client, user, project, 1)
+    await requirements(project, 499)
+    const rules = [
+      await proposal(project, { codeKeys: [key] }),
+      await proposal(project, { codeKeys: [key] }),
+    ]
+    const ids = rules.map((rule) => rule.id)
+    ;(await batch(client, user, project, 'accept', ids)).assertStatus(409)
+    assert.lengthOf(await held(project), 499)
+    assert.lengthOf(await waiting(project), 2)
+    assert.lengthOf(await linksOf(project), 0)
+  })
+
+  test('accepts 500 rules of 20 code keys each', async ({ client, assert }) => {
+    const { user, project } = await owner()
+    const keys = await mappedKeys(client, user, project, 20)
+    await CodeRuleProposal.createMany(
+      Array.from({ length: CODE_RULE_PROPOSAL_LIMITS.perProject }, (_, i) => ({
+        projectId: project.id,
+        userId: user.id,
+        aiRunId: null,
+        moduleKey: 'domain:a',
+        statement: `Rule ${String(i)}`,
+        category: 'functional' as const,
+        priority: 'must' as const,
+        evidence: [],
+        codeKeys: keys,
+        commit: COMMIT,
+        repositoryUrl: REPOSITORY,
+      })),
+    )
+    const ids = (await waiting(project)).map((rule) => rule.id)
+
+    const started = performance.now()
+    const response = await batch(client, user, project, 'accept', ids)
+    const elapsed = Math.round(performance.now() - started)
+    response.assertStatus(200)
+    assert.deepEqual(response.body(), { accepted: 500, missing: 0, linked: 10_000, leftOut: 0 })
+    assert.lengthOf(await held(project), 500)
+    assert.lengthOf(await linksOf(project), 10_000)
+    console.info(`accepting 500 rules of 20 code keys: ${elapsed} ms`)
+  }).timeout(60_000)
+})
+
+test.group('Rule proposals - writers of one project at once', () => {
+  test('an accept and a creation at 499 make one requirement', async ({ assert, cleanup }) => {
+    const { project, remove } = await committedProject(`rules-last-place-${unique()}@example.com`)
+    cleanup(remove)
+    await requirements(project, 499)
+    const row = await proposal(project)
+
+    const outcomes = await whileProjectLocked(
+      project.id,
+      () => acceptRuleProposal(row, project),
+      () =>
+        createRequirement(project, {
+          category: 'functional',
+          priority: 'must',
+          statement: 'Typed by hand.',
+        }),
+    )
+    assert.lengthOf(
+      outcomes.filter((outcome) => outcome === 'full'),
+      1,
+    )
+    assert.lengthOf(await held(project), 500)
+  })
+
+  test('two batches over the same rules accept each once', async ({ assert, cleanup }) => {
+    const { project, remove } = await committedProject(`rules-two-batches-${unique()}@example.com`)
+    cleanup(remove)
+    const ids: number[] = []
+    for (let i = 0; i < 20; i += 1) ids.push((await proposal(project)).id)
+
+    const [one, two] = await whileProjectLocked(
+      project.id,
+      () => acceptRuleProposals(project, ids),
+      () => acceptRuleProposals(project, [...ids].reverse()),
+    )
+    if (one === 'full' || two === 'full') throw new Error('there was room for every rule')
+    assert.equal(one.accepted + two.accepted, ids.length)
+    assert.equal(one.missing + two.missing, ids.length)
+    assert.lengthOf(await held(project), ids.length)
+    assert.lengthOf(await waiting(project), 0)
+  })
+
+  test('a batch and an accept of one of its rules do not deadlock', async ({ assert, cleanup }) => {
+    const { project, remove } = await committedProject(`rules-deadlock-${unique()}@example.com`)
+    cleanup(remove)
+    const rules = [await proposal(project), await proposal(project)]
+
+    // The batch is first to get the project: were the single accept to hold its proposal while it
+    // waits for the project, each would wait for the other.
+    const [batched, single] = await whileProjectLocked(
+      project.id,
+      () =>
+        acceptRuleProposals(
+          project,
+          rules.map((rule) => rule.id),
+        ),
+      () => acceptRuleProposal(rules[1], project),
+    )
+    assert.deepEqual(batched, { accepted: 2, missing: 0, linked: 0, leftOut: 0 })
+    assert.equal(single, 'not_found')
+    assert.lengthOf(await held(project), 2)
   })
 })

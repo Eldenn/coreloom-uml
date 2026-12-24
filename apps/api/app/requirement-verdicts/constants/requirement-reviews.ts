@@ -144,6 +144,13 @@ export const REQUIREMENT_VERDICT_LOCK_SPACE = 246_002
 
 export { REQUIREMENT_VERDICT_LIMITS, REQUIREMENT_VERDICTS }
 
+/**
+ * What a run that names no requirement judges: those with no verdict or a stale one (`pending`),
+ * or every one it can (`all`), which pays again for those already judged.
+ */
+export const VERDICT_RUN_SCOPES = ['pending', 'all'] as const
+export type VerdictRunScope = (typeof VERDICT_RUN_SCOPES)[number]
+
 /** The owner's resolution of a verdict, as for a finding of a review. */
 export const RequirementVerdictResolution = {
   Open: 'open',

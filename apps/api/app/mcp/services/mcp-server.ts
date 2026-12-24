@@ -329,7 +329,7 @@ function registerDesignTools(server: McpServer, user: User) {
     async ({ projectId }) => {
       const project = await findOwnedProject(projectId, user)
       if (!project) return failure('Project not found')
-      // A project holds at most a hundred: the list is whole.
+      // A project holds at most `REQUIREMENT_LIMITS.perProject`: the list is whole.
       const requirements = await Requirement.query()
         .where('projectId', project.id)
         .orderBy('priority', 'asc')

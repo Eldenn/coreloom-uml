@@ -79,6 +79,8 @@ export interface ApiDefinition {
     codeRuleProposals: {
       index: typeof routes['projects.code_rule_proposals.index']
       destroyAll: typeof routes['projects.code_rule_proposals.destroy_all']
+      acceptMany: typeof routes['projects.code_rule_proposals.accept_many']
+      destroyMany: typeof routes['projects.code_rule_proposals.destroy_many']
     }
     aiRuns: {
       index: typeof routes['projects.ai_runs.index']

@@ -368,7 +368,12 @@ router
       ])
       .as('projects.requirements.extractions.store')
       .use(llmThrottle)
-    router.patch('/requirements/:id', [requirementsController, 'update']).as('requirements.update')
+    router
+      .patch('/requirements/:id', [
+        () => import('#app/requirement-verdicts/controllers/requirement-edits-controller'),
+        'update',
+      ])
+      .as('requirements.update')
     router
       .delete('/requirements/:id', [requirementsController, 'destroy'])
       .as('requirements.destroy')
@@ -508,8 +513,8 @@ router
   ])
 
 /*
-| The rules found in the code, stored until the owner accepts one (it becomes a requirement, its
-| code keys still in the newest ready map linked) or deletes it. Same flags as the passes; session
+| The rules found in the code, stored until the owner accepts them (each becomes a requirement, its
+| code keys still in the newest ready map linked) or deletes them, by one or by batch. Same flags as the passes; session
 | only, owner-scoped (404). No model call.
 */
 const codeRuleProposalsController = () =>
@@ -522,6 +527,15 @@ router
     router
       .delete('/projects/:id/code-rule-proposals', [codeRuleProposalsController, 'destroyAll'])
       .as('projects.code_rule_proposals.destroy_all')
+    router
+      .post('/projects/:id/code-rule-proposals/accept', [codeRuleProposalsController, 'acceptMany'])
+      .as('projects.code_rule_proposals.accept_many')
+    router
+      .post('/projects/:id/code-rule-proposals/delete', [
+        codeRuleProposalsController,
+        'destroyMany',
+      ])
+      .as('projects.code_rule_proposals.destroy_many')
     router
       .delete('/code-rule-proposals/:id', [codeRuleProposalsController, 'destroy'])
       .as('code_rule_proposals.destroy')

@@ -1,5 +1,6 @@
 import logger from '@adonisjs/core/services/logger'
 import db from '@adonisjs/lucid/services/db'
+import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import type AiRun from '#app/ai-runs/models/ai-run'
 import { latestReadyCodeMap } from '#app/code-maps/services/code-conformance'
 import type Project from '#app/projects/models/project'
@@ -8,11 +9,20 @@ import CodeRuleProposal from '#app/requirement-verdicts/models/code-rule-proposa
 import type RequirementReview from '#app/requirement-verdicts/models/requirement-review'
 import { readLinkableMap } from '#app/requirement-verdicts/services/linkable-nodes'
 import type { RuleProposal } from '#app/requirement-verdicts/services/propose-rules-in-review'
-import { linkByHand } from '#app/requirement-verdicts/services/requirement-code-links'
+import {
+  linkByHand,
+  linkNewRequirements,
+} from '#app/requirement-verdicts/services/requirement-code-links'
 import { evidenceUrl } from '#app/requirement-verdicts/services/requirement-verdicts'
-import type { CodeRuleProposalOutput } from '#app/requirement-verdicts/validators/code-rule-proposals-output'
+import type {
+  AcceptedCodeRulesOutput,
+  CodeRuleProposalOutput,
+} from '#app/requirement-verdicts/validators/code-rule-proposals-output'
 import type Requirement from '#app/requirements/models/requirement'
-import { createRequirement } from '#app/requirements/services/requirement-writes'
+import {
+  createRequirement,
+  createRequirements,
+} from '#app/requirements/services/requirement-writes'
 import { assertOwner } from '#app/shared/authorization/assert-owner'
 import type User from '#app/users/models/user'
 
@@ -42,7 +52,7 @@ export async function storeRuleProposals(
   proposals: RuleProposal[],
 ): Promise<{ stored: number; full: boolean }> {
   return db.transaction(async (trx) => {
-    await trx.from('projects').where('id', review.projectId).forUpdate().first()
+    await lockProject(review.projectId, trx)
     const [row] = await trx
       .from('code_rule_proposals')
       .where('project_id', review.projectId)
@@ -95,22 +105,48 @@ export function projectRuleProposals(projectId: number): Promise<CodeRuleProposa
     .orderBy('id', 'asc')
 }
 
+/** Locks the project's row, always before its proposals' rows: two writers cannot deadlock. */
+async function lockProject(projectId: number, trx: TransactionClientContract) {
+  await trx.from('projects').where('id', projectId).forUpdate().first()
+}
+
 export async function deleteProjectRuleProposals(projectId: number): Promise<void> {
-  await CodeRuleProposal.query().where('projectId', projectId).delete()
+  await db.transaction(async (trx) => {
+    await lockProject(projectId, trx)
+    await trx.from('code_rule_proposals').where('project_id', projectId).delete()
+  })
+}
+
+/** Deletes the project's proposals among `ids`; answers how many there were. */
+export async function deleteRuleProposals(
+  projectId: number,
+  ids: readonly number[],
+): Promise<number> {
+  return db.transaction(async (trx) => {
+    await lockProject(projectId, trx)
+    const deleted = await trx
+      .from('code_rule_proposals')
+      .where('project_id', projectId)
+      .whereIn('id', [...ids])
+      .delete()
+    return Number(deleted)
+  })
 }
 
 /**
- * Makes the proposal a requirement of `project` and deletes it, in one transaction that first
- * locks the proposal's row (`not_found` when another accept or a deletion took it meanwhile;
- * `full` at the requirements limit, the proposal kept); then links each of its code keys that is
- * a node of the project's newest ready map. `leftOut` counts the keys absent from it (all of them
- * without a ready map), those the requirement had no room for and those a failure left unlinked.
+ * Makes the proposal a requirement of `project` and deletes it, in one transaction that locks
+ * the project's row, then the proposal's (`not_found` when another accept or a deletion took it
+ * meanwhile; `full` at the requirements limit, the proposal kept); then links each of its code
+ * keys that is a node of the project's newest ready map. `leftOut` counts the keys absent from it
+ * (all of them without a ready map), those the requirement had no room for and those a failure
+ * left unlinked.
  */
 export async function acceptRuleProposal(
   proposal: CodeRuleProposal,
   project: Project,
 ): Promise<{ requirement: Requirement; linked: number; leftOut: number } | 'full' | 'not_found'> {
   const requirement = await db.transaction(async (trx) => {
+    await lockProject(project.id, trx)
     const locked = await CodeRuleProposal.query({ client: trx })
       .where('id', proposal.id)
       .forUpdate()
@@ -142,6 +178,53 @@ export async function acceptRuleProposal(
     )
   }
   return { requirement, linked, leftOut: keys.length - linked }
+}
+
+/**
+ * Makes the project's proposals among `ids` requirements, in the order of the proposals' ids,
+ * with their code links, and deletes them, all or nothing; `full`, nothing written, when they
+ * would pass the requirements limit. `missing` counts the ids that are no proposal of the project
+ * (any more); `leftOut` the code keys absent from the project's newest ready map (all of them
+ * without one) and those past `REQUIREMENT_LINK_LIMITS.perRequirement`.
+ */
+export async function acceptRuleProposals(
+  project: Project,
+  ids: readonly number[],
+): Promise<AcceptedCodeRulesOutput | 'full'> {
+  // Read before the transaction: the map comes from storage, and the project is locked in it.
+  const codeMap = await latestReadyCodeMap(project.id)
+  const read = codeMap ? await readLinkableMap(codeMap) : 'no_graph'
+  return db.transaction(async (trx) => {
+    await lockProject(project.id, trx)
+    const proposals = await CodeRuleProposal.query({ client: trx })
+      .where('projectId', project.id)
+      .whereIn('id', [...ids])
+      .orderBy('id', 'asc')
+      .forUpdate()
+    const created = await createRequirements(project, proposals, trx)
+    if (created === 'full') return 'full'
+
+    const keys = proposals.map((proposal) => [...new Set(proposal.codeKeys)])
+    const linked = await linkNewRequirements(
+      created.map((requirement, index) => ({
+        requirement,
+        codeKeys: read === 'no_graph' ? [] : keys[index].filter((key) => read.nodes.has(key)),
+      })),
+      trx,
+    )
+    await CodeRuleProposal.query({ client: trx })
+      .whereIn(
+        'id',
+        proposals.map((proposal) => proposal.id),
+      )
+      .delete()
+    return {
+      accepted: created.length,
+      missing: ids.length - created.length,
+      linked,
+      leftOut: keys.flat().length - linked,
+    }
+  })
 }
 
 /** The one way a proposal leaves the API: evidence with its GitHub links. */

@@ -5,9 +5,11 @@ import { updateFlag } from '#app/feature-flags/services/feature-flags'
 import Project from '#app/projects/models/project'
 import { REQUIREMENT_LIMITS } from '#app/requirements/constants/requirement'
 import Requirement from '#app/requirements/models/requirement'
+import { createRequirement } from '#app/requirements/services/requirement-writes'
 import User from '#app/users/models/user'
 import AddFunctionalCategory from '#database/migrations/1736510000000_add-functional-requirement-category'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
+import { committedProject, whileProjectLocked } from '#tests/helpers/project-lock'
 
 const json = { accept: 'application/json' }
 const ON = { enabled: true, rollout: 100, rules: [] }
@@ -219,6 +221,36 @@ test.group('Requirements', (group) => {
       listed.body().data.map((item: { category: string }) => item.category),
       ['functional', 'functional'],
     )
+  })
+})
+
+test.group('Requirements - two writers at once', () => {
+  test('two requirements created at once at 499 make one', async ({ assert, cleanup }) => {
+    const { project, remove } = await committedProject('req-last-place@example.com')
+    cleanup(remove)
+    await Requirement.createMany(
+      Array.from({ length: 499 }, (_, index) => ({
+        projectId: project.id,
+        userId: project.userId,
+        category: 'constraint' as const,
+        priority: 'should' as const,
+        statement: `Constraint ${index}`,
+        measure: null,
+      })),
+    )
+
+    const create = () =>
+      createRequirement(project, {
+        category: 'availability',
+        priority: 'should',
+        statement: 'Checkout stays up when the mail provider is down.',
+      })
+    const outcomes = await whileProjectLocked(project.id, create, create)
+    assert.lengthOf(
+      outcomes.filter((outcome) => outcome === 'full'),
+      1,
+    )
+    assert.lengthOf(await Requirement.query().where('projectId', project.id), 500)
   })
 })
 

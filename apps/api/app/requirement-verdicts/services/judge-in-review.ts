@@ -140,7 +140,20 @@ export async function judgeInReview(input: {
           },
           { timeoutMs: callMs, maxOutputTokens: REQUIREMENT_REVIEW_LIMITS.outputTokens },
         )
-        const stored = await storeVerdict(review, requirement, result, reading.readNodes, newest)
+        const stored = await storeVerdict(
+          review,
+          {
+            id: requirement.id,
+            projectId: requirement.projectId,
+            userId: requirement.userId,
+            statement: requirement.statement,
+            measure: requirement.measure,
+            confirmedKeys: links.map((link) => link.codeKey),
+          },
+          result,
+          reading.readNodes,
+          newest,
+        )
         logger.info(
           {
             ...log,

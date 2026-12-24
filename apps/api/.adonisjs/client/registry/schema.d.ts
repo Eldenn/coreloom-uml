@@ -747,8 +747,8 @@ export interface Registry {
       paramsTuple: [ParamValue]
       params: { id: ParamValue }
       query: ExtractQuery<InferInput<(typeof import('#app/requirements/validators/requirements-input').updateRequirementInput)>>
-      response: ExtractResponse<Awaited<ReturnType<import('#app/requirements/controllers/requirements-controller').default['update']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirements/controllers/requirements-controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+      response: ExtractResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-edits-controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-edits-controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
   'requirements.destroy': {
@@ -1013,6 +1013,30 @@ export interface Registry {
       query: {}
       response: ExtractResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/code-rule-proposals-controller').default['destroyAll']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/code-rule-proposals-controller').default['destroyAll']>>>
+    }
+  }
+  'projects.code_rule_proposals.accept_many': {
+    methods: ["POST"]
+    pattern: '/projects/:id/code-rule-proposals/accept'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/requirement-verdicts/validators/code-rule-proposals-input').ruleProposalBatchInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/requirement-verdicts/validators/code-rule-proposals-input').ruleProposalBatchInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/code-rule-proposals-controller').default['acceptMany']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/code-rule-proposals-controller').default['acceptMany']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'projects.code_rule_proposals.destroy_many': {
+    methods: ["POST"]
+    pattern: '/projects/:id/code-rule-proposals/delete'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#app/requirement-verdicts/validators/code-rule-proposals-input').ruleProposalBatchInput)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#app/requirement-verdicts/validators/code-rule-proposals-input').ruleProposalBatchInput)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/code-rule-proposals-controller').default['destroyMany']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/code-rule-proposals-controller').default['destroyMany']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
   'code_rule_proposals.destroy': {

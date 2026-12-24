@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { client } from '@/lib/client'
 import { designReviewKey } from '@/lib/design-records'
-import { requirementReviewKeys } from '@/lib/requirement-verdicts'
+import { requirementReviewKeys } from '@/lib/requirement-verdict-keys'
 
 export type AiRuns = Awaited<ReturnType<typeof client.api.projects.aiRuns.index>>
 export type AiRun = AiRuns['data'][number]
@@ -45,7 +45,7 @@ function mark(run: AiRun | undefined): string {
 }
 
 /** The project's latest runs of `kind`, newest first; polled while the newest waits or runs. */
-export function useAiRuns(projectId: number, kind: AiRunKind) {
+export function useAiRuns(projectId: number, kind: AiRunKind, enabled = true) {
   const queryClient = useQueryClient()
   const queryKey = aiRunKeys.list(projectId, kind)
   return useQuery({
@@ -62,6 +62,7 @@ export function useAiRuns(projectId: number, kind: AiRunKind) {
           void queryClient.invalidateQueries({ queryKey: key })
       return after
     },
+    enabled,
     refetchInterval: (query) =>
       isActiveRun(query.state.data?.data.at(0)) ? ACTIVE_POLL_MS : false,
   })

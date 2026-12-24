@@ -23,7 +23,7 @@ import { indexViews } from '#app/model/services/view-index'
 import type Project from '#app/projects/models/project'
 import { createProject } from '#app/projects/services/project-writes'
 import { designRecordsEnabled } from '#app/requirements/services/design-records-flag'
-import { createRequirement } from '#app/requirements/services/requirement-writes'
+import { createRequirements } from '#app/requirements/services/requirement-writes'
 import CatalogSkill from '#app/skills/models/catalog-skill'
 import { INSTALLABLE_SQL } from '#app/skills/services/skills-query'
 import {
@@ -263,12 +263,11 @@ async function importDesignRecords(
   elements: Map<number, number> | null,
 ) {
   const { trx } = run
-  const requirements = new Map<number, number>()
-  for (const { ref, ...fields } of bundle.requirements) {
-    const created = await createRequirement(project, fields, trx)
-    if (created === 'full') refuse(`${bundle.name}: too many requirements.`)
-    requirements.set(ref, created.id)
-  }
+  const created = await createRequirements(project, bundle.requirements, trx)
+  if (created === 'full') refuse(`${bundle.name}: too many requirements.`)
+  const requirements = new Map(
+    bundle.requirements.map(({ ref }, index) => [ref, created[index].id] as const),
+  )
 
   const resolve = (ids: Map<number, number>, ref: number, title: string) =>
     ids.get(ref) ??

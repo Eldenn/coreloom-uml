@@ -1,6 +1,7 @@
 import { generateText, type LanguageModel, Output } from 'ai'
 import { z } from 'zod'
 import { failureReason, LlmCallError } from './failure.ts'
+import { fitting, REQUIREMENTS_PROMPT_MAX_LENGTH } from './fitting.ts'
 
 /*
  * Requirements proposed from a document the owner uploaded (a specification, in Markdown or read
@@ -45,7 +46,10 @@ export type RequirementExtractionSource<C extends string, P extends string> = {
   parts: number
   /** The document's file name, when the browser gave one. */
   documentName: string | null
-  /** The statements the project already holds: a proposal that repeats one is dropped. */
+  /**
+   * Every statement the project already holds, the ones that matter most first: the prompt carries
+   * those that fit, and a proposal that repeats any of them is dropped.
+   */
   existing: readonly string[]
   /** Each category a requirement may take, with what it means. */
   categories: Readonly<Record<C, string>>
@@ -141,9 +145,10 @@ export function requirementExtractionPrompt<C extends string, P extends string>(
     : []
   return [
     'Requirements the project already holds:',
-    '<existing>',
-    ...source.existing.map((statement) => `- ${clean(statement)}`),
-    '</existing>',
+    `<existing>\n${fitting(
+      source.existing.map((statement) => `- ${clean(statement)}\n`),
+      REQUIREMENTS_PROMPT_MAX_LENGTH,
+    )}</existing>`,
     '',
     ...name,
     `Part ${String(source.part + 1)} of ${String(source.parts)} of the document:`,

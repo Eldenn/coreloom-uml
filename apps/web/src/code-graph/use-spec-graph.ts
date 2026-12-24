@@ -57,7 +57,7 @@ function useSpecRequirements(projectId: number, enabled: boolean) {
     if (!requirements.data || !links.data || !verdicts.data) return null
     return requirements.data.map((requirement) => {
       const mine = links.data.links.filter((link) => link.requirementId === requirement.id)
-      const verdict = verdicts.data.verdicts.find((item) => item.requirementId === requirement.id)
+      const verdict = verdicts.data.find((item) => item.requirementId === requirement.id)
       return { requirement, coverage: requirementCoverage(mine, verdict), verdict, links: mine }
     })
   }, [requirements.data, links.data, verdicts.data])

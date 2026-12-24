@@ -7,10 +7,11 @@ import { client } from '@/lib/client'
 import type { StoredProvider } from '@/lib/llm-provider'
 import { callBody } from '@/lib/llm-provider-body'
 import { jobLaunched } from '@/lib/queue-jobs'
+import type { VerdictRunScope } from '@/lib/requirement-verdicts'
 
 /**
  * Starts a review as a run: the API queues the job and answers the run. Without `requirementIds`
- * it judges every requirement the estimate counts. A refusal (a run already there, no map to
+ * it judges every requirement the estimate counts for the same `scope` (`pending` by default). A refusal (a run already there, no map to
  * read, nothing to judge, a cap below one verdict, a provider that cannot be used) is the
  * mutation's error.
  */
@@ -19,6 +20,7 @@ export function useStartVerdictRun(projectId: number) {
   return useMutation({
     mutationFn: (run: {
       requirementIds?: readonly number[]
+      scope?: VerdictRunScope
       provider: StoredProvider
       capUsd: number | undefined
       locale: 'en' | 'fr'
@@ -27,6 +29,7 @@ export function useStartVerdictRun(projectId: number) {
         params: { id: projectId },
         body: {
           ...(run.requirementIds ? { requirementIds: [...run.requirementIds] } : {}),
+          ...(run.scope ? { scope: run.scope } : {}),
           ...callBody(run.provider),
           ...(run.capUsd === undefined ? {} : { capUsd: run.capUsd }),
           locale: run.locale,

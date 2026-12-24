@@ -510,6 +510,18 @@ const routes = {
     tokens: [{"old":"/projects/:id/code-rule-proposals","type":0,"val":"projects","end":""},{"old":"/projects/:id/code-rule-proposals","type":1,"val":"id","end":""},{"old":"/projects/:id/code-rule-proposals","type":0,"val":"code-rule-proposals","end":""}],
     types: placeholder as Registry['projects.code_rule_proposals.destroy_all']['types'],
   },
+  'projects.code_rule_proposals.accept_many': {
+    methods: ["POST"],
+    pattern: '/projects/:id/code-rule-proposals/accept',
+    tokens: [{"old":"/projects/:id/code-rule-proposals/accept","type":0,"val":"projects","end":""},{"old":"/projects/:id/code-rule-proposals/accept","type":1,"val":"id","end":""},{"old":"/projects/:id/code-rule-proposals/accept","type":0,"val":"code-rule-proposals","end":""},{"old":"/projects/:id/code-rule-proposals/accept","type":0,"val":"accept","end":""}],
+    types: placeholder as Registry['projects.code_rule_proposals.accept_many']['types'],
+  },
+  'projects.code_rule_proposals.destroy_many': {
+    methods: ["POST"],
+    pattern: '/projects/:id/code-rule-proposals/delete',
+    tokens: [{"old":"/projects/:id/code-rule-proposals/delete","type":0,"val":"projects","end":""},{"old":"/projects/:id/code-rule-proposals/delete","type":1,"val":"id","end":""},{"old":"/projects/:id/code-rule-proposals/delete","type":0,"val":"code-rule-proposals","end":""},{"old":"/projects/:id/code-rule-proposals/delete","type":0,"val":"delete","end":""}],
+    types: placeholder as Registry['projects.code_rule_proposals.destroy_many']['types'],
+  },
   'code_rule_proposals.destroy': {
     methods: ["DELETE"],
     pattern: '/code-rule-proposals/:id',

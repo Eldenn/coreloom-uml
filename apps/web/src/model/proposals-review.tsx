@@ -191,7 +191,7 @@ function ToReview({ projectId }: { projectId: number }) {
           <Link
             to="/projects/$projectId"
             params={{ projectId }}
-            search={{ tab: 'design' }}
+            search={{ tab: 'design', list: 'decisions' }}
             className="rounded-sm text-primary-text underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring"
           >
             {t.openDesign}

@@ -142,3 +142,57 @@ export const olderRule: RuleProposal = {
   commit: '0123456789abcdef0123456789abcdef01234567',
   createdAt: AT,
 }
+
+const MODULE_NAMES = ['Projects', 'Webhooks', 'Accounts', 'Code maps', 'Exports']
+const RULE_SUBJECTS = [
+  'A project name is at most 120 characters long.',
+  'Only the owner of a project can delete it.',
+  'A webhook URL uses https and names a public host, never a private or a loopback address.',
+  'An export expires after seven days.',
+  'A code map import is refused while another one of the same project is running, and says so.',
+]
+const RULE_CATEGORIES = ['functional', 'security', 'constraint'] as const
+
+/** The ids of rules whose text holds something to check: one in 25. */
+const isRisky = (index: number) => index % 25 === 24
+
+/**
+ * `count` rules spread over `modules` business modules, one after the other, with those modules as
+ * the route lists them. A statement ends with its rank; one in 25 holds a path, one in 40 was read
+ * at an older commit.
+ */
+export function manyRules(
+  count: number,
+  modules = 5,
+): { rules: RuleProposal[]; ruleModules: RuleModules } {
+  const names = MODULE_NAMES.slice(0, modules)
+  const keyOf = (name: string) => `domain:apps/api/app/${name.toLowerCase().replaceAll(' ', '-')}`
+  const rules = Array.from({ length: count }, (_, index): RuleProposal => {
+    const subject = isRisky(index)
+      ? 'An export is first written to /var/exports/archive.zip.'
+      : (RULE_SUBJECTS[index % RULE_SUBJECTS.length] ?? '')
+    return {
+      ...nameRule,
+      id: 5001 + index,
+      moduleKey: keyOf(names[Math.floor((index * names.length) / count)] ?? 'Projects'),
+      statement: `${subject} (${String(index + 1)})`,
+      category: RULE_CATEGORIES[index % RULE_CATEGORIES.length] ?? 'functional',
+      priority: index % 3 === 0 ? 'should' : 'must',
+      commit: index % 40 === 39 ? olderRule.commit : COMMIT,
+    }
+  })
+  return {
+    rules,
+    ruleModules: {
+      ...ruleModules,
+      modules: names.map((name) => ({
+        key: keyOf(name),
+        kind: 'domain',
+        name,
+        path: keyOf(name).slice('domain:'.length),
+        nodes: { validators: 3, guards: 1, routes: 6, jobs: 0 },
+        readable: true,
+      })),
+    },
+  }
+}

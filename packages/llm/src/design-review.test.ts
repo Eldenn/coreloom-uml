@@ -6,6 +6,7 @@ import {
   reviewDesign,
 } from './design-review.ts'
 import { LlmCallError } from './failure.ts'
+import { REQUIREMENTS_PROMPT_MAX_LENGTH } from './fitting.ts'
 import { answeringModel, failingModel } from './testing/mock-model.ts'
 
 const view = (id: number, text = '@startuml\nclass Checkout\n@enduml') => ({
@@ -77,6 +78,37 @@ describe('designReviewPrompt', () => {
     expect(prompt).toContain('<view id="v4" kind="class" title="View 4">')
     expect(prompt.match(/<\/view>/g)).toHaveLength(1)
     expect(prompt.match(/<\/decisions>/g)).toHaveLength(1)
+  })
+})
+
+describe('with 500 requirements', () => {
+  const requirements = Array.from({ length: 500 }, (_, index) => ({
+    id: index + 1,
+    priority: 'must',
+    category: 'security',
+    statement: `Rule ${String(index + 1)} `.padEnd(200, 'x'),
+    measure: null,
+  }))
+
+  it('sends at most 12,000 characters of them, the first ones, and says how many are left', () => {
+    const prompt = designReviewPrompt(source({ requirements }))
+    const [, held = '', left] =
+      /<requirements>\n([\s\S]*)\((\d+) more not sent\)\n<\/requirements>/.exec(prompt) ?? []
+    expect(held.length).toBeLessThanOrEqual(REQUIREMENTS_PROMPT_MAX_LENGTH)
+    expect(held).toMatch(/^r1 \| must/)
+    expect(held.trimEnd().split('\n').length + Number(left)).toBe(requirements.length)
+  })
+
+  it('drops a finding about a requirement that was not sent', async () => {
+    const model = answeringModel(
+      answer([
+        finding({ requirement: 'r1', decision: '' }),
+        finding({ requirement: 'r500', decision: '' }),
+      ]),
+    )
+    const result = await reviewDesign(model, source({ requirements }))
+    expect(result.findings.map((item) => item.requirementId)).toEqual([1])
+    expect(result.dropped).toBe(1)
   })
 })
 

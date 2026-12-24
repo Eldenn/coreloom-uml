@@ -1,7 +1,7 @@
 // A time budget for the specification layer's aggregation on a large input: 5,000 drawn nodes and
-// 100 requirements of 20 confirmed links each, half on drawn nodes and half on files placed through
-// their folder. Measured at 2.5 to 3.3 ms for the aggregation and 0.3 to 1.2 ms for a focus on a
-// developer machine (the median of the runs below); the budgets leave twenty times that room for a
+// 500 requirements of 20 confirmed links each, half on drawn nodes and half on files placed through
+// their folder. Measured at 7.5 to 8.7 ms for the aggregation and 0.6 ms for a focus on a developer
+// machine (the median of the runs below); the budgets leave seven and twenty times that room for a
 // slow CI runner.
 import { describe, expect, it } from 'vitest'
 
@@ -10,7 +10,7 @@ import { type LayerNode, type LayerRequirement, requirementFocus, specLayer } fr
 const APPS = 10
 const MODULES = 490
 const LEAVES = 5000 - APPS - MODULES
-const REQUIREMENTS = 100
+const REQUIREMENTS = 500
 const LINKS = 20
 const STATES = ['met', 'partial', 'not_met', 'undecidable', 'stale', 'unjudged'] as const
 
@@ -65,7 +65,7 @@ describe('spec layer performance', () => {
   const nodes = largeGraph()
   const requirements = largeRequirements()
 
-  it(`aggregates 5,000 nodes and 100 × 20 links within ${String(LAYER_BUDGET_MS)} ms`, () => {
+  it(`aggregates 5,000 nodes and 500 × 20 links within ${String(LAYER_BUDGET_MS)} ms`, () => {
     // Warm the JIT once, then time.
     const layer = specLayer(nodes, requirements)
     expect(layer.nodes.size).toBe(5000)

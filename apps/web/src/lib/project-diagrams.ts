@@ -1,9 +1,9 @@
 // Every diagram of a project, read through its architectures, for the code tab's pickers; and the
 // names of a diagram's elements, whatever its kind.
 import type { UmlSpec } from '@coreloom-uml/uml'
-import { useQueries } from '@tanstack/react-query'
+import { useQueries, useQueryClient } from '@tanstack/react-query'
 
-import { architectureQueryOptions, useArchitectures } from '@/lib/architectures'
+import { architectureKeys, architectureQueryOptions, useArchitectures } from '@/lib/architectures'
 
 export interface ProjectDiagram {
   id: number
@@ -14,8 +14,17 @@ export interface ProjectDiagram {
   content: UmlSpec | null
 }
 
+/** The diagrams as one list being read, for what shows its loading, its error and a retry. */
+export interface DiagramList {
+  /** Undefined until every architecture is read; kept through a failed refresh. */
+  data: readonly ProjectDiagram[] | undefined
+  isError: boolean
+  refetch: () => void
+}
+
 /** Every diagram of the project, by architecture, for the picker; nothing read while `enabled` is false. */
 export function useProjectDiagrams(projectId: number, enabled = true) {
+  const queryClient = useQueryClient()
   const architectures = useArchitectures(projectId, '', enabled)
   const ids = architectures.data?.data.map((architecture) => architecture.id) ?? []
   const details = useQueries({
@@ -23,6 +32,8 @@ export function useProjectDiagrams(projectId: number, enabled = true) {
     combine: (results) => ({
       pending: results.some((result) => result.isPending),
       failed: results.some((result) => result.isError),
+      read: results.every((result) => result.data !== undefined),
+      failedIds: ids.filter((_, index) => results[index]?.isError),
       diagrams: results.flatMap((result, index): ProjectDiagram[] =>
         (result.data?.diagrams ?? []).map((diagram) => ({
           id: diagram.id,
@@ -35,11 +46,24 @@ export function useProjectDiagrams(projectId: number, enabled = true) {
       ),
     }),
   })
+  const failed = architectures.isError || details.failed
+  /** The architectures' list, and each architecture that could not be read. */
+  const refetch = () => {
+    void architectures.refetch()
+    for (const id of details.failedIds)
+      void queryClient.refetchQueries({ queryKey: architectureKeys.detail(id), exact: true })
+  }
+  const list: DiagramList = {
+    data: architectures.data && details.read ? details.diagrams : undefined,
+    isError: failed,
+    refetch,
+  }
   return {
     pending: architectures.isPending || details.pending,
-    failed: architectures.isError || details.failed,
+    failed,
     diagrams: details.diagrams,
-    refetch: () => void architectures.refetch(),
+    refetch,
+    list,
   }
 }
 

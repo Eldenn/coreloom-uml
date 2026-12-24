@@ -2,6 +2,7 @@ import { generateText, type LanguageModel, Output } from 'ai'
 import { z } from 'zod'
 import { CONFORMANCE_SEVERITIES, type ConformanceSeverity } from './conformance.ts'
 import { failureReason, LlmCallError } from './failure.ts'
+import { fitting, fittingItems, REQUIREMENTS_PROMPT_MAX_LENGTH } from './fitting.ts'
 
 /**
  * The design review of one architecture: the model reads its views next to the requirements and
@@ -25,6 +26,7 @@ export type DesignReviewSource = {
   architecture: { title: string }
   /** The views in their order: the last ones are left out when the budget runs out. */
   views: readonly { id: number; kind: string; title: string; text: string }[]
+  /** The ones that matter most first: the prompt carries those that fit. */
   requirements: readonly {
     id: number
     priority: string
@@ -92,25 +94,27 @@ function clean(text: string): string {
   return text.replace(/[\s<>]+/g, ' ').trim()
 }
 
+function requirementLine(requirement: DesignReviewSource['requirements'][number]): string {
+  const cells = [
+    `r${String(requirement.id)}`,
+    requirement.priority,
+    requirement.category,
+    clean(requirement.statement),
+    clean(requirement.measure ?? ''),
+  ]
+  return `${cells.join(' | ').replace(/[ |]+$/, '')}\n`
+}
+
 export function designReviewPrompt(
   source: DesignReviewSource,
   views: DesignReviewSource['views'] = source.views,
 ): string {
   return [
     'Requirements (id | priority | quality | requirement | measure):',
-    '<requirements>',
-    ...source.requirements.map((requirement) =>
-      [
-        `r${String(requirement.id)}`,
-        requirement.priority,
-        requirement.category,
-        clean(requirement.statement),
-        clean(requirement.measure ?? ''),
-      ]
-        .join(' | ')
-        .replace(/[ |]+$/, ''),
-    ),
-    '</requirements>',
+    `<requirements>\n${fitting(
+      source.requirements.map(requirementLine),
+      REQUIREMENTS_PROMPT_MAX_LENGTH,
+    )}</requirements>`,
     '',
     'Decisions (id | status | question | chosen | consequences):',
     '<decisions>',
@@ -178,7 +182,12 @@ export async function reviewDesign(
   }
   return {
     ...cleanDesignFindings(output.findings, {
-      requirements: source.requirements.map((requirement) => requirement.id),
+      // Those the prompt carried: a finding may name no other.
+      requirements: fittingItems(
+        source.requirements,
+        REQUIREMENTS_PROMPT_MAX_LENGTH,
+        (requirement) => requirementLine(requirement).length,
+      ).map((requirement) => requirement.id),
       decisions: source.decisions.map((decision) => decision.id),
       views: views.map((view) => view.id),
     }),
