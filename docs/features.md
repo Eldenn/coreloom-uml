@@ -360,6 +360,12 @@ App on, and a project can **follow** one: each push on its branch reads it into 
   starts a new map unless the newest one is already at that commit or one is waiting; the
   `installation` (deleted), `installation_repositories` (removed) and `github_app_authorization`
   (revoked) events delete the grants GitHub took away.
+- **Another App.** A grant and an agents' authorization name the App they were obtained through
+  (`app_id`). When the App changes, through the variables too, those of the former one read as
+  absent: public repositories are read without a token, private ones are not, and each user connects
+  again. A former authorization is never sent to GitHub, not even to revoke it: its owner removes
+  the former App there. A row without `app_id` (written before it was kept) counts as the current
+  App's.
 - **Agents.** Behind `agent-github` and `agent-tools`, `GET|POST|DELETE /github/agent-connection`
   (session only) is a separate connection, and the only one whose user token is kept. While either
   flag is off, connecting answers 404, but `GET` and `DELETE` still show and end what is stored. Its
@@ -386,7 +392,7 @@ App on, and a project can **follow** one: each push on its branch reads it into 
     deletes the row, the keys and the code maps' grants, so disconnecting may end the code maps'
     connection too, if GitHub sends that event for it; an instance GitHub cannot reach learns of a
     revocation at the next refused refresh. Connecting the same GitHub account again keeps the keys,
-    another account deletes them. Turning a flag off gives no new token but ends nothing. With a
+    another account, or the same one through another App, deletes them. Turning a flag off gives no new token but ends nothing. With a
     flag off, or without `AGENT_SECRETS_ENCRYPTION_KEYS`, `GET` describes a stored connection
     (`available: false`, `problem: 'unavailable'`) without asking GitHub, and the settings still show
     the account and Disconnect. Without the keys, GitHub cannot be told (`revoked: false`).
@@ -432,7 +438,8 @@ comes back to `/github/app-created` with a `code`, which `POST /admin/github-app
 App's id, client id and secret, private key and webhook secret
 (`POST /app-manifests/{code}/conversions`). They are stored in `github_app_registrations`,
 encrypted with `APP_KEY`, and never answered or logged: `GET /admin/github-app` shows the App and a
-link to its GitHub page. `DELETE /admin/github-app` forgets it, with every user's repositories and
+link to its GitHub page. Creating it deletes every user's repositories, follows and agents'
+connections left by a former App. `DELETE /admin/github-app` forgets it, with every user's repositories and
 follows read through it, and ends their agents' connections; delete it on GitHub as well (its
 settings link). The webhook URL is `<API_URL>/github/webhook` (set `API_URL` on the `api` service, the compose files do); when it is
 not a public HTTPS address, the App is created without a webhook: private repositories are read,

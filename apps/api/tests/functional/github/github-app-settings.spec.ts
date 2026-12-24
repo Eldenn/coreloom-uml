@@ -18,7 +18,6 @@ import GithubApi, {
 } from '#app/github/services/github-api'
 import { type GithubAppConfig, githubAppConfig } from '#app/github/services/github-app-config'
 import { createManifestState, reachable } from '#app/github/services/github-app-manifest'
-import { saveUserTokens } from '#app/github/services/github-user-token'
 import type {
   GithubAppManifestOutput,
   GithubAppStatusOutput,
@@ -27,6 +26,7 @@ import Project from '#app/projects/models/project'
 import User from '#app/users/models/user'
 import env from '#start/env'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
+import { saveUserTokens } from '#tests/helpers/github-user-tokens'
 import { captureLogs, dumpDatabase } from '#tests/helpers/leaks'
 
 /**
@@ -465,7 +465,7 @@ test.group('GitHub App: created from the settings', (group) => {
     client,
     assert,
   }) => {
-    useFakeGithub()
+    const github = useFakeGithub()
     const member = await makeUser()
     const project = await Project.create({ userId: member.id, name: 'Shop', description: null })
     await GithubRepositoryGrant.create({
@@ -486,7 +486,29 @@ test.group('GitHub App: created from the settings', (group) => {
       repositoryUrl: 'https://github.com/Acme/Shop',
       branch: null,
     })
+    const token = await User.accessTokens.create(member, ['github'])
+    await GithubAgentKey.create({
+      tokenId: Number(token.identifier),
+      projectId: project.id,
+      repositoryId: 9001,
+      repositoryOwner: 'Acme',
+      repositoryName: 'Shop',
+    })
+    const hour = 3_600_000
+    await saveUserTokens(
+      member,
+      { id: 501, login: 'octo' },
+      {
+        accessToken: 'ghu_former',
+        expiresAt: new Date(Date.now() + 8 * hour),
+        refreshToken: 'ghr_former',
+        refreshExpiresAt: new Date(Date.now() + 4000 * hour),
+      },
+    )
+    // As written before the App was kept: not even then is it sent with the new App's credentials.
+    await GithubUserToken.query().where('userId', member.id).update({ appId: null })
 
+    const logs = captureLogs()
     const user = await admin()
     await client
       .post('/admin/github-app')
@@ -494,6 +516,13 @@ test.group('GitHub App: created from the settings', (group) => {
       .json({ code: CODE, state: createManifestState(user) })
       .loginAs(user)
       .then((r) => r.assertStatus(200))
+      .finally(() => logs.restore())
+    assert.lengthOf(await GithubUserToken.query().where('userId', member.id), 0)
+    assert.isNull(await ApiToken.find(Number(token.identifier)))
+    assert.deepEqual(github.calls, [`convert:${CODE}`])
+    const logged = logs.lines.join('\n')
+    assert.include(logged, 'not revoked')
+    assert.notInclude(logged, '_former')
     assert.lengthOf(await GithubRepositoryGrant.query().where('userId', member.id), 0)
     assert.lengthOf(await GithubCodeMapFollow.query().where('userId', member.id), 0)
   })

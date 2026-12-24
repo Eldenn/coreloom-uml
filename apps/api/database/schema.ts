@@ -1205,8 +1205,10 @@ export class GithubCodeMapFollowSchema extends BaseModel {
 }
 
 export class GithubRepositoryGrantSchema extends BaseModel {
-  static $columns = ['createdAt', 'defaultBranch', 'githubLogin', 'githubUserId', 'id', 'installationId', 'name', 'owner', 'private', 'repositoryId', 'updatedAt', 'userId'] as const
+  static $columns = ['appId', 'createdAt', 'defaultBranch', 'githubLogin', 'githubUserId', 'id', 'installationId', 'name', 'owner', 'private', 'repositoryId', 'updatedAt', 'userId'] as const
   $columns = GithubRepositoryGrantSchema.$columns
+  @column()
+  declare appId: bigint | number | null
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
   @column()
@@ -1234,8 +1236,10 @@ export class GithubRepositoryGrantSchema extends BaseModel {
 }
 
 export class GithubUserTokenSchema extends BaseModel {
-  static $columns = ['createdAt', 'githubLogin', 'githubUserId', 'id', 'sealedTokens', 'updatedAt', 'userId', 'version'] as const
+  static $columns = ['appId', 'createdAt', 'githubLogin', 'githubUserId', 'id', 'sealedTokens', 'updatedAt', 'userId', 'version'] as const
   $columns = GithubUserTokenSchema.$columns
+  @column()
+  declare appId: bigint | number | null
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
   @column()

@@ -117,7 +117,7 @@ export default class GithubAgentConnectionController {
     try {
       const access = await github.readAgentAccess(tokens.value.accessToken)
       if (!access.ok) return answerGithubRefusal(response, access.failure)
-      await saveUserTokens(user, access.value.user, tokens.value)
+      await saveUserTokens(config, user, access.value.user, tokens.value)
       saved = true
       const output: GithubAgentConnectionCompleteOutput = {
         available: true,

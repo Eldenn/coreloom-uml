@@ -76,7 +76,7 @@ export default class GithubConnectionController {
     try {
       const connection = await github.readConnection(token.value)
       if (!connection.ok) return failed(response, connection.failure)
-      await replaceGrants(user, connection.value)
+      await replaceGrants(config, user, connection.value)
     } finally {
       // The server keeps no user token; a revocation that fails leaves one that expires in 8 h.
       await github.revokeUserToken(config, token.value).catch(() => undefined)

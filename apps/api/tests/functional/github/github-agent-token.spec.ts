@@ -13,6 +13,7 @@ import { GithubFailure } from '#app/github/constants/github'
 import GithubAgentKey from '#app/github/models/github-agent-key'
 import GithubAppRegistration from '#app/github/models/github-app-registration'
 import GithubUserToken from '#app/github/models/github-user-token'
+import { mintGithubAgentKey } from '#app/github/services/github-agent-keys'
 import GithubApi, {
   type GithubNarrowedToken,
   type GithubResult,
@@ -20,10 +21,11 @@ import GithubApi, {
 } from '#app/github/services/github-api'
 import type { GithubAppConfig } from '#app/github/services/github-app-config'
 import { saveRegistration } from '#app/github/services/github-app-manifest'
-import { forgetUserTokens, saveUserTokens } from '#app/github/services/github-user-token'
+import { forgetUserTokens } from '#app/github/services/github-user-token'
 import Project from '#app/projects/models/project'
 import User from '#app/users/models/user'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
+import { saveUserTokens } from '#tests/helpers/github-user-tokens'
 import { captureLogs, dumpDatabase } from '#tests/helpers/leaks'
 
 /**
@@ -313,6 +315,25 @@ test.group('GitHub token for an agent', (group) => {
     const unconnected = await setup()
     await GithubUserToken.query().where('userId', unconnected.user.id).delete()
     ;(await ask(client, unconnected.key.headers)).assertStatus(409)
+  })
+
+  test('gives no token, and no new key, under an authorization of another App', async ({
+    client,
+    assert,
+  }) => {
+    const { user, project, key } = await setup()
+    const connection = await GithubUserToken.findByOrFail('userId', user.id)
+    const mint = () =>
+      mintGithubAgentKey(
+        user,
+        { name: 'laptop', expiresInDays: 90 },
+        { projectId: project.id, connectionId: connection.id, repository: REPOSITORY },
+      )
+    assert.equal((await mint()).status, 'minted')
+    await (await GithubAppRegistration.firstOrFail()).merge({ appId: 654321 }).save()
+    ;(await ask(client, key.headers)).assertStatus(409)
+    assert.equal((await mint()).status, 'gone')
+    assert.isEmpty(github.asked)
   })
 
   test('says why GitHub gave no token, and keeps the connection and the key', async ({
