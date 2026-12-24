@@ -1,5 +1,16 @@
 # @coreloom-uml/web
 
+## 0.8.0
+
+### Minor Changes
+
+- baa488a: The account export and import carry the owner's workflow templates, and the links of diagrams, architecture model elements and requirements to code. Files exported before still import.
+
+### Patch Changes
+
+- Updated dependencies [baa488a]
+  - @coreloom-uml/api@0.8.0
+
 ## 0.7.0
 
 ### Minor Changes
