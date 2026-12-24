@@ -284,13 +284,21 @@ describe('codeOwners', () => {
       expect(find(path), path).toEqual(pathOwner(links, path))
       expect(find(path), path).toEqual(pathOwner(links, path))
     }
-    const lookups = (count: number) => () => {
-      const fresh = ownerFinder(links)
-      for (let i = 0; i < count; i += 1) fresh(`${PROJECTS}/f${i}`)
-    }
-    const timed = growth(lookups(25_000), lookups(100_000))
-    expect(timed.ratio, JSON.stringify(timed)).toBeLessThan(LINEAR_RATIO_FOR_X4)
-    expect(timed.large).toBeLessThan(5000)
+    // Counted, not timed: under load a CI runner slows the larger of two sizes more than the smaller.
+    let reads = 0
+    const counted = links.map(({ owner, pattern }) => ({
+      owner,
+      get pattern() {
+        reads += 1
+        return pattern
+      },
+    }))
+    const fresh = ownerFinder(counted)
+    fresh(`${PROJECTS}/f`)
+    const indexed = reads
+    expect(indexed).toBeGreaterThanOrEqual(links.length)
+    for (let i = 0; i < 1000; i += 1) fresh(`${PROJECTS}/f${i}`)
+    expect(reads).toBe(indexed)
   })
 
   it('never lets a file pattern naming a folder take that folder from its app or domain pattern', () => {
