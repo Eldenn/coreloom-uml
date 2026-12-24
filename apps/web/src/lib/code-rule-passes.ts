@@ -8,13 +8,11 @@ import * as React from 'react'
 
 import { aiRunKeys, codeRuleProposalKeys } from '@/lib/ai-runs'
 import { client } from '@/lib/client'
-import { designRecordKeys } from '@/lib/design-records'
+import { useRefreshDesignRecords } from '@/lib/design-records'
 import type { StoredProvider } from '@/lib/llm-provider'
 import { callBody } from '@/lib/llm-provider-body'
-import { projectKeys } from '@/lib/projects'
 import { jobLaunched } from '@/lib/queue-jobs'
 import { type CapProblem, capProblem } from '@/lib/requirement-review'
-import { requirementReviewKeys } from '@/lib/requirement-verdict-keys'
 import { useSettled } from '@/lib/use-settled'
 
 export type RuleModules = Awaited<
@@ -24,6 +22,12 @@ export type RuleModule = RuleModules['modules'][number]
 export type RuleProposal = Awaited<
   ReturnType<typeof client.api.projects.codeRuleProposals.index>
 >['data'][number]
+
+/**
+ * Apart from the verdicts' keys: no write to a requirement changes the modules, and their route is
+ * limited to a few calls a minute.
+ */
+const ruleModulesKey = (projectId: number) => ['rule-modules', projectId] as const
 
 /**
  * The business modules of the project's newest ready map, and the most a pass may cost with
@@ -36,8 +40,7 @@ export function useRuleModules(
 ) {
   return useQuery({
     queryKey: [
-      ...requirementReviewKeys.all(projectId),
-      'rule-modules',
+      ...ruleModulesKey(projectId),
       provider?.kind ?? null,
       provider?.model ?? null,
       capUsd,
@@ -68,12 +71,7 @@ function useAskedCap(projectId: number, provider: StoredProvider, cap: number | 
   const queryClient = useQueryClient()
   const shown = queryClient
     .getQueriesData<RuleModules>({
-      queryKey: [
-        ...requirementReviewKeys.all(projectId),
-        'rule-modules',
-        provider.kind,
-        provider.model,
-      ],
+      queryKey: [...ruleModulesKey(projectId), provider.kind, provider.model],
     })
     .map(([, data]) => data)
     .find((data) => data !== undefined)
@@ -145,25 +143,12 @@ function useRefreshProposals(projectId: number) {
   )
 }
 
-/** What new requirements change: them, the project's counts, the links, the estimate, the review. */
-function useRefreshRecords(projectId: number) {
-  const queryClient = useQueryClient()
-  return () =>
-    Promise.all([
-      queryClient.invalidateQueries({ queryKey: designRecordKeys.requirements(projectId) }),
-      // The decisions' key holds the design review too.
-      queryClient.invalidateQueries({ queryKey: designRecordKeys.decisions(projectId) }),
-      queryClient.invalidateQueries({ queryKey: requirementReviewKeys.all(projectId) }),
-      queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId) }),
-    ])
-}
-
 /**
  * Accepts a stored proposal: the API makes the requirement, links its code keys still in the
  * newest ready map and deletes the proposal, in one write.
  */
 export function useAcceptRuleProposal(projectId: number) {
-  const onSuccess = useRefreshRecords(projectId)
+  const onSuccess = useRefreshDesignRecords(projectId)
   const onSettled = useRefreshProposals(projectId)
   return useMutation({
     mutationFn: (proposal: Pick<RuleProposal, 'id'>) =>
@@ -179,7 +164,7 @@ export function useAcceptRuleProposal(projectId: number) {
  * left. The answer counts those already handled elsewhere (`missing`) and the links left out.
  */
 export function useAcceptRuleProposals(projectId: number) {
-  const refreshRecords = useRefreshRecords(projectId)
+  const refreshRecords = useRefreshDesignRecords(projectId)
   const refreshProposals = useRefreshProposals(projectId)
   return useMutation({
     mutationFn: (ids: readonly number[]) =>

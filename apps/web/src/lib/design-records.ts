@@ -173,7 +173,7 @@ export function useResolveDesignFinding(projectId: number) {
  * After a write: the list, the project's counts and, for a requirement, the decisions' links, its
  * verdict (gone with it, stale once its statement or its measure changes) and what can be judged.
  */
-function useRefresh(projectId: number) {
+export function useRefreshDesignRecords(projectId: number) {
   const queryClient = useQueryClient()
   return () =>
     Promise.all([
@@ -188,7 +188,7 @@ function useRefresh(projectId: number) {
 
 /** Creates a requirement, or changes the one with `id`. */
 export function useSaveRequirement(projectId: number) {
-  const onSuccess = useRefresh(projectId)
+  const onSuccess = useRefreshDesignRecords(projectId)
   return useMutation({
     mutationFn: ({ id, body }: { id?: number; body: RequirementBody }) =>
       id === undefined
@@ -201,7 +201,7 @@ export function useSaveRequirement(projectId: number) {
 }
 
 export function useDeleteRequirement(projectId: number) {
-  const onSuccess = useRefresh(projectId)
+  const onSuccess = useRefreshDesignRecords(projectId)
   return useMutation({
     mutationFn: (id: number) => client.api.requirements.destroy({ params: { id } }),
     onSuccess,
@@ -242,7 +242,7 @@ export function useExtractRequirements(projectId: number) {
 
 /** Creates a decision, or changes the one with `id`. */
 export function useSaveDecision(projectId: number) {
-  const onSuccess = useRefresh(projectId)
+  const onSuccess = useRefreshDesignRecords(projectId)
   return useMutation({
     mutationFn: ({ id, body }: { id?: number; body: DecisionBody }) =>
       id === undefined
@@ -258,7 +258,7 @@ export const awaitsReview = (decision: Decision) =>
 
 /** Keeps a coding agent's proposal: it becomes the owner's and counts from then on. */
 export function useKeepDecision(projectId: number) {
-  const onSuccess = useRefresh(projectId)
+  const onSuccess = useRefreshDesignRecords(projectId)
   return useMutation({
     mutationFn: (id: number) =>
       client.api.decisions.update({ params: { id }, body: { origin: 'owner' } }),
@@ -267,7 +267,7 @@ export function useKeepDecision(projectId: number) {
 }
 
 export function useDeleteDecision(projectId: number) {
-  const onSuccess = useRefresh(projectId)
+  const onSuccess = useRefreshDesignRecords(projectId)
   return useMutation({
     mutationFn: (id: number) => client.api.decisions.destroy({ params: { id } }),
     onSuccess,

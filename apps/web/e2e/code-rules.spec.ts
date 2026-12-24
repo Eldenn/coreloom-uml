@@ -461,6 +461,71 @@ test('a rule a filter hid leaves the selection for good; folding and reading aga
   expect(api.unhandled).toEqual([])
 })
 
+for (const action of ['Accept', 'Delete'] as const) {
+  test(`a batch that ends late (${action}) leaves the caret where the owner types`, async ({
+    page,
+  }) => {
+    const { rules, ruleModules: modules } = manyRules(10, 2)
+    const { api, stored } = await openDesign(page, ON, { proposals: rules, modules })
+    let release: () => void = () => undefined
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    api.on('POST', `${PROPOSALS}/${action.toLowerCase()}`, async () => {
+      await held
+      stored.proposals = stored.proposals.filter((item) => item.id !== rules[0].id)
+      return { body: { accepted: 1, deleted: 1, missing: 0, linked: 0, leftOut: 0 } }
+    })
+    await page.goto(RULES)
+    await tick(page, rules[0].statement).click()
+    await bar(page).getByRole('button', { name: action }).click()
+    if (action === 'Delete')
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()
+    const search = page.getByRole('searchbox', { name: 'Search the rules' })
+    await search.focus()
+    release()
+    await expect(bar(page)).toHaveCount(0)
+    await expect(row(page, rules[0].statement)).toHaveCount(0)
+    await page.keyboard.type('owner')
+    await expect(search).toHaveValue('owner')
+    await expect(search).toBeFocused()
+    expect(api.unhandled).toEqual([])
+  })
+}
+
+test('after a batch confirmed in its question, the focus is on the next row', async ({ page }) => {
+  const { rules, ruleModules: modules } = manyRules(10, 2)
+  const { api } = await openDesign(page, ON, { proposals: rules, modules })
+  await page.goto(RULES)
+  await tick(page, rules[0].statement).click()
+  await bar(page).getByRole('button', { name: 'Delete' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()
+  await expect(row(page, rules[0].statement)).toHaveCount(0)
+  await expect(row(page, rules[1].statement)).toBeFocused()
+  expect(api.unhandled).toEqual([])
+})
+
+test('accepting rules does not read the modules again: that route is limited', async ({ page }) => {
+  const { rules, ruleModules: modules } = manyRules(10, 2)
+  const { api } = await openDesign(page, ON, { proposals: rules, modules })
+  const reads = (path: string) => api.calls.filter((call) => call.includes(path)).length
+  await page.goto(RULES)
+  await expect(row(page, rules[0].statement)).toBeVisible()
+  await expect.poll(() => reads('rule-modules')).toBe(1)
+  const verdictReads = reads('/requirement-verdicts')
+  await tick(page, rules[0].statement).click()
+  await bar(page).getByRole('button', { name: 'Accept' }).click()
+  await expect(page.getByText('1 requirement added.')).toBeVisible()
+  await expect(row(page, rules[0].statement)).toHaveCount(0)
+  const sheet = await openRule(page, rules[1].statement)
+  await sheet.getByRole('button', { name: /^Accept/ }).click()
+  await expect(row(page, rules[1].statement)).toHaveCount(0)
+  // The verdicts are, each time.
+  await expect.poll(() => reads('/requirement-verdicts')).toBe(verdictReads + 2)
+  expect(reads('rule-modules')).toBe(1)
+  expect(api.unhandled).toEqual([])
+})
+
 test('reloading the page keeps the proposals', async ({ page }) => {
   const { api } = await openDesign(page, ON, {
     runs: [run('done', 1, 2, 'cap_reached')],
