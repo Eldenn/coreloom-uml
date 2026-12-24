@@ -1,5 +1,6 @@
 import { MODEL_LIMITS } from '@coreloom-uml/uml'
 import vine from '@vinejs/vine'
+import { MODEL_CODE_LINK_LIMITS, MODEL_COLUMN_LENGTHS } from '#app/model/constants/model'
 import { elementFields, relationFields, relationLabel } from '#app/model/validators/model-input'
 
 /** A reference inside the file: the id the row had where it was exported. */
@@ -28,6 +29,14 @@ export const modelBundle = () =>
           owner: elementFields.owner(),
           tags: elementFields.tags(),
           links: elementFields.links(),
+          /**
+           * The code it stands for, checked by `codeLinksProblem`; absent when there is none, while
+           * the code links were off, and in the model a milestone kept.
+           */
+          codeLinks: vine
+            .array(vine.string().maxLength(MODEL_COLUMN_LENGTHS.codeKeyPattern))
+            .maxLength(MODEL_CODE_LINK_LIMITS.perElement)
+            .optional(),
         }),
       )
       .maxLength(MODEL_LIMITS.elements),

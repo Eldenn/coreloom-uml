@@ -70,14 +70,25 @@ export function ImportExportSection() {
     try {
       const done = await importBundle.mutateAsync(kept)
       setOpen(null)
-      toast.success(t.transfers.imported(done.projects, done.architectures, done.agentConfigs))
-      const { skills, designRecords, roles, teams, workflows, model } = done.skipped
+      toast.success(t.transfers.imported(done))
+      const {
+        skills,
+        designRecords,
+        roles,
+        teams,
+        workflows,
+        workflowTemplates,
+        model,
+        codeLinks,
+      } = done.skipped
       if (skills.length) toast.warning(t.transfers.skippedSkills(skills))
       if (designRecords) toast.warning(t.transfers.skippedRecords(designRecords))
       if (roles) toast.warning(t.transfers.skippedRoles(roles))
       if (teams) toast.warning(t.transfers.skippedTeams(teams))
       if (workflows) toast.warning(t.transfers.skippedWorkflows(workflows))
+      if (workflowTemplates) toast.warning(t.transfers.skippedTemplates(workflowTemplates))
       if (model) toast.warning(t.transfers.skippedModel(model))
+      if (codeLinks) toast.warning(t.transfers.skippedCodeLinks(codeLinks))
     } catch (error) {
       toast.error(getErrorMessage(error, t.transfers.importFailed))
     }
@@ -159,6 +170,7 @@ function Picker({
       detail: t.transfers.views(architecture.diagrams.length),
     })),
     agentConfigs: bundle.agentConfigs.map((config, at) => ({ at, name: config.name })),
+    workflowTemplates: bundle.workflowTemplates.map(({ name }, at) => ({ at, name })),
   }
 
   const icon = mode === 'export' ? <DownloadIcon /> : <UploadIcon />

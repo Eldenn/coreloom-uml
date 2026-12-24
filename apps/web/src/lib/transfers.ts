@@ -7,7 +7,12 @@ export type Bundle = Awaited<ReturnType<typeof client.api.exports.store>>
 export type ImportResult = Awaited<ReturnType<typeof client.api.imports.store>>['imported']
 
 /** The lists of an export file an item is picked from. */
-export const BUNDLE_KINDS = ['projects', 'architectures', 'agentConfigs'] as const
+export const BUNDLE_KINDS = [
+  'projects',
+  'architectures',
+  'agentConfigs',
+  'workflowTemplates',
+] as const
 export type BundleKind = (typeof BUNDLE_KINDS)[number]
 /** Which items are kept, by their place in each list. */
 export type Picked = Record<BundleKind, boolean[]>
@@ -31,20 +36,22 @@ export function useImportBundle() {
       const body = { file } as unknown as ImportBody
       return (await client.api.imports.store({ body })).imported
     },
-    // New projects, architectures and conventions: every list is out of date.
+    // New projects, architectures, conventions and templates: every list is out of date.
     onSuccess: () => queryClient.invalidateQueries(),
   })
 }
 
 /**
  * A chosen file as an export file, or null when it is not one. Only what the picker reads is
- * checked here: the API checks the whole file when it is imported.
+ * checked here: the API checks the whole file when it is imported. An older file has no
+ * `workflowTemplates`: it holds none.
  */
 export async function readBundleFile(file: File): Promise<Bundle | null> {
   try {
-    const value = JSON.parse(await file.text()) as Partial<Bundle> | null
-    const lists = BUNDLE_KINDS.every((kind) => Array.isArray(value?.[kind]))
-    return value?.format === 'coreloom-uml-export' && lists ? (value as Bundle) : null
+    const read = JSON.parse(await file.text()) as Partial<Bundle> | null
+    const value = { workflowTemplates: [], ...read }
+    const lists = BUNDLE_KINDS.every((kind) => Array.isArray(value[kind]))
+    return value.format === 'coreloom-uml-export' && lists ? (value as Bundle) : null
   } catch {
     return null
   }
@@ -55,6 +62,7 @@ export function pickAll(bundle: Bundle, picked = true): Picked {
     projects: bundle.projects.map(() => picked),
     architectures: bundle.architectures.map(() => picked),
     agentConfigs: bundle.agentConfigs.map(() => picked),
+    workflowTemplates: bundle.workflowTemplates.map(() => picked),
   }
 }
 
@@ -75,6 +83,9 @@ export function pickBundle(bundle: Bundle, picked: Picked): Bundle {
     architectures: bundle.architectures.filter((_, index) => picked.architectures[index]),
     agentConfigs: bundle.agentConfigs.filter(
       (_, index) => followed[index] || picked.agentConfigs[index],
+    ),
+    workflowTemplates: bundle.workflowTemplates.filter(
+      (_, index) => picked.workflowTemplates[index],
     ),
   }
 }

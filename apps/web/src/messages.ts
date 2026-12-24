@@ -3212,7 +3212,7 @@ export const en = {
   transfers: {
     title: 'Import and export',
     description:
-      'Your projects, architectures (views and milestones), requirements, decisions and agent conventions as one file. A file never holds a share link, an access code, a key or a generated file.',
+      'Your projects, architectures (views and milestones), requirements, decisions, links to code, agent conventions and workflow templates as one file. A file never holds a share link, an access code, a key, a tool, a code map or a generated file.',
     export: 'Export…',
     exporting: 'Reading your work…',
     import: 'Import a file',
@@ -3223,6 +3223,7 @@ export const en = {
     projects: 'Projects',
     architectures: 'Architectures outside any project',
     agentConfigs: 'Agent conventions (those of a kept project come with it)',
+    workflowTemplates: 'Workflow templates',
     all: 'All',
     empty: 'There is nothing to export yet.',
     projectDetail: (architectures: number, records: number, conventions: boolean) =>
@@ -3237,10 +3238,22 @@ export const en = {
     unreadable: 'This file is not an export of this application.',
     exportFailed: 'The export failed.',
     importFailed: 'The import failed.',
-    imported: (projects: number, architectures: number, agentConfigs: number) =>
+    imported: ({
+      projects,
+      architectures,
+      agentConfigs,
+      workflowTemplates,
+    }: {
+      projects: number
+      architectures: number
+      agentConfigs: number
+      workflowTemplates: number
+    }) =>
       `Imported: ${projects === 1 ? '1 project' : `${projects} projects`}, ${
         architectures === 1 ? '1 architecture' : `${architectures} architectures`
-      }, ${agentConfigs === 1 ? '1 set of agent conventions' : `${agentConfigs} sets of agent conventions`}.`,
+      }, ${agentConfigs === 1 ? '1 set of agent conventions' : `${agentConfigs} sets of agent conventions`}, ${
+        workflowTemplates === 1 ? '1 workflow template' : `${workflowTemplates} workflow templates`
+      }.`,
     skippedSkills: (slugs: string[]) =>
       `Skills this instance does not serve were left out: ${slugs.join(', ')}.`,
     skippedRecords: (count: number) =>
@@ -3251,6 +3264,10 @@ export const en = {
       `${count === 1 ? '1 team was' : `${count} teams were`} left out: teams are not enabled on this account.`,
     skippedWorkflows: (count: number) =>
       `${count === 1 ? '1 workflow was' : `${count} workflows were`} left out: agent workflows are not enabled on this account.`,
+    skippedTemplates: (count: number) =>
+      `${count === 1 ? '1 workflow template was' : `${count} workflow templates were`} left out: agent workflows are not enabled on this account.`,
+    skippedCodeLinks: (count: number) =>
+      `${count === 1 ? '1 link to code was' : `${count} links to code were`} left out: what they belong to is not enabled on this account.`,
     skippedModel: (count: number) =>
       `${count === 1 ? '1 element or relation of an architecture model was' : `${count} elements and relations of architecture models were`} left out: the architecture model is not enabled on this account.`,
   },
@@ -7670,7 +7687,7 @@ export const fr: Messages = {
   transfers: {
     title: 'Import et export',
     description:
-      'Vos projets, architectures (vues et jalons), exigences, décisions et conventions d’agents dans un seul fichier. Un fichier ne contient jamais de lien de partage, de code d’accès, de clé ni de fichier généré.',
+      'Vos projets, architectures (vues et jalons), exigences, décisions, liens vers le code, conventions d’agents et modèles de workflow dans un seul fichier. Un fichier ne contient jamais de lien de partage, de code d’accès, de clé, d’outil, de carte du code ni de fichier généré.',
     export: 'Exporter…',
     exporting: 'Lecture de votre travail…',
     import: 'Importer un fichier',
@@ -7681,6 +7698,7 @@ export const fr: Messages = {
     projects: 'Projets',
     architectures: 'Architectures hors projet',
     agentConfigs: 'Conventions d’agents (celles d’un projet gardé viennent avec lui)',
+    workflowTemplates: 'Modèles de workflow',
     all: 'Tout',
     empty: 'Il n’y a encore rien à exporter.',
     projectDetail: (architectures: number, records: number, conventions: boolean) =>
@@ -7695,10 +7713,24 @@ export const fr: Messages = {
     unreadable: 'Ce fichier n’est pas un export de cette application.',
     exportFailed: 'L’export a échoué.',
     importFailed: 'L’import a échoué.',
-    imported: (projects: number, architectures: number, agentConfigs: number) =>
+    imported: ({
+      projects,
+      architectures,
+      agentConfigs,
+      workflowTemplates,
+    }: {
+      projects: number
+      architectures: number
+      agentConfigs: number
+      workflowTemplates: number
+    }) =>
       `Importé : ${projects <= 1 ? `${projects} projet` : `${projects} projets`}, ${
         architectures <= 1 ? `${architectures} architecture` : `${architectures} architectures`
-      }, ${agentConfigs <= 1 ? `${agentConfigs} jeu de conventions d’agents` : `${agentConfigs} jeux de conventions d’agents`}.`,
+      }, ${agentConfigs <= 1 ? `${agentConfigs} jeu de conventions d’agents` : `${agentConfigs} jeux de conventions d’agents`}, ${
+        workflowTemplates <= 1
+          ? `${workflowTemplates} modèle de workflow`
+          : `${workflowTemplates} modèles de workflow`
+      }.`,
     skippedSkills: (slugs: string[]) =>
       `Des skills que cette instance ne sert pas ont été laissés de côté : ${slugs.join(', ')}.`,
     skippedRecords: (count: number) =>
@@ -7709,6 +7741,10 @@ export const fr: Messages = {
       `${count <= 1 ? `${count} équipe a été laissée` : `${count} équipes ont été laissées`} de côté : les équipes ne sont pas activées sur ce compte.`,
     skippedWorkflows: (count: number) =>
       `${count <= 1 ? `${count} workflow a été laissé` : `${count} workflows ont été laissés`} de côté : les workflows d’agents ne sont pas activés sur ce compte.`,
+    skippedTemplates: (count: number) =>
+      `${count <= 1 ? `${count} modèle de workflow a été laissé` : `${count} modèles de workflow ont été laissés`} de côté : les workflows d’agents ne sont pas activés sur ce compte.`,
+    skippedCodeLinks: (count: number) =>
+      `${count <= 1 ? `${count} lien vers le code a été laissé` : `${count} liens vers le code ont été laissés`} de côté : ce à quoi ils appartiennent n’est pas activé sur ce compte.`,
     skippedModel: (count: number) =>
       `${count <= 1 ? `${count} élément ou relation d’un modèle d’architecture a été laissé` : `${count} éléments et relations de modèles d’architecture ont été laissés`} de côté : le modèle d’architecture n’est pas activé sur ce compte.`,
   },

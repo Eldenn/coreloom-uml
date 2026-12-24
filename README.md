@@ -52,7 +52,8 @@ entity-relationship, use case, activity, component, package and deployment diagr
 - **Milestones**: named, immutable states of all the views of an architecture, compared part by
   part and restored in one click.
 - **Sharing**: private by default, public with a link, or protected by a link and an access code.
-- **Export and import** of the account's design work as one JSON file.
+- **Export and import** of the account's design work as one JSON file, with its links to code, agent
+  conventions and workflow templates.
 
 ### Requirements and decisions
 

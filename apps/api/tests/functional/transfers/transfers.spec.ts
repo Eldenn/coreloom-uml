@@ -182,7 +182,17 @@ test.group('Export and import', (group) => {
       projects: 1,
       architectures: 2,
       agentConfigs: 1,
-      skipped: { skills: [], designRecords: 0, roles: 0, teams: 0, workflows: 0, model: 0 },
+      workflowTemplates: 0,
+      skipped: {
+        skills: [],
+        designRecords: 0,
+        roles: 0,
+        teams: 0,
+        workflows: 0,
+        workflowTemplates: 0,
+        model: 0,
+        codeLinks: 0,
+      },
     })
 
     const project = await Project.query().where('userId', other.id).firstOrFail()
@@ -519,7 +529,9 @@ test.group('Export and import', (group) => {
       roles: 1,
       teams: 0,
       workflows: 0,
+      workflowTemplates: 0,
       model: 0,
+      codeLinks: 0,
     })
     const project = await Project.query().where('userId', other.id).firstOrFail()
     assert.lengthOf(await Decision.query().where('projectId', project.id), 0)

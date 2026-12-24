@@ -8,6 +8,7 @@ import {
   AGENT_SKILL_SLUG_MAX_LENGTH,
   AGENT_SKILLS_MAX,
   AGENT_WORKFLOWS_MAX,
+  WORKFLOW_TEMPLATES_MAX,
 } from '#app/agent-configs/constants/agent-config'
 import {
   nameInput as agentConfigNameInput,
@@ -27,6 +28,7 @@ import {
   titleInput as architectureTitleInput,
 } from '#app/architectures/validators/architectures-input'
 import { POINTED_LABEL_MAX_LENGTH, POINTED_TYPES } from '#app/assistant/constants/assistant'
+import { CODE_MAP_LIMITS, DIAGRAM_CODE_LINK_STATUSES } from '#app/code-maps/constants/code-map'
 import {
   DECISION_LIMITS,
   DECISION_ORIGINS,
@@ -48,6 +50,11 @@ import {
   descriptionInput as projectDescriptionInput,
   nameInput as projectNameInput,
 } from '#app/projects/validators/projects-input'
+import {
+  REQUIREMENT_LINK_DECISIONS,
+  REQUIREMENT_LINK_LIMITS,
+  RequirementLinkOrigin,
+} from '#app/requirement-verdicts/constants/requirement-code-links'
 import { REQUIREMENT_LIMITS } from '#app/requirements/constants/requirement'
 import {
   categoryInput,
@@ -74,13 +81,14 @@ const refInput = idInput
 /**
  * `POST /exports`: what goes in the file. A project comes whole, with the conventions it follows. Architectures and agent
  * conventions named here come by themselves, whatever their project; left out, all those outside
- * any project come. An empty list is none.
+ * any project come. Workflow templates are the account's own. An empty list is none.
  */
 export const exportInput = vine.create(
   vine.object({
     projectIds: idsInput().optional(),
     architectureIds: idsInput().optional(),
     agentConfigIds: idsInput().optional(),
+    workflowTemplateIds: idsInput().optional(),
   }),
 )
 
@@ -95,19 +103,36 @@ export const importInput = vine.create(
 )
 
 /** A view: the shape of `content` is checked by `checkDiagramValue`, like any save. */
-const diagramsBundle = () =>
-  vine
-    .array(
-      vine.object({
-        /** Null for a view a milestone keeps that was deleted since. */
-        ref: refInput().nullable(),
-        title: diagramTitleInput(),
-        kind: vine.enum(DIAGRAM_KINDS),
-        format: vine.enum(DIAGRAM_FORMATS),
-        content: vine.any().nullable(),
-      }),
-    )
-    .maxLength(TRANSFER_LIMITS.diagramsPerArchitecture)
+const viewFields = () => ({
+  /** Null for a view a milestone keeps that was deleted since. */
+  ref: refInput().nullable(),
+  title: diagramTitleInput(),
+  kind: vine.enum(DIAGRAM_KINDS),
+  format: vine.enum(DIAGRAM_FORMATS),
+  content: vine.any().nullable(),
+})
+
+const codeKeyInput = () => vine.string().minLength(1).maxLength(CODE_MAP_LIMITS.codeKey)
+
+/**
+ * A view of an architecture, with its links to code; absent when it has none, or while `code-maps`
+ * was off. One listed twice is refused by the import (`duplicateLink`): `distinct` joins the two
+ * fields with `_`, which either may hold.
+ */
+const linkedView = () =>
+  vine.object({
+    ...viewFields(),
+    codeLinks: vine
+      .array(
+        vine.object({
+          elementId: vine.string().minLength(1).maxLength(CODE_MAP_LIMITS.elementId),
+          codeKey: codeKeyInput(),
+          status: vine.enum(DIAGRAM_CODE_LINK_STATUSES),
+        }),
+      )
+      .maxLength(CODE_MAP_LIMITS.linksPerDiagram)
+      .optional(),
+  })
 
 const architectureBundle = () =>
   vine.object({
@@ -116,7 +141,7 @@ const architectureBundle = () =>
     /** Its views were linked to its project's architecture model; absent otherwise. */
     modelLinked: vine.boolean().optional(),
     /** In display order. */
-    diagrams: diagramsBundle(),
+    diagrams: vine.array(linkedView()).maxLength(TRANSFER_LIMITS.diagramsPerArchitecture),
     /** Oldest first. */
     milestones: vine
       .array(
@@ -124,7 +149,9 @@ const architectureBundle = () =>
           name: vine.string().trim().minLength(1).maxLength(MILESTONE_NAME_MAX_LENGTH),
           /** ISO 8601. */
           createdAt: vine.string().maxLength(40),
-          diagrams: diagramsBundle(),
+          diagrams: vine
+            .array(vine.object(viewFields()))
+            .maxLength(TRANSFER_LIMITS.diagramsPerArchitecture),
           /** The project's model it kept, in the form of a project's `model`; absent otherwise. */
           model: modelBundle().optional(),
         }),
@@ -137,6 +164,9 @@ const teamBundle = () => {
   const { lead, ...fields } = teamFields()
   return vine.object({ slug: teamSlug(), ...fields, lead: lead.nullable() })
 }
+
+/** A role travels with its `source`; its shape only, `roleSchema` then checks it. */
+const roleBundle = () => vine.object({ ...roleFields(), source: vine.any().nullable() })
 
 const agentConfigBundle = () =>
   vine.object({
@@ -170,9 +200,7 @@ const agentConfigBundle = () =>
       )
       .maxLength(AGENT_RULES_MAX),
     /** Shape, lengths and markers only: each role is then checked with the catalog's `roleSchema`. */
-    roles: vine
-      .array(vine.object({ ...roleFields(), source: vine.any().nullable() }))
-      .maxLength(AGENT_ROLES_MAX),
+    roles: vine.array(roleBundle()).maxLength(AGENT_ROLES_MAX),
     /**
      * Their agents are roles of this configuration; checked together with the catalog's
      * `organisationProblem`. Absent from a file exported before teams existed, or while
@@ -192,6 +220,21 @@ const agentConfigBundle = () =>
       .maxLength(AGENT_SKILLS_MAX)
       .distinct(),
   })
+
+/**
+ * A workflow template of the account, with the roles and the complete teams its steps name; no
+ * slug. The import checks the whole of it with the catalog.
+ */
+const workflowTemplateBundle = () => {
+  const { slug: _slug, ...fields } = workflowFields()
+  return vine.object({
+    ...fields,
+    roles: vine.array(roleBundle()).maxLength(AGENT_ROLES_MAX),
+    teams: vine
+      .array(vine.object({ slug: teamSlug(), ...teamFields() }))
+      .maxLength(TEAM_LIMITS.perConfig),
+  })
+}
 
 const refsInput = () => vine.array(refInput()).maxLength(DECISION_LIMITS.links).distinct()
 
@@ -214,6 +257,21 @@ const projectBundle = () =>
           priority: priorityInput(),
           statement: statementInput(),
           measure: measureInput(),
+          /**
+           * What the owner decided about its links to code, never a proposal still waiting; absent
+           * when there is none, or while `requirement-verdicts` was off.
+           */
+          codeLinks: vine
+            .array(
+              vine.object({
+                codeKey: codeKeyInput(),
+                state: vine.enum(REQUIREMENT_LINK_DECISIONS),
+                origin: vine.enum(Object.values(RequirementLinkOrigin)),
+              }),
+            )
+            .maxLength(REQUIREMENT_LINK_LIMITS.storedPerRequirement)
+            .distinct('codeKey')
+            .optional(),
         }),
       )
       .maxLength(REQUIREMENT_LIMITS.perProject),
@@ -256,7 +314,8 @@ const projectBundle = () =>
 
 /**
  * An export file: projects whole, then the architectures that come by themselves and the agent
- * conventions, those the projects follow included, each once. It holds no share link, access code, key or token, and no generated file.
+ * conventions, those the projects follow included, each once, and the account's workflow templates.
+ * It holds no share link, access code, key or token, no tool, no code map and no generated file.
  */
 export const bundleInput = vine.create(
   vine.object({
@@ -266,10 +325,18 @@ export const bundleInput = vine.create(
     projects: vine.array(projectBundle()).maxLength(TRANSFER_LIMITS.items),
     architectures: vine.array(architectureBundle()).maxLength(TRANSFER_LIMITS.items),
     agentConfigs: vine.array(agentConfigBundle()).maxLength(TRANSFER_LIMITS.items),
+    /** Absent from a file exported before they were. */
+    workflowTemplates: vine
+      .array(workflowTemplateBundle())
+      .maxLength(WORKFLOW_TEMPLATES_MAX)
+      .optional(),
   }),
 )
 
 export type Bundle = Infer<typeof bundleInput>
+/** A file as this version writes it: every list is there. */
+export type ExportedBundle = Bundle & Required<Pick<Bundle, 'workflowTemplates'>>
 export type ProjectBundle = Bundle['projects'][number]
 export type ArchitectureBundle = Bundle['architectures'][number]
 export type AgentConfigBundle = Bundle['agentConfigs'][number]
+export type WorkflowTemplateBundle = ExportedBundle['workflowTemplates'][number]
