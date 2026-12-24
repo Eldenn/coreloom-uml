@@ -13,7 +13,7 @@ import type { CodeGraphNode, CodeGraphTone } from '@/components/ui/code-graph'
 export type VerdictValue = 'met' | 'partial' | 'not_met' | 'undecidable'
 
 /**
- * Where a requirement stands, worst first. `stale` (a verdict whose code changed since) sits below
+ * Where a requirement stands, worst first. `stale` (its code or the requirement changed since) sits below
  * `partial` and above `undecidable`: it no longer says anything about the code, so it never hides
  * a current failing verdict, but it outranks what cannot be told or was never judged since the
  * owner can act on it (judge it again). `unjudged`: confirmed links and no verdict, or a verdict

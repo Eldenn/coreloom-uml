@@ -10,6 +10,7 @@ import { REQUIREMENT_CATEGORIES } from '@/lib/design-views'
 import { MODEL_CALL, type StoredProvider } from '@/lib/llm-provider'
 import { callBody } from '@/lib/llm-provider-body'
 import { projectKeys } from '@/lib/projects'
+import { requirementReviewKeys } from '@/lib/requirement-verdict-keys'
 
 export type Requirement = Awaited<
   ReturnType<typeof client.api.projects.requirements.store>
@@ -168,13 +169,17 @@ export function useResolveDesignFinding(projectId: number) {
   })
 }
 
-/** After a write: the list, the project's counts and, for a requirement, the decisions' links. */
+/**
+ * After a write: the list, the project's counts and, for a requirement, the decisions' links, its
+ * verdict (gone with it, stale once its statement or its measure changes) and what can be judged.
+ */
 function useRefresh(projectId: number) {
   const queryClient = useQueryClient()
   return () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: keys.requirements(projectId) }),
       queryClient.invalidateQueries({ queryKey: keys.decisions(projectId) }),
+      queryClient.invalidateQueries({ queryKey: requirementReviewKeys.all(projectId) }),
       queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId) }),
       // The Model tab's counter counts the coding agents' decisions waiting.
       queryClient.invalidateQueries({ queryKey: proposalKeys.count(projectId) }),

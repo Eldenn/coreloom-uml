@@ -320,7 +320,8 @@ export const en = {
     allUpToDate: 'Every requirement that can be judged has an up-to-date verdict.',
     judgeAll: 'Judge all again, those up to date included',
     toHandle: 'Verdicts to handle',
-    toHandleText: 'Every verdict other than “met”, and any whose code changed since.',
+    toHandleText:
+      'Every verdict other than “met”, and any whose code or requirement changed since.',
     nothingToHandle: 'No verdict to handle.',
     verdictsFailed: 'The verdicts could not be loaded.',
     // Links of a requirement to the code.
@@ -417,10 +418,12 @@ export const en = {
     verdictOf: (model: string, date: string, commit: string) =>
       `${model} · ${date} · commit ${commit}`,
     stale: 'Stale',
-    staleText: 'The code it read changed since.',
+    staleText: 'The code or the requirement changed since.',
     rerun: 'Judge again',
     rerunOf: (statement: string) => `Judge “${statement}” again`,
     rerunNotLinked: 'Confirm a code link first.',
+    rerunChecking: 'Checking whether it can be judged…',
+    rerunCheckFailed: 'Could not check whether it can be judged: reload the page to try again.',
     resolveFailed: 'The verdict could not be updated.',
     requirementGone: 'A requirement deleted since',
   },
@@ -512,7 +515,9 @@ export const en = {
       count === 1 ? 'Delete this rule?' : `Delete the ${enNumber(count)} rules selected?`,
     deleted: (count: number, missing: number) =>
       [
-        `${enNumber(count)} ${enPlural(count, 'rule', 'rules')} deleted.`,
+        count === 0
+          ? 'No rule deleted.'
+          : `${enNumber(count)} ${enPlural(count, 'rule', 'rules')} deleted.`,
         missing > 0 &&
           `${enNumber(missing)} ${enPlural(missing, 'was', 'were')} already accepted or deleted elsewhere.`,
       ]
@@ -601,6 +606,7 @@ export const en = {
     modelReviewRunning: (title: string) => `Reading ${title}…`,
     modelReviewNothing: 'Add a requirement or a decision, and draw a view, to review.',
     modelReviewNone: 'No finding yet.',
+    modelReviewHandled: 'Nothing left to handle.',
     modelReviewFailed: 'The review stopped.',
     modelReviewResolveFailed: 'The finding could not be updated.',
     modelReviewWhere: (architecture: string, view: string | null) =>
@@ -667,6 +673,7 @@ export const en = {
     noMatch: 'Nothing matches these filters',
     loading: 'Loading',
     loadFailed: 'The requirements and decisions could not be loaded.',
+    requirementsFailed: 'The requirements could not be loaded.',
     retry: 'Retry',
     save: 'Save',
     cancel: 'Cancel',
@@ -2457,7 +2464,7 @@ export const en = {
     stateHints: {
       not_met: 'Its last verdict says the code does not hold it.',
       partial: 'Its last verdict says the code holds part of it.',
-      stale: 'The code its verdict read changed since: judge it again.',
+      stale: 'The code or the requirement changed since its verdict: judge it again.',
       undecidable: 'Its last verdict could not tell from the code.',
       unjudged: 'Linked to the code, not judged yet (or its verdict was dismissed).',
       met: 'Its last verdict says the code holds it.',
@@ -4671,7 +4678,8 @@ export const fr: Messages = {
     allUpToDate: 'Chaque exigence qui peut être jugée a un verdict à jour.',
     judgeAll: 'Tout rejuger, y compris celles qui sont à jour',
     toHandle: 'Verdicts à traiter',
-    toHandleText: 'Tout verdict autre que « tenue », et ceux dont le code a changé depuis.',
+    toHandleText:
+      'Tout verdict autre que « tenue », et ceux dont le code ou l’exigence a changé depuis.',
     nothingToHandle: 'Aucun verdict à traiter.',
     verdictsFailed: 'Les verdicts n’ont pas pu être chargés.',
     // Links of a requirement to the code.
@@ -4771,10 +4779,13 @@ export const fr: Messages = {
     verdictOf: (model: string, date: string, commit: string) =>
       `${model} · ${date} · commit ${commit}`,
     stale: 'Périmé',
-    staleText: 'Le code lu a changé depuis.',
+    staleText: 'Le code ou l’exigence a changé depuis.',
     rerun: 'Juger à nouveau',
     rerunOf: (statement: string) => `Juger à nouveau « ${statement} »`,
     rerunNotLinked: 'Confirmez d’abord un lien vers le code.',
+    rerunChecking: 'Vérification : peut-elle être jugée…',
+    rerunCheckFailed:
+      'Impossible de vérifier si elle peut être jugée : rechargez la page pour réessayer.',
     resolveFailed: 'Le verdict n’a pas pu être modifié.',
     requirementGone: 'Une exigence supprimée depuis',
   },
@@ -4967,6 +4978,7 @@ export const fr: Messages = {
     modelReviewNothing:
       'Ajoutez une exigence ou une décision, et dessinez une vue, pour lancer la revue.',
     modelReviewNone: 'Aucun constat pour l’instant.',
+    modelReviewHandled: 'Plus rien à traiter.',
     modelReviewFailed: 'La revue s’est arrêtée.',
     modelReviewResolveFailed: 'Le constat n’a pas pu être mis à jour.',
     modelReviewWhere: (architecture: string, view: string | null) =>
@@ -5034,6 +5046,7 @@ export const fr: Messages = {
     noMatch: 'Rien ne correspond à ces filtres',
     loading: 'Chargement',
     loadFailed: 'Les exigences et les décisions n’ont pas pu être chargées.',
+    requirementsFailed: 'Les exigences n’ont pas pu être chargées.',
     retry: 'Réessayer',
     save: 'Enregistrer',
     cancel: 'Annuler',
@@ -6886,7 +6899,7 @@ export const fr: Messages = {
     stateHints: {
       not_met: 'Son dernier verdict dit que le code ne la respecte pas.',
       partial: 'Son dernier verdict dit que le code la respecte en partie.',
-      stale: 'Le code lu par son verdict a changé depuis : jugez-la à nouveau.',
+      stale: 'Le code ou l’exigence a changé depuis son verdict : jugez-la à nouveau.',
       undecidable: 'Son dernier verdict n’a pas pu trancher d’après le code.',
       unjudged: 'Liée au code, pas encore jugée (ou son verdict a été écarté).',
       met: 'Son dernier verdict dit que le code la respecte.',

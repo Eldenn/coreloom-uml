@@ -14,7 +14,7 @@ import { callBody } from '@/lib/llm-provider-body'
 import { projectKeys } from '@/lib/projects'
 import { jobLaunched } from '@/lib/queue-jobs'
 import { type CapProblem, capProblem } from '@/lib/requirement-review'
-import { requirementReviewKeys } from '@/lib/requirement-verdicts'
+import { requirementReviewKeys } from '@/lib/requirement-verdict-keys'
 import { useSettled } from '@/lib/use-settled'
 
 export type RuleModules = Awaited<

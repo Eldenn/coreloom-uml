@@ -211,7 +211,7 @@ export const roomLeft = (held: number, limit: number): number => Math.max(0, lim
 /** How many to deselect for the selection to fit the room left; 0 when it fits. */
 export const overRoom = (selected: number, room: number): number => Math.max(0, selected - room)
 
-/** Whether a verdict asks something of the owner: not met, or judged on code that changed since. */
+/** Whether a verdict asks something of the owner: not met, or stale. */
 export const needsHandling = (verdict: Omit<CurrentVerdict, 'requirementId'>): boolean =>
   verdict.verdict !== 'met' || verdict.stale
 

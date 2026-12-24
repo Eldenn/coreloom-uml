@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { client } from '@/lib/client'
 import { designReviewKey } from '@/lib/design-records'
-import { requirementReviewKeys } from '@/lib/requirement-verdicts'
+import { requirementReviewKeys } from '@/lib/requirement-verdict-keys'
 
 export type AiRuns = Awaited<ReturnType<typeof client.api.projects.aiRuns.index>>
 export type AiRun = AiRuns['data'][number]
