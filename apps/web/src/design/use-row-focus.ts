@@ -31,5 +31,15 @@ export function useRowFocus() {
         focusPlace(index)
       })
     },
+    /**
+     * After a record left by an action of its sheet; `index`, its place before. Closed since, the
+     * sheet had given the focus back to the row, and it went with it. Focus that is anywhere else
+     * stays there: a sheet closing, the next one open, a field.
+     */
+    onRecordGone: (index: number) => {
+      setTimeout(() => {
+        if (document.activeElement === document.body) focusPlace(index)
+      })
+    },
   }
 }

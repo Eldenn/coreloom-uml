@@ -383,15 +383,31 @@ function ProjectCode({
 
 /** The Design tab, bound to its part of the address. */
 function ProjectDesign({ projectId }: { projectId: number }) {
+  const router = useRouter()
   const navigate = useNavigate({ from: Route.fullPath })
   const search = Route.useSearch()
-  // A view or an item is a step to go back from; what is typed or filtered replaces the last one.
-  const setSearch = (change: Partial<DesignSearch>) =>
+  /** Whether the address still shows the item it did when this was rendered. */
+  const itemStillOpen = () => {
+    const { pathname, search: now } = router.latestLocation
+    const { item, list } = designSearchSchema.parse(now)
+    return (
+      pathname === router.buildLocation({ to: Route.fullPath, params: { projectId } }).pathname &&
+      item === search.item &&
+      list === search.list
+    )
+  }
+  const setSearch = (change: Partial<DesignSearch>) => {
+    const closing = 'item' in change && change.item === undefined
+    // An item also closes once a request on it ends: by then the owner may have closed it, opened
+    // another or left the page.
+    if (closing && !itemStillOpen()) return
     void navigate({
       search: (previous) => ({ ...previous, ...change }),
-      replace: !('list' in change || 'item' in change),
+      // A view or an item opened is a step to go back from; anything else replaces the last one.
+      replace: change.list === undefined && change.item === undefined,
       resetScroll: false,
     })
+  }
   return <DesignTab projectId={projectId} search={search} onSearch={setSearch} />
 }
 

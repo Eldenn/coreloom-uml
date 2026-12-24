@@ -1,6 +1,7 @@
 // Everything a rule found in the code holds: where the code applies it, what accepting it links,
 // what to check in its text, and Accept and Delete for it alone.
 import { CheckIcon, Trash2Icon, TriangleAlertIcon } from 'lucide-react'
+import * as React from 'react'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -27,6 +28,7 @@ export function RuleSheet({
   full,
   noteId,
   onLeaving,
+  onHandled,
   onClose,
   onClosed,
 }: {
@@ -41,6 +43,8 @@ export function RuleSheet({
   noteId: string
   /** Before it is accepted or deleted. */
   onLeaving: (rule: RuleProposal) => void
+  /** Once it is: this sheet may be closed by then, or show another rule. */
+  onHandled: (rule: RuleProposal) => void
   onClose: () => void
   onClosed: (rule: RuleProposal) => void
 }) {
@@ -49,6 +53,8 @@ export function RuleSheet({
   const accept = useAcceptRuleProposal(projectId)
   const remove = useDeleteRuleProposal(projectId)
   const busy = accept.isPending || remove.isPending
+  const risksId = React.useId()
+  const fullId = React.useId()
 
   const acceptOne = async (item: RuleProposal) => {
     onLeaving(item)
@@ -56,7 +62,7 @@ export function RuleSheet({
       const { leftOut } = await accept.mutateAsync(item)
       if (leftOut > 0) toast.warning(t.linksLeftOut(leftOut))
       else toast.success(d.proposalAccepted)
-      onClose()
+      onHandled(item)
     } catch (error) {
       if (error instanceof TuyauError && error.status === 409) toast.error(d.proposalFull)
       else toast.error(getErrorMessage(error, d.proposalAcceptFailed))
@@ -66,7 +72,7 @@ export function RuleSheet({
     onLeaving(item)
     try {
       await remove.mutateAsync(item)
-      onClose()
+      onHandled(item)
     } catch (error) {
       toast.error(getErrorMessage(error, t.deleteFailed))
     }
@@ -104,7 +110,9 @@ export function RuleSheet({
           <Button
             size="sm"
             aria-label={d.acceptItem(item.statement)}
-            aria-describedby={noteId}
+            aria-describedby={[noteId, risksOf(item).length > 0 && risksId, full && fullId]
+              .filter(Boolean)
+              .join(' ')}
             disabled={full || busy}
             onClick={() => void acceptOne(item)}
           >
@@ -116,12 +124,16 @@ export function RuleSheet({
     >
       {(item) => (
         <>
-          <Risks statement={item.statement} />
+          <Risks id={risksId} risks={risksOf(item)} />
           {item.evidence.length > 0 && <Evidence rule={item} />}
           <div className="flex flex-col gap-1.5 text-[13px] text-muted-foreground">
             {older && <p className="m-0">{t.olderCommit}</p>}
             {item.codeKeys.length > 0 && <p className="m-0">{t.codeKeys(item.codeKeys.length)}</p>}
-            {full && <p className="m-0">{d.extractFull(DESIGN_LIMITS.requirementsPerProject)}</p>}
+            {full && (
+              <p id={fullId} className="m-0">
+                {d.extractFull(DESIGN_LIMITS.requirementsPerProject)}
+              </p>
+            )}
           </div>
         </>
       )}
@@ -129,12 +141,13 @@ export function RuleSheet({
   )
 }
 
-function Risks({ statement }: { statement: string }) {
+const risksOf = (rule: RuleProposal) => proposalRisks({ statement: rule.statement, measure: null })
+
+function Risks({ id, risks }: { id: string; risks: ReturnType<typeof risksOf> }) {
   const d = useT().design
-  const risks = proposalRisks({ statement, measure: null })
   if (risks.length === 0) return null
   return (
-    <Alert variant="warning" role="note">
+    <Alert id={id} variant="warning" role="note">
       <TriangleAlertIcon aria-hidden />
       <AlertTitle className="flex flex-col gap-0.5">
         {risks.map((risk) => (

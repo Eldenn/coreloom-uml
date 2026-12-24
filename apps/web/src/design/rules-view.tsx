@@ -138,6 +138,8 @@ function useSelection(visible: readonly number[], unfolded: readonly number[]) {
   const [ticked, setTicked] = React.useState(NONE)
   const [anchor, setAnchor] = React.useState<number | null>(null)
   const selected = keepVisible(ticked, visible)
+  // Hidden by a filter, a rule leaves for good: it would come back selected once the filter goes.
+  if (selected.size < ticked.size) setTicked(selected)
   const some = selected.size > 0
 
   // Escape empties the selection from anywhere but a field; what is open closes first.
@@ -189,6 +191,19 @@ function useOlderThanMap(projectId: number) {
   return (rule: RuleProposal) => newest != null && rule.commit !== newest
 }
 
+/** The modules with a rule the filters show, without the others. */
+const filteredGroups = (groups: readonly RuleGroup[], search: DesignSearch): RuleGroup[] =>
+  groups
+    .map((group) => ({ ...group, rules: filterRules(group.rules, search) }))
+    .filter((group) => group.rules.length > 0)
+
+/** Each module's heading, then its rules unless it is folded. */
+const rowsOf = (groups: readonly RuleGroup[], folded: ReadonlySet<string>): Row[] =>
+  groups.flatMap((group): Row[] => [
+    { kind: 'module', group },
+    ...(folded.has(group.key) ? [] : group.rules.map((rule) => ({ kind: 'rule' as const, rule }))),
+  ])
+
 function RulesToSort({
   projectId,
   search,
@@ -209,18 +224,13 @@ function RulesToSort({
   const noteId = React.useId()
   const [folded, setFolded] = React.useState<ReadonlySet<string>>(() => new Set())
   const fields = useFields(groups)
-  const { listRef, titleRef, markRemoved, onSheetClosed, onRowGone } = focus
+  const { listRef, titleRef, markRemoved, onSheetClosed, onRowGone, onRecordGone } = focus
   const isOlder = useOlderThanMap(projectId)
 
   const all = groups.flatMap((group) => group.rules)
-  const shownGroups = groups
-    .map((group) => ({ ...group, rules: filterRules(group.rules, search) }))
-    .filter((group) => group.rules.length > 0)
+  const shownGroups = filteredGroups(groups, search)
   const shown = shownGroups.flatMap((group) => group.rules)
-  const rows = shownGroups.flatMap((group): Row[] => [
-    { kind: 'module', group },
-    ...(folded.has(group.key) ? [] : group.rules.map((rule) => ({ kind: 'rule' as const, rule }))),
-  ])
+  const rows = rowsOf(shownGroups, folded)
   const visible = shown.map((rule) => rule.id)
   const selection = useSelection(
     visible,
@@ -334,6 +344,10 @@ function RulesToSort({
         noteId={noteId}
         onLeaving={(rule) => {
           markRemoved(placeOf(rule.id))
+        }}
+        onHandled={(rule) => {
+          onSearch({ item: undefined })
+          onRecordGone(placeOf(rule.id))
         }}
         onClose={() => {
           onSearch({ item: undefined })

@@ -343,6 +343,124 @@ test('a proposal deleted disappears; deleting them all asks first', async ({ pag
   expect(api.unhandled).toEqual([])
 })
 
+test('a rule accepted late leaves the next sheet, and the focus, as they are', async ({ page }) => {
+  const { rules, ruleModules: modules } = manyRules(10, 2)
+  const { api, stored } = await openDesign(page, ON, { proposals: rules, modules })
+  let release: () => void = () => undefined
+  api.on('POST', /^\/code-rule-proposals\/\d+\/accept$/, async (url) => {
+    await new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const id = Number(url.pathname.split('/').at(-2))
+    stored.accepted.push(id)
+    stored.proposals = stored.proposals.filter((item) => item.id !== id)
+    return { status: 201, body: { requirementId: 21, linked: 0, leftOut: 0 } }
+  })
+  /** Accepts a rule, then closes its sheet without waiting for the answer. */
+  const acceptAndLeave = async (index: number) => {
+    const sheet = await openRule(page, rules[index].statement)
+    const asked = page.waitForRequest((request) => request.url().endsWith('/accept'))
+    await sheet.getByRole('button', { name: /^Accept/ }).click()
+    await asked
+    await page.keyboard.press('Escape')
+    await expect(sheet).toHaveCount(0)
+    await expect(row(page, rules[index].statement)).toBeFocused()
+  }
+  await page.goto(RULES)
+
+  // The next rule is open when the answer comes: it stays open, with the focus.
+  await acceptAndLeave(0)
+  const next = await openRule(page, rules[1].statement)
+  await expect(next).toBeFocused()
+  release()
+  await expect(page.getByText('Requirement added.')).toBeVisible()
+  await expect(next).toBeFocused()
+  await expect(page).toHaveURL(new RegExp(`item=${String(rules[1].id)}`))
+  await page.keyboard.press('Escape')
+  await expect(row(page, rules[1].statement)).toBeFocused()
+  await expect(row(page, rules[0].statement)).toHaveCount(0)
+
+  // Nothing is open: the row that had the focus is gone, the one now at its place takes it.
+  await acceptAndLeave(1)
+  release()
+  await expect(row(page, rules[1].statement)).toHaveCount(0)
+  await expect(row(page, rules[2].statement)).toBeFocused()
+
+  // The owner went on to type: the focus stays in the field.
+  await acceptAndLeave(2)
+  const search = page.getByRole('searchbox', { name: 'Search the rules' })
+  await search.focus()
+  release()
+  await expect(row(page, rules[2].statement)).toHaveCount(0)
+  await expect(search).toBeFocused()
+  expect(api.unhandled).toEqual([])
+})
+
+test('a rule accepted late does not bring the owner back from another page', async ({ page }) => {
+  const { rules, ruleModules: modules } = manyRules(4, 2)
+  const { api } = await openDesign(page, ON, { proposals: rules, modules })
+  let release: () => void = () => undefined
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  api.on('POST', /^\/code-rule-proposals\/\d+\/accept$/, async () => {
+    await held
+    return { status: 201, body: { requirementId: 21, linked: 0, leftOut: 0 } }
+  })
+  await page.goto(RULES)
+  const sheet = await openRule(page, rules[0].statement)
+  await sheet.getByRole('button', { name: /^Accept/ }).click()
+  await page.keyboard.press('Escape')
+  await expect(sheet).toHaveCount(0)
+  await page.getByRole('link', { name: 'Architectures', exact: true }).first().click()
+  await expect(page).toHaveURL(/\/architectures$/)
+  const title = page.getByRole('heading', { name: 'Architectures', level: 1 })
+  await expect(title).toBeVisible()
+  release()
+  await expect(page.getByText('Requirement added.')).toBeVisible()
+  await expect(page).toHaveURL(/\/architectures$/)
+  await expect(title).toBeVisible()
+  expect(api.unhandled).toEqual([])
+})
+
+test('a rule a filter hid leaves the selection for good; folding and reading again do not', async ({
+  page,
+}) => {
+  const { rules, ruleModules: modules } = manyRules(10, 2)
+  const { api, stored } = await openDesign(page, ON, { proposals: rules, modules })
+  await page.goto(RULES)
+  for (const index of [0, 1, 2]) await tick(page, rules[index].statement).click()
+  await expect(bar(page)).toContainText('3 selected')
+  await page.getByRole('button', { name: 'Fold all' }).click()
+  await page.getByRole('button', { name: 'Unfold all' }).click()
+  await expect(bar(page)).toContainText('3 selected')
+  // One accepted alone: the list is read again, the others stay selected.
+  const sheet = await openRule(page, rules[0].statement)
+  await sheet.getByRole('button', { name: /^Accept/ }).click()
+  await expect(row(page, rules[0].statement)).toHaveCount(0)
+  await expect(bar(page)).toContainText('2 selected')
+
+  const search = page.getByRole('searchbox', { name: 'Search the rules' })
+  await search.fill(rules[1].statement)
+  await expect(bar(page)).toContainText('1 selected')
+  await search.fill('')
+  await expect(row(page, rules[2].statement)).toBeVisible()
+  await expect(bar(page)).toContainText('1 selected')
+  await expect(tick(page, rules[2].statement)).not.toBeChecked()
+
+  // Deleted elsewhere meanwhile: none was, in words.
+  api.on('POST', `${PROPOSALS}/delete`, () => {
+    stored.proposals = stored.proposals.filter((item) => item.id !== rules[1].id)
+    return { body: { deleted: 0 } }
+  })
+  await bar(page).getByRole('button', { name: 'Delete' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()
+  await expect(
+    page.getByText('No rule deleted. 1 was already accepted or deleted elsewhere.'),
+  ).toBeVisible()
+  expect(api.unhandled).toEqual([])
+})
+
 test('reloading the page keeps the proposals', async ({ page }) => {
   const { api } = await openDesign(page, ON, {
     runs: [run('done', 1, 2, 'cap_reached')],
@@ -568,6 +686,9 @@ test('short of room: Accept is held with how many to deselect; a refusal keeps t
   const sheet = await openRule(page, rules[0].statement)
   await expect(sheet.getByRole('button', { name: /^Accept/ })).toBeDisabled()
   await expect(sheet.getByText(/holds 500 requirements, its limit/)).toBeVisible()
+  await expect(sheet.getByRole('button', { name: /^Accept/ })).toHaveAccessibleDescription(
+    /Your model’s reading of the code.*holds 500 requirements, its limit/,
+  )
   expect(api.unhandled).toEqual([])
 })
 
@@ -585,6 +706,9 @@ test('what is to check is marked, explained in the sheet, and asked about before
   await expect(view(page).getByText('To check')).toHaveCount(1)
   const sheet = await openRule(page, risky.statement)
   await expect(sheet.getByText('Contains a file path: check it before accepting.')).toBeVisible()
+  await expect(sheet.getByRole('button', { name: /^Accept/ })).toHaveAccessibleDescription(
+    /Your model’s reading of the code.*Contains a file path/,
+  )
   await expectNoSeriousViolation(page)
   await page.keyboard.press('Escape')
   await expect(row(page, risky.statement)).toBeFocused()
