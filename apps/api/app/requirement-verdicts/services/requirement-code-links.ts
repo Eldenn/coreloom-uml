@@ -9,6 +9,10 @@ import {
 } from '#app/requirement-verdicts/constants/requirement-code-links'
 import RequirementCodeLink from '#app/requirement-verdicts/models/requirement-code-link'
 import { type LinkNode, readLinkableMap } from '#app/requirement-verdicts/services/linkable-nodes'
+import {
+  lockProjectVerdicts,
+  markVerdictStale,
+} from '#app/requirement-verdicts/services/requirement-verdicts'
 import type {
   RequirementCodeLinkOutput,
   RequirementCodeLinksOutput,
@@ -20,7 +24,9 @@ import type User from '#app/users/models/user'
  * The links of a project's requirements to its code: the only writer of `requirement_code_links`.
  * A link names a node by code key; a model's proposal never changes a link the owner confirmed or
  * dismissed, and a requirement holds at most `REQUIREMENT_LINK_LIMITS.perRequirement` links that
- * are not dismissed. Writes for one requirement run under a lock on its row.
+ * are not dismissed. Writes for one requirement run under a lock on its row; those that change its
+ * confirmed links make its verdict stale in the same transaction, under the project's verdict lock,
+ * taken first (`lockConfirmedLinks`).
  */
 
 export const REQUIREMENT_LINK_NOT_FOUND = {
@@ -104,6 +110,15 @@ async function lockRequirement(requirementId: number, trx: TransactionClientCont
   await Requirement.query({ client: trx }).where('id', requirementId).forUpdate().first()
 }
 
+/** The locks of a write that may change the requirement's confirmed links. */
+async function lockConfirmedLinks(
+  requirement: { id: number; projectId: number },
+  trx: TransactionClientContract,
+) {
+  await lockProjectVerdicts(requirement.projectId, trx)
+  await lockRequirement(requirement.id, trx)
+}
+
 const active = (links: readonly RequirementCodeLink[]) =>
   links.filter((link) => link.state !== RequirementLinkState.Dismissed).length
 
@@ -180,7 +195,7 @@ export async function linkByHand(
   codeKey: string,
 ): Promise<{ link: RequirementCodeLink; created: boolean } | 'full'> {
   return db.transaction(async (trx) => {
-    await lockRequirement(requirement.id, trx)
+    await lockConfirmedLinks(requirement, trx)
     const existing = await RequirementCodeLink.query({ client: trx }).where(
       'requirementId',
       requirement.id,
@@ -189,6 +204,7 @@ export async function linkByHand(
     const others = existing.filter((row) => row.codeKey !== codeKey)
     if (active(others) >= REQUIREMENT_LINK_LIMITS.perRequirement) return 'full'
     if (link) {
+      if (link.state !== RequirementLinkState.Confirmed) await markVerdictStale(requirement.id, trx)
       link.useTransaction(trx).merge({ state: RequirementLinkState.Confirmed, orphanedAt: null })
       await link.save()
       return { link, created: false }
@@ -209,6 +225,7 @@ export async function linkByHand(
       },
       { client: trx },
     )
+    await markVerdictStale(requirement.id, trx)
     return { link: created, created: true }
   })
 }
@@ -257,7 +274,7 @@ export async function decideLink(
   state: typeof RequirementLinkState.Confirmed | typeof RequirementLinkState.Dismissed,
 ): Promise<RequirementCodeLink | 'full' | 'gone'> {
   return db.transaction(async (trx) => {
-    await lockRequirement(link.requirementId, trx)
+    await lockConfirmedLinks({ id: link.requirementId, projectId: link.projectId }, trx)
     // Read again under the lock: another request may have decided it meanwhile.
     const current = await RequirementCodeLink.query({ client: trx }).where('id', link.id).first()
     if (!current) return 'gone'
@@ -270,9 +287,28 @@ export async function decideLink(
         .whereNot('id', current.id)
       if (active(others) >= REQUIREMENT_LINK_LIMITS.perRequirement) return 'full'
     }
+    if (
+      state !== current.state &&
+      [state, current.state].includes(RequirementLinkState.Confirmed)
+    ) {
+      await markVerdictStale(current.requirementId, trx)
+    }
     current.useTransaction(trx).merge({ state })
     await current.save()
     return current
+  })
+}
+
+/** Deletes a link; one deleted meanwhile changes nothing. */
+export async function removeLink(link: RequirementCodeLink): Promise<void> {
+  await db.transaction(async (trx) => {
+    await lockConfirmedLinks({ id: link.requirementId, projectId: link.projectId }, trx)
+    const current = await RequirementCodeLink.query({ client: trx }).where('id', link.id).first()
+    if (!current) return
+    if (current.state === RequirementLinkState.Confirmed) {
+      await markVerdictStale(current.requirementId, trx)
+    }
+    await current.useTransaction(trx).delete()
   })
 }
 

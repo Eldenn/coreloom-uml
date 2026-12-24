@@ -747,8 +747,8 @@ export interface Registry {
       paramsTuple: [ParamValue]
       params: { id: ParamValue }
       query: ExtractQuery<InferInput<(typeof import('#app/requirements/validators/requirements-input').updateRequirementInput)>>
-      response: ExtractResponse<Awaited<ReturnType<import('#app/requirements/controllers/requirements-controller').default['update']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirements/controllers/requirements-controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+      response: ExtractResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-edits-controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#app/requirement-verdicts/controllers/requirement-edits-controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
   'requirements.destroy': {

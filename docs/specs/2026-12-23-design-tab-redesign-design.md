@@ -183,7 +183,8 @@ and would deadlock against a batch.
   fit. Today a run without a selection takes every requirement it can judge, so a second run pays
   again for those already judged. A run therefore judges by default only the requirements with no
   verdict or a stale one; "judge all again" stays a choice in the dialog. The estimate follows the
-  choice. **[proposed]** The spending cap is unchanged.
+  choice. **[proposed]** A verdict becomes stale when the code it read changes in a new map, or when
+  its requirement's statement, measure or confirmed links change. The spending cap is unchanged.
 - **Import and export.** The import accepts 500.
 - **Specification layer of the graph.** Its time budget is tested with 100 requirements: the test
   goes to 500, and the figures are reported.

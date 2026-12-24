@@ -94,15 +94,27 @@ export async function createRequirement(
   return created === 'full' ? 'full' : created[0]
 }
 
-/** Changes an owned requirement; omitted fields are left as is. */
+/**
+ * Changes an owned requirement, read again under a lock on its row; omitted fields are left as is.
+ * `restated` when its statement or its measure is another than the one stored. `gone` when it was
+ * deleted meanwhile. Called through `editRequirement` (`requirement-verdicts`), which makes the
+ * verdict of a restated requirement stale in the same transaction.
+ */
 export async function updateRequirement(
-  requirement: Requirement,
+  id: number,
   fields: Partial<RequirementFields>,
-) {
+  trx: TransactionClientContract,
+): Promise<{ requirement: Requirement; restated: boolean } | 'gone'> {
+  const requirement = await Requirement.query({ client: trx }).where('id', id).forUpdate().first()
+  if (!requirement) return 'gone'
+  const { statement, measure } = requirement
   if (fields.category !== undefined) requirement.category = fields.category
   if (fields.priority !== undefined) requirement.priority = fields.priority
   if (fields.statement !== undefined) requirement.statement = fields.statement
   if (fields.measure !== undefined) requirement.measure = fields.measure || null
   await requirement.save()
-  return requirement
+  return {
+    requirement,
+    restated: requirement.statement !== statement || requirement.measure !== measure,
+  }
 }

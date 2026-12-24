@@ -368,7 +368,12 @@ router
       ])
       .as('projects.requirements.extractions.store')
       .use(llmThrottle)
-    router.patch('/requirements/:id', [requirementsController, 'update']).as('requirements.update')
+    router
+      .patch('/requirements/:id', [
+        () => import('#app/requirement-verdicts/controllers/requirement-edits-controller'),
+        'update',
+      ])
+      .as('requirements.update')
     router
       .delete('/requirements/:id', [requirementsController, 'destroy'])
       .as('requirements.destroy')

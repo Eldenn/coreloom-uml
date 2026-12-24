@@ -97,7 +97,9 @@ silently.
   1 to 500 of them: accepted, they become requirements linked to their code, all or none (409 when
   the project has no room for all).
   **Verdicts**: `POST /projects/:id/verdict-runs` judges the requirements with no current verdict;
-  `scope: "all"` judges the others again too, `requirementIds` only those named.
+  `scope: "all"` judges the others again too, `requirementIds` only those named. A verdict becomes
+  stale, so judged again by default, when the code it read changes in a new map, or when its
+  requirement's statement, measure or confirmed links change.
 - **Milestones.** An architecture keeps named states of all its views (a release, a target, a
   state before a migration): `GET`/`POST /architectures/:id/milestones`,
   `GET`/`DELETE /architectures/:id/milestones/:milestoneId` and

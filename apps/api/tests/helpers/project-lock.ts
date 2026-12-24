@@ -1,4 +1,5 @@
 import db from '@adonisjs/lucid/services/db'
+import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import Project from '#app/projects/models/project'
 import User from '#app/users/models/user'
 
@@ -31,13 +32,26 @@ async function lockWaiters(count: number) {
  * Runs both writers while the project's row is held here, frees it once both wait for a lock (the
  * first one first in the queue), and answers their results.
  */
-export async function whileProjectLocked<First, Second>(
+export function whileProjectLocked<First, Second>(
   projectId: number,
   first: () => Promise<First>,
   second: () => Promise<Second>,
 ): Promise<[First, Second]> {
+  return whileLocked(
+    (gate) => gate.from('projects').where('id', projectId).forUpdate().first(),
+    first,
+    second,
+  )
+}
+
+/** As `whileProjectLocked`, with the lock `hold` takes held instead of the project's row. */
+export async function whileLocked<First, Second>(
+  hold: (gate: TransactionClientContract) => Promise<unknown>,
+  first: () => Promise<First>,
+  second: () => Promise<Second>,
+): Promise<[First, Second]> {
   const gate = await db.transaction()
-  await gate.from('projects').where('id', projectId).forUpdate().first()
+  await hold(gate)
   const free = async () => {
     try {
       await lockWaiters(2)

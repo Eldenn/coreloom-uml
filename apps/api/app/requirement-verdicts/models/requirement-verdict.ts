@@ -62,7 +62,10 @@ export default class RequirementVerdict extends BaseModel {
   @column()
   declare resolution: RequirementVerdictResolution
 
-  /** The code it read changed in a newer map (or cannot be told unchanged): judge it again. */
+  /**
+   * Judge it again: the code it read changed in a newer map (or cannot be told unchanged), or the
+   * requirement's statement, measure or confirmed links changed since.
+   */
   @column.dateTime()
   declare staleAt: DateTime | null
 
