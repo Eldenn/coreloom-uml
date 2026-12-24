@@ -20,7 +20,7 @@ import type { Decision, DesignReview, Requirement } from '@/lib/design-records'
 import { type DesignSearch, needsHandling, openFirst } from '@/lib/design-views'
 import { useStoredProvider } from '@/lib/llm-provider'
 import { useT } from '@/lib/locale'
-import type { ProjectDiagram } from '@/lib/project-diagrams'
+import type { DiagramList } from '@/lib/project-diagrams'
 import { sortVerdicts } from '@/lib/requirement-review'
 import type { RequirementVerdict } from '@/lib/requirement-verdicts'
 
@@ -43,7 +43,7 @@ export function ReviewView({
   onSearch: (change: Partial<DesignSearch>) => void
   requirements: UseQueryResult<Requirement[]>
   decisions: UseQueryResult<Decision[]>
-  diagrams: readonly ProjectDiagram[]
+  diagrams: DiagramList
   review: UseQueryResult<DesignReview>
   /** Null while links and verdicts are off. */
   verdicts: UseQueryResult<RequirementVerdict[]> | null
@@ -61,7 +61,7 @@ export function ReviewView({
   const focus = useRowFocus()
   const active = isActiveRun(run)
   const runActive = active || blocked
-  const { estimate, refused, rerunOf } = useVerdictRerun(projectId, {
+  const { estimate, failedCheck, refused, rerunOf } = useVerdictRerun(projectId, {
     wanted: verdicts !== null,
     held: runActive,
   })
@@ -99,6 +99,11 @@ export function ReviewView({
           refused={refused}
           minCapUsd={estimate?.minCapUsd ?? 0}
         />
+      )}
+      {failedCheck && (
+        <ListState query={failedCheck} failed={t.requirementVerdicts.estimateFailed}>
+          {() => null}
+        </ListState>
       )}
       <div className="flex items-center gap-2">
         <Switch
@@ -156,7 +161,7 @@ export function ReviewView({
         }}
         onDeleted={(item) => {
           onSearch({ item: undefined })
-          focus.onRecordGone(placeOf(item))
+          focus.onRowGone(placeOf(item))
         }}
         onClose={() => {
           onSearch({ item: undefined })

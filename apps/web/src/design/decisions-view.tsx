@@ -19,7 +19,7 @@ import {
   NO_FILTER,
 } from '@/lib/design-views'
 import { useT } from '@/lib/locale'
-import type { ProjectDiagram } from '@/lib/project-diagrams'
+import type { DiagramList } from '@/lib/project-diagrams'
 import { cn } from '@/lib/utils'
 
 export function DecisionsView({
@@ -37,12 +37,12 @@ export function DecisionsView({
   onSearch: (change: Partial<DesignSearch>) => void
   decisions: UseQueryResult<Decision[]>
   requirements: UseQueryResult<Requirement[]>
-  diagrams: readonly ProjectDiagram[]
+  diagrams: DiagramList
   onAdd: () => void
   onEdit: (decision: Decision) => void
 }) {
   const t = useT().design
-  const { listRef, titleRef, markRemoved, onSheetClosed, onRowGone, onRecordGone } = useRowFocus()
+  const { listRef, titleRef, markRemoved, onSheetClosed, onRowGone } = useRowFocus()
   const all = decisions.data ?? []
   const waiting = all.filter(awaitsReview)
   const shown = filterDecisions([...waiting, ...all.filter((item) => !awaitsReview(item))], search)
@@ -137,7 +137,7 @@ export function DecisionsView({
         }}
         onHandled={(item) => {
           onSearch({ item: undefined })
-          onRecordGone(placeOf(item))
+          onRowGone(placeOf(item))
         }}
         onClose={() => {
           onSearch({ item: undefined })

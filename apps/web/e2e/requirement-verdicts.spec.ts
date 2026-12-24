@@ -492,14 +492,55 @@ test('“Judge again” says why it is held while the estimate is read, and once
   await expect(again).toBeDisabled()
   await expect(again).toHaveAccessibleDescription('Checking whether it can be judged…')
   release()
-  const failed = 'Could not check whether it can be judged: reload the page to try again.'
+  const failed = 'Could not check whether it can be judged.'
   await expect(again).toHaveAccessibleDescription(failed)
   await expect(panel.getByText(failed)).toBeVisible()
   await expectNoSeriousViolation(page)
 
+  // The sheet ties the reason to its button too, and has a retry of its own.
+  const sheet = await openRequirement(page, requirements[0].statement)
+  await expect(sheet.getByRole('button', { name: /^Judge .* again$/ })).toHaveAccessibleDescription(
+    failed,
+  )
+  await expect(sheet.getByRole('alert').getByRole('button', { name: 'Retry' })).toBeVisible()
+  await expectNoSeriousViolation(page)
+  await page.keyboard.press('Escape')
+  await expect(sheet).toHaveCount(0)
+  api.on('GET', ESTIMATE, { body: estimate })
+  await page.getByRole('alert').getByRole('button', { name: 'Retry' }).click()
+  await expect(again).toBeEnabled()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+
   api.on('GET', ESTIMATE, { body: { ...estimate, requirementIds: [] } })
   await page.reload()
   await expect(again).toHaveAccessibleDescription('Confirm a code link first.')
+  expect(api.unhandled).toEqual([])
+})
+
+test('the code links of a requirement say when they load, and when they failed, with a retry', async ({
+  page,
+}) => {
+  const state: State = { links: [link(1, 11, ownerCheck, 'confirmed')], verdicts: [] }
+  const api = await openDesign(page, ['requirement-verdicts'], state)
+  let release: () => void = () => undefined
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  api.on('GET', LINKS, async () => {
+    await held
+    return { status: 422, body: { error: { message: 'Refused' } } }
+  })
+  await page.goto(DESIGN_TAB)
+  const sheet = await openRequirement(page, requirements[0].statement)
+  await expect(sheet.getByRole('status', { name: 'Loading' })).toBeVisible()
+  release()
+  const alert = sheet.getByRole('alert')
+  await expect(alert).toContainText('The code links could not be loaded.')
+  await expectNoSeriousViolation(page)
+  api.on('GET', LINKS, { body: { codeMapId: 41, links: state.links } })
+  await alert.getByRole('button', { name: 'Retry' }).click()
+  await expect(sheet.getByText('assertOwner')).toBeVisible()
+  await expect(sheet.getByRole('alert')).toHaveCount(0)
   expect(api.unhandled).toEqual([])
 })
 

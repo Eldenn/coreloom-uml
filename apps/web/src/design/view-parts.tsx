@@ -56,7 +56,8 @@ export function ListState<T>({
       <Alert variant="destructive">
         <AlertTitle className="line-clamp-none">{failed ?? t.loadFailed}</AlertTitle>
         <AlertDescription>
-          <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
+          {/* Inside a form too, where a button without a type would submit. */}
+          <Button type="button" variant="outline" size="sm" onClick={() => void query.refetch()}>
             {t.retry}
           </Button>
         </AlertDescription>

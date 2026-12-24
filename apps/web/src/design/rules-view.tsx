@@ -224,7 +224,7 @@ function RulesToSort({
   const noteId = React.useId()
   const [folded, setFolded] = React.useState<ReadonlySet<string>>(() => new Set())
   const fields = useFields(groups)
-  const { listRef, titleRef, markRemoved, onSheetClosed, onRowGone, onRecordGone } = focus
+  const { listRef, titleRef, markRemoved, onSheetClosed, onRowGone, moveTo } = focus
   const isOlder = useOlderThanMap(projectId)
 
   const all = groups.flatMap((group) => group.rules)
@@ -291,7 +291,7 @@ function RulesToSort({
             room={room}
             noteId={noteId}
             onClear={() => {
-              onRowGone(firstPlace([...selected]))
+              moveTo(firstPlace([...selected]))
               selection.clear()
             }}
             onHandled={(ids) => {
@@ -347,7 +347,7 @@ function RulesToSort({
         }}
         onHandled={(rule) => {
           onSearch({ item: undefined })
-          onRecordGone(placeOf(rule.id))
+          onRowGone(placeOf(rule.id))
         }}
         onClose={() => {
           onSearch({ item: undefined })

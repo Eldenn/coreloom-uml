@@ -14,6 +14,7 @@ import { useAppForm } from '@/components/ui/form'
 import { toast } from '@/components/ui/sonner'
 import { Spinner } from '@/components/ui/spinner'
 import { SheetField } from '@/design/item-sheet'
+import { ListState } from '@/design/view-parts'
 import { getErrorMessage } from '@/lib/client'
 import type { Requirement } from '@/lib/design-records'
 import { useFeature } from '@/lib/feature-flags'
@@ -49,49 +50,53 @@ export function RequirementLinks({
   // Choosing the node in the graph needs the Code tab's graph.
   const codeGraph = useFeature('code-graph')
   const query = useRequirementLinks(projectId, true)
-  if (!query.data) return null
-
-  const links = sortLinks(query.data.links.filter((link) => link.requirementId === requirement.id))
-  const confirmed = links.filter((link) => link.state === 'confirmed').length
-  const proposed = links.filter((link) => link.state === 'proposed').length
-  const hasMap = query.data.codeMapId !== null
-
   return (
-    <SheetField label={t.linksSummary(confirmed, proposed)}>
-      <div className="flex flex-col gap-3">
-        {!hasMap ? (
-          <p className="m-0 text-[13px] text-muted-foreground">{t.noMap}</p>
-        ) : (
-          <>
-            {links.length === 0 ? (
-              <p className="m-0 text-[13px] text-muted-foreground">{t.noLink}</p>
-            ) : (
-              <ul
-                aria-label={t.linksOf(requirement.statement)}
-                className="m-0 flex list-none flex-col gap-2 p-0"
-              >
-                {links.map((link) => (
-                  <LinkRow key={link.id} projectId={projectId} link={link} />
-                ))}
-              </ul>
-            )}
-            <ProposeLinks projectId={projectId} requirementId={requirement.id} />
-            <AddLinkForm projectId={projectId} requirementId={requirement.id} />
-            {codeGraph && (
-              <Button variant="outline" size="sm" className="w-fit" asChild>
-                <Link
-                  to="/projects/$projectId"
-                  params={{ projectId }}
-                  search={{ tab: 'code', requirement: requirement.id, pick: true }}
-                >
-                  <WaypointsIcon aria-hidden /> {tLayer.pickInGraph}
-                </Link>
-              </Button>
-            )}
-          </>
-        )}
-      </div>
-    </SheetField>
+    <ListState query={query} failed={t.linksFailed}>
+      {(body) => {
+        const links = sortLinks(body.links.filter((link) => link.requirementId === requirement.id))
+        const confirmed = links.filter((link) => link.state === 'confirmed').length
+        const proposed = links.filter((link) => link.state === 'proposed').length
+        const hasMap = body.codeMapId !== null
+
+        return (
+          <SheetField label={t.linksSummary(confirmed, proposed)}>
+            <div className="flex flex-col gap-3">
+              {!hasMap ? (
+                <p className="m-0 text-[13px] text-muted-foreground">{t.noMap}</p>
+              ) : (
+                <>
+                  {links.length === 0 ? (
+                    <p className="m-0 text-[13px] text-muted-foreground">{t.noLink}</p>
+                  ) : (
+                    <ul
+                      aria-label={t.linksOf(requirement.statement)}
+                      className="m-0 flex list-none flex-col gap-2 p-0"
+                    >
+                      {links.map((link) => (
+                        <LinkRow key={link.id} projectId={projectId} link={link} />
+                      ))}
+                    </ul>
+                  )}
+                  <ProposeLinks projectId={projectId} requirementId={requirement.id} />
+                  <AddLinkForm projectId={projectId} requirementId={requirement.id} />
+                  {codeGraph && (
+                    <Button variant="outline" size="sm" className="w-fit" asChild>
+                      <Link
+                        to="/projects/$projectId"
+                        params={{ projectId }}
+                        search={{ tab: 'code', requirement: requirement.id, pick: true }}
+                      >
+                        <WaypointsIcon aria-hidden /> {tLayer.pickInGraph}
+                      </Link>
+                    </Button>
+                  )}
+                </>
+              )}
+            </div>
+          </SheetField>
+        )
+      }}
+    </ListState>
   )
 }
 

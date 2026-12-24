@@ -50,7 +50,7 @@ export function RequirementsView({
   const t = useT().design
   const tLayer = useT().specLayer
   const tVerdicts = useT().requirementVerdicts
-  const { listRef, titleRef, markRemoved, onSheetClosed, onRecordGone } = useRowFocus()
+  const { listRef, titleRef, markRemoved, onSheetClosed, onRowGone } = useRowFocus()
   const current = verdicts?.data
   const all = requirements.data ?? []
   const shown = filterRequirements(all, search, current ? verdictStates(current) : null)
@@ -159,7 +159,7 @@ export function RequirementsView({
         }}
         onDeleted={(item) => {
           onSearch({ item: undefined })
-          onRecordGone(placeOf(item))
+          onRowGone(placeOf(item))
         }}
         onClose={() => {
           onSearch({ item: undefined })

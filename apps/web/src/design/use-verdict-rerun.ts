@@ -36,6 +36,8 @@ export function useVerdictRerun(
   }
   return {
     estimate: data,
+    /** What was asked to say what can be judged, when it failed: to be shown with its retry. */
+    failedCheck: data === undefined && estimate.isError ? estimate : null,
     /** Why the last one could not start. */
     refused: held ? null : starter.error,
     rerunOf: (requirementId: number): VerdictRerun => ({

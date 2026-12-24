@@ -17,7 +17,7 @@ import {
   useDeleteDecision,
 } from '@/lib/design-records'
 import { useT } from '@/lib/locale'
-import type { ProjectDiagram } from '@/lib/project-diagrams'
+import type { DiagramList } from '@/lib/project-diagrams'
 
 export function DecisionSheet({
   projectId,
@@ -36,7 +36,7 @@ export function DecisionSheet({
   /** The title of the decision a proposal would replace. */
   replaces: string | undefined
   requirements: UseQueryResult<Requirement[]>
-  diagrams: readonly ProjectDiagram[]
+  diagrams: DiagramList
   onEdit: (decision: Decision) => void
   /** Before the deletion, or the dismissal, is asked. */
   onDelete: (decision: Decision) => void
@@ -107,10 +107,9 @@ function DecisionDetails({
   decision: Decision
   replaces: string | undefined
   requirements: UseQueryResult<Requirement[]>
-  diagrams: readonly ProjectDiagram[]
+  diagrams: DiagramList
 }) {
   const t = useT().design
-  const shaped = diagrams.filter((item) => decision.diagramIds.includes(item.id))
   return (
     <>
       {replaces !== undefined && (
@@ -150,13 +149,19 @@ function DecisionDetails({
           )}
         </ListState>
       )}
-      <Linked
-        label={t.linkedDiagrams}
-        rows={shaped}
-        text={(item) => `${item.architecture} / ${item.title}`}
-      />
+      {decision.diagramIds.length > 0 && (
+        <ListState query={diagrams} failed={t.diagramsFailed}>
+          {(all) => (
+            <Linked
+              label={t.linkedDiagrams}
+              rows={all.filter((item) => decision.diagramIds.includes(item.id))}
+              text={(item) => `${item.architecture} / ${item.title}`}
+            />
+          )}
+        </ListState>
+      )}
       <DecisionElements elements={decision.elements} />
-      <DecisionParts parts={decision.parts} diagrams={diagrams} />
+      <DecisionParts parts={decision.parts} diagrams={diagrams.data ?? []} />
     </>
   )
 }

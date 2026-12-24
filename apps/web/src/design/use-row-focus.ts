@@ -25,18 +25,18 @@ export function useRowFocus() {
       focusPlace(index === -1 ? removedAt.current : index)
       removedAt.current = -1
     },
-    /** After a row left by its own buttons: the list, read again, is drawn a moment later. */
-    onRowGone: (index: number) => {
+    /** After the control that had the focus went on purpose, a selection's bar cleared by hand. */
+    moveTo: (index: number) => {
       setTimeout(() => {
         focusPlace(index)
       })
     },
     /**
-     * After a record left by an action of its sheet; `index`, its place before. Closed since, the
-     * sheet had given the focus back to the row, and it went with it. Focus that is anywhere else
-     * stays there: a sheet closing, the next one open, a field.
+     * After a request that took a row out of the list; `index`, its place before. The list, read
+     * again, is drawn a moment later, and the focus went with the row if it was still there. Focus
+     * that is anywhere else stays: a sheet closing, the next one open, a field being typed in.
      */
-    onRecordGone: (index: number) => {
+    onRowGone: (index: number) => {
       setTimeout(() => {
         if (document.activeElement === document.body) focusPlace(index)
       })

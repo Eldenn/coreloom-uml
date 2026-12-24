@@ -774,6 +774,203 @@ test('Requirements: the verdict filter waits for the verdicts, and says when the
   expect(api.unhandled).toEqual([])
 })
 
+/** The project's architecture, with one view drawn. */
+const drawnArchitecture = {
+  ...architecture,
+  diagrams: architecture.diagrams.slice(0, 1).map((diagram) => ({
+    ...diagram,
+    content: { kind: 'component' as const, elements: [], relations: [] },
+  })),
+}
+const REFUSED = { status: 422, body: { error: { message: 'Refused' } } }
+
+test('diagrams being read, or not read, are never taken for none', async ({ page }) => {
+  const [view] = drawnArchitecture.diagrams
+  const { api } = await openDesign(page, {
+    requirements: manyRequirements(2),
+    decisions: [decision(201, 'Which shape?', { diagramIds: [view.id] })],
+    review: { findings: [], modelFindings: [viewFinding(71, { decisionId: 201 })] },
+  })
+  const detail = `/architectures/${String(ARCHITECTURE_ID)}`
+  const { held, release } = hold()
+  api
+    .on('GET', '/architectures', { body: paginated([drawnArchitecture]) })
+    .on('GET', detail, async () => {
+      await held
+      return REFUSED
+    })
+  await page.goto(`${DESIGN_TAB}&list=review`)
+  const found = page.getByRole('region', { name: 'Found in the views' })
+  const wrong = page.getByText(/^Add a requirement or a decision/)
+  await expect(found.getByRole('status', { name: 'Loading' })).toBeVisible()
+  await expect(wrong).toHaveCount(0)
+  release()
+  const failed = 'The diagrams could not be loaded.'
+  await expect(found.getByRole('alert')).toContainText(failed)
+  await expect(wrong).toHaveCount(0)
+  // The finding needs them only to say where it is.
+  await expect(found.getByText('Which shape?')).toBeVisible()
+  await expectNoSeriousViolation(page)
+
+  await page.goto(`${DESIGN_TAB}&list=decisions&item=201`)
+  const sheet = page.getByRole('dialog', { name: 'Which shape?' })
+  await expect(sheet.getByRole('alert')).toContainText(failed)
+  // The list of architectures was read: the retry reads the one that failed.
+  api.on('GET', detail, { body: { architecture: drawnArchitecture } })
+  await sheet.getByRole('button', { name: 'Retry' }).click()
+  await expect(sheet.getByText('Diagrams it shapes')).toBeVisible()
+  await expect(sheet.getByRole('alert')).toHaveCount(0)
+  await page.goto(`${DESIGN_TAB}&list=review`)
+  await expect(page.getByRole('button', { name: 'Review the views' })).toBeEnabled()
+
+  // Read, and nothing is drawn: now it is said.
+  api.on('GET', '/architectures', { body: paginated([]) })
+  await page.reload()
+  await expect(wrong).toBeVisible()
+  expect(api.unhandled).toEqual([])
+})
+
+test('the decision form says what it could not read, and a retry brings its fields', async ({
+  page,
+}) => {
+  const requirements = manyRequirements(2)
+  const { api } = await openDesign(page)
+  api
+    .on('GET', `${PROJECT}/requirements`, REFUSED)
+    .on('GET', '/architectures', { body: paginated([drawnArchitecture]) })
+    .on('GET', `/architectures/${String(ARCHITECTURE_ID)}`, REFUSED)
+  await page.goto(`${DESIGN_TAB}&list=decisions`)
+  await page.getByRole('button', { name: 'Add a decision' }).click()
+  const form = page.getByRole('dialog', { name: 'New decision' })
+  const alerts = form.getByRole('alert')
+  await expect(alerts).toHaveText([
+    /The requirements could not be loaded\./,
+    /The diagrams could not be loaded\./,
+  ])
+  await expectNoSeriousViolation(page)
+  await form.getByLabel('Question').fill('Which queue?')
+  api
+    .on('GET', `${PROJECT}/requirements`, { body: paginated(requirements) })
+    .on('GET', `/architectures/${String(ARCHITECTURE_ID)}`, {
+      body: { architecture: drawnArchitecture },
+    })
+  await alerts.first().getByRole('button', { name: 'Retry' }).click()
+  await expect(form.getByRole('combobox', { name: 'Requirements it serves' })).toBeVisible()
+  await alerts.first().getByRole('button', { name: 'Retry' }).click()
+  await expect(form.getByRole('combobox', { name: 'Diagrams it shapes' })).toBeVisible()
+  // Retrying is not saving: nothing is refused, what was typed stays.
+  await expect(alerts).toHaveCount(0)
+  await expect(form.getByLabel('Question')).toHaveValue('Which queue?')
+  expect(api.unhandled).toEqual([])
+})
+
+for (const [view, title, field] of [
+  ['requirements', 'Edit the requirement', 'Measure'],
+  ['decisions', 'Edit the decision', 'Consequences'],
+] as const) {
+  test(`${view}: a save that ends late leaves the form opened since`, async ({ page }) => {
+    const requirements = manyRequirements(2)
+    const decisions = [decision(1001, 'Which shape?'), decision(1002, 'Which queue?')]
+    const { api } = await openDesign(page, { requirements, decisions })
+    const { held, release } = hold()
+    api.on('PATCH', `/${view}/1001`, async () => {
+      await held
+      return { body: { requirement: requirements[0], decision: decisions[0] } }
+    })
+    const names =
+      view === 'requirements'
+        ? requirements.map((item) => item.statement)
+        : decisions.map((item) => item.title)
+    await page.goto(`${DESIGN_TAB}&list=${view}`)
+    const form = page.getByRole('dialog', { name: title })
+    const edit = async (name: string) => {
+      await row(page, name).click()
+      await page.getByRole('dialog', { name }).getByRole('button', { name: /^Edit/ }).click()
+      await expect(form).toBeVisible()
+    }
+    await edit(names[0])
+    const asked = page.waitForRequest((request) => request.method() === 'PATCH')
+    await form.getByRole('button', { name: 'Save' }).click()
+    await asked
+    await page.keyboard.press('Escape')
+    // The sheet it was opened from is in front again, then closed too.
+    await expect(page.getByRole('dialog', { name: names[0] })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+
+    await edit(names[1])
+    await form.getByLabel(field).fill('Typed since')
+    release()
+    await expect(page.getByText(/saved\.$/)).toBeVisible()
+    await expect(form.getByLabel(field)).toHaveValue('Typed since')
+    // Its own save still closes it.
+    api.on('PATCH', `/${view}/1002`, {
+      body: { requirement: requirements[1], decision: decisions[1] },
+    })
+    await form.getByRole('button', { name: 'Save' }).click()
+    await expect(form).toHaveCount(0)
+    expect(api.unhandled).toEqual([])
+  })
+}
+
+test('a row handled late does not take the focus from where the owner went', async ({ page }) => {
+  const requirements = manyRequirements(3)
+  const proposed = { origin: 'agent', status: 'proposed' } as const
+  const { api, stored } = await openDesign(page, {
+    requirements,
+    decisions: [decision(204, 'Mails?', proposed), decision(201, 'Which shape?')],
+    verdicts: [verdict(1, 1001, 'not_met'), verdict(2, 1002, 'partial')],
+    review: {
+      findings: [],
+      modelFindings: [
+        viewFinding(71, { requirementId: 1001 }),
+        viewFinding(72, { requirementId: 1003 }),
+      ],
+    },
+  })
+  let answer = hold()
+  api
+    .on('PATCH', '/requirement-verdicts/1', async () => {
+      await answer.held
+      return { body: { verdict: { ...stored.verdicts[0], resolution: 'done' } } }
+    })
+    .on('PATCH', '/design-findings/71', async () => {
+      await answer.held
+      return { body: { finding: { ...stored.review.modelFindings[0], resolution: 'done' } } }
+    })
+    .on('PATCH', '/decisions/204', async () => {
+      await answer.held
+      stored.decisions = stored.decisions.map((item) => ({ ...item, origin: 'owner' as const }))
+      return { body: { decision: stored.decisions[0] } }
+    })
+  await page.goto(`${DESIGN_TAB}&list=review`)
+  const elsewhere = page.getByRole('switch', { name: 'Show those done or ignored too' })
+  for (const name of ['Verdicts to handle', 'Found in the views']) {
+    answer = hold()
+    const group = page.getByRole('region', { name })
+    await expect(group.getByRole('listitem')).toHaveCount(2)
+    await group
+      .getByRole('button', { name: `Mark as done: “${requirements[0].statement}”` })
+      .click()
+    await elsewhere.focus()
+    answer.release()
+    await expect(group.getByRole('listitem')).toHaveCount(1)
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve)))
+    await expect(elsewhere).toBeFocused()
+  }
+
+  answer = hold()
+  await page.goto(`${DESIGN_TAB}&list=decisions`)
+  await page.getByRole('button', { name: 'Keep “Mails?”' }).click()
+  const search = page.getByRole('searchbox', { name: 'Search the decisions' })
+  await search.focus()
+  answer.release()
+  await expect(page.getByRole('button', { name: 'Keep “Mails?”' })).toHaveCount(0)
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve)))
+  await expect(search).toBeFocused()
+  expect(api.unhandled).toEqual([])
+})
+
 test('Review: what to handle in three groups, counted, marked done or ignored, opened again', async ({
   page,
 }) => {

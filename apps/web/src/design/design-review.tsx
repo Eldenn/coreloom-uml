@@ -26,7 +26,7 @@ import { openFirst } from '@/lib/design-views'
 import { useCoreloomI18n } from '@/lib/i18n'
 import { providerCallFailure, type StoredProvider, useStoredProvider } from '@/lib/llm-provider'
 import { useLocale, useT } from '@/lib/locale'
-import type { ProjectDiagram } from '@/lib/project-diagrams'
+import type { DiagramList } from '@/lib/project-diagrams'
 import { cn } from '@/lib/utils'
 import { useProviderFailureText } from '@/llm/provider-failure'
 
@@ -38,16 +38,31 @@ type RecordList = UseQueryResult<Requirement[]> | UseQueryResult<Decision[]>
 
 const firstUnread = (lists: readonly RecordList[]) => lists.find((list) => list.data === undefined)
 
-/** The list some finding's subject is in, not read yet or not readable: it is not "deleted since". */
-const unreadSubjects = (
+const isRecorded = (lists: readonly RecordList[]) =>
+  lists.some((list) => list.data !== undefined && list.data.length > 0)
+
+/**
+ * The list to wait for, or to say failed, and whether the findings show meanwhile. Until a list is
+ * read, nothing says that a finding's subject is gone, nor that no record or no view is there.
+ */
+function readingState(
   findings: readonly DesignModelFinding[],
   requirements: UseQueryResult<Requirement[]>,
   decisions: UseQueryResult<Decision[]>,
-) =>
-  firstUnread([
+  diagrams: DiagramList,
+) {
+  const subjects = firstUnread([
     ...(findings.some((finding) => finding.decisionId !== null) ? [decisions] : []),
     ...(findings.some((finding) => finding.requirementId !== null) ? [requirements] : []),
   ])
+  if (subjects) return { unread: subjects, listed: false }
+  const records = [requirements, decisions]
+  const unread =
+    (isRecorded(records) ? undefined : firstUnread(records)) ??
+    (diagrams.data === undefined ? diagrams : undefined)
+  // Without the views a finding only lacks where it is: it waits for them, not for their retry.
+  return { unread, listed: unread === undefined || unread.isError }
+}
 
 /** The owner's model on the views: the review, then its findings, open and most severe first. */
 export function ViewFindings({
@@ -65,7 +80,7 @@ export function ViewFindings({
   handled: boolean
   requirements: UseQueryResult<Requirement[]>
   decisions: UseQueryResult<Decision[]>
-  diagrams: readonly ProjectDiagram[]
+  diagrams: DiagramList
   run: ModelDesignReview
 }) {
   const t = useT().design
@@ -75,12 +90,12 @@ export function ViewFindings({
   const { listRef, titleRef, onRowGone } = useRowFocus()
 
   // Only an architecture with something drawn can be read.
-  const drawn = diagrams.filter((diagram) => diagram.content !== null)
+  const views = diagrams.data ?? []
+  const drawn = views.filter((diagram) => diagram.content !== null)
   const architectureIds = [...new Set(drawn.map((diagram) => diagram.architectureId))]
   const titleOf = (architectureId: number) =>
-    diagrams.find((diagram) => diagram.architectureId === architectureId)?.architecture ?? ''
-  const recorded = [requirements, decisions].some((list) => list.data && list.data.length > 0)
-  const ready = architectureIds.length > 0 && recorded
+    views.find((diagram) => diagram.architectureId === architectureId)?.architecture ?? ''
+  const ready = architectureIds.length > 0 && isRecorded([requirements, decisions])
   const subjectOf = (finding: DesignModelFinding) =>
     decisions.data?.find((decision) => decision.id === finding.decisionId)?.title ??
     requirements.data?.find((requirement) => requirement.id === finding.requirementId)?.statement ??
@@ -89,9 +104,7 @@ export function ViewFindings({
     [...findings].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]),
     handled,
   )
-  const subjectsUnread = unreadSubjects(shown, requirements, decisions)
-  // Until both are read, nothing says either that no record is there.
-  const unread = subjectsUnread ?? (recorded ? undefined : firstUnread([requirements, decisions]))
+  const { unread, listed } = readingState(shown, requirements, decisions, diagrams)
   const mark = (finding: DesignModelFinding, resolution: Resolution, index: number) => {
     resolve
       .mutateAsync({ id: finding.id, resolution })
@@ -127,35 +140,39 @@ export function ViewFindings({
           <AlertDescription>{failureText(providerCallFailure(run.error))}</AlertDescription>
         </Alert>
       )}
-      {unread && <ListState query={unread}>{() => null}</ListState>}
-      {shown.length === 0 && (
-        <p className="m-0 text-[13px] text-muted-foreground">
-          {findings.length === 0 ? t.modelReviewNone : t.modelReviewHandled}
-        </p>
+      {unread && (
+        <ListState query={unread} failed={unread === diagrams ? t.diagramsFailed : undefined}>
+          {() => null}
+        </ListState>
       )}
-      {shown.length > 0 && !subjectsUnread && (
-        <WindowList
-          ref={listRef}
-          aria-label={t.inViews}
-          items={shown}
-          getKey={(finding) => finding.id}
-          estimateSize={() => 92}
-          renderItem={(finding, index) => (
-            <FindingRow
-              finding={finding}
-              subject={subjectOf(finding)}
-              where={t.modelReviewWhere(
-                titleOf(finding.architectureId),
-                diagrams.find((diagram) => diagram.id === finding.diagramId)?.title ?? null,
-              )}
-              busy={resolve.isPending}
-              onResolve={(resolution) => {
-                mark(finding, resolution, index)
-              }}
-            />
-          )}
-        />
-      )}
+      {listed &&
+        (shown.length === 0 ? (
+          <p className="m-0 text-[13px] text-muted-foreground">
+            {findings.length === 0 ? t.modelReviewNone : t.modelReviewHandled}
+          </p>
+        ) : (
+          <WindowList
+            ref={listRef}
+            aria-label={t.inViews}
+            items={shown}
+            getKey={(finding) => finding.id}
+            estimateSize={() => 92}
+            renderItem={(finding, index) => (
+              <FindingRow
+                finding={finding}
+                subject={subjectOf(finding)}
+                where={t.modelReviewWhere(
+                  titleOf(finding.architectureId),
+                  views.find((diagram) => diagram.id === finding.diagramId)?.title ?? null,
+                )}
+                busy={resolve.isPending}
+                onResolve={(resolution) => {
+                  mark(finding, resolution, index)
+                }}
+              />
+            )}
+          />
+        ))}
     </ReviewGroup>
   )
 }

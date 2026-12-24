@@ -324,6 +324,7 @@ export const en = {
       'Every verdict other than “met”, and any whose code or requirement changed since.',
     nothingToHandle: 'No verdict to handle.',
     verdictsFailed: 'The verdicts could not be loaded.',
+    linksFailed: 'The code links could not be loaded.',
     // Links of a requirement to the code.
     linksSummary: (confirmed: number, proposed: number) =>
       confirmed + proposed === 0
@@ -423,7 +424,7 @@ export const en = {
     rerunOf: (statement: string) => `Judge “${statement}” again`,
     rerunNotLinked: 'Confirm a code link first.',
     rerunChecking: 'Checking whether it can be judged…',
-    rerunCheckFailed: 'Could not check whether it can be judged: reload the page to try again.',
+    rerunCheckFailed: 'Could not check whether it can be judged.',
     resolveFailed: 'The verdict could not be updated.',
     requirementGone: 'A requirement deleted since',
   },
@@ -679,6 +680,7 @@ export const en = {
     loading: 'Loading',
     loadFailed: 'The requirements and decisions could not be loaded.',
     requirementsFailed: 'The requirements could not be loaded.',
+    diagramsFailed: 'The diagrams could not be loaded.',
     retry: 'Retry',
     save: 'Save',
     cancel: 'Cancel',
@@ -4690,6 +4692,7 @@ export const fr: Messages = {
       'Tout verdict autre que « tenue », et ceux dont le code ou l’exigence a changé depuis.',
     nothingToHandle: 'Aucun verdict à traiter.',
     verdictsFailed: 'Les verdicts n’ont pas pu être chargés.',
+    linksFailed: 'Les liens vers le code n’ont pas pu être chargés.',
     // Links of a requirement to the code.
     linksSummary: (confirmed: number, proposed: number) =>
       confirmed + proposed === 0
@@ -4792,8 +4795,7 @@ export const fr: Messages = {
     rerunOf: (statement: string) => `Juger à nouveau « ${statement} »`,
     rerunNotLinked: 'Confirmez d’abord un lien vers le code.',
     rerunChecking: 'Vérification : peut-elle être jugée…',
-    rerunCheckFailed:
-      'Impossible de vérifier si elle peut être jugée : rechargez la page pour réessayer.',
+    rerunCheckFailed: 'Impossible de vérifier si elle peut être jugée.',
     resolveFailed: 'Le verdict n’a pas pu être modifié.',
     requirementGone: 'Une exigence supprimée depuis',
   },
@@ -5060,6 +5062,7 @@ export const fr: Messages = {
     loading: 'Chargement',
     loadFailed: 'Les exigences et les décisions n’ont pas pu être chargées.',
     requirementsFailed: 'Les exigences n’ont pas pu être chargées.',
+    diagramsFailed: 'Les diagrammes n’ont pas pu être chargés.',
     retry: 'Réessayer',
     save: 'Enregistrer',
     cancel: 'Annuler',

@@ -1,6 +1,7 @@
 // A project's Design tab (behind the `design-records` flag): what its architecture has to hold,
 // the decisions taken to hold it, the rules found in its code and what a review says of them, each
 // in its own view. The assistant reads the requirements and decisions before it draws.
+import type { UseQueryResult } from '@tanstack/react-query'
 import * as React from 'react'
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -24,7 +25,7 @@ import {
 import { type DesignSearch, reviewCount, visibleDesignView } from '@/lib/design-views'
 import { useFeature } from '@/lib/feature-flags'
 import { useT } from '@/lib/locale'
-import { type ProjectDiagram, useProjectDiagrams } from '@/lib/project-diagrams'
+import { type DiagramList, useProjectDiagrams } from '@/lib/project-diagrams'
 import { useRequirementVerdicts, useRequirementVerdictsOn } from '@/lib/requirement-verdicts'
 
 /** The dialog's subject: a new one, or the one being changed; null while closed. */
@@ -35,7 +36,7 @@ function useDesignRecords(projectId: number) {
   const requirements = useRequirements(projectId)
   const decisions = useDecisions(projectId)
   const review = useDesignReview(projectId)
-  const { diagrams } = useProjectDiagrams(projectId)
+  const diagrams = useProjectDiagrams(projectId).list
   // Requirement links and verdicts: behind their own flag, with the code maps they read.
   const verdictsOn = useRequirementVerdictsOn()
   const rulesOn = useFeature('code-graph') && verdictsOn
@@ -155,18 +156,19 @@ export function DesignTab({
       <RequirementDialog
         projectId={projectId}
         draft={requirement}
+        // A save that ends late closes its own form, not one opened since.
         onClose={() => {
-          setRequirement(null)
+          setRequirement((now) => (now === requirement ? null : now))
         }}
       />
       <DecisionDialog
         projectId={projectId}
         draft={decision}
         decisions={decisions.data ?? []}
-        requirements={requirements.data ?? []}
+        requirements={requirements}
         diagrams={diagrams}
         onClose={() => {
-          setDecision(null)
+          setDecision((now) => (now === decision ? null : now))
         }}
       />
     </div>
@@ -213,8 +215,8 @@ function DecisionDialog({
   projectId: number
   draft: Draft<Decision>
   decisions: readonly Decision[]
-  requirements: readonly Requirement[]
-  diagrams: readonly ProjectDiagram[]
+  requirements: UseQueryResult<Requirement[]>
+  diagrams: DiagramList
   onClose: () => void
 }) {
   const t = useT().design

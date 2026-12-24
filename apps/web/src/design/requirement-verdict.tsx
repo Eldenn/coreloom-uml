@@ -1,6 +1,7 @@
 // One requirement's verdict: what the owner's model says of the code, with its evidence, to mark
 // done or dismiss, and to ask again once it is stale.
 import { RotateCcwIcon } from 'lucide-react'
+import * as React from 'react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -35,6 +36,7 @@ export function RequirementVerdict({
   const t = useT().requirementVerdicts
   const { locale } = useLocale()
   const resolve = useResolveVerdict(projectId)
+  const reasonId = React.useId()
   const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(
     new Date(verdict.updatedAt),
   )
@@ -55,6 +57,7 @@ export function RequirementVerdict({
             className="ml-auto"
             disabled={rerun.reason !== null}
             aria-label={t.rerunOf(statement)}
+            aria-describedby={rerun.reason === null ? undefined : reasonId}
             onClick={rerun.onRun}
           >
             <RotateCcwIcon aria-hidden /> {t.rerun}
@@ -62,7 +65,9 @@ export function RequirementVerdict({
         )}
       </div>
       {verdict.stale && rerun.reason !== null && (
-        <p className="m-0 text-[13px] text-muted-foreground">{rerun.reason}</p>
+        <p id={reasonId} className="m-0 text-[13px] text-muted-foreground">
+          {rerun.reason}
+        </p>
       )}
       <FindingCard
         title={title}

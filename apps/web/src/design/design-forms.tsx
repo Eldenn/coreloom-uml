@@ -1,4 +1,5 @@
 // The forms of a project's Design tab: one requirement, one decision with the options weighed.
+import type { UseQueryResult } from '@tanstack/react-query'
 import { PlusIcon, Trash2Icon } from 'lucide-react'
 import { z } from 'zod'
 
@@ -6,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { DialogFooter } from '@/components/ui/dialog'
 import { useAppForm } from '@/components/ui/form'
 import { toast } from '@/components/ui/sonner'
+import { ListState } from '@/design/view-parts'
 import { getErrorMessage } from '@/lib/client'
 import { parsePartKey, partKey, partMissing, viewParts } from '@/lib/decision-parts'
 import {
@@ -23,7 +25,7 @@ import {
 } from '@/lib/design-views'
 import { useFeature } from '@/lib/feature-flags'
 import { useT } from '@/lib/locale'
-import type { ProjectDiagram } from '@/lib/project-diagrams'
+import type { DiagramList, ProjectDiagram } from '@/lib/project-diagrams'
 
 /** A select option can't have an empty value. */
 const NONE = 'none'
@@ -456,8 +458,8 @@ export function DecisionForm({
 }: DecisionFormProps & {
   /** The project's decisions, one of which may have replaced this one. */
   decisions: readonly Decision[]
-  requirements: readonly Requirement[]
-  diagrams: readonly ProjectDiagram[]
+  requirements: UseQueryResult<Requirement[]>
+  diagrams: DiagramList
 }) {
   const t = useT()
   const form = useDecisionForm(props)
@@ -498,33 +500,41 @@ export function DecisionForm({
             />
           )}
         </form.AppField>
-        {requirements.length > 0 && (
-          <form.AppField name="requirementIds">
-            {(field) => (
-              <field.MultiSelectField
-                label={t.design.linkedRequirements}
-                options={requirements.map((requirement) => ({
-                  value: String(requirement.id),
-                  label: requirement.statement,
-                }))}
-              />
-            )}
-          </form.AppField>
-        )}
-        {diagrams.length > 0 && (
-          <form.AppField name="diagramIds">
-            {(field) => (
-              <field.MultiSelectField
-                label={t.design.linkedDiagrams}
-                options={diagrams.map((diagram) => ({
-                  value: String(diagram.id),
-                  label: `${diagram.architecture} / ${diagram.title}`,
-                }))}
-              />
-            )}
-          </form.AppField>
-        )}
-        <PartsField form={form} diagrams={diagrams} />
+        <ListState query={requirements} failed={t.design.requirementsFailed}>
+          {(all) =>
+            all.length > 0 && (
+              <form.AppField name="requirementIds">
+                {(field) => (
+                  <field.MultiSelectField
+                    label={t.design.linkedRequirements}
+                    options={all.map((requirement) => ({
+                      value: String(requirement.id),
+                      label: requirement.statement,
+                    }))}
+                  />
+                )}
+              </form.AppField>
+            )
+          }
+        </ListState>
+        <ListState query={diagrams} failed={t.design.diagramsFailed}>
+          {(all) =>
+            all.length > 0 && (
+              <form.AppField name="diagramIds">
+                {(field) => (
+                  <field.MultiSelectField
+                    label={t.design.linkedDiagrams}
+                    options={all.map((diagram) => ({
+                      value: String(diagram.id),
+                      label: `${diagram.architecture} / ${diagram.title}`,
+                    }))}
+                  />
+                )}
+              </form.AppField>
+            )
+          }
+        </ListState>
+        <PartsField form={form} diagrams={diagrams.data ?? []} />
         {props.decision && props.decision.elements.length > 0 && (
           <form.AppField name="elements">
             {(field) => (

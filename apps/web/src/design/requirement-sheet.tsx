@@ -43,7 +43,7 @@ export function RequirementSheet({
   const remove = useDeleteRequirement(projectId)
   const verdictOf = (item: Requirement) =>
     verdicts?.data?.find((verdict) => verdict.requirementId === item.id)
-  const { estimate, refused, rerunOf } = useVerdictRerun(projectId, {
+  const { estimate, failedCheck, refused, rerunOf } = useVerdictRerun(projectId, {
     wanted: requirement !== undefined && verdictOf(requirement)?.stale === true,
     held: runActive,
   })
@@ -95,6 +95,11 @@ export function RequirementSheet({
                 }}
               </ListState>
             </>
+          )}
+          {failedCheck && (
+            <ListState query={failedCheck} failed={t.requirementVerdicts.estimateFailed}>
+              {() => null}
+            </ListState>
           )}
           {refused && (
             <RunStartRefused
