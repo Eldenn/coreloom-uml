@@ -19,8 +19,11 @@ import AiRun from '#app/ai-runs/models/ai-run'
 import { finishRun, markRunning, requestCancel } from '#app/ai-runs/services/ai-runs'
 import { type ReviewLoop, runReviewLoop } from '#app/ai-runs/services/review-run'
 import type { AiRunOutput } from '#app/ai-runs/validators/ai-runs-output'
+import { REPOSITORY_SANDBOX } from '#app/assistant/constants/repository'
 import RepositorySandbox from '#app/assistant/services/repository-sandbox'
 import { updateFlag } from '#app/feature-flags/services/feature-flags'
+import { GithubFailure } from '#app/github/constants/github'
+import GithubApi from '#app/github/services/github-api'
 import ProposeCodeRulesJob from '#app/jobs/propose-code-rules_job'
 import LanguageModels from '#app/llm/services/language-models'
 import Project from '#app/projects/models/project'
@@ -49,6 +52,7 @@ import { reserveCall, reviewExpired } from '#app/requirement-verdicts/services/r
 import type { CodeRuleProposalsOutput } from '#app/requirement-verdicts/validators/code-rule-proposals-output'
 import type { RuleModulesOutput } from '#app/requirement-verdicts/validators/requirement-reviews-output'
 import User from '#app/users/models/user'
+import { type FakeGithubApi, usePrivateRepository, withGithubApp } from '#tests/helpers/fake-github'
 import { type FakeSourceSandboxes, useFakeSourceSandbox } from '#tests/helpers/fake-source-sandbox'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
 import { captureLogs, dumpDatabase } from '#tests/helpers/leaks'
@@ -321,6 +325,97 @@ const REQUIREMENT_TABLES = [
 const readsOf = (sandboxes: FakeSourceSandboxes) =>
   sandboxes.runs.filter((ran) => ran.envs.READ_PATH !== undefined).length
 
+/** Every way the commit cannot be opened in a sandbox, and how many sandboxes were started. */
+const OPENING_FAILURES: {
+  why: string
+  outcome: string
+  created: number
+  arrange: (github: FakeGithubApi, sandboxes: FakeSourceSandboxes) => void
+}[] = [
+  {
+    why: 'an installation token GitHub denies',
+    outcome: 'github_access',
+    created: 0,
+    arrange: (github) => {
+      github.token = { ok: false, failure: GithubFailure.Denied }
+    },
+  },
+  {
+    why: 'a user GitHub says no longer reads the repository',
+    outcome: 'github_access',
+    created: 0,
+    arrange: (github) => {
+      github.access = { ok: true, value: false }
+    },
+  },
+  {
+    why: 'a GitHub that does not answer for the token',
+    outcome: 'github_unreachable',
+    created: 0,
+    arrange: (github) => {
+      github.token = { ok: false, failure: GithubFailure.Unreachable }
+    },
+  },
+  {
+    why: 'a GitHub that does not say whether the user reads the repository',
+    outcome: 'github_unreachable',
+    created: 0,
+    arrange: (github) => {
+      github.access = { ok: false, failure: GithubFailure.Unreachable }
+    },
+  },
+  {
+    why: 'a commit that cannot be fetched',
+    outcome: 'clone_failed',
+    created: 1,
+    arrange: (_github, sandboxes) => {
+      sandboxes.fetchExitCode = 1
+    },
+  },
+  {
+    why: 'a sandbox gone during the fetch',
+    outcome: 'sandbox_unavailable',
+    created: 1,
+    arrange: (_github, sandboxes) => {
+      sandboxes.fetchExitCode = REPOSITORY_SANDBOX.goneExitCode
+    },
+  },
+  {
+    why: 'a sandbox that does not take the credential',
+    outcome: 'sandbox_unavailable',
+    created: 1,
+    arrange: (_github, sandboxes) => {
+      sandboxes.writeFails = true
+    },
+  },
+  {
+    why: 'a sandbox not confirmed cut off',
+    outcome: 'sandbox_unavailable',
+    created: 1,
+    arrange: (_github, sandboxes) => {
+      sandboxes.isolateFails = true
+    },
+  },
+  {
+    why: 'an unexpected failure before the clone',
+    outcome: 'error',
+    created: 0,
+    arrange: (github) => {
+      github.canRead = async () => {
+        throw new Error('unexpected')
+      }
+    },
+  },
+  {
+    why: 'a sandbox that does not start',
+    outcome: 'sandbox_unavailable',
+    created: 0,
+    arrange: (_github, sandboxes) => {
+      sandboxes.available = false
+    },
+  },
+]
+
 test.group('Rules found in the code', (group) => {
   let queued: ReturnType<typeof stubDispatch>
   group.each.setup(() => withDefaultFlags())
@@ -335,6 +430,7 @@ test.group('Rules found in the code', (group) => {
   group.each.teardown(() => {
     app.container.restore(LanguageModels)
     app.container.restore(RepositorySandbox)
+    app.container.restore(GithubApi)
   })
 
   test('a run stores the cleaned proposals of each module and ends done; nothing of the source leaves', async ({
@@ -790,6 +886,25 @@ test.group('Rules found in the code', (group) => {
     assert.equal(review.spentUsd, 0)
     assert.isNotNull(review.endedAt)
   })
+
+  for (const { why, outcome, created, arrange } of OPENING_FAILURES) {
+    test(`${why} ends the run failed, ${outcome}`, async ({ client, assert, cleanup }) => {
+      cleanup(withGithubApp())
+      const sandboxes = useSandboxes()
+      const { model, calls } = echoingModel()
+      useModel(model)
+      const { user, project } = await owner(client)
+      const github = await usePrivateRepository(user.id, sandboxes)
+      arrange(github, sandboxes)
+      const ended = await run(client, user, project.id)
+      assert.equal(ended.status, 'failed')
+      assert.equal(ended.outcome, outcome)
+      assert.lengthOf(sandboxes.created, created)
+      assert.lengthOf(sandboxes.killedIds, created, 'no sandbox is left running')
+      assert.lengthOf(github.revoked, github.token.ok ? 1 : 0)
+      assert.equal(calls.length, 0)
+    })
+  }
 
   test('a sandbox that cannot be opened ends the run failed; an error ends it failed, error', async ({
     client,

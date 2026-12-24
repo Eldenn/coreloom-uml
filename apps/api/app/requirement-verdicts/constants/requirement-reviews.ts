@@ -172,7 +172,13 @@ export const RequirementReviewRefusal = {
   NoRepository: 'no_repository',
   /** The newest map has no commit id. */
   NoCommit: 'no_commit',
-  /** The repository could not be cloned at the commit, or E2B started no sandbox. */
+  /** GitHub refuses access to the repository. */
+  GithubAccess: 'github_access',
+  /** GitHub did not answer. */
+  GithubUnreachable: 'github_unreachable',
+  /** The commit could not be fetched in the sandbox. */
+  CloneFailed: 'clone_failed',
+  /** E2B started no sandbox, lost it, or did not confirm it cut off. */
   Unavailable: 'sandbox_unavailable',
   /** The session's sandbox is gone (ended by E2B, killed): reopen it. */
   SandboxGone: 'sandbox_gone',

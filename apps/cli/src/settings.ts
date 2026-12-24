@@ -153,7 +153,7 @@ export async function removeGithubLogin(
 }
 
 /** Printable ASCII only: `fetch` quotes a header value that holds a null or a line feed in its error. */
-function isApiKey(key: string): boolean {
+export function isApiKey(key: string): boolean {
   return key.startsWith(API_KEY_PREFIX) && /^[\x21-\x7e]+$/.test(key)
 }
 
@@ -212,20 +212,31 @@ function gitConfigValue(value: string): string {
   return `"${value.replace(/["\\]/g, '\\$&')}"`
 }
 
+export type GithubLogin = { key: string; apiUrl: string; git: { name: string; email: string } }
+
+/** What `config.json`, beside its other entries, and `gitconfig` hold once signed in to GitHub. */
+export function githubLoginFiles(
+  { key, apiUrl, git }: GithubLogin,
+  others: Record<string, unknown>,
+): { config: Record<string, unknown>; identity: string } {
+  assertApiKey(key)
+  return {
+    config: { ...others, githubKey: key, githubApiUrl: apiUrl },
+    identity: `[user]\n\tname = ${gitConfigValue(git.name)}\n\temail = ${gitConfigValue(git.email)}\n`,
+  }
+}
+
 /**
  * Writes the key that opens GitHub tokens with the only API URL it may be sent to, and the commit
  * identity it came with. Everything is checked before the first write, so a refusal stores nothing.
  */
 export async function storeGithubLogin(
-  login: { key: string; apiUrl: string; git: { name: string; email: string } },
+  login: GithubLogin,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<string> {
-  const { key, apiUrl, git } = login
-  assertApiKey(key)
-  const identity = `[user]\n\tname = ${gitConfigValue(git.name)}\n\temail = ${gitConfigValue(git.email)}\n`
-  const config = await readUserConfig(env)
+  const { config, identity } = githubLoginFiles(login, await readUserConfig(env))
   await writePrivateFile(gitConfigPath(env), identity)
-  return writeUserConfig({ ...config, githubKey: key, githubApiUrl: apiUrl }, env)
+  return writeUserConfig(config, env)
 }
 
 async function storeUserConfig(key: string, entries: UserConfig, env: NodeJS.ProcessEnv) {

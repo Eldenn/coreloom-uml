@@ -453,8 +453,13 @@ export const en = {
         'The cap is reached: the run stopped before a call that could pass it. Start again with a higher cap for the rest.',
       provider_failed: 'Your model could not be called.',
       provider_problem: 'Your LLM provider can no longer be used: check it in Settings.',
+      github_access:
+        'GitHub refuses access to the repository: reconnect GitHub on the “From GitHub” card of the project’s code maps, then start again.',
+      github_unreachable: 'GitHub did not answer: try again later.',
+      clone_failed:
+        'The repository could not be fetched at the map’s commit: check that this commit still exists on GitHub and, if the repository is private, that GitHub is connected.',
       sandbox_unavailable:
-        'The repository could not be copied into a sandbox at the map’s commit: try again later.',
+        'No usable sandbox could be started, or it stopped during the run: try again later.',
       no_map: 'This project has no ready code map: import one from the Code tab.',
       no_repository: 'The newest code map names no GitHub repository to read.',
       no_commit: 'The newest code map has no commit to read.',
@@ -2583,8 +2588,11 @@ export const en = {
     attention: (login: string) => `Connected to GitHub as ${login}, but it needs your attention`,
     connectInSettings: 'Connect GitHub in Settings',
     openSettings: 'Open settings',
-    containerBefore: 'In the development container, run',
-    containerAfter: 'once per container, and again after 90 days.',
+    pullBefore: 'In a terminal on your machine,',
+    pullAfter:
+      'signs the development container in too: approve it once in your browser, then every 90 days (CLI 0.5.0 or later, with Docker).',
+    containerBefore: 'Otherwise, in the container, run',
+    containerAfter: 'instead.',
     localhostOnly:
       'This instance only listens on localhost, so the development container may not reach it. On the API, set HOST=0.0.0.0 and restart it. This opens the whole API to your local network, unencrypted: do it on a network you trust.',
   },
@@ -2614,7 +2622,7 @@ export const en = {
     github: {
       title: 'Let an agent act on GitHub',
       description: (client: string) =>
-        `"coreloom-uml login --github", run on ${client}, asks for a key that lets the agents there act on GitHub in your name.`,
+        `"coreloom-uml", run on ${client}, asks for a key that lets the agents there act on GitHub in your name.`,
       warningTitle: 'Deny a request you did not start',
       warning:
         'If you did not start this request yourself, or someone sent you this link, deny it: the access goes to the machine that asked, not to this browser.',
@@ -4816,8 +4824,13 @@ export const fr: Messages = {
       provider_failed: 'Votre modèle n’a pas pu être appelé.',
       provider_problem:
         'Votre fournisseur LLM ne peut plus être utilisé : vérifiez-le dans les Paramètres.',
+      github_access:
+        'GitHub refuse l’accès au dépôt : reconnectez GitHub dans l’encadré « Depuis GitHub » des cartes du code du projet, puis relancez.',
+      github_unreachable: 'GitHub n’a pas répondu : réessayez plus tard.',
+      clone_failed:
+        'Le dépôt n’a pas pu être récupéré au commit de la carte : vérifiez que ce commit existe toujours sur GitHub et, si le dépôt est privé, que GitHub est connecté.',
       sandbox_unavailable:
-        'Le dépôt n’a pas pu être copié dans un sandbox au commit de la carte : réessayez plus tard.',
+        'Aucun sandbox utilisable n’a pu démarrer, ou il s’est arrêté pendant le traitement : réessayez plus tard.',
       no_map: 'Ce projet n’a pas de carte du code prête : importez-en une depuis l’onglet Code.',
       no_repository: 'La carte du code la plus récente ne nomme aucun dépôt GitHub à lire.',
       no_commit: 'La carte du code la plus récente n’a pas de commit à lire.',
@@ -7022,8 +7035,11 @@ export const fr: Messages = {
       `Connecté à GitHub en tant que ${login}, mais la connexion demande votre attention`,
     connectInSettings: 'Connecter GitHub dans les Réglages',
     openSettings: 'Ouvrir les réglages',
-    containerBefore: 'Dans le conteneur de développement, lancez',
-    containerAfter: 'une fois par conteneur, puis à nouveau au bout de 90 jours.',
+    pullBefore: 'Dans un terminal de votre machine,',
+    pullAfter:
+      'connecte aussi le conteneur de développement : donnez votre accord une fois dans le navigateur, puis tous les 90 jours (CLI 0.5.0 ou plus récente, avec Docker).',
+    containerBefore: 'Sinon, dans le conteneur, lancez',
+    containerAfter: 'à la place.',
     localhostOnly:
       'Cette instance n’écoute que sur localhost : le conteneur de développement risque de ne pas pouvoir la joindre. Sur l’API, définissez HOST=0.0.0.0, puis redémarrez-la. Toute l’API est alors ouverte à votre réseau local, sans chiffrement : à faire sur un réseau de confiance.',
   },
@@ -7053,7 +7069,7 @@ export const fr: Messages = {
     github: {
       title: 'Laisser un agent agir sur GitHub',
       description: (client: string) =>
-        `« coreloom-uml login --github », lancé sur ${client}, demande une clé qui permet aux agents de cette machine d’agir sur GitHub en votre nom.`,
+        `« coreloom-uml », lancé sur ${client}, demande une clé qui permet aux agents de cette machine d’agir sur GitHub en votre nom.`,
       warningTitle: 'Demande inattendue ? Refusez',
       warning:
         'Si vous n’avez pas lancé cette demande vous-même, ou si quelqu’un vous a envoyé ce lien, refusez : l’accès va à la machine qui l’a demandé, pas à ce navigateur.',

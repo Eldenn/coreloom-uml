@@ -22,9 +22,9 @@ import RepositorySandbox, {
 import { SOURCE_READ_LIMITS } from '#app/code-maps/constants/code-map'
 import type CodeMap from '#app/code-maps/models/code-map'
 import { parseGithubRepository } from '#app/code-maps/services/github-repository'
-import { GITHUB_SOURCE_LIMITS } from '#app/github/constants/github'
+import { GITHUB_SOURCE_LIMITS, GithubFailure } from '#app/github/constants/github'
 import type GithubApi from '#app/github/services/github-api'
-import { isCommitId, isRepositoryPath } from '#app/github/services/github-api'
+import { type GithubResult, isCommitId, isRepositoryPath } from '#app/github/services/github-api'
 import { findGrant } from '#app/github/services/github-grants'
 import { repositoryToken, revokeOnce, TokenFlow } from '#app/github/services/repository-token'
 import { ProviderKind } from '#app/llm-connections/constants/llm-connections'
@@ -57,6 +57,19 @@ export const SourceAbsence = {
   NotFound: 'not_found',
 } as const
 export type SourceAbsence = (typeof SourceAbsence)[keyof typeof SourceAbsence]
+
+/** Why no sandbox holding the commit was handed out (`cloneAtCommit`). */
+export const CloneFailure = {
+  /** GitHub refused the installation token, or says the user no longer reads the repository. */
+  GithubAccess: 'github_access',
+  /** GitHub did not answer, for the token or for the user's access. */
+  GithubUnreachable: 'github_unreachable',
+  /** A sandbox started, but the fetch of the commit failed in it. */
+  CloneFailed: 'clone_failed',
+  /** E2B started no sandbox, or lost it before the commit was in. */
+  SandboxUnavailable: 'sandbox_unavailable',
+} as const
+export type CloneFailure = (typeof CloneFailure)[keyof typeof CloneFailure]
 
 export type SourceReading = {
   excerpts: SourceExcerpt[]
@@ -219,8 +232,9 @@ export type CloneSandboxOptions = {
  * (`repositoryToken`), then GitHub is asked whether the user still reads the repository
  * (`stillGranted`, `GithubApi.canRead`) before any sandbox exists; only then is the token handed
  * to that one fetch (`writeCloneCredential`), revoked as soon as the fetch answered, and again in
- * a `finally` whatever happens. A sandbox whose fetch failed is killed here. `unreadable` when
- * anything failed or threw; never throws, never logs.
+ * a `finally` whatever happens. A sandbox whose fetch failed is killed here. What GitHub, the
+ * fetch or E2B refused is answered as `failed`; anything unexpected is thrown, once cleaned up.
+ * Never logs.
  */
 export async function cloneAtCommit(
   target: SourceCommit,
@@ -228,22 +242,19 @@ export async function cloneAtCommit(
   limits: SourceSandboxLimits,
   flow: TokenFlow,
   options: CloneSandboxOptions = {},
-): Promise<ClonedCommit | Unreadable> {
+): Promise<ClonedCommit | { failed: CloneFailure }> {
   const { repository, commit } = target
-  let access: Awaited<ReturnType<typeof repositoryToken>>
-  try {
-    access = await repositoryToken(user.id, repository.url)
-  } catch {
-    return SourceAbsence.Unreadable
-  }
-  if (typeof access === 'string') return SourceAbsence.Unreadable
+  const access = await repositoryToken(user.id, repository.url)
+  if (typeof access === 'string') return { failed: githubCloneFailure(access) }
   const revoke = revokeOnce(access, flow)
   let sandboxes: RepositorySandbox | null = null
   let sandbox: OpenRepositorySandbox | null = null
   let cloned = false
   try {
-    if (access && !(await stillGranted(access, user.id, repository))) {
-      return SourceAbsence.Unreadable
+    if (access) {
+      const granted = await stillGranted(access, user.id, repository)
+      if (!granted.ok) return { failed: githubCloneFailure(granted.failure) }
+      if (!granted.value) return { failed: CloneFailure.GithubAccess }
     }
     sandboxes = await app.container.make(RepositorySandbox)
     sandbox = await sandboxes.create(
@@ -251,10 +262,10 @@ export async function cloneAtCommit(
       options.onTimeout ?? 'kill',
       options.metadata,
     )
-    if (!sandbox) return SourceAbsence.Unreadable
+    if (!sandbox) return { failed: CloneFailure.SandboxUnavailable }
     const root = REPOSITORY_SANDBOX.root
     if (access && !(await writeCloneCredential(sandbox, root, access.token))) {
-      return SourceAbsence.Unreadable
+      return { failed: CloneFailure.SandboxUnavailable }
     }
     const fetched = await sandbox.run(
       CLONE_AT,
@@ -268,15 +279,22 @@ export async function cloneAtCommit(
     )
     // The commit is in, or never will be: the token has no use left.
     await revoke()
-    if (fetched.exitCode !== 0) return SourceAbsence.Unreadable
+    if (fetched.exitCode === REPOSITORY_SANDBOX.goneExitCode) {
+      return { failed: CloneFailure.SandboxUnavailable }
+    }
+    if (fetched.exitCode !== 0) return { failed: CloneFailure.CloneFailed }
     cloned = true
     return { sandbox, root, sandboxes }
-  } catch {
-    return SourceAbsence.Unreadable
   } finally {
     if (!cloned && sandbox && sandboxes) await sandboxes.kill(sandbox.sandboxId)
     await revoke()
   }
+}
+
+function githubCloneFailure(failure: GithubFailure): CloneFailure {
+  return failure === GithubFailure.Unreachable
+    ? CloneFailure.GithubUnreachable
+    : CloneFailure.GithubAccess
 }
 
 /**
@@ -292,32 +310,35 @@ export async function atCommit<T extends object>(
   flow: TokenFlow,
   use: (sandbox: OpenRepositorySandbox, root: string) => Promise<T | Unreadable>,
 ): Promise<T | Unreadable> {
-  const cloned = await cloneAtCommit(target, user, limits, flow)
-  if (typeof cloned === 'string') return cloned
   try {
-    return await use(cloned.sandbox, cloned.root)
+    const cloned = await cloneAtCommit(target, user, limits, flow)
+    if ('failed' in cloned) return SourceAbsence.Unreadable
+    try {
+      return await use(cloned.sandbox, cloned.root)
+    } finally {
+      await cloned.sandboxes.kill(cloned.sandbox.sandboxId)
+    }
   } catch {
     return SourceAbsence.Unreadable
-  } finally {
-    await cloned.sandboxes.kill(cloned.sandbox.sandboxId)
   }
 }
 
 /**
  * A grant is what GitHub listed when the user connected, and only some removals reach us by
  * webhook: before any file is read with the App's token, GitHub says whether that login still
- * reads the repository. A no drops the grant; no answer reads nothing and keeps it.
+ * reads the repository. A no (`value: false`) drops the grant; no answer (`ok: false`) reads
+ * nothing and keeps it.
  */
 export async function stillGranted(
   access: { github: GithubApi; token: string },
   userId: number,
   repository: { owner: string; name: string; url: string },
-): Promise<boolean> {
+): Promise<GithubResult<boolean>> {
   const grant = await findGrant(userId, repository.url)
-  if (!grant) return false
+  if (!grant) return { ok: true, value: false }
   const allowed = await access.github.canRead(repository, grant.githubLogin, access.token)
   if (allowed.ok && !allowed.value) await grant.delete()
-  return allowed.ok && allowed.value
+  return allowed
 }
 
 const plural = (count: number, one: string, many: string) =>

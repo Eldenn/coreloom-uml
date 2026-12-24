@@ -1,4 +1,4 @@
-import { hostname, platform } from 'node:os'
+import { homedir, hostname, platform } from 'node:os'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { FetchLike } from './api.ts'
 import { CliError } from './errors.ts'
@@ -71,7 +71,8 @@ async function openBrowser(url: string, run: CommandRunner): Promise<void> {
       : platform() === 'win32'
         ? ['rundll32', ['url.dll,FileProtocolHandler', url]]
         : ['xdg-open', [url]]
-  await run(command, args, { cwd: process.cwd(), timeoutMs: 10_000 })
+  // Not from the repository's folder, where Windows would look for the program first.
+  await run(command, args, { cwd: homedir(), timeoutMs: 10_000 })
 }
 
 /** What the owner approved: the new key, with the rest of the answer still to be checked. */

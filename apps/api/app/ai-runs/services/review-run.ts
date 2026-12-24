@@ -64,6 +64,9 @@ export type ReviewRunContext = {
 const OPENING_OUTCOMES: Record<OpeningRefusal, AiRunOutcome> = {
   [RequirementReviewRefusal.Busy]: AiRunOutcome.Busy,
   [RequirementReviewRefusal.TooManyReviews]: AiRunOutcome.TooManyReviews,
+  [RequirementReviewRefusal.GithubAccess]: AiRunOutcome.GithubAccess,
+  [RequirementReviewRefusal.GithubUnreachable]: AiRunOutcome.GithubUnreachable,
+  [RequirementReviewRefusal.CloneFailed]: AiRunOutcome.CloneFailed,
   [RequirementReviewRefusal.Unavailable]: AiRunOutcome.SandboxUnavailable,
   [RequirementReviewRefusal.Expired]: AiRunOutcome.TimeLimit,
   // Something else ended the run's session (the sweep, another opening of the project).

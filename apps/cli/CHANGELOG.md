@@ -1,5 +1,24 @@
 # @coreloom-uml/cli
 
+## 0.5.0
+
+### Minor Changes
+
+- a3211ae: `coreloom-uml pull` signs the development container in to GitHub. When the pulled files hold a container with the GitHub CLI, it opens the approval page once for the project on your machine, then every 90 days, and `gh` and `git push` work as soon as the container opens, a new one included. It needs Docker and a terminal; `coreloom-uml login --github` in the container still works.
+  
+  Upgrade the CLI and generate your agent conventions again. The key is now kept in a Docker volume shared by the containers of a project on the machine, and opens the one repository you choose, so a container signed in before signs in once more after it is rebuilt.
+
+## 0.4.0
+
+### Minor Changes
+
+- 87dba7b: This version brings what the changelog of 0.3.0 announces but the 0.3.0 package on npm does not hold, because it was published before these changes were merged: `check --requirements` (with `--fail-on partial`, `--fail-on-undecidable`, `--require-current` and exit code 6), the deprecation warning of `check --conformance`, and the `reads` and `writes` edges in the maps sent by `map push`. If your CI runs `check --requirements`, pin 0.4.0 or later.
+- c9f1fb8: Coding agents can work on GitHub in their owner's name. Attach the GitHub CLI to agent conventions, and the generated development container installs `gh` and signs it and Git in through Coreloom UML, without `gh auth login`: agents write issues, push branches and open pull requests. Connect GitHub under Settings, GitHub for your agents, then run `coreloom-uml login --github` in the container and approve one repository. An agent gets tokens for that repository only, for 8 hours at most, and Disconnect ends the authorization.
+  
+  Off by default: turn on the `agent-github` and `agent-tools` flags. First set `API_URL` on the API and, in production, `AGENT_SECRETS_ENCRYPTION_KEYS`, which encrypts the GitHub authorization. A GitHub App created before keeps its read-only rights: give it the new ones in its settings on GitHub, then accept them on each installation.
+  
+  The CLI gains `login --github`, `github run` and `github credential`, the last two called by the container, and `logout` forgets the GitHub key too.
+
 ## 0.3.0
 
 ### Minor Changes

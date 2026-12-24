@@ -1,11 +1,9 @@
-import { generateKeyPairSync } from 'node:crypto'
 import app from '@adonisjs/core/services/app'
 import { test } from '@japa/runner'
 import { REPOSITORY_SANDBOX } from '#app/assistant/constants/repository'
 import { cloneCredential, cloneSecretFile } from '#app/assistant/services/repository-commands'
 import RepositorySandbox from '#app/assistant/services/repository-sandbox'
-import GithubRepositoryGrant from '#app/github/models/github-repository-grant'
-import GithubApi, { type GithubResult } from '#app/github/services/github-api'
+import GithubApi from '#app/github/services/github-api'
 import Project from '#app/projects/models/project'
 import RequirementReview from '#app/requirement-verdicts/models/requirement-review'
 import {
@@ -13,8 +11,12 @@ import {
   resumeReviewSandbox,
 } from '#app/requirement-verdicts/services/requirement-review-session'
 import User from '#app/users/models/user'
-import env from '#start/env'
-import { type FakeSourceSandboxes, useFakeSourceSandbox } from '#tests/helpers/fake-source-sandbox'
+import {
+  GITHUB_TOKEN as TOKEN,
+  usePrivateRepository,
+  withGithubApp,
+} from '#tests/helpers/fake-github'
+import { useFakeSourceSandbox } from '#tests/helpers/fake-source-sandbox'
 import { withDefaultFlags } from '#tests/helpers/feature-flags'
 
 /*
@@ -23,54 +25,10 @@ import { withDefaultFlags } from '#tests/helpers/feature-flags'
  * clone alone and revoked even when the clone fails, and no secret taken by a resumed sandbox.
  */
 
-const TOKEN = 'ghs_review_session_token_0001'
 const REPOSITORY = 'https://github.com/acme/shop'
 const TARGET = {
   repository: { owner: 'acme', name: 'shop', url: REPOSITORY },
   commit: 'b'.repeat(40),
-}
-
-const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
-const APP_ENV = {
-  GITHUB_APP_ID: '123456',
-  GITHUB_APP_SLUG: 'coreloom-uml-test',
-  GITHUB_APP_CLIENT_ID: 'Iv23liTestClient',
-  GITHUB_APP_CLIENT_SECRET: 'client-secret-for-tests',
-  GITHUB_APP_PRIVATE_KEY: privateKey
-    .export({ type: 'pkcs1', format: 'pem' })
-    .toString()
-    .replaceAll('\n', '\\n'),
-  GITHUB_APP_WEBHOOK_SECRET: 'webhook-secret-for-tests',
-} as const
-
-/** Swaps the GitHub App's settings in, and back out after the test. */
-function withGithubApp() {
-  const keys = Object.keys(APP_ENV) as (keyof typeof APP_ENV)[]
-  const previous = keys.map((key) => [key, env.get(key as never)] as const)
-  for (const key of keys) env.set(key as never, APP_ENV[key] as never)
-  return () => {
-    for (const [key, value] of previous) env.set(key as never, (value ?? '') as never)
-  }
-}
-
-class FakeGithubApi extends GithubApi {
-  sandboxes!: FakeSourceSandboxes
-  revoked: string[] = []
-
-  override async installationToken(): Promise<GithubResult<string>> {
-    this.sandboxes.events.push('token')
-    return { ok: true, value: TOKEN }
-  }
-
-  override async revokeInstallationToken(token: string): Promise<GithubResult<unknown>> {
-    this.sandboxes.events.push('revoke')
-    this.revoked.push(token)
-    return { ok: true, value: null }
-  }
-
-  override async canRead(): Promise<GithubResult<boolean>> {
-    return { ok: true, value: true }
-  }
 }
 
 async function privateRepository() {
@@ -78,21 +36,9 @@ async function privateRepository() {
     email: `review-session-${Math.random().toString(36).slice(2)}@example.com`,
     password: 'a-very-strong-passphrase',
   })
-  await GithubRepositoryGrant.create({
-    userId: user.id,
-    githubUserId: 501,
-    githubLogin: 'octo',
-    installationId: 77,
-    repositoryId: 9001,
-    owner: 'Acme',
-    name: 'Shop',
-    private: true,
-    defaultBranch: 'main',
-  })
-  const github = new FakeGithubApi()
-  app.container.swap(GithubApi, () => github)
-  github.sandboxes = useFakeSourceSandbox(() => 'export const x = 1\n')
-  return { user, github, sandboxes: github.sandboxes }
+  const sandboxes = useFakeSourceSandbox(() => 'export const x = 1\n')
+  const github = await usePrivateRepository(user.id, sandboxes)
+  return { user, github, sandboxes }
 }
 
 test.group('Requirement review session: its sandbox', (group) => {
@@ -107,8 +53,7 @@ test.group('Requirement review session: its sandbox', (group) => {
     assert,
   }) => {
     const { user, github, sandboxes } = await privateRepository()
-    const sandboxId = await openReviewSandbox(TARGET, user)
-    assert.equal(sandboxId, 'sbx-source')
+    assert.deepEqual(await openReviewSandbox(TARGET, user), { sandboxId: 'sbx-source' })
     assert.deepEqual(sandboxes.events, ['token', 'fetch', 'revoke', 'isolate'])
     assert.deepEqual(sandboxes.writes, [
       { path: cloneSecretFile(REPOSITORY_SANDBOX.root), content: cloneCredential(TOKEN) },
@@ -125,7 +70,7 @@ test.group('Requirement review session: its sandbox', (group) => {
   }) => {
     const { user, github, sandboxes } = await privateRepository()
     sandboxes.fetchExitCode = 128
-    assert.equal(await openReviewSandbox(TARGET, user), 'unavailable')
+    assert.deepEqual(await openReviewSandbox(TARGET, user), { failed: 'clone_failed' })
     assert.deepEqual(github.revoked, [TOKEN])
     assert.deepEqual(sandboxes.killedIds, ['sbx-source'])
     assert.notInclude(sandboxes.events, 'isolate')
@@ -134,7 +79,7 @@ test.group('Requirement review session: its sandbox', (group) => {
   test('a sandbox E2B does not confirm cut off is killed, never handed out', async ({ assert }) => {
     const { user, sandboxes } = await privateRepository()
     sandboxes.isolateFails = true
-    assert.equal(await openReviewSandbox(TARGET, user), 'unavailable')
+    assert.deepEqual(await openReviewSandbox(TARGET, user), { failed: 'sandbox_unavailable' })
     assert.deepEqual(sandboxes.killedIds, ['sbx-source'])
   })
 
@@ -142,7 +87,7 @@ test.group('Requirement review session: its sandbox', (group) => {
     assert,
   }) => {
     const { user, sandboxes } = await privateRepository()
-    const sandboxId = await openReviewSandbox(TARGET, user)
+    const opened = await openReviewSandbox(TARGET, user)
     const project = await Project.create({ userId: user.id, name: 'Shop', description: null })
     const review = await RequirementReview.create({
       projectId: project.id,
@@ -160,7 +105,7 @@ test.group('Requirement review session: its sandbox', (group) => {
       cacheWriteTokens: 0,
       outputTokens: 0,
       calls: 0,
-      sandboxId: sandboxId === 'unavailable' ? null : sandboxId,
+      sandboxId: 'failed' in opened ? null : opened.sandboxId,
       sandboxUsedAt: null,
       endedAt: null,
     })
