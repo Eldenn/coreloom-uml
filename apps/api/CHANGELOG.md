@@ -1,5 +1,13 @@
 # @coreloom-uml/api
 
+## 0.8.0
+
+### Minor Changes
+
+- baa488a: The account export and import carry the owner's workflow templates, and the links of diagrams, architecture model elements and requirements to code. Files exported before still import.
+- cbd9d00: Sign in with Coreloom Auth, one account for all your Coreloom apps. Set `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` (with `SESSION_DRIVER=redis` and `API_URL`) to use it: accounts then have no password in the app, signing out closes the other Coreloom apps too, and an account whose email was verified is found again. Without them, nothing changes. A page of another site can no longer change anything with your session.
+- e03de70: Coreloom Hub can install Coreloom UML, with Coreloom Auth to sign people in. Each release now holds the two files it needs, and the images of the API and of the web app also run on ARM machines. The web app can answer for the API at its own address, with `API_UPSTREAM`.
+
 ## 0.7.0
 
 ### Minor Changes
