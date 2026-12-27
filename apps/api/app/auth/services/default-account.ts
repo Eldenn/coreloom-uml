@@ -1,4 +1,5 @@
 import { DateTime } from 'luxon'
+import { isCoreloomAuthEnabled } from '#app/auth/services/coreloom-auth'
 import User from '#app/users/models/user'
 import env from '#start/env'
 
@@ -50,6 +51,8 @@ export function defaultAccountProblems(
 
 /** `defaultAccountProblems` for this process's environment. */
 export function currentDefaultAccountProblems(): string[] {
+  // Coreloom Auth holds the accounts, and says who the admin is.
+  if (isCoreloomAuthEnabled()) return []
   return defaultAccountProblems(env.get('NODE_ENV'), {
     DEFAULT_ACCOUNT_EMAIL: env.get('DEFAULT_ACCOUNT_EMAIL'),
     DEFAULT_ACCOUNT_PASSWORD: env.get('DEFAULT_ACCOUNT_PASSWORD'),
@@ -91,7 +94,7 @@ export function isDefaultAccount(user: Pick<User, 'email'>): boolean {
 }
 
 export function isRegistrationEnabled(): boolean {
-  return env.get('REGISTRATION_ENABLED') ?? false
+  return !isCoreloomAuthEnabled() && (env.get('REGISTRATION_ENABLED') ?? false)
 }
 
 /**

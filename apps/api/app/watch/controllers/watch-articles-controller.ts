@@ -1,5 +1,5 @@
 import type { HttpContext } from '@adonisjs/core/http'
-import { isDefaultAccount } from '#app/auth/services/default-account'
+import { isAdmin } from '#app/auth/services/admin'
 import { paginate } from '#app/shared/pagination/paginate'
 import { WATCH_NOT_FOUND } from '#app/watch/constants/watch'
 import { serializeWatchArticle } from '#app/watch/serializers/watch-serializer'
@@ -17,7 +17,7 @@ export default class WatchArticlesController {
     // What the admin hid is the admin's to see.
     const query = watchArticlesQuery({
       ...filters,
-      hidden: hidden && isDefaultAccount(user),
+      hidden: hidden && isAdmin(user),
     }).preload('source')
     const output: WatchArticlesOutput = await paginate(
       query,

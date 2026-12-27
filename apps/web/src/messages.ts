@@ -265,6 +265,17 @@ export const en = {
   },
   login: {
     wrongCredentials: 'Wrong email or password.',
+    coreloomTitle: 'Sign in',
+    coreloomDescription: 'One account opens all your Coreloom apps.',
+    coreloomSubmit: 'Continue with your Coreloom account',
+    coreloomErrors: {
+      cancelled: 'The sign-in was cancelled.',
+      expired: 'This sign-in has expired. Try again.',
+      email_in_use: 'Another account of this app already uses your email. Ask its administrator.',
+      failed: 'Coreloom Auth did not answer as expected. Try again.',
+    },
+    unavailable: 'The server does not answer.',
+    retry: 'Try again',
   },
   signup: {
     emailTaken: 'An account already uses this email. Sign in instead, or reset its password.',
@@ -3283,6 +3294,8 @@ export const en = {
     saved: 'Changes saved.',
     managed:
       'This is the default account. Its email and password come from the server configuration and can only be changed there.',
+    managedByCoreloomAuth:
+      'Coreloom Auth manages your email and your password, for all your Coreloom apps.',
     password: 'Password',
     passwordHint: 'At least 12 characters.',
     currentPassword: 'Current password',
@@ -4648,6 +4661,18 @@ export const fr: Messages = {
   },
   login: {
     wrongCredentials: 'Email ou mot de passe incorrect.',
+    coreloomTitle: 'Se connecter',
+    coreloomDescription: 'Un seul compte ouvre toutes vos applications Coreloom.',
+    coreloomSubmit: 'Continuer avec votre compte Coreloom',
+    coreloomErrors: {
+      cancelled: 'La connexion a été annulée.',
+      expired: 'Cette connexion a expiré. Réessayez.',
+      email_in_use:
+        'Un autre compte de cette application utilise déjà votre email. Demandez à son administrateur.',
+      failed: 'Coreloom Auth n’a pas répondu comme prévu. Réessayez.',
+    },
+    unavailable: 'Le serveur ne répond pas.',
+    retry: 'Réessayer',
   },
   signup: {
     emailTaken:
@@ -7760,6 +7785,8 @@ export const fr: Messages = {
     saved: 'Modifications enregistrées.',
     managed:
       'C’est le compte par défaut. Son email et son mot de passe viennent de la configuration du serveur et ne se changent que là.',
+    managedByCoreloomAuth:
+      'Coreloom Auth gère votre email et votre mot de passe, pour toutes vos applications Coreloom.',
     password: 'Mot de passe',
     passwordHint: 'Au moins 12 caractères.',
     currentPassword: 'Mot de passe actuel',

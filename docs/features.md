@@ -16,7 +16,10 @@ silently.
 - **Sign-in is required.** The app runs with one **default account** described by the server's
   environment (`DEFAULT_ACCOUNT_EMAIL`, `DEFAULT_ACCOUNT_PASSWORD`, `DEFAULT_ACCOUNT_NAME`), created
   or updated at deploy time by `node ace account:ensure-default`. Self-registration is off unless
-  `REGISTRATION_ENABLED=true`.
+  `REGISTRATION_ENABLED=true`. With [Coreloom Auth](https://github.com/Eldenn/coreloom-auth)
+  (`OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`), people sign in with their Coreloom account
+  instead: no password is kept here, signing out closes the other Coreloom apps, and the admin is the
+  first person who signs in, or the owner of the default account when there is one.
 - **Projects.** `/projects` (CRUD) lists them with their architecture count. An architecture
   belongs to one project or to none: `GET /architectures` lists them all (`?projectId=` for one
   project), `POST /architectures` creates one in `projectId` (outside any project when it is

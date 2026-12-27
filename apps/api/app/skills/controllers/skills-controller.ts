@@ -1,6 +1,6 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { SkillOrigin } from '@coreloom-uml/catalog'
-import { isDefaultAccount } from '#app/auth/services/default-account'
+import { isAdmin } from '#app/auth/services/admin'
 import { paginate } from '#app/shared/pagination/paginate'
 import { SKILLS_HISTORY_RUNS, SkillSort, SkillStatus } from '#app/skills/constants/skill'
 import { SkillVersionStatus } from '#app/skills/constants/skill-version'
@@ -34,7 +34,7 @@ export default class SkillsController {
   async index({ auth, request, response }: HttpContext) {
     const { page, perPage, sort, copy, ...rest } = await request.validateUsing(listSkillsInput)
     // Which skills have a copy, and in what state, is the admin's to see.
-    const admin = isDefaultAccount(auth.getUserOrFail())
+    const admin = isAdmin(auth.getUserOrFail())
     const filters = admin ? { ...rest, copy } : rest
 
     const list = await paginate(

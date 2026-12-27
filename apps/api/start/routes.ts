@@ -1,4 +1,6 @@
 import router from '@adonisjs/core/services/router'
+import { registerAuthRoutes } from '@coreloom-auth/adonis'
+import { isCoreloomAuthEnabled } from '#app/auth/services/coreloom-auth'
 import { middleware } from '#start/kernel'
 import {
   agentToolValuesThrottle,
@@ -7,6 +9,7 @@ import {
   cliLoginThrottle,
   codeSourceViewHourlyThrottle,
   codeSourceViewThrottle,
+  coreloomAuthThrottle,
   githubAgentTokenThrottle,
   llmThrottle,
   requirementReviewOpenHourlyThrottle,
@@ -41,16 +44,20 @@ router
     router
       .post('/register', [() => import('#app/auth/controllers/register-controller'), 'handle'])
       .as('register')
+      .use(middleware.passwordAccounts())
     router
       .get('/options', [() => import('#app/auth/controllers/auth-options-controller'), 'handle'])
       .as('options')
     router
       .post('/login', [() => import('#app/auth/controllers/login-controller'), 'handle'])
       .as('login')
-    router
-      .post('/logout', [() => import('#app/auth/controllers/logout-controller'), 'handle'])
-      .as('logout')
-      .use(middleware.auth())
+      .use(middleware.passwordAccounts())
+    if (!isCoreloomAuthEnabled()) {
+      router
+        .post('/logout', [() => import('#app/auth/controllers/logout-controller'), 'handle'])
+        .as('logout')
+        .use(middleware.auth())
+    }
     router
       .get('/me', [() => import('#app/auth/controllers/me-controller'), 'handle'])
       .as('me')
@@ -61,29 +68,35 @@ router
         'handle',
       ])
       .as('forgot_password')
+      .use(middleware.passwordAccounts())
     router
       .post('/reset-password', [
         () => import('#app/auth/controllers/reset-password-controller'),
         'handle',
       ])
       .as('reset_password')
+      .use(middleware.passwordAccounts())
     router
       .get('/verify-email', [
         () => import('#app/auth/controllers/verify-email-controller'),
         'handle',
       ])
       .as('verify_email')
+      .use(middleware.passwordAccounts())
     router
       .post('/resend-verification', [
         () => import('#app/auth/controllers/resend-verification-controller'),
         'handle',
       ])
       .as('resend_verification')
-      .use(middleware.auth())
+      .use([middleware.passwordAccounts(), middleware.auth()])
   })
   .prefix('/auth')
   .as('auth')
   .use(authThrottle)
+
+// GET /auth/login and /auth/callback, POST /auth/logout and /auth/backchannel-logout.
+if (isCoreloomAuthEnabled()) registerAuthRoutes(router).use(coreloomAuthThrottle)
 
 /*
 |--------------------------------------------------------------------------
@@ -1736,7 +1749,7 @@ router
       ])
       .as('account.change_password')
       // Verifies the current password — throttle it like the auth endpoints.
-      .use(authThrottle)
+      .use([middleware.passwordAccounts(), authThrottle])
     router
       .delete('/account', [
         () => import('#app/account/controllers/delete-account-controller'),

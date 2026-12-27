@@ -26,6 +26,8 @@ supportedArchitectures:
     - glibc
 
 minimumReleaseAgeExclude:
+  # Published by this account: nothing to wait for.
+  - '@coreloom-auth/adonis@0.1.0'
   - '@tanstack/history@1.162.4'
   - '@tanstack/react-router@1.170.36'
   - '@tanstack/router-core@1.171.30'

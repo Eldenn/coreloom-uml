@@ -2,6 +2,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/r
 import { createContext, type ReactNode, use } from 'react'
 
 import { client, TuyauError, type User } from '@/lib/client'
+import { signOut } from '@/lib/coreloom-auth'
 
 /** Query key for the current-user (`GET /auth/me`) query. */
 export const ME_QUERY_KEY = ['auth', 'me'] as const
@@ -59,8 +60,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   })
 
   const logoutMutation = useMutation({
-    mutationFn: () => client.api.auth.logout({}),
-    onSuccess: () => queryClient.setQueryData(ME_QUERY_KEY, null),
+    mutationFn: signOut,
+    onSuccess: (address) => {
+      queryClient.setQueryData(ME_QUERY_KEY, null)
+      // Another site: the router cannot go there.
+      if (address !== null) window.location.assign(address)
+    },
   })
 
   const value: AuthState = {

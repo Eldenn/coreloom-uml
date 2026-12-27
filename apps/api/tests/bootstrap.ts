@@ -25,7 +25,7 @@ export const reporters: Config['reporters'] = {
  * API client (functional). Unit tests don't need it.
  */
 export const configureSuite: Config['configureSuite'] = (suite) => {
-  if (suite.name === 'functional') {
+  if (suite.name === 'functional' || suite.name === 'coreloom-auth') {
     suite.setup(() => testUtils.httpServer().start())
     // Every functional test shares the same in-memory limiter store and the
     // same client "IP", so without a reset, later tests would inherit

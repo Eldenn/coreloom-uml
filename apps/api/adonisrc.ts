@@ -17,7 +17,12 @@ export default defineConfig({
   |     routes, their Vine input validators, and the controller return types.
   */
   hooks: {
-    init: [indexEntities({ manifest: { enabled: true } }), generateRegistry()],
+    init: [
+      indexEntities({ manifest: { enabled: true } }),
+      // The sign-out differs with Coreloom Auth, and the web app opens its pages by address: the
+      // client is the same whichever way the developer's instance signs people in.
+      generateRegistry({ routes: { except: [/^coreloom_auth\./, 'auth.logout'] } }),
+    ],
   },
 
   /*
@@ -51,6 +56,7 @@ export default defineConfig({
     () => import('@adonisjs/session/session_provider'),
     () => import('@adonisjs/shield/shield_provider'),
     () => import('@adonisjs/auth/auth_provider'),
+    () => import('#app/auth/providers/coreloom-auth-provider'),
     () => import('@adonisjs/mail/mail_provider'),
     () => import('@adonisjs/drive/drive_provider'),
     () => import('@adonisjs/redis/redis_provider'),
@@ -93,6 +99,13 @@ export default defineConfig({
       {
         name: 'functional',
         files: ['tests/functional/**/*.spec.{ts,js}'],
+        timeout: 30000,
+      },
+      {
+        // Where people sign in with Coreloom Auth: a process of its own (`test:coreloom-auth`), since
+        // the routes depend on it.
+        name: 'coreloom-auth',
+        files: ['tests/coreloom-auth/**/*.spec.{ts,js}'],
         timeout: 30000,
       },
       {

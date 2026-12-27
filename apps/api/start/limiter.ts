@@ -23,6 +23,15 @@ export const authThrottle = limiter.define('auth', () => {
 })
 
 /**
+ * Per-IP throttle on the sign-in with Coreloom Auth. Its own requests, which close sessions, carry
+ * a signed token and are not limited: a lost one would leave someone signed in.
+ */
+export const coreloomAuthThrottle = limiter.define('coreloom_auth', ({ request }) => {
+  if (request.url() === '/auth/backchannel-logout') return limiter.noLimit()
+  return limiter.allowRequests(30).every('1 minute')
+})
+
+/**
  * Per-IP throttle on the CLI's browser login, which it starts and polls with no key: room for one
  * login polled every `CLI_LOGIN_POLL_SECONDS`, far too little to guess a device code.
  */

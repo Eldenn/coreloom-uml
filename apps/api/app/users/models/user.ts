@@ -24,6 +24,14 @@ export default class User extends compose(BaseModel, AuthFinder) {
   @column({ serializeAs: null })
   declare password: string
 
+  /** The person's id at Coreloom Auth, once they signed in there. */
+  @column({ serializeAs: null })
+  declare logtoId: string | null
+
+  /** Read through `isAdmin` (`#app/auth/services/admin`), which knows when it counts. */
+  @column({ serializeAs: null })
+  declare isAdmin: boolean
+
   @column.dateTime()
   declare emailVerifiedAt: DateTime | null
 

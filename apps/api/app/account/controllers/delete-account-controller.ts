@@ -1,12 +1,16 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import hash from '@adonisjs/core/services/hash'
 import db from '@adonisjs/lucid/services/db'
-import { deleteAccountInput } from '#app/account/validators/account-input'
+import {
+  deleteAccountInput,
+  deleteCoreloomAccountInput,
+} from '#app/account/validators/account-input'
 import AssistantFile from '#app/assistant/models/assistant-file'
 import AssistantSandbox from '#app/assistant/models/assistant-sandbox'
 import { deleteConversationFileTexts } from '#app/assistant/services/conversation-files'
 import { killSandboxes } from '#app/assistant/services/repository-session'
 import { DEFAULT_ACCOUNT_MANAGED_MESSAGE } from '#app/auth/constants/default-account'
+import { isCoreloomAuthEnabled } from '#app/auth/services/coreloom-auth'
 import { isDefaultAccount } from '#app/auth/services/default-account'
 import { deleteCodeMapFiles } from '#app/code-maps/services/code-map-storage'
 import { deleteCodeMapRows } from '#app/code-maps/services/code-map-writes'
@@ -19,22 +23,17 @@ import {
   reviewSandboxesOf,
 } from '#app/requirement-verdicts/services/requirement-review-session'
 import { lockProjectVerdicts } from '#app/requirement-verdicts/services/requirement-verdicts'
+import type User from '#app/users/models/user'
 
 export default class DeleteAccountController {
   async handle({ request, auth, response }: HttpContext) {
-    const { password } = await request.validateUsing(deleteAccountInput)
     const user = auth.getUserOrFail()
+    const refusal = await this.#refusal(request, user)
 
-    // It would be recreated on the next deploy anyway.
-    if (isDefaultAccount(user)) {
+    if (refusal === 'managed') {
       return response.forbidden({ error: { message: DEFAULT_ACCOUNT_MANAGED_MESSAGE } })
     }
-
-    if (!(await hash.verify(user.password, password))) {
-      return response.badRequest({
-        error: { message: 'Your password is incorrect.' },
-      })
-    }
+    if (refusal !== null) return response.badRequest({ error: { message: refusal } })
 
     // Read before anything is deleted: a failure here must not follow the deletion.
     const githubApp = await githubAppConfig()
@@ -71,5 +70,17 @@ export default class DeleteAccountController {
     }
 
     return response.noContent()
+  }
+
+  /** Why the account stays, or null once its owner confirmed. */
+  async #refusal(request: HttpContext['request'], user: User): Promise<string | null> {
+    if (isCoreloomAuthEnabled()) {
+      const { email } = await request.validateUsing(deleteCoreloomAccountInput)
+      return email === user.email.toLowerCase() ? null : 'This is not the email of your account.'
+    }
+    const { password } = await request.validateUsing(deleteAccountInput)
+    // It would be recreated on the next deploy anyway.
+    if (isDefaultAccount(user)) return 'managed'
+    return (await hash.verify(user.password, password)) ? null : 'Your password is incorrect.'
   }
 }

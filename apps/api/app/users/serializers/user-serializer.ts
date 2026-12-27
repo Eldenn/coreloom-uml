@@ -1,3 +1,5 @@
+import { isAdmin } from '#app/auth/services/admin'
+import { isCoreloomAuthEnabled } from '#app/auth/services/coreloom-auth'
 import { isDefaultAccount } from '#app/auth/services/default-account'
 import type User from '#app/users/models/user'
 
@@ -25,7 +27,7 @@ export type UserOutput = {
    * environment: the app hides the forms that would change them.
    */
   managedByEnvironment: boolean
-  /** The admin, for now the default account: the only one who edits feature flags. */
+  /** The instance's admin: the only one who edits feature flags. */
   isAdmin: boolean
 }
 
@@ -36,7 +38,7 @@ export function serializeUser(user: User): UserOutput {
     email: user.email,
     emailVerifiedAt: user.emailVerifiedAt?.toISO() ?? null,
     avatarUrl: user.avatarKey ? '/account/avatar' : null,
-    managedByEnvironment: isDefaultAccount(user),
-    isAdmin: isDefaultAccount(user),
+    managedByEnvironment: !isCoreloomAuthEnabled() && isDefaultAccount(user),
+    isAdmin: isAdmin(user),
   }
 }

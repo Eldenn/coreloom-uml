@@ -29,6 +29,8 @@ export default defineConfig({
     file: stores.file({
       location: app.tmpPath('sessions'),
     }),
+    // Shared by the instances, and the only one that lets Coreloom Auth close a session.
+    redis: stores.redis({ connection: 'main' }),
     // Reuses the `cookie` options above (secure, sameSite, httpOnly).
     cookie: stores.cookie(),
   },
