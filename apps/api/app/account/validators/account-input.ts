@@ -29,6 +29,12 @@ export const changePasswordInput = vine.create(
 )
 
 /**
+ * `DELETE /account` with Coreloom Auth, where there is no password to ask: confirmed with the
+ * account's email.
+ */
+export const deleteCoreloomAccountInput = vine.create(vine.object({ email: emailInput() }))
+
+/**
  * `DELETE /account` — irreversible. Confirmed with the account password.
  */
 export const deleteAccountInput = vine.create(

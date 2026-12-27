@@ -137,11 +137,11 @@ test.group('Auth - options', () => {
   test('says whether sign-up is open', async ({ client }) => {
     env.set('REGISTRATION_ENABLED', false)
     const closed = await client.get('/auth/options').header('accept', 'application/json')
-    closed.assertBody({ registrationEnabled: false })
+    closed.assertBody({ registrationEnabled: false, coreloomAuth: false })
 
     env.set('REGISTRATION_ENABLED', true)
     const open = await client.get('/auth/options').header('accept', 'application/json')
-    open.assertBody({ registrationEnabled: true })
+    open.assertBody({ registrationEnabled: true, coreloomAuth: false })
     env.set('REGISTRATION_ENABLED', false)
   })
 })

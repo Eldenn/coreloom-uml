@@ -43,7 +43,7 @@ export default await Env.create(new URL('../', import.meta.url), {
   | Sessions
   |--------------------------------------------------------------------------
   */
-  SESSION_DRIVER: Env.schema.enum.optional(['file', 'memory', 'cookie'] as const),
+  SESSION_DRIVER: Env.schema.enum.optional(['file', 'memory', 'cookie', 'redis'] as const),
 
   /*
   |--------------------------------------------------------------------------
@@ -111,6 +111,20 @@ export default await Env.create(new URL('../', import.meta.url), {
   REDIS_HOST: Env.schema.string({ format: 'host' }),
   REDIS_PORT: Env.schema.number(),
   REDIS_PASSWORD: Env.schema.string.optional(),
+
+  /*
+  |--------------------------------------------------------------------------
+  | Coreloom Auth
+  |--------------------------------------------------------------------------
+  | With these three, people sign in with their Coreloom account, and accounts have no password
+  | here: DEFAULT_ACCOUNT_* and REGISTRATION_ENABLED are not needed. All or none. Sessions must be
+  | kept on the server then (SESSION_DRIVER=redis), so that signing out of another app closes them,
+  | and API_URL must be set. The admin is the first person who signs in, or the owner of the
+  | default account when there is one.
+  */
+  OIDC_ISSUER: Env.schema.string.optional({ format: 'url', tld: false }),
+  OIDC_CLIENT_ID: Env.schema.string.optional(),
+  OIDC_CLIENT_SECRET: Env.schema.string.optional(),
 
   /*
   |--------------------------------------------------------------------------

@@ -187,6 +187,10 @@ Open **http://localhost:5173** and sign in with the default account of `apps/api
 account is the instance's administrator; self-registration stays closed unless
 `REGISTRATION_ENABLED=true`.
 
+To sign in with [Coreloom Auth](https://github.com/Eldenn/coreloom-auth) instead, run it beside this
+app, copy the three `OIDC_*` values it prints to `apps/api/.env`, and set `SESSION_DRIVER=redis` and
+`API_URL=http://localhost:3333`.
+
 | Service | Address |
 | --- | --- |
 | Web app | http://localhost:5173 |

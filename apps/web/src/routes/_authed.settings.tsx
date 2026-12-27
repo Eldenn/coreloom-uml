@@ -21,6 +21,7 @@ import { toast } from '@/components/ui/sonner'
 import { AgentConnectionSection } from '@/github/agent-connection-section'
 import { GithubAppSection } from '@/github/github-app-section'
 import { API_TOKENS_QUERY_KEY } from '@/lib/api-tokens'
+import { useAuthOptions } from '@/lib/auth-options'
 import { connectCommands } from '@/lib/cli-commands'
 import { apiBaseUrl, client } from '@/lib/client'
 import { useFeature } from '@/lib/feature-flags'
@@ -52,14 +53,7 @@ function SettingsPage() {
       className="max-w-5xl"
     >
       <ProfileSection />
-      {user.managedByEnvironment ? (
-        <Alert>
-          <InfoIcon />
-          <AlertDescription>{t.settings.managed}</AlertDescription>
-        </Alert>
-      ) : (
-        <PasswordSection />
-      )}
+      <SignInSettings managedByEnvironment={user.managedByEnvironment} />
       <ApiTokensSection />
       <SettingsSection title={t.cli.cardTitle} description={t.cli.connectText}>
         <CliCommandList commands={connectCommands(apiBaseUrl, { secrets: agentTools })} />
@@ -87,10 +81,27 @@ function SettingsPage() {
   )
 }
 
+/** The password, unless it is kept elsewhere. */
+function SignInSettings({ managedByEnvironment }: { managedByEnvironment: boolean }) {
+  const t = useT()
+  const { data: options } = useAuthOptions()
+  if (!options) return null
+  if (!options.coreloomAuth && !managedByEnvironment) return <PasswordSection />
+  return (
+    <Alert>
+      <InfoIcon />
+      <AlertDescription>
+        {options.coreloomAuth ? t.settings.managedByCoreloomAuth : t.settings.managed}
+      </AlertDescription>
+    </Alert>
+  )
+}
+
 function ProfileSection() {
   const t = useT()
   const { user, refresh } = useAuth()
-  const managed = user?.managedByEnvironment ?? false
+  const { data: options } = useAuthOptions()
+  const managed = (user?.managedByEnvironment ?? false) || (options?.coreloomAuth ?? true)
   const save = useMutation({
     mutationFn: (body: { fullName: string | null; email?: string }) =>
       client.api.account.updateProfile({ body }),

@@ -3,6 +3,7 @@ import mail from '@adonisjs/mail/services/main'
 import { updateProfileInput } from '#app/account/validators/account-input'
 import { DEFAULT_ACCOUNT_MANAGED_MESSAGE } from '#app/auth/constants/default-account'
 import VerifyEmailMail from '#app/auth/mails/verify-email-mail'
+import { isCoreloomAuthEnabled } from '#app/auth/services/coreloom-auth'
 import { isDefaultAccount } from '#app/auth/services/default-account'
 import { createEmailVerificationToken } from '#app/auth/services/email-token'
 import { PgErrorCode } from '#app/shared/database/pg-error'
@@ -15,6 +16,9 @@ export default class UpdateProfileController {
     const user = auth.getUserOrFail()
 
     const emailChanged = email !== undefined && email !== user.email
+    if (emailChanged && isCoreloomAuthEnabled()) {
+      return response.forbidden({ error: { message: 'Coreloom Auth manages your email' } })
+    }
     if (emailChanged && isDefaultAccount(user)) {
       return response.forbidden({ error: { message: DEFAULT_ACCOUNT_MANAGED_MESSAGE } })
     }

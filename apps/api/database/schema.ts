@@ -1882,7 +1882,7 @@ export class ToolSchema extends BaseModel {
 }
 
 export class UserSchema extends BaseModel {
-  static $columns = ['avatarKey', 'createdAt', 'email', 'emailVerifiedAt', 'fullName', 'id', 'password', 'updatedAt'] as const
+  static $columns = ['avatarKey', 'createdAt', 'email', 'emailVerifiedAt', 'fullName', 'id', 'isAdmin', 'logtoId', 'password', 'updatedAt'] as const
   $columns = UserSchema.$columns
   @column()
   declare avatarKey: string | null
@@ -1896,6 +1896,10 @@ export class UserSchema extends BaseModel {
   declare fullName: string | null
   @column({ isPrimary: true })
   declare id: number
+  @column()
+  declare isAdmin: boolean
+  @column()
+  declare logtoId: string | null
   @column({ serializeAs: null })
   declare password: string
   @column.dateTime({ autoCreate: true, autoUpdate: true })

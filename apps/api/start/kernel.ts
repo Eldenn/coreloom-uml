@@ -23,6 +23,7 @@ server.use([
  * Router middleware runs only on matched routes.
  */
 router.use([
+  () => import('#app/shared/http/same-origin-middleware'),
   () => import('@adonisjs/core/bodyparser_middleware'),
   () => import('@adonisjs/auth/initialize_auth_middleware'),
 ])
@@ -37,5 +38,6 @@ export const middleware = router.named({
   auth: () => import('#app/auth/middleware/auth-middleware'),
   verified: () => import('#app/auth/middleware/verified-middleware'),
   admin: () => import('#app/auth/middleware/admin-middleware'),
+  passwordAccounts: () => import('#app/auth/middleware/password-accounts-middleware'),
   tokenAbility: () => import('#app/api-tokens/middleware/token-ability-middleware'),
 })
