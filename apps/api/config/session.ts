@@ -11,8 +11,12 @@ export default defineConfig({
   cookie: {
     path: '/',
     httpOnly: true,
-    // `true` in production; override with SESSION_COOKIE_SECURE when needed.
-    secure: env.get('SESSION_COOKIE_SECURE', env.get('NODE_ENV') === 'production'),
+    // `true` in production, but for a machine that serves its apps to itself over plain HTTP, as
+    // Coreloom Hub does; override with SESSION_COOKIE_SECURE when needed.
+    secure: env.get(
+      'SESSION_COOKIE_SECURE',
+      env.get('NODE_ENV') === 'production' && env.get('FRONTEND_URL').startsWith('https:'),
+    ),
     // `lax` for a same-site SPA; set SESSION_COOKIE_SAME_SITE=none (with a
     // secure cookie) when the SPA is served from another domain.
     sameSite: env.get('SESSION_COOKIE_SAME_SITE', 'lax'),

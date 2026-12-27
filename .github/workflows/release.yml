@@ -122,3 +122,83 @@ jobs:
           tags: |
             ghcr.io/${{ steps.owner.outputs.value }}/coreloom-uml-web:${{ github.ref_name }}
             ghcr.io/${{ steps.owner.outputs.value }}/coreloom-uml-web:production-latest
+
+  # For Coreloom Hub, which also runs on ARM machines: each image is built on a machine of its kind,
+  # since emulating one is slow and breaks Node.
+  hub-images:
+    needs: ci
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/eldenn/coreloom-uml
+      TAG: ${{ github.ref_name }}-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          target: runtime
+          push: true
+          provenance: false
+          tags: ${{ env.IMAGE }}-api:${{ env.TAG }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          push: true
+          provenance: false
+          tags: ${{ env.IMAGE }}-web:${{ env.TAG }}
+
+  # The two files Coreloom Hub copies into its catalog, tied to those exact images.
+  hub:
+    needs: [hub-images, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      IMAGE: ghcr.io/eldenn/coreloom-uml
+      POSTGRES: postgres:17.12-alpine3.25
+      REDIS: redis:7.4.11-alpine
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish the files for the Hub
+        run: |
+          set -euo pipefail
+          digest() { docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -r .digest; }
+          for part in api web; do
+            image="$IMAGE-$part"
+            docker buildx imagetools create --tag "$image:hub-${TAG#v}" "$image:$TAG-amd64" "$image:$TAG-arm64"
+          done
+          api="$IMAGE-api:hub-${TAG#v}" web="$IMAGE-web:hub-${TAG#v}"
+          sh scripts/render-hub-release.sh "${TAG#v}" \
+            "$api@$(digest "$api")" "$web@$(digest "$web")" \
+            "$POSTGRES@$(digest "$POSTGRES")" "$REDIS@$(digest "$REDIS")" release
+          gh release upload "$TAG" release/coreloom.yaml release/compose.yaml --clobber

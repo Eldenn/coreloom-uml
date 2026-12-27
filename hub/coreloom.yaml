@@ -1,0 +1,30 @@
+# What Coreloom Hub reads to install Coreloom UML. scripts/render-hub-release.sh fills in the version.
+schema: 1
+id: coreloom-uml
+name: Coreloom UML
+description:
+  en: Design your software with diagrams, and give your coding agents their rules.
+  fr: Concevez vos logiciels avec des diagrammes, et donnez leurs règles à vos agents de code.
+version: __VERSION__
+requires: { coreloom-auth: ^1.0.0 }
+resources: { memory: 1GB, disk: 3GB }
+web: { service: web, port: 80 }
+health: /api/health
+auth: { callback: /auth/callback, backchannelLogout: /auth/backchannel-logout }
+settings:
+  - { key: APP_URL, type: derived, from: app.url }
+  - { key: OIDC_ISSUER, type: derived, from: auth.issuer }
+  - { key: OIDC_CLIENT_ID, type: derived, from: auth.client-id }
+  - { key: OIDC_CLIENT_SECRET, type: derived, from: auth.client-secret }
+  - { key: APP_KEY, type: generated }
+  - { key: DB_PASSWORD, type: generated }
+  - { key: LLM_KEYS_ENCRYPTION_KEYS, type: generated }
+  - { key: AGENT_SECRETS_ENCRYPTION_KEYS, type: generated }
+  - { key: WEBHOOK_SECRETS_ENCRYPTION_KEYS, type: generated }
+  # Without it, everything works but what runs in a sandbox: maps of code read from GitHub, the
+  # assistant's repository tools and the web research.
+  - key: E2B_API_KEY
+    type: secret
+    label: { en: E2B key (to read code from GitHub), fr: Clé E2B (pour lire du code depuis GitHub) }
+    required: false
+backup: { databases: [postgres], volumes: [uploads] }

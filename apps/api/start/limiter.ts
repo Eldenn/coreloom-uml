@@ -2,6 +2,7 @@ import limiter from '@adonisjs/limiter/services/main'
 import { AGENT_TOOL_VALUE_READS_PER_MINUTE } from '#app/agent-configs/constants/agent-tools'
 import { API_TOKEN_REQUESTS_PER_MINUTE } from '#app/api-tokens/constants/api-token'
 import { TERMINAL_COMMANDS_PER_MINUTE } from '#app/assistant/constants/repository'
+import { isCoreloomAuthEnabled } from '#app/auth/services/coreloom-auth'
 import { CLI_LOGIN_REQUESTS_PER_MINUTE } from '#app/cli-logins/constants/cli-login'
 import { CODE_SOURCE_VIEW_LIMITS } from '#app/code-maps/constants/code-map'
 import { isCodePanelRequest } from '#app/code-maps/services/code-panel-request'
@@ -19,6 +20,8 @@ import {
  * against brute-force and account-enumeration attempts.
  */
 export const authThrottle = limiter.define('auth', () => {
+  // No password to guess: what is left only says who is signed in, at each page.
+  if (isCoreloomAuthEnabled()) return limiter.noLimit()
   return limiter.allowRequests(10).every('1 minute')
 })
 

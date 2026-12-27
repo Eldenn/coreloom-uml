@@ -1,0 +1,125 @@
+# What Coreloom Hub starts. scripts/render-hub-release.sh fills in the images, each with its
+# fingerprint. Compared with infra/docker-compose.production.yml: one address for the pages and the
+# API, files on a volume instead of S3, and none of the optional workers (skills, convention tests).
+services:
+  postgres:
+    image: __POSTGRES_IMAGE__
+    environment:
+      POSTGRES_USER: uml
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: uml
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      # Over TCP: during the first start, the image runs a temporary server on the socket alone.
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, uml, -d, uml]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: __REDIS_IMAGE__
+    # BullMQ's jobs and the sessions: they outlive a restart, and are never evicted.
+    command: [redis-server, --appendonly, "yes", --maxmemory-policy, noeviction]
+    volumes: ["redis:/data"]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  # Brings the database and the catalogs to this version, then answers.
+  api:
+    image: __API_IMAGE__
+    init: true
+    command: [sh, -c, "node ace migration:run --force && node ace skills:setup && node ace tools:setup && node ace watch:setup && exec node bin/server.js"]
+    depends_on: { postgres: { condition: service_healthy }, redis: { condition: service_healthy } }
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3333
+      APP_KEY: ${APP_KEY}
+      FRONTEND_URL: ${APP_URL}
+      API_URL: ${APP_URL}/api
+      OIDC_ISSUER: ${OIDC_ISSUER}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
+      SESSION_DRIVER: redis
+      LLM_KEYS_ENCRYPTION_KEYS: ${LLM_KEYS_ENCRYPTION_KEYS}
+      AGENT_SECRETS_ENCRYPTION_KEYS: ${AGENT_SECRETS_ENCRYPTION_KEYS}
+      WEBHOOK_SECRETS_ENCRYPTION_KEYS: ${WEBHOOK_SECRETS_ENCRYPTION_KEYS}
+      E2B_API_KEY: ${E2B_API_KEY}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: uml
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_DATABASE: uml
+      DB_SSL: "false"
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      DRIVE_DISK: fs
+      CLAUDE_CODE_HOME: /data/claude
+      SKILLS_REFRESH_ENABLED: "true"
+      TOOLS_REFRESH_ENABLED: "true"
+      # Coreloom Auth writes to people: these are required, and never used.
+      SMTP_HOST: localhost
+      SMTP_PORT: 587
+      MAIL_FROM_ADDRESS: no-reply@localhost
+    volumes: ["uploads:/app/apps/api/build/tmp/uploads"]
+    tmpfs: ["/data/claude:mode=0700"]
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:3333/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 240s
+
+  worker:
+    image: __API_IMAGE__
+    init: true
+    # The setup builds the sandbox templates, which takes minutes with an E2B key: the app does not
+    # wait for it, and works without.
+    command: [sh, -c, "node ace assistant:setup; exec node ace queue:work --queues=default --queues=code-maps --queues=webhooks --queues=ai"]
+    depends_on: { api: { condition: service_healthy } }
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3333
+      APP_KEY: ${APP_KEY}
+      FRONTEND_URL: ${APP_URL}
+      API_URL: ${APP_URL}/api
+      LLM_KEYS_ENCRYPTION_KEYS: ${LLM_KEYS_ENCRYPTION_KEYS}
+      WEBHOOK_SECRETS_ENCRYPTION_KEYS: ${WEBHOOK_SECRETS_ENCRYPTION_KEYS}
+      E2B_API_KEY: ${E2B_API_KEY}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: uml
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_DATABASE: uml
+      DB_SSL: "false"
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      DRIVE_DISK: fs
+      CLAUDE_CODE_HOME: /data/claude
+      SKILLS_REFRESH_ENABLED: "true"
+      TOOLS_REFRESH_ENABLED: "true"
+      # Coreloom Auth writes to people: these are required, and never used.
+      SMTP_HOST: localhost
+      SMTP_PORT: 587
+      MAIL_FROM_ADDRESS: no-reply@localhost
+    volumes: ["uploads:/app/apps/api/build/tmp/uploads"]
+    tmpfs: ["/data/claude:mode=0700"]
+
+  web:
+    image: __WEB_IMAGE__
+    depends_on: { api: { condition: service_healthy } }
+    environment:
+      API_URL: ${APP_URL}/api
+      API_UPSTREAM: http://api:3333
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:80/api/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  postgres:
+  redis:
+  uploads:

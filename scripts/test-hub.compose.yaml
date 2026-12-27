@@ -1,0 +1,4 @@
+# Added by scripts/test-hub.sh, in place of the Hub's proxy.
+services:
+  web:
+    ports: ["127.0.0.1:8494:80"]

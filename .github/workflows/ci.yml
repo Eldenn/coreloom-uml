@@ -168,3 +168,36 @@ jobs:
           docker run --rm --volume "$PWD/infra/evals:/src:ro" --workdir /src
           --env PYTHONDONTWRITEBYTECODE=1 --entrypoint /opt/harbor/bin/python
           coreloom-harbor-tests -m unittest discover -s coreloom_harbor/tests -t .
+
+  # The files of a release, first read by Coreloom Hub, then started as it does.
+  hub:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Eldenn/coreloom-hub
+          ref: 1d03d058ec89108c3af74a58c63ea24f78a4147e
+          path: coreloom-hub
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.5.2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.3.0
+
+      - name: Check that the Hub accepts them
+        run: |
+          image="image@sha256:$(printf '%064d' 0)"
+          sh scripts/render-hub-release.sh 0.0.0-test "$image" "$image" "$image" "$image" /tmp/release
+          cd coreloom-hub
+          pnpm install --frozen-lockfile --filter @coreloom-hub/manifest
+          pnpm --filter @coreloom-hub/manifest build
+          node packages/manifest/build/cli.js /tmp/release
+
+      - run: rm -rf coreloom-hub
+
+      - run: sh scripts/test-hub.sh
