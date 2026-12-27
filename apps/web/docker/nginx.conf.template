@@ -35,6 +35,9 @@ server {
         add_header Cache-Control "no-store" always;
     }
 
+    # Empty, or the API at this same address: see 40-render-api-proxy.sh.
+    include /etc/nginx/api-proxy.conf;
+
     # SPA fallback for client-side routes (/login, /account, ...).
     location / {
         try_files $uri /index.html;

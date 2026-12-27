@@ -18,6 +18,8 @@ FROM nginx:1.30.3-alpine AS runtime
 ENV NGINX_ENVSUBST_FILTER=API_URL
 COPY apps/web/docker/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY apps/web/docker/30-render-env-js.sh /docker-entrypoint.d/30-render-env-js.sh
-RUN chmod +x /docker-entrypoint.d/30-render-env-js.sh
+COPY apps/web/docker/40-render-api-proxy.sh /docker-entrypoint.d/40-render-api-proxy.sh
+COPY apps/web/docker/api-proxy-settings.conf /etc/nginx/api-proxy-settings.conf
+RUN chmod +x /docker-entrypoint.d/30-render-env-js.sh /docker-entrypoint.d/40-render-api-proxy.sh
 COPY --from=build /app/apps/web/dist /usr/share/nginx/html
 EXPOSE 80
