@@ -41,7 +41,7 @@ import { type AgentContextModel, modelLines, proposalLines } from './architectur
 import { type GatesInput, renderGates } from './gates.ts'
 import { hashManagedBlock, wrapManagedBlock } from './managed-block.ts'
 import { blockMarkdown, inlineMarkdown, stripMarkers } from './markdown.ts'
-import { renderSandbox, sandboxInstance } from './sandbox.ts'
+import { publicInstanceUrl, renderSandbox, sandboxInstance } from './sandbox.ts'
 import { placeOf, renderTeams, WORKFLOWS_OF_MAIN } from './team.ts'
 import { renderWorkflow, workflowSkillName } from './workflow.ts'
 
@@ -107,8 +107,9 @@ export type AgentContextInput = {
    */
   tools?: readonly AgentTool[]
   /**
-   * The public address of the instance's API, from its settings: only the development container
-   * reads it, for the GitHub CLI. Absent from inputs stored before that tool or without it.
+   * The public address of the instance's API, from its settings: the development container reads it
+   * for the GitHub CLI, and the CI workflow to fix where the API key is sent. Absent from inputs
+   * that hold neither, or were stored before the one they hold needed it.
    */
   apiUrl?: string
   /**
@@ -639,6 +640,7 @@ function gatesInput(
     conventionalCommits: heldRule(input, 'git.commit-messages') === 'conventional',
     noAttribution: heldRule(input, 'git.attribution') === 'agree',
     ciWorkflow: heldRule(input, 'git.ci-workflow') === 'github-actions',
+    apiUrl: publicInstanceUrl(input.apiUrl ?? '') ?? null,
     secretScan:
       held(input, 'git.never-commit').some((item) => item.rule === 'secrets') ||
       heldRule(input, 'security.secrets') === 'agree',

@@ -549,7 +549,9 @@ hand. `status` compares the local blocks with that manifest. It is a single ESM 
 tsup with the catalog inside; its tests (Vitest) run against a fixture HTTP server.
 
 Besides the tools' own files, a generation renders the gates that enforce what a tool cannot by
-itself: Git hooks in `.githooks/`, a GitHub Actions workflow (rule `git.ci-workflow`), a
+itself: Git hooks in `.githooks/`, a GitHub Actions workflow (rule `git.ci-workflow`; it sends the
+API key only to `API_URL`, or to the `CORELOOM_UML_API_URL` repository variable when that is not a
+public https address, and never to the address the committed manifest names), a
 sandboxed development container (`.devcontainer/`, rule `security.sandbox`, an allowlist
 firewall) and, from the project's package diagrams, a `.dependency-cruiser.cjs` that refuses the
 dependencies no arrow draws. `POST /agent-configs/:id/imports` turns an existing agent file (or a

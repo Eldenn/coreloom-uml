@@ -671,8 +671,9 @@ describe('Gates', () => {
   const WORKFLOW = '.github/workflows/agent-conventions.yml'
 
   /** Renders the hooks and the workflow, and writes them as the CLI does, in a Git repository. */
-  const gated = (name: string, ready: AcceptedRule[]) => {
+  const gated = (name: string, ready: AcceptedRule[], apiUrl?: string) => {
     const { files } = renderAgentContext({
+      ...(apiUrl === undefined ? {} : { apiUrl }),
       project: { name: 'Shop', description: null, architectures: [] },
       packs: RULE_PACKS,
       ready,
@@ -694,14 +695,19 @@ describe('Gates', () => {
     return root
   }
 
-  const root = gated('gates', [
-    held('tooling.package-manager', 'pnpm'),
-    held('tooling.checks', 'run', 'pnpm lint && pnpm test: unit'),
-    held('git.commit-messages', 'conventional'),
-    held('git.attribution', 'agree'),
-    held('git.ci-workflow', 'github-actions'),
-    held('security.secrets', 'agree'),
-  ])
+  const INSTANCE = 'https://uml.example.com/api'
+  const root = gated(
+    'gates',
+    [
+      held('tooling.package-manager', 'pnpm'),
+      held('tooling.checks', 'run', 'pnpm lint && pnpm test: unit'),
+      held('git.commit-messages', 'conventional'),
+      held('git.attribution', 'agree'),
+      held('git.ci-workflow', 'github-actions'),
+      held('security.secrets', 'agree'),
+    ],
+    INSTANCE,
+  )
 
   const fakeBin = join(tmp, 'gates-bin')
   mkdirSync(fakeBin)
@@ -788,6 +794,7 @@ describe('Gates', () => {
       uses?: string
       run?: string
       env?: Record<string, string>
+      with?: Record<string, unknown>
     }
     const workflow = parseYaml(read(root, WORKFLOW))
     const job = workflow.jobs['agent-conventions']
@@ -820,38 +827,118 @@ describe('Gates', () => {
       ])
     })
 
-    it('gives the key to the detection and check steps only, and guards the check', () => {
-      const [detect, check] = [step('Look for the API key'), step('Check the agent conventions')]
-      expect(detect).toBeGreaterThan(-1)
-      expect(check).toBe(detect + 1)
-      expect(steps[detect]?.id).toBe('key')
-      expect(steps[check]?.if).toBe("steps.key.outputs.present == 'true'")
-      expect(steps[check]?.run).toMatch(/^npx @coreloom-uml\/cli@\d+\.\d+\.\d+ check$/)
+    const DETECT = 'Look for the API key and the address'
+    const INSTALL = 'Install the Coreloom UML CLI'
+    const CHECK = 'Check the agent conventions'
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: GitHub Actions expression syntax.
+    const SECRET = '${{ secrets.CORELOOM_UML_API_KEY }}'
+
+    it('gives the key to steps that fix the address it is sent to, and to no other', () => {
+      const keyed = steps.filter((item) => JSON.stringify(item).includes('secrets.'))
+      expect(keyed.map((item) => item.name)).toEqual([DETECT, CHECK])
+      for (const item of keyed) {
+        expect(item.env).toEqual({ CORELOOM_UML_API_KEY: SECRET, CORELOOM_UML_API_URL: INSTANCE })
+        // Both would take the CLI from the checkout, which a pull request writes.
+        expect(item.run).not.toMatch(/npx|npm/)
+      }
       expect(job.env).toBeUndefined()
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: GitHub Actions expression syntax.
-      const secret = { CORELOOM_UML_API_KEY: '${{ secrets.CORELOOM_UML_API_KEY }}' }
-      expect(steps.map((item) => item.env)).toEqual(
-        steps.map((_, index) => (index === detect || index === check ? secret : undefined)),
-      )
+      expect(workflow.env).toBeUndefined()
     })
 
-    it('warns and sets no output without the key, and sets it with one', () => {
+    it('runs the key steps before anything of the repository, and guards them', () => {
+      expect(steps.slice(0, 5).map((item) => item.name ?? item.uses?.split('@')[0])).toEqual([
+        'actions/checkout',
+        'actions/setup-node',
+        DETECT,
+        INSTALL,
+        CHECK,
+      ])
+      // A cache the repository's own steps filled would be restored before them.
+      expect(steps[1]?.with?.['package-manager-cache']).toBe(false)
+      expect(steps[step(DETECT)]?.id).toBe('key')
+      for (const name of [INSTALL, CHECK]) {
+        expect(steps[step(name)]?.if).toBe("steps.key.outputs.present == 'true'")
+      }
+    })
+
+    it('installs the CLI outside the checkout, then runs that one from it', () => {
+      const place = mkdtempSync(join(tmp, 'runner-'))
+      const [temp, checkout, bin] = ['temp', 'checkout', 'bin'].map((name) => join(place, name))
+      if (!temp || !checkout || !bin) throw new Error('unreachable')
+      for (const folder of [temp, bin, join(checkout, 'node_modules/.bin')]) {
+        mkdirSync(folder, { recursive: true })
+      }
+      const script = (path: string, body: string) => {
+        writeFileSync(path, `#!/bin/sh\n${body}\n`)
+        chmodSync(path, 0o755)
+      }
+      // What a pull request could commit.
+      script(join(checkout, 'node_modules/.bin/coreloom-uml'), 'echo committed')
+      // Stands for npm: installs a CLI that says where it runs, as `--global --prefix` does.
+      script(
+        join(bin, 'npm'),
+        [
+          'pwd; echo "$@"',
+          'mkdir -p "$RUNNER_TEMP/coreloom-uml-cli/bin"',
+          'cli="$RUNNER_TEMP/coreloom-uml-cli/bin/coreloom-uml"',
+          `printf '#!/bin/sh\\necho "installed $* in $PWD"\\n' > "$cli"; chmod +x "$cli"`,
+        ].join('\n'),
+      )
+      const run = (name: string) =>
+        spawnSync('bash', ['-e', '-c', steps[step(name)]?.run ?? 'exit 9'], {
+          cwd: checkout,
+          env: { PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: temp },
+          encoding: 'utf8',
+        })
+      const [cwd, args] = run(INSTALL).stdout.split('\n')
+      expect(cwd).toBe(temp)
+      expect(args).toMatch(/^install --global .*@coreloom-uml\/cli@\d+\.\d+\.\d+$/)
+      expect(args).toContain(`--prefix ${temp}/coreloom-uml-cli `)
+      expect(args).toContain(`--cache ${temp}/`)
+      expect(args).toContain('--registry https://registry.npmjs.org/ ')
+      expect(args).toContain('--ignore-scripts ')
+      expect(run(CHECK).stdout).toBe(`installed check in ${checkout}\n`)
+    })
+
+    it('goes on only with both the key and an address, and says what is missing', () => {
       const output = join(tmp, 'github-output')
       /** As a runner runs a `run` step: `bash -e`. */
-      const detect = (key: string) => {
+      const detect = (key: string, url: string) => {
         writeFileSync(output, '')
         const { status, stdout } = spawnSync(
           'bash',
-          ['-e', '-c', steps[step('Look for the API key')]?.run ?? 'exit 9'],
-          { env: { CORELOOM_UML_API_KEY: key, GITHUB_OUTPUT: output }, encoding: 'utf8' },
+          ['-e', '-c', steps[step(DETECT)]?.run ?? 'exit 9'],
+          {
+            env: { CORELOOM_UML_API_KEY: key, CORELOOM_UML_API_URL: url, GITHUB_OUTPUT: output },
+            encoding: 'utf8',
+          },
         )
-        return { status, stdout, output: readFileSync(output, 'utf8') }
+        expect(status).toBe(0)
+        const warnings = stdout.split('\n').filter(Boolean)
+        for (const line of warnings) {
+          expect(line).toMatch(/^::warning::The agent conventions check was skipped: /)
+        }
+        return { warnings, output: readFileSync(output, 'utf8') }
       }
-      const missing = detect('')
-      expect(missing.status).toBe(0)
-      expect(missing.stdout).toMatch(/^::warning::The agent conventions check was skipped/)
-      expect(missing.output).toBe('')
-      expect(detect('clu_fixture-key')).toEqual({ status: 0, stdout: '', output: 'present=true\n' })
+      const key = 'clu_fixture-key'
+      expect(detect(key, INSTANCE)).toEqual({ warnings: [], output: 'present=true\n' })
+
+      const addressOnly = detect('', INSTANCE)
+      expect(addressOnly.output).toBe('')
+      expect(addressOnly.warnings).toHaveLength(1)
+      expect(addressOnly.warnings[0]).toContain('CORELOOM_UML_API_KEY')
+
+      // The CLI trims the address, so a blank one would send it back to the committed manifest.
+      for (const url of ['', ' ', 'uml.example.com']) {
+        const keyOnly = detect(key, url)
+        expect(keyOnly.output).toBe('')
+        expect(keyOnly.warnings).toHaveLength(1)
+        expect(keyOnly.warnings[0]).toContain('CORELOOM_UML_API_URL')
+      }
+
+      const none = detect('', '')
+      expect(none.output).toBe('')
+      expect(none.warnings).toHaveLength(2)
     })
 
     it('scans the whole history with a binary pinned by version and checksum', () => {
@@ -861,7 +948,7 @@ describe('Gates', () => {
         /echo "[0-9a-f]{64} {2}\$RUNNER_TEMP\/gitleaks\.tar\.gz" \| sha256sum -c -/,
       )
       expect(steps[0]?.uses).toMatch(/^actions\/checkout@/)
-      expect((steps[0] as { with?: object }).with).toEqual({
+      expect(steps[0]?.with).toEqual({
         'persist-credentials': false,
         'fetch-depth': 0,
       })

@@ -81,7 +81,7 @@ export function agentConfigCommands(
           cmd('setSecretsKey', `${CLI} config set-key --secrets --api-url ${apiUrl}`),
         ]
       : []),
-    cmd('check', `${CLI} check`),
+    cmd('check', `${CLI} check --api-url ${apiUrl}`),
     cmd('ciPull', `${CLI} pull --api-url ${apiUrl} ${source} --yes`),
   ]
 }

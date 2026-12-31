@@ -52,9 +52,10 @@ exports[`renderAgentContext > renders a workflow that pins the CLI and its actio
 "# coreloom-uml:begin · managed block, edits inside it are replaced on the next pull
 # From the agent conventions (Coreloom UML). It applies to every change, whoever writes it.
 # The conventions check needs the committed .coreloom-uml.json and an API key with the read
-# ability, stored as the CORELOOM_UML_API_KEY secret; without the secret it is skipped with a
-# warning, and the other steps still run. Steps added after this block, at the same
-# indentation, are kept.
+# ability, stored as the CORELOOM_UML_API_KEY secret. The key is only sent to the address
+# written below. Without the secret it is skipped with a warning, and the other steps still
+# run.
+# Steps added after this block, at the same indentation, are kept.
 name: Agent conventions
 
 on:
@@ -75,21 +76,37 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - name: Look for the API key
+          package-manager-cache: false
+      - name: Look for the API key and the address
         id: key
         env:
           CORELOOM_UML_API_KEY: \${{ secrets.CORELOOM_UML_API_KEY }}
+          CORELOOM_UML_API_URL: 'https://uml.example.com/api'
         run: |
-          if [ -n "$CORELOOM_UML_API_KEY" ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::The agent conventions check was skipped: the CORELOOM_UML_API_KEY secret is missing (a pull request from a fork, or a secret that is not configured)."
+          present=true
+          if [ -z "$CORELOOM_UML_API_KEY" ]; then
+            present=false
+            echo "::warning::The agent conventions check was skipped: the CORELOOM_UML_API_KEY secret is missing (a pull request from a fork, or a secret that is not configured). Store an API key with the read ability under this name in the repository secrets."
           fi
+          if [[ ! "$CORELOOM_UML_API_URL" =~ ^https?:// ]]; then
+            present=false
+            echo "::warning::The agent conventions check was skipped: the CORELOOM_UML_API_URL variable is missing or is not a web address. Store the address of your Coreloom UML API under this name in the repository variables."
+          fi
+          if [ "$present" = true ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      # Without the key, and outside the checkout: no file of the repository chooses what is installed.
+      - name: Install the Coreloom UML CLI
+        if: steps.key.outputs.present == 'true'
+        run: |
+          cd "$RUNNER_TEMP"
+          npm install --global --prefix "$RUNNER_TEMP/coreloom-uml-cli" --cache "$RUNNER_TEMP/coreloom-uml-npm-cache" --registry https://registry.npmjs.org/ --ignore-scripts @coreloom-uml/cli@0.1.0
       - name: Check the agent conventions
         if: steps.key.outputs.present == 'true'
-        run: npx @coreloom-uml/cli@0.1.0 check
+        run: '"$RUNNER_TEMP/coreloom-uml-cli/bin/coreloom-uml" check'
         env:
           CORELOOM_UML_API_KEY: \${{ secrets.CORELOOM_UML_API_KEY }}
+          CORELOOM_UML_API_URL: 'https://uml.example.com/api'
       - run: 'corepack enable'
       - run: 'pnpm install --frozen-lockfile'
       - run: 'pnpm lint'
@@ -672,9 +689,10 @@ exports[`renderAgentContext > scans for secrets only when a rule keeps them out,
 "# coreloom-uml:begin · managed block, edits inside it are replaced on the next pull
 # From the agent conventions (Coreloom UML). It applies to every change, whoever writes it.
 # The conventions check needs the committed .coreloom-uml.json and an API key with the read
-# ability, stored as the CORELOOM_UML_API_KEY secret; without the secret it is skipped with a
-# warning, and the other steps still run. Steps added after this block, at the same
-# indentation, are kept.
+# ability, stored as the CORELOOM_UML_API_KEY secret. The key is only sent to the address
+# stored as the CORELOOM_UML_API_URL repository variable. Without one of them it is skipped
+# with a warning, and the other steps still run.
+# Steps added after this block, at the same indentation, are kept.
 name: Agent conventions
 
 on:
@@ -696,21 +714,37 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - name: Look for the API key
+          package-manager-cache: false
+      - name: Look for the API key and the address
         id: key
         env:
           CORELOOM_UML_API_KEY: \${{ secrets.CORELOOM_UML_API_KEY }}
+          CORELOOM_UML_API_URL: \${{ vars.CORELOOM_UML_API_URL }}
         run: |
-          if [ -n "$CORELOOM_UML_API_KEY" ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::The agent conventions check was skipped: the CORELOOM_UML_API_KEY secret is missing (a pull request from a fork, or a secret that is not configured)."
+          present=true
+          if [ -z "$CORELOOM_UML_API_KEY" ]; then
+            present=false
+            echo "::warning::The agent conventions check was skipped: the CORELOOM_UML_API_KEY secret is missing (a pull request from a fork, or a secret that is not configured). Store an API key with the read ability under this name in the repository secrets."
           fi
+          if [[ ! "$CORELOOM_UML_API_URL" =~ ^https?:// ]]; then
+            present=false
+            echo "::warning::The agent conventions check was skipped: the CORELOOM_UML_API_URL variable is missing or is not a web address. Store the address of your Coreloom UML API under this name in the repository variables."
+          fi
+          if [ "$present" = true ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      # Without the key, and outside the checkout: no file of the repository chooses what is installed.
+      - name: Install the Coreloom UML CLI
+        if: steps.key.outputs.present == 'true'
+        run: |
+          cd "$RUNNER_TEMP"
+          npm install --global --prefix "$RUNNER_TEMP/coreloom-uml-cli" --cache "$RUNNER_TEMP/coreloom-uml-npm-cache" --registry https://registry.npmjs.org/ --ignore-scripts @coreloom-uml/cli@0.1.0
       - name: Check the agent conventions
         if: steps.key.outputs.present == 'true'
-        run: npx @coreloom-uml/cli@0.1.0 check
+        run: '"$RUNNER_TEMP/coreloom-uml-cli/bin/coreloom-uml" check'
         env:
           CORELOOM_UML_API_KEY: \${{ secrets.CORELOOM_UML_API_KEY }}
+          CORELOOM_UML_API_URL: \${{ vars.CORELOOM_UML_API_URL }}
       # The gitleaks binary, checked against its published checksum. It reads the whole
       # history: list a finding that is not a secret in .gitleaksignore.
       - name: Scan for secrets

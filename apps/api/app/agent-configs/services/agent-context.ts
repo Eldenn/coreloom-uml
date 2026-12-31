@@ -63,7 +63,9 @@ export type SharedInputs = {
   tools?: AgentTool[]
   /**
    * The API's public address (`publicApiUrl`), which the development container signs the GitHub CLI in
-   * through; the key is absent without that tool, and from generations stored before it was.
+   * through and the CI workflow sends its API key to; absent without that tool and that rule, and
+   * from generations stored before the address was. Those replay a workflow that takes the address
+   * from a repository variable, so the impact shows the workflow as changed.
    */
   apiUrl?: string
   /** The finished ones, in id order; the key is absent when there is none. */
@@ -191,10 +193,14 @@ export async function sharedInputs(config: AgentConfig): Promise<SharedInputs> {
   const githubCli = tools.some(
     (tool) => tool.kind === ToolKind.Cli && tool.slug === GITHUB_CLI_TOOL.slug,
   )
-  const apiUrl = githubCli ? publicApiUrl() : undefined
+  const ready = heldReadyRules(config.readyRules)
+  const ciWorkflow = ready.some(
+    ({ slot, rule }) => slot === 'git.ci-workflow' && rule === 'github-actions',
+  )
+  const apiUrl = githubCli || ciWorkflow ? publicApiUrl() : undefined
   const workflows = config.workflows.filter((item) => workflowProblems(item).length === 0)
   return {
-    ready: heldReadyRules(config.readyRules),
+    ready,
     rules: config.rules.map(({ section, text }) => ({ section, text })),
     notes: config.notes,
     targets: [...config.targets],

@@ -104,6 +104,18 @@ export function sandboxInstance(apiUrl: string): SandboxInstance | undefined {
   }
 }
 
+/**
+ * The instance's address for a machine that is not this one (a CI runner): https, off this machine,
+ * and plain (`sandboxInstance`), so that it can go in a YAML file as it is.
+ */
+export function publicInstanceUrl(apiUrl: string): string | undefined {
+  // `URL` drops line breaks: an address that holds one is not the one that was typed.
+  if (/\s/.test(apiUrl)) return undefined
+  const instance = sandboxInstance(apiUrl)
+  if (!instance || instance.host === DOCKER_HOST) return undefined
+  return instance.url.startsWith('https:') ? instance.url : undefined
+}
+
 /** Where the CLI keeps its key and the commit identity. */
 const CLI_CONFIG = `/home/${USER}/.config/coreloom-uml`
 

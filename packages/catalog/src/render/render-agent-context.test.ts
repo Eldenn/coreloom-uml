@@ -729,23 +729,77 @@ describe('renderAgentContext', () => {
       'Check the conventions in CI',
     ])
     expect(off.recommendations[0]?.body).toContain('git config core.hooksPath .githooks')
-    expect(off.recommendations[1]?.body).toContain('npx @coreloom-uml/cli@0.1.0 check')
+    expect(off.recommendations[1]?.body).toContain('`@coreloom-uml/cli@0.1.0`')
+    expect(off.recommendations[1]?.body).toContain('CORELOOM_UML_API_URL')
     expect(off.recommendations[1]?.body).not.toContain('```')
   })
 
   it('renders a workflow that pins the CLI and its actions and runs the checks', () => {
-    const input = withWorkflow({ ...INPUT, targets: [] })
+    const input = withWorkflow({ ...INPUT, targets: [], apiUrl: 'https://uml.example.com/api' })
     const { files, recommendations } = renderAgentContext(input)
     const workflow = settings(input, WORKFLOW) ?? ''
     expect(workflow).toMatchSnapshot()
     expect(files.find((file) => file.path === WORKFLOW)?.kind).toBe('config')
     expect(recommendations[1]?.body).toContain(WORKFLOW)
     expect(agentsMd(input)).toContain('never edit, skip or disable it')
-    // Without the secret the check is skipped with a warning; no other step is given the key.
+    // Without the secret the check is skipped with a warning; no other step is given the key, and
+    // each that is has the address beside it.
     expect(workflow).toContain('echo "::warning::The agent conventions check was skipped')
     expect(workflow).toContain("        if: steps.key.outputs.present == 'true'\n")
     expect(workflow.match(/secrets\.CORELOOM_UML_API_KEY/g)).toHaveLength(2)
+    expect(
+      workflow.match(/ {10}CORELOOM_UML_API_URL: 'https:\/\/uml\.example\.com\/api'$/gm),
+    ).toHaveLength(2)
+    expect(workflow).not.toContain('vars.')
+    expect(workflow).not.toContain('npx')
     expect(workflow).not.toMatch(/^ {4}env:/m)
+    expect(recommendations[1]?.body).toContain('only sent to `https://uml.example.com/api`')
+  })
+
+  it('takes the address from a repository variable when the instance gives no public https one', () => {
+    const render = (apiUrl?: string) => {
+      const base = withWorkflow({ ...INPUT, targets: [] })
+      return renderAgentContext(apiUrl === undefined ? base : { ...base, apiUrl })
+    }
+    const without = render()
+    const workflow = without.files.find((file) => file.path === WORKFLOW)?.content ?? ''
+    const variable = `CORELOOM_UML_API_URL: \${{ vars.CORELOOM_UML_API_URL }}`
+    expect(workflow.split(variable)).toHaveLength(3)
+    expect(without.recommendations[1]?.body).toContain('`CORELOOM_UML_API_URL` repository variable')
+    for (const apiUrl of [
+      '',
+      'uml.example.com',
+      'http://uml.example.com',
+      'http://localhost:3333',
+      'https://localhost:3333',
+      'https://127.0.0.1',
+      'https://[::1]:3333',
+      'https://host.docker.internal',
+      'https://user:secret@uml.example.com',
+      'https://uml.example.com/?key=1',
+      'https://uml.example.com/#part',
+      "https://uml.example.com/'",
+      'https://uml.example.com/"',
+      'https://uml.example.com\n',
+      'https://uml.example.com/\n      - run: id',
+      `https://uml.example.com/\${{ secrets.OTHER }}`,
+    ]) {
+      expect(render(apiUrl), apiUrl).toEqual(without)
+    }
+  })
+
+  it('changes nothing but the workflow with the address, without the GitHub CLI', () => {
+    const base = withWorkflow({
+      ...INPUT,
+      targets: TARGETS,
+      ready: [...INPUT.ready, held('security.sandbox', 'container')],
+    })
+    const before = renderAgentContext(base).files
+    const after = renderAgentContext({ ...base, apiUrl: 'https://uml.example.com' }).files
+    expect(before.map((file) => file.path)).toContain('.devcontainer/devcontainer.json')
+    expect(after.map((file) => file.path)).toEqual(before.map((file) => file.path))
+    const changed = after.filter((file, index) => file.content !== before[index]?.content)
+    expect(changed.map((file) => file.path)).toEqual([WORKFLOW])
   })
 
   it('renders the workflow alone when no rule gives anything to check', () => {
@@ -758,8 +812,8 @@ describe('renderAgentContext', () => {
     expect(files.map((file) => file.path)).toEqual(['AGENTS.md', WORKFLOW])
     expect(recommendations.map((item) => item.title)).toEqual(['Check the conventions in CI'])
     const workflow = settings(input, WORKFLOW) ?? ''
-    expect(workflow).toContain('run: npx @coreloom-uml/cli@0.1.0 check')
-    expect(workflow).not.toMatch(/curl|gitleaks|install|fetch-depth/)
+    expect(workflow).toContain('@coreloom-uml/cli@0.1.0')
+    expect(workflow).not.toMatch(/curl|gitleaks|lockfile|fetch-depth/)
   })
 
   it('quotes every check in the workflow, and installs only with a known package manager', () => {
@@ -778,7 +832,7 @@ describe('renderAgentContext', () => {
     expect(settings(input('yarn'), WORKFLOW)).toContain("- run: 'yarn install --frozen-lockfile'")
     const bun = settings(input('bun'), WORKFLOW) ?? ''
     expect(bun).toContain('# No install step')
-    expect(bun).not.toContain('install --')
+    expect(bun).not.toMatch(/- run: .*install/)
     expect(yamlString("it's")).toBe("'it''s'")
   })
 
