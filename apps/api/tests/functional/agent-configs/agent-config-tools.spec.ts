@@ -516,6 +516,36 @@ test.group('Agent configs - the GitHub CLI', (group) => {
     assert.include(contents(before), 'source=coreloom-uml-$')
   })
 
+  test('stores the address for the CI workflow too, which changes nothing else', async ({
+    client,
+    assert,
+  }) => {
+    const { user, configId } = await setup(client)
+    const answered = await client
+      .put(`/agent-configs/${configId}/ready-rules/git.ci-workflow`)
+      .headers(json)
+      .loginAs(user)
+      .json({ rules: [{ rule: 'github-actions' }] })
+    answered.assertStatus(200)
+    const generated = await generate(client, user, configId)
+    generated.assertStatus(201)
+    const { inputs, files } = await AgentConfigGeneration.findOrFail(
+      generated.body().generations[0].id,
+    )
+    assert.equal(inputs.apiUrl, 'https://api.uml.example.com')
+
+    // Stored before the address was: only the workflow differs, so the impact names it alone.
+    const { apiUrl: _, ...older } = inputs
+    const before = render(older).files
+    assert.lengthOf(before, files.length)
+    assert.deepEqual(
+      files
+        .filter((file, index) => file.content !== before[index]?.content)
+        .map(({ path }) => path),
+      ['.github/workflows/agent-conventions.yml'],
+    )
+  })
+
   test('is no server to launch', async ({ client }) => {
     const { user, configId } = await setupGithub(client)
     ;(await postTool(client, user, configId, { builtin: 'github-cli' })).assertStatus(201)
