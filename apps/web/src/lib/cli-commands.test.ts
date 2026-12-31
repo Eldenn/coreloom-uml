@@ -44,6 +44,11 @@ describe('CLI commands', () => {
     expect(connectCommands(API, { secrets: true }).at(-1)?.key).toBe('setSecretsKey')
   })
 
+  it('names the instance to check: a CI key must not go to the address the manifest holds', () => {
+    const commands = agentConfigCommands(API, 12, { tools: false })
+    expect(commands.find((c) => c.key === 'check')?.command).toBe(`${CLI} check --api-url ${API}`)
+  })
+
   it('never puts a key in a command line', () => {
     const all = [
       ...agentConfigCommands(API, 1, { tools: true }),
