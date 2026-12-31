@@ -86,6 +86,11 @@ export type GatesInput = {
   secretScan: boolean
   /** `git.ci-workflow` is `github-actions`: the workflow is asked for. Off without that rule. */
   ciWorkflow: boolean
+  /**
+   * The API's address the workflow sends the key to (`publicInstanceUrl`); `null` when the instance
+   * gives none a runner can use, which leaves it to a repository variable.
+   */
+  apiUrl: string | null
 }
 
 export type GateFile = { path: string; content: string; blockHash: string }
@@ -148,14 +153,69 @@ function commitMsg(input: GatesInput): GateFile | null {
   return toFile(COMMIT_MSG_HOOK, lines)
 }
 
+/**
+ * The only steps given the API key, with the address it is sent to. A pull request writes the
+ * checkout, so neither comes from it: the CLI would read a missing address in the committed
+ * `.coreloom-uml.json`, and `npx` would take a committed `node_modules` or `.npmrc`. Hence an
+ * install by a step without the key, in npm's global mode (which reads no project `.npmrc`) and
+ * with a cache of its own. Options checked 2026-12-31 in npm 11.19.1 (`@npmcli/config`).
+ */
+function conventionsCheck(apiUrl: string | null): string[] {
+  const credentials = [
+    '        env:',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: GitHub Actions expression syntax.
+    '          CORELOOM_UML_API_KEY: ${{ secrets.CORELOOM_UML_API_KEY }}',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: GitHub Actions expression syntax.
+    `          CORELOOM_UML_API_URL: ${apiUrl === null ? '${{ vars.CORELOOM_UML_API_URL }}' : yamlString(apiUrl)}`,
+  ]
+  const skipped = '::warning::The agent conventions check was skipped:'
+  return [
+    // An `if` cannot read a secret, hence a step that looks for it.
+    '      - name: Look for the API key and the address',
+    '        id: key',
+    ...credentials,
+    '        run: |',
+    '          present=true',
+    '          if [ -z "$CORELOOM_UML_API_KEY" ]; then',
+    '            present=false',
+    `            echo "${skipped} the CORELOOM_UML_API_KEY secret is missing (a pull request from a fork, or a secret that is not configured). Store an API key with the read ability under this name in the repository secrets."`,
+    '          fi',
+    '          if [[ ! "$CORELOOM_UML_API_URL" =~ ^https?:// ]]; then',
+    '            present=false',
+    `            echo "${skipped} the CORELOOM_UML_API_URL variable is missing or is not a web address. Store the address of your Coreloom UML API under this name in the repository variables."`,
+    '          fi',
+    '          if [ "$present" = true ]; then',
+    '            echo "present=true" >> "$GITHUB_OUTPUT"',
+    '          fi',
+    '      # Without the key, and outside the checkout: no file of the repository chooses what is installed.',
+    '      - name: Install the Coreloom UML CLI',
+    "        if: steps.key.outputs.present == 'true'",
+    '        run: |',
+    '          cd "$RUNNER_TEMP"',
+    `          npm install --global --prefix "$RUNNER_TEMP/coreloom-uml-cli" --cache "$RUNNER_TEMP/coreloom-uml-npm-cache" --registry https://registry.npmjs.org/ --ignore-scripts @coreloom-uml/cli@${CLI_CHECK_VERSION}`,
+    '      - name: Check the agent conventions',
+    "        if: steps.key.outputs.present == 'true'",
+    '        run: \'"$RUNNER_TEMP/coreloom-uml-cli/bin/coreloom-uml" check\'',
+    ...credentials,
+  ]
+}
+
 function workflow(input: GatesInput, commands: readonly string[]): GateFile {
   const install = commands.length > 0 ? (INSTALL_STEPS[input.packageManager ?? ''] ?? null) : null
   const lines = [
     '# From the agent conventions (Coreloom UML). It applies to every change, whoever writes it.',
     '# The conventions check needs the committed .coreloom-uml.json and an API key with the read',
-    '# ability, stored as the CORELOOM_UML_API_KEY secret; without the secret it is skipped with a',
-    '# warning, and the other steps still run. Steps added after this block, at the same',
-    '# indentation, are kept.',
+    '# ability, stored as the CORELOOM_UML_API_KEY secret. The key is only sent to the address',
+    ...(input.apiUrl === null
+      ? [
+          '# stored as the CORELOOM_UML_API_URL repository variable. Without one of them it is skipped',
+          '# with a warning, and the other steps still run.',
+        ]
+      : [
+          '# written below. Without the secret it is skipped with a warning, and the other steps still',
+          '# run.',
+        ]),
+    '# Steps added after this block, at the same indentation, are kept.',
     'name: Agent conventions',
     '',
     'on:',
@@ -178,24 +238,9 @@ function workflow(input: GatesInput, commands: readonly string[]): GateFile {
     `      - uses: ${SETUP_NODE_ACTION}`,
     '        with:',
     '          node-version: 22',
-    // An `if` cannot read a secret, and only these two steps are given the key.
-    '      - name: Look for the API key',
-    '        id: key',
-    '        env:',
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: GitHub Actions expression syntax.
-    '          CORELOOM_UML_API_KEY: ${{ secrets.CORELOOM_UML_API_KEY }}',
-    '        run: |',
-    '          if [ -n "$CORELOOM_UML_API_KEY" ]; then',
-    '            echo "present=true" >> "$GITHUB_OUTPUT"',
-    '          else',
-    '            echo "::warning::The agent conventions check was skipped: the CORELOOM_UML_API_KEY secret is missing (a pull request from a fork, or a secret that is not configured)."',
-    '          fi',
-    '      - name: Check the agent conventions',
-    "        if: steps.key.outputs.present == 'true'",
-    `        run: npx @coreloom-uml/cli@${CLI_CHECK_VERSION} check`,
-    '        env:',
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: GitHub Actions expression syntax.
-    '          CORELOOM_UML_API_KEY: ${{ secrets.CORELOOM_UML_API_KEY }}',
+    // It would restore, before the key is used, what a build of the pull request saved.
+    '          package-manager-cache: false',
+    ...conventionsCheck(input.apiUrl),
   ]
   if (input.secretScan) {
     lines.push(
@@ -243,8 +288,12 @@ export function renderGates(input: GatesInput): {
     target: Target.Generic,
     title: 'Check the conventions in CI',
     body: input.ciWorkflow
-      ? `\`${CI_WORKFLOW_FILE}\` fails a build when the conventions in the repository are not the latest generation or were edited by hand, then runs your checks. Commit it with \`.coreloom-uml.json\`, and store an API key with the \`read\` ability as the \`CORELOOM_UML_API_KEY\` repository secret; without the secret that check is skipped with a warning.`
-      : `To fail a build when the conventions in the repository are not the latest generation or were edited by hand, run \`npx @coreloom-uml/cli@${CLI_CHECK_VERSION} check\` in your CI with the \`CORELOOM_UML_API_KEY\` secret, or accept the GitHub Actions workflow rule in the Git workflow rules.`,
+      ? `\`${CI_WORKFLOW_FILE}\` fails a build when the conventions in the repository are not the latest generation or were edited by hand, then runs your checks. Commit it with \`.coreloom-uml.json\`, and store an API key with the \`read\` ability as the \`CORELOOM_UML_API_KEY\` repository secret. ${
+          input.apiUrl === null
+            ? 'This instance gives no public https address, so also store the address of its API as the `CORELOOM_UML_API_URL` repository variable: the key is only sent there. Without the secret or the variable'
+            : `The key is only sent to \`${input.apiUrl}\`, the address written in the workflow. Without the secret`
+        } that check is skipped with a warning.`
+      : `To fail a build when the conventions in the repository are not the latest generation or were edited by hand, run \`coreloom-uml check\` in your CI, or accept the GitHub Actions workflow rule in the Git workflow rules. In your CI, install \`@coreloom-uml/cli@${CLI_CHECK_VERSION}\` outside the checkout, in a step without the key, then give the check the \`CORELOOM_UML_API_KEY\` secret and, always with it, \`CORELOOM_UML_API_URL\` set to the address of your API: without the address, the key goes to the one \`.coreloom-uml.json\` names, which a pull request can change.`,
   })
   const files = input.ciWorkflow ? [...hooks, workflow(input, commands)] : hooks
   return { files, recommendations }

@@ -59,9 +59,11 @@ The generation also holds gates that apply to every commit, whatever tool wrote 
   hooks instead: `sh .githooks/commit-msg "$1"`.
 - **A GitHub Actions workflow**, `.github/workflows/agent-conventions.yml`, when the Git
   workflow rule asking for it is held: it runs `check` (below), then your checks. The block uses `#` markers; steps you add after it, at the same
-  indentation, are kept. `check` needs the `CORELOOM_UML_API_KEY` repository secret: without it (a pull request from a
-  fork, or a secret not configured) that step is skipped with a warning and the others still
-  run. An existing file of that name without a block is refused rather than appended to.
+  indentation, are kept. `check` needs the `CORELOOM_UML_API_KEY` repository secret, which is only sent to the address of
+  your instance, written in the workflow. When the instance has no public https address, the workflow reads
+  it from the `CORELOOM_UML_API_URL` repository variable instead. Without the secret (a pull request from a
+  fork, or a secret not configured) or without an address, that step is skipped with a warning and the
+  others still run. An existing file of that name without a block is refused rather than appended to.
 
 Both are code that runs on your machine or in your CI, so every change to one is shown and
 confirmed first (or accepted with `--yes`).
@@ -249,8 +251,13 @@ When several apply, the first of 2, 4, 3 is returned (edited, then missing, then
 
 When the Git workflow rule for it is held, the generation holds a GitHub Actions workflow
 that runs it, then your own checks: `.github/workflows/agent-conventions.yml`, written by `pull`.
-It reads the key from the `CORELOOM_UML_API_KEY` repository secret. In another CI, run
-`npx @coreloom-uml/cli@<version> check` with that variable set (pin the version you use).
+It reads the key from the `CORELOOM_UML_API_KEY` repository secret, sends it only to the address the
+workflow names, and runs a CLI installed outside the checkout.
+
+In another CI, do the same. Install the CLI (pin the version you use) outside the checkout, in a step
+that does not have the key: `npx` in the checkout would run a CLI committed in `node_modules`. Then run
+`check` with `CORELOOM_UML_API_KEY` and, always with it, `CORELOOM_UML_API_URL` or `--api-url`: without
+an address, the CLI sends the key to the one `.coreloom-uml.json` names, which a pull request can change.
 
 ### `check --requirements [--api-url <url>] [--project <id>] [--fail-on not_met|partial] [--fail-on-undecidable] [--require-current] [--json]`
 
