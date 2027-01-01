@@ -85,7 +85,8 @@ services:
   # Skill scanner — the API's worker in its own image (stage `skill-scanner`
   # of apps/api/Dockerfile: the API plus NVIDIA's SkillSpector, pinned), on the
   # `skill-scans` queue only. Heavy to build, so behind a profile:
-  #   docker compose -f infra/docker-compose.yml --profile skills up -d skill-scanner
+  #   docker compose --env-file apps/api/.env -f infra/docker-compose.yml \
+  #     --profile skills up -d skill-scanner
   # It reads apps/api/.env and reaches the other services by name. Without it,
   # the copies stay unscanned and cannot be approved. See
   # infra/skill-scanner/README.md.
@@ -193,7 +194,9 @@ services:
       SMTP_HOST: mailpit
       SMTP_PORT: '1025'
       MAIL_FROM_ADDRESS: no-reply@localhost
-      E2B_API_KEY: '${E2B_API_KEY:?start with --env-file apps/api/.env}'
+      # Optional: Compose reads this file whole, so requiring the key here would stop every other
+      # service from starting without E2B. The worker runs no test until it is set.
+      E2B_API_KEY: '${E2B_API_KEY:-}'
       E2B_API_URL: http://host.docker.internal:13000
       # An address, never a name: E2B's sandbox proxy reads the sandbox from the Host header and
       # refuses (400 "invalid host") any name but localhost. 172.17.0.1 is the host on Docker's
