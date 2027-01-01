@@ -729,7 +729,7 @@ describe('renderAgentContext', () => {
       'Check the conventions in CI',
     ])
     expect(off.recommendations[0]?.body).toContain('git config core.hooksPath .githooks')
-    expect(off.recommendations[1]?.body).toContain('`@coreloom-uml/cli@0.1.0`')
+    expect(off.recommendations[1]?.body).toContain('`@coreloom-uml/cli@0.6.0`')
     expect(off.recommendations[1]?.body).toContain('CORELOOM_UML_API_URL')
     expect(off.recommendations[1]?.body).not.toContain('```')
   })
@@ -812,7 +812,7 @@ describe('renderAgentContext', () => {
     expect(files.map((file) => file.path)).toEqual(['AGENTS.md', WORKFLOW])
     expect(recommendations.map((item) => item.title)).toEqual(['Check the conventions in CI'])
     const workflow = settings(input, WORKFLOW) ?? ''
-    expect(workflow).toContain('@coreloom-uml/cli@0.1.0')
+    expect(workflow).toContain('@coreloom-uml/cli@0.6.0')
     expect(workflow).not.toMatch(/curl|gitleaks|lockfile|fetch-depth/)
   })
 

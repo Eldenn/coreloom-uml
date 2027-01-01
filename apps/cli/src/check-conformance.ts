@@ -14,7 +14,7 @@ export type CheckConformanceOptions = {
   io: Io
   env?: NodeJS.ProcessEnv
   apiUrl?: string
-  /** The project's id; else the one in `.coreloom-uml.json`, when it names a project. */
+  /** The project's id; else the one in `.coreloom/uml.json`, when it names a project. */
   project?: string
   /** A code map of the project; its newest ready one when left out. */
   map?: string

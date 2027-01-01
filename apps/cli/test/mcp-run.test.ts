@@ -33,6 +33,7 @@ afterEach(async () => {
 async function pulledRepository(manifest: Record<string, unknown> = {}) {
   const root = join(dir.path, 'repo')
   await mkdir(join(root, 'src', 'deep'), { recursive: true })
+  await mkdir(join(root, '.coreloom'))
   await writeFile(
     join(root, MANIFEST_FILE),
     JSON.stringify({
@@ -187,7 +188,7 @@ process.exit(7)
     await storeSecretsKey()
     await expect(
       mcpRun({ cwd: dir.path, slug: 'local', io: recordingIo().io, env }),
-    ).rejects.toThrow(/No \.coreloom-uml\.json/)
+    ).rejects.toThrow(/No \.coreloom\/uml\.json/)
     const root = await pulledRepository({ configId: undefined, projectId: 7 })
     await expect(mcpRun({ cwd: root, slug: 'local', io: recordingIo().io, env })).rejects.toThrow(
       /names a project/,

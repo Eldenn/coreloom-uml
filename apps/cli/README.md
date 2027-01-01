@@ -26,7 +26,7 @@ before it hands back): `.claude/settings.json`, `.gemini/settings.json`, `.codex
 - In a Codex rules file (`.rules`, Starlark), the block uses `#` markers too; rules you add
   outside it are kept.
 - A JSON file cannot hold markers, so the CLI owns **entries** instead: its entries are merged
-  into your file (objects key by key, lists as sets), and `.coreloom-uml.json` records them. The
+  into your file (objects key by key, lists as sets), and `.coreloom/uml.json` records them. The
   next pull takes out the entries it wrote and adds the new ones; everything else in the file is
   kept. The file is rewritten as plain JSON: comments are not supported.
 
@@ -119,7 +119,7 @@ Requires Node.js 22 or newer.
    npx @coreloom-uml/cli init       # pick the agent conventions from a list, then pull them
    ```
 
-   Commit `.coreloom-uml.json` with the files written. Later, `pull` updates them, `status`
+   Commit `.coreloom/uml.json` with the files written. Later, `pull` updates them, `status`
    compares them, and `doctor` checks the whole setup and says what to fix.
 
 In CI, or to script it, skip `login` and `init`: set `CORELOOM_UML_API_KEY` and run
@@ -150,7 +150,7 @@ the instance).
 ### `login --github [--api-url <url>]`
 
 Signs `gh` and Git in to GitHub, in your name, for one repository. Connect GitHub first in the app
-(**Settings → GitHub for your agents**), and run it in a repository whose `.coreloom-uml.json` names a
+(**Settings → GitHub for your agents**), and run it in a repository whose `.coreloom/uml.json` names a
 project (`pull --project <id>`). It opens the same page as `login`, where you pick the repository and
 the name and email its commits carry. The instance's address comes from `--api-url` or
 `CORELOOM_UML_API_URL`, else it is asked: never from the manifest, which anyone who can commit could
@@ -166,7 +166,7 @@ repository, sign in again: the new key replaces the stored one (revoke the old o
 Sets a repository up in one go: logs in first when there is no key for the instance (in a
 terminal), lists the account's projects with the agent conventions each follows, then the
 conventions no project follows, and pulls the one you pick (the only one, when there is a single
-one). Without a terminal and with several, it lists the commands to run and stops. A repository that already holds `.coreloom-uml.json` is left alone: run `pull`.
+one). Without a terminal and with several, it lists the commands to run and stops. A repository that already holds `.coreloom/uml.json` is left alone: run `pull`.
 
 ### `doctor [--api-url <url>]`
 
@@ -235,7 +235,7 @@ The servers' variables never go there: they are never in the environment.
 
 For CI: the same comparison as `status`, answered by the exit code. It exits with 0 only when
 every managed block is the one the last pull wrote **and** that pull is the latest generation.
-It needs the committed `.coreloom-uml.json` and an API key (`read` is enough), never asks
+It needs the committed `.coreloom/uml.json` and an API key (`read` is enough), never asks
 anything and never writes.
 
 | Code | Meaning                                                     |
@@ -257,7 +257,7 @@ workflow names, and runs a CLI installed outside the checkout.
 In another CI, do the same. Install the CLI (pin the version you use) outside the checkout, in a step
 that does not have the key: `npx` in the checkout would run a CLI committed in `node_modules`. Then run
 `check` with `CORELOOM_UML_API_KEY` and, always with it, `CORELOOM_UML_API_URL` or `--api-url`: without
-an address, the CLI sends the key to the one `.coreloom-uml.json` names, which a pull request can change.
+an address, the CLI sends the key to the one `.coreloom/uml.json` names, which a pull request can change.
 
 ### `check --requirements [--api-url <url>] [--project <id>] [--fail-on not_met|partial] [--fail-on-undecidable] [--require-current] [--json]`
 
@@ -280,7 +280,7 @@ verdicts, so it says where the requirements stood when they were last judged, no
 commit being built breaks one (`--require-current` fails when the code a verdict read changed
 since).
 
-- `--project` can be left out when `.coreloom-uml.json` names a project. The key needs `read`.
+- `--project` can be left out when `.coreloom/uml.json` names a project. The key needs `read`.
 - `--json` prints one object: `ok`, `exitCode`, `failOn`, `failOnUndecidable`, `requireCurrent`,
   `projectId`, `failing` (`id`, `reason`), `project` and `requirements` (each with its `verdict`:
   `verdict`, `commit`, `stale`, `resolution`, `evidence`, `provider`), and `counts`. Everything
@@ -321,7 +321,7 @@ It exits with 5 when a finding reaches `--fail-on` (`error` by default; `warning
 too), 0 otherwise. Undocumented processes are counted, never failed on. Links you confirm or
 ignore in the app's Code tab are taken into account, so a false finding is fixed there once.
 
-- `--project` can be left out when `.coreloom-uml.json` names a project. The key needs `read`.
+- `--project` can be left out when `.coreloom/uml.json` names a project. The key needs `read`.
 - `--map <id>` checks a given map of the project.
 - `--push` first maps the repository and sends the map, as `map push` does (the key then needs
   `write`, and graphify must be installed unless `--graph` names a `graph.json`), then checks
@@ -399,7 +399,7 @@ ability, and code maps must be turned on for your account.
   and the commit. `--repository`, `--branch` and `--commit` set them instead. In a detached
   checkout, the branch comes from `GITHUB_HEAD_REF` or `GITHUB_REF_NAME`. When the working tree
   has uncommitted changes, the CLI warns that the map holds them but names the last commit.
-- `--project` can be left out when `.coreloom-uml.json` names a project.
+- `--project` can be left out when `.coreloom/uml.json` names a project.
 - `--dry-run` reads the code and prints the map's size, and needs neither a key nor a project.
 - A project keeps its five newest maps.
 
@@ -456,7 +456,7 @@ folder is refused.
 ### `mcp run <slug>`
 
 What the coding tools' settings start a server that needs values with; you do not run it yourself.
-From the current folder or the closest one above that holds `.coreloom-uml.json`, it asks the API
+From the current folder or the closest one above that holds `.coreloom/uml.json`, it asks the API
 for the server as the pulled generation froze it and for the values of its variables, then:
 
 - a local server (a pinned npm, PyPI or OCI package, or a custom command) is started with the
@@ -498,7 +498,7 @@ binds a key to its instance). `CORELOOM_UML_API_KEY` takes precedence over it.
 With `--secrets`, it stores instead the key `mcp run` reads tool values with: create it on your
 account page with the `secrets` ability, which is given alone. It is stored with the API it is
 for (`--api-url`, `CORELOOM_UML_API_URL`, or the manifest's), HTTPS only (or `localhost`), and is
-never sent to another one, even if `.coreloom-uml.json` names another API. It is never read from
+never sent to another one, even if `.coreloom/uml.json` names another API. It is never read from
 `CORELOOM_UML_API_KEY`: the coding tool, and so the agent, sees its environment. The agent can
 still read files you can read, this one included: in a sandboxed container, where the key is not
 mounted, the servers that need values do not start.
@@ -507,16 +507,20 @@ mounted, the servers that need values do not start.
 
 | Setting  | Read from, in order                                                          |
 | -------- | ---------------------------------------------------------------------------- |
-| API URL  | `--api-url`, `CORELOOM_UML_API_URL`, `.coreloom-uml.json`, then the instance `login` made the default. |
+| API URL  | `--api-url`, `CORELOOM_UML_API_URL`, `.coreloom/uml.json`, then the instance `login` made the default. |
 | API key  | `CORELOOM_UML_API_KEY`, then the key `login` stored for that instance, then the one `config set-key` stored for any. Never an argument. |
 | Secrets key | `mcp run` only: the config file (`config set-key --secrets`), never the environment. |
 | GitHub key | `github run` and `github credential` only: the config file (`login --github`), never the environment. |
-| Source   | `--config` or `--project`, then `.coreloom-uml.json`.                        |
+| Source   | `--config` or `--project`, then `.coreloom/uml.json`.                        |
 | Project  | `map push`, `check --requirements`, `check --conformance`: `--project`, then the manifest's project. |
 
-`.coreloom-uml.json` holds the API URL, the conventions' id and the project's (a manifest written by
+`.coreloom/uml.json` holds the API URL, the conventions' id and the project's (a manifest written by
 an older version may hold only one), the pulled generation, the hash of
 each block written and the entries merged into each JSON settings file. It holds no secret: commit it so that `status` works for everyone.
+
+Before version 0.6.0 it was `.coreloom-uml.json`, which every command still reads. `pull` moves it,
+unless a file it wrote or a workflow of the repository installs an older CLI, which would not find it:
+`pull` then names that file. Everyone who works in the repository needs 0.6.0 once it has moved.
 
 ## Exit codes
 

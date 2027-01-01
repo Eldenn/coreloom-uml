@@ -1,9 +1,19 @@
 import { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { HASH_MARKERS, SLASH_MARKERS, wrapManagedBlock } from '@coreloom-uml/catalog'
+import {
+  HASH_MARKERS,
+  hashManagedBlock,
+  SLASH_MARKERS,
+  wrapManagedBlock,
+} from '@coreloom-uml/catalog'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { CliError, ExitCode } from '../src/errors.ts'
-import { MANIFEST_FILE, readManifest, writeManifest } from '../src/manifest.ts'
+import {
+  LEGACY_MANIFEST_FILE,
+  MANIFEST_FILE,
+  readManifest,
+  writeManifest,
+} from '../src/manifest.ts'
 import { type PullOptions, pull } from '../src/pull.ts'
 import {
   API_KEY,
@@ -53,6 +63,73 @@ function run(options: Partial<PullOptions> = {}, io = recordingIo().io) {
 }
 
 const first = generation(1, [file(AGENTS, '# Conventions\n\n- One'), file(POINTER, '@AGENTS.md')])
+
+describe('the place of the manifest', () => {
+  const WORKFLOW = '.github/workflows/agent-conventions.yml'
+  const workflow = (version: string) => {
+    const block = wrapManagedBlock(`run: npm install @coreloom-uml/cli@${version}`, HASH_MARKERS)
+    return { ...file(WORKFLOW, ''), content: `${block}\n`, blockHash: hashManagedBlock(block) }
+  }
+  const olderManifest = () =>
+    writeManifest(
+      dir.path,
+      { configId: 3, generationId: 0, revision: 0, files: [] },
+      LEGACY_MANIFEST_FILE,
+    )
+
+  it('moves to the folder of the Coreloom commands', async () => {
+    await olderManifest()
+    api.current = first
+    const recorder = recordingIo()
+
+    expect(await run({ yes: true }, recorder.io)).toBe(ExitCode.Ok)
+
+    expect(await exists(LEGACY_MANIFEST_FILE)).toBe(false)
+    expect(await readManifest(dir.path)).toMatchObject({ configId: 3, generationId: 1 })
+    expect(recorder.output()).toContain(`${LEGACY_MANIFEST_FILE} is now ${MANIFEST_FILE}`)
+  })
+
+  it.each(['0.1.0', '0.5.9'])('stays where the CLI %s of a workflow reads it', async (version) => {
+    await olderManifest()
+    api.current = generation(1, [workflow(version)])
+    const recorder = recordingIo()
+
+    expect(await run({ yes: true }, recorder.io)).toBe(ExitCode.Ok)
+
+    expect(await exists(MANIFEST_FILE)).toBe(false)
+    expect(await readManifest(dir.path)).toMatchObject({ generationId: 1 })
+    expect(recorder.output()).toContain(`${WORKFLOW} installs a CLI older than`)
+  })
+
+  it.each(['0.6.0', '0.10.0', '1.0.0'])('moves with the CLI %s in a workflow', async (version) => {
+    await olderManifest()
+    api.current = generation(1, [workflow(version)])
+    await run({ yes: true })
+    expect(await exists(MANIFEST_FILE)).toBe(true)
+    expect(await exists(LEGACY_MANIFEST_FILE)).toBe(false)
+  })
+
+  it('stays for a workflow the owner wrote', async () => {
+    await mkdir(join(dir.path, '.github/workflows'), { recursive: true })
+    await writeFile(
+      join(dir.path, '.github/workflows/mine.yml'),
+      'npx @coreloom-uml/cli@0.5.0 check',
+    )
+    api.current = first
+    await run({ yes: true })
+    expect(await exists(MANIFEST_FILE)).toBe(false)
+    expect(await exists(LEGACY_MANIFEST_FILE)).toBe(true)
+  })
+
+  it('is not written through a link that leaves the repository', async () => {
+    const elsewhere = await tempDir()
+    await symlink(elsewhere.path, join(dir.path, '.coreloom'))
+    api.current = first
+    await expect(run({ yes: true })).rejects.toThrow(/symbolic link/)
+    expect(await exists(AGENTS)).toBe(false)
+    await elsewhere.cleanup()
+  })
+})
 
 describe('pull', () => {
   it('creates the files in an empty folder and writes the manifest', async () => {
@@ -292,6 +369,7 @@ describe('pull', () => {
       api.current = first
       await expect(run({ yes: true })).rejects.toThrow(/symbolic link/)
       expect(await exists(AGENTS)).toBe(false)
+      expect(await exists(AGENTS)).toBe(false)
     } finally {
       await outside.cleanup()
     }
@@ -520,6 +598,7 @@ describe('pull, settings files', () => {
     await symlink(join(dir.path, 'real'), join(dir.path, '.codex'))
     api.current = generation(1, [toml('sandbox_mode = "read-only"')])
     await expect(run({ yes: true })).rejects.toThrow(/symbolic link/)
+    expect(await exists(AGENTS)).toBe(false)
   })
 
   it('puts the TOML block before the owner’s tables and replaces it on the next pull', async () => {
@@ -647,6 +726,7 @@ describe('pull, settings files', () => {
         settingsFile('.githooks/pre-commit', wrapManagedBlock('exit 0', HASH_MARKERS)),
       ])
       await expect(run({ yes: true })).rejects.toThrow(/symbolic link/)
+      expect(await exists(AGENTS)).toBe(false)
       expect(await exists('elsewhere')).toBe(false)
     },
   )

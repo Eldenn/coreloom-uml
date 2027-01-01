@@ -65,10 +65,10 @@ export const en = {
       'Once per machine and instance. The browser opens: check that it shows the same code as the terminal, then approve. The key is stored for this instance only.',
     setUpTitle: '2. Set a repository up',
     setUpText:
-      'At the root of the repository: pick the agent conventions from a list, check what will be written, then commit .coreloom-uml.json with the files written.',
+      'At the root of the repository: pick the agent conventions from a list, check what will be written, then commit .coreloom/uml.json with the files written.',
     repoTitle: '3. Keep it up to date',
     repoText:
-      'In a repository already set up, the commands read the instance and the conventions from .coreloom-uml.json.',
+      'In a repository already set up, the commands read the instance and the conventions from .coreloom/uml.json.',
     skillsTitle: 'Skills',
     skillsText:
       'The skills that agent conventions hold are installed by pull. To add one by hand, open it on the Skills page: its sheet gives the command, once the admin approved a copy.',
@@ -106,11 +106,11 @@ export const en = {
       },
       init: {
         title: 'Set the repository up',
-        text: 'Lists your agent conventions, writes the ones you pick and .coreloom-uml.json.',
+        text: 'Lists your agent conventions, writes the ones you pick and .coreloom/uml.json.',
       },
       pullConfig: {
         title: 'Write these conventions',
-        text: 'The first time, in the repository; it records them in .coreloom-uml.json.',
+        text: 'The first time, in the repository; it records them in .coreloom/uml.json.',
       },
       pull: {
         title: 'Update',
@@ -4458,10 +4458,10 @@ export const fr: Messages = {
       'Une fois par machine et par instance. Le navigateur s’ouvre : vérifiez qu’il affiche le même code que le terminal, puis approuvez. La clé est enregistrée pour cette instance seulement.',
     setUpTitle: '2. Préparer un dépôt',
     setUpText:
-      'À la racine du dépôt : choisissez les conventions d’agents dans une liste, vérifiez ce qui sera écrit, puis commitez .coreloom-uml.json avec les fichiers écrits.',
+      'À la racine du dépôt : choisissez les conventions d’agents dans une liste, vérifiez ce qui sera écrit, puis commitez .coreloom/uml.json avec les fichiers écrits.',
     repoTitle: '3. Le tenir à jour',
     repoText:
-      'Dans un dépôt déjà préparé, les commandes lisent l’instance et les conventions dans .coreloom-uml.json.',
+      'Dans un dépôt déjà préparé, les commandes lisent l’instance et les conventions dans .coreloom/uml.json.',
     skillsTitle: 'Skills',
     skillsText:
       'Les skills que tiennent des conventions d’agents sont installés par pull. Pour en ajouter un à la main, ouvrez-le sur la page Skills : sa fiche donne la commande, une fois qu’une copie a été approuvée par l’admin.',
@@ -4499,11 +4499,11 @@ export const fr: Messages = {
       },
       init: {
         title: 'Préparer le dépôt',
-        text: 'Liste vos conventions d’agents, écrit celles que vous choisissez et .coreloom-uml.json.',
+        text: 'Liste vos conventions d’agents, écrit celles que vous choisissez et .coreloom/uml.json.',
       },
       pullConfig: {
         title: 'Écrire ces conventions',
-        text: 'La première fois, dans le dépôt ; elles sont notées dans .coreloom-uml.json.',
+        text: 'La première fois, dans le dépôt ; elles sont notées dans .coreloom/uml.json.',
       },
       pull: {
         title: 'Mettre à jour',

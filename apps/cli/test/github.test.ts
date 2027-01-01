@@ -42,7 +42,7 @@ const storeGithubKey = (key: string, apiUrl: string, into: NodeJS.ProcessEnv) =>
 /** A repository pulled for project 7 of the fixture API. */
 async function repository(manifest: Record<string, unknown> = {}) {
   const root = join(dir.path, 'repo')
-  await mkdir(root, { recursive: true })
+  await mkdir(join(root, '.coreloom'), { recursive: true })
   await writeFile(
     join(root, MANIFEST_FILE),
     JSON.stringify({
