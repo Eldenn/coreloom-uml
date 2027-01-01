@@ -17,7 +17,7 @@ Small fixes (a typo, a broken link, an obvious bug) can go straight to a pull re
 
 Node and pnpm are pinned in `mise.toml` (`mise install`). The README's
 [Quick start](README.md#quick-start) brings the app up with its services (PostgreSQL, Redis,
-Mailpit and MinIO).
+Mailpit and RustFS).
 
 The commands you will use most:
 

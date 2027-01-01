@@ -15,7 +15,7 @@ function makeUser(email: string) {
 
 test.group('Account - avatar', (group) => {
   group.each.setup(() => testUtils.db().withGlobalTransaction())
-  // No real MinIO in the suite — CI runs with DRIVE_DISK=fs anyway.
+  // No real RustFS in the suite — CI runs with DRIVE_DISK=fs anyway.
   group.each.setup(() => {
     drive.fake()
     return () => drive.restore()
