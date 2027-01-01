@@ -106,7 +106,7 @@ services:
       DB_SSL: 'false'
       REDIS_HOST: redis
       SMTP_HOST: mailpit
-      S3_ENDPOINT: http://minio:9000
+      S3_ENDPOINT: http://rustfs:9000
     depends_on:
       postgres:
         condition: service_healthy
@@ -236,52 +236,54 @@ services:
       retries: 5
 
   # -----------------------------------------------
-  # MinIO — local S3-compatible object storage for @adonisjs/drive (dev only).
+  # RustFS — local S3-compatible object storage for @adonisjs/drive (dev only).
   # Avatar uploads and other blobs land here instead of a real S3/R2 bucket;
-  # nothing leaves the machine.
-  # S3 API:  http://localhost:9000 (minio:9000 as seen by the api container)
-  # Console: http://localhost:9001  (user/pass: minioadmin / minioadmin)
+  # nothing leaves the machine. Its keys are the API's own S3_* settings.
+  # S3 API:  http://localhost:9000 (rustfs:9000 as seen by the api container)
+  # Console: http://localhost:9001/rustfs/console/
   # -----------------------------------------------
-  minio:
-    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+  rustfs:
+    image: rustfs/rustfs:1.1.0
     restart: unless-stopped
-    command: ["server", "/data", "--console-address", ":9001"]
     ports:
       - "127.0.0.1:9000:9000" # S3 API
       - "127.0.0.1:9001:9001" # Console
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY_ID:-minioadmin}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_ACCESS_KEY:-minioadmin}
     volumes:
-      - minio_data:/data
+      - rustfs_data:/data
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      test: ["CMD", "curl", "-f", "http://localhost:9000/health"]
       interval: 5s
       timeout: 5s
       retries: 5
 
   # -----------------------------------------------
-  # minio-init — one-shot: creates the (private) app bucket, then exits.
-  # Idempotent — safe to re-run: `docker compose ... run --rm minio-init`.
-  # The bucket stays private; avatars are served via signed URLs / a proxy route.
+  # rustfs-init — one-shot: creates the (private) app bucket, then exits.
+  # Idempotent — safe to re-run: `docker compose ... run --rm rustfs-init`.
+  # The bucket stays private; avatars are served through an authenticated route.
   # -----------------------------------------------
-  minio-init:
-    image: minio/mc:RELEASE.2025-08-13T08-35-41Z
+  rustfs-init:
+    image: rustfs/rustfs:1.1.0
     depends_on:
-      minio:
+      rustfs:
         condition: service_healthy
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
-      MINIO_BUCKET: ${MINIO_BUCKET:-coreloom-uml}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-minioadmin}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-minioadmin}
+      S3_BUCKET: ${S3_BUCKET:-coreloom-uml}
     entrypoint:
       - /bin/sh
       - -c
       - >
-        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" &&
-        mc mb --ignore-existing "local/$$MINIO_BUCKET"
+        curl --fail --silent --show-error --request PUT
+        --aws-sigv4 "aws:amz:us-east-1:s3"
+        --user "$$S3_ACCESS_KEY_ID:$$S3_SECRET_ACCESS_KEY"
+        "http://rustfs:9000/$$S3_BUCKET"
+    restart: 'no'
 
 volumes:
   postgres_data:
-  minio_data:
+  rustfs_data:
   skill_tagger_models:

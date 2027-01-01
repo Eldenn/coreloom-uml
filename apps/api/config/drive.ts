@@ -21,7 +21,7 @@ const driveConfig = defineConfig({
 
     /**
      * S3-compatible object storage. `forcePathStyle` + an explicit `endpoint`
-     * make it work against the local MinIO container (infra/docker-compose.yml);
+     * make it work against the local RustFS container (infra/docker-compose.yml);
      * point `S3_ENDPOINT` / credentials at a real bucket for S3 / R2 / Spaces in
      * production. `S3_PUBLIC_URL` is an optional CDN / public base URL.
      */
