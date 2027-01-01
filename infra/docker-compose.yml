@@ -279,7 +279,8 @@ services:
       - >
         curl --fail --silent --show-error --request PUT
         --aws-sigv4 "aws:amz:us-east-1:s3"
-        --user "$$S3_ACCESS_KEY_ID:$$S3_SECRET_ACCESS_KEY"
+        --variable %S3_ACCESS_KEY_ID --variable %S3_SECRET_ACCESS_KEY
+        --expand-user "{{S3_ACCESS_KEY_ID}}:{{S3_SECRET_ACCESS_KEY}}"
         "http://rustfs:9000/$$S3_BUCKET"
     restart: 'no'
 
