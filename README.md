@@ -170,7 +170,7 @@ cp apps/web/.env.example apps/web/.env
 #   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 
 # 3. PostgreSQL, Redis, Mailpit and MinIO
-docker compose -f infra/docker-compose.yml up -d
+docker compose --env-file apps/api/.env -f infra/docker-compose.yml up -d
 
 # 4. Database and the default account (DEFAULT_ACCOUNT_* in apps/api/.env)
 pnpm --filter @coreloom-uml/api migration:run
@@ -209,9 +209,9 @@ Some features need more than the base stack:
 | For | Start |
 | --- | --- |
 | Code maps from GitHub, the assistant's repository tools, web research, convention tests | [E2B](https://github.com/e2b-dev/E2B) sandboxes: E2B Cloud with `E2B_API_KEY`, or the self-hosted install of [`infra/e2b/`](infra/e2b/) (Linux with KVM) |
-| Scanning skill copies | `docker compose -f infra/docker-compose.yml --profile skills up -d skill-scanner` ([notes](infra/skill-scanner/README.md)) |
-| Tagging skills | `docker compose -f infra/docker-compose.yml --profile skills up -d skill-tagger` ([notes](infra/skill-tagger/README.md)) |
-| Convention tests | `docker compose -f infra/docker-compose.yml --profile evals up -d convention-evals` ([notes](infra/evals/README.md)) |
+| Scanning skill copies | `docker compose --env-file apps/api/.env -f infra/docker-compose.yml --profile skills up -d skill-scanner` ([notes](infra/skill-scanner/README.md)) |
+| Tagging skills | `docker compose --env-file apps/api/.env -f infra/docker-compose.yml --profile skills up -d skill-tagger` ([notes](infra/skill-tagger/README.md)) |
+| Convention tests | `docker compose --env-file apps/api/.env -f infra/docker-compose.yml --profile evals up -d convention-evals` ([notes](infra/evals/README.md)) |
 
 `pnpm dev:all` starts all of it at once (the E2B install, the Docker services and workers, the
 migrations, then the API, the web app and the job worker). It needs the `E2B_*` values in

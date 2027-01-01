@@ -81,7 +81,7 @@ the rare tags raised it from 0.776 to 0.830.
 
 - Locally, on a Linux or macOS host: `pnpm --filter @coreloom-uml/api queue:tag` (the worker);
   `node ace skills:classify` queues one run for it, so no second model is ever loaded. In Docker:
-  `docker compose -f infra/docker-compose.yml --profile skills up -d skill-tagger`.
+  `docker compose --env-file apps/api/.env -f infra/docker-compose.yml --profile skills up -d skill-tagger`.
 - Staging and production: the `skill-tagger` service.
 
 ## Raising a version
