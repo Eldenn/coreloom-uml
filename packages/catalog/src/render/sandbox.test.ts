@@ -235,9 +235,9 @@ describe('the GitHub CLI in the development container', () => {
     ].map((step) => command.indexOf(step))
     expect(steps).not.toContain(-1)
     expect(steps).toEqual([...steps].sort((a, b) => a - b))
-    expect(GITHUB_CLI_VERSION_NEEDED).toBe('0.4.0')
+    expect(GITHUB_CLI_VERSION_NEEDED).toBe('0.6.0')
     expect(command).toContain(
-      `@coreloom-uml/cli@0.4.0 || { echo "ERROR: @coreloom-uml/cli 0.4.0 could not be installed" >&2; exit 1; }; }`,
+      `@coreloom-uml/cli@0.6.0 || { echo "ERROR: @coreloom-uml/cli 0.6.0 could not be installed" >&2; exit 1; }; }`,
     )
   })
 

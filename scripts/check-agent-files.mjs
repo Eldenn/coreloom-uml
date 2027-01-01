@@ -2,13 +2,13 @@
 /**
  * Fail when a coding-agent instruction or settings file is tracked by git.
  * They stay out of this repository, but for the files
- * Coreloom UML generates for it, which `.coreloom-uml.json` lists.
+ * Coreloom UML generates for it, which its manifest lists.
  * `packages/catalog` is exempt because it holds the templates the product
  * generates for its users (product data, not files this repository uses).
  */
 
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 
 /** File names that a coding agent reads as its own instructions or settings. */
 const FORBIDDEN_FILE_NAMES = new Set([
@@ -35,7 +35,11 @@ const FORBIDDEN_DIRECTORIES = new Set([
 const EXEMPT_PREFIXES = ['packages/catalog/']
 
 /** The generated files, listed by the manifest the Coreloom UML CLI writes. */
-const manifest = JSON.parse(readFileSync(new URL('../.coreloom-uml.json', import.meta.url), 'utf8'))
+const manifestFile = ['.coreloom/uml.json', '.coreloom-uml.json'].find((path) =>
+  existsSync(new URL(`../${path}`, import.meta.url)),
+)
+if (!manifestFile) throw new Error('The manifest of Coreloom UML is missing.')
+const manifest = JSON.parse(readFileSync(new URL(`../${manifestFile}`, import.meta.url), 'utf8'))
 const GENERATED_FILES = new Set(manifest.files.map((file) => file.path))
 
 const tracked = execFileSync('git', ['ls-files', '-z'], { stdio: ['ignore', 'pipe', 'inherit'] })
@@ -55,7 +59,7 @@ const offending = tracked.filter((path) => {
 })
 
 if (offending.length > 0) {
-  console.error('Coding-agent files must not be committed unless .coreloom-uml.json lists them:')
+  console.error(`Coding-agent files must not be committed unless ${manifestFile} lists them:`)
   for (const path of offending) console.error(`  ${path}`)
   process.exit(1)
 }

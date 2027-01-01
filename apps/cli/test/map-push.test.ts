@@ -403,8 +403,9 @@ it('warns that uncommitted changes are labelled with the last commit', async () 
 
 it('takes the project from the manifest, and the label from the options', async () => {
   await writeGraph('graph.json')
+  await mkdir(join(dir.path, '.coreloom'))
   await writeFile(
-    join(dir.path, '.coreloom-uml.json'),
+    join(dir.path, '.coreloom/uml.json'),
     JSON.stringify({
       apiUrl: api.url,
       configId: 3,

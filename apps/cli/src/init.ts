@@ -2,7 +2,7 @@ import type { FetchLike } from './api.ts'
 import { CliError, ExitCode } from './errors.ts'
 import { type ConfigSummary, type Connection, listConfigs, login } from './instance.ts'
 import type { Io } from './io.ts'
-import { MANIFEST_FILE, readManifest } from './manifest.ts'
+import { findManifestFile, MANIFEST_FILE, readManifest } from './manifest.ts'
 import { type PullOptions, pull } from './pull.ts'
 import { resolveApiKey, resolveApiUrl } from './settings.ts'
 
@@ -111,7 +111,7 @@ export async function init(options: InitOptions): Promise<ExitCode> {
   const manifest = await readManifest(cwd)
   if (manifest) {
     io.log(
-      `This repository is already set up (${MANIFEST_FILE}): run "coreloom-uml pull" to update ` +
+      `This repository is already set up (${await findManifestFile(cwd)}): run "coreloom-uml pull" to update ` +
         'it, or delete that file to start over.',
     )
     return ExitCode.Ok
@@ -133,7 +133,7 @@ export async function init(options: InitOptions): Promise<ExitCode> {
   })
   if (!options.dryRun) {
     io.log(
-      `\nDone. Commit ${MANIFEST_FILE} with the files written; from now on "coreloom-uml pull" ` +
+      `\nDone. Commit ${(await findManifestFile(cwd)) ?? MANIFEST_FILE} with the files written; from now on "coreloom-uml pull" ` +
         'updates them, "coreloom-uml status" compares them and "coreloom-uml doctor" checks the setup.',
     )
   }
