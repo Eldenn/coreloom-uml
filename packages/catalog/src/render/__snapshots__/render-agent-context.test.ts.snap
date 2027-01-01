@@ -51,7 +51,7 @@ fi
 exports[`renderAgentContext > renders a workflow that pins the CLI and its actions and runs the checks 1`] = `
 "# coreloom-uml:begin · managed block, edits inside it are replaced on the next pull
 # From the agent conventions (Coreloom UML). It applies to every change, whoever writes it.
-# The conventions check needs the committed .coreloom-uml.json and an API key with the read
+# The conventions check needs the committed .coreloom/uml.json and an API key with the read
 # ability, stored as the CORELOOM_UML_API_KEY secret. The key is only sent to the address
 # written below. Without the secret it is skipped with a warning, and the other steps still
 # run.
@@ -100,7 +100,7 @@ jobs:
         if: steps.key.outputs.present == 'true'
         run: |
           cd "$RUNNER_TEMP"
-          npm install --global --prefix "$RUNNER_TEMP/coreloom-uml-cli" --cache "$RUNNER_TEMP/coreloom-uml-npm-cache" --registry https://registry.npmjs.org/ --ignore-scripts @coreloom-uml/cli@0.1.0
+          npm install --global --prefix "$RUNNER_TEMP/coreloom-uml-cli" --cache "$RUNNER_TEMP/coreloom-uml-npm-cache" --registry https://registry.npmjs.org/ --ignore-scripts @coreloom-uml/cli@0.6.0
       - name: Check the agent conventions
         if: steps.key.outputs.present == 'true'
         run: '"$RUNNER_TEMP/coreloom-uml-cli/bin/coreloom-uml" check'
@@ -688,7 +688,7 @@ pnpm lint || exit 1
 exports[`renderAgentContext > scans for secrets only when a rule keeps them out, with a pinned and checked binary 1`] = `
 "# coreloom-uml:begin · managed block, edits inside it are replaced on the next pull
 # From the agent conventions (Coreloom UML). It applies to every change, whoever writes it.
-# The conventions check needs the committed .coreloom-uml.json and an API key with the read
+# The conventions check needs the committed .coreloom/uml.json and an API key with the read
 # ability, stored as the CORELOOM_UML_API_KEY secret. The key is only sent to the address
 # stored as the CORELOOM_UML_API_URL repository variable. Without one of them it is skipped
 # with a warning, and the other steps still run.
@@ -738,7 +738,7 @@ jobs:
         if: steps.key.outputs.present == 'true'
         run: |
           cd "$RUNNER_TEMP"
-          npm install --global --prefix "$RUNNER_TEMP/coreloom-uml-cli" --cache "$RUNNER_TEMP/coreloom-uml-npm-cache" --registry https://registry.npmjs.org/ --ignore-scripts @coreloom-uml/cli@0.1.0
+          npm install --global --prefix "$RUNNER_TEMP/coreloom-uml-cli" --cache "$RUNNER_TEMP/coreloom-uml-npm-cache" --registry https://registry.npmjs.org/ --ignore-scripts @coreloom-uml/cli@0.6.0
       - name: Check the agent conventions
         if: steps.key.outputs.present == 'true'
         run: '"$RUNNER_TEMP/coreloom-uml-cli/bin/coreloom-uml" check'

@@ -13,3 +13,4 @@ ca8f4b253e2f121c592a2b1a3a2b0641fbe5367e:apps/web/src/routes/s.$token.tsx:generi
 150bd90bfe44c0001677f1ea95615d26ac66be91:packages/catalog/src/roles/presets/agency-agents.ts:curl-auth-user:57912
 9f0d9edf3f788e7c175821f2f64026c206c44f0f:packages/uml/src/uml-model-change-secrets.test.ts:generic-api-key:53
 6508a4df9ecb9543d7c2a2ec7551fd013a3fd6fa:packages/uml/src/uml-model-change-secrets.test.ts:generic-api-key:60
+ac636e49a03af9b6149c95848d6f0055828ef153:infra/docker-compose.yml:curl-auth-user:280

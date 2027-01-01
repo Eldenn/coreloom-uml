@@ -3,7 +3,7 @@ import { type AgentTool, serverCommand, TOOL_SLUG, ToolKind } from '@coreloom-um
 import type { FetchLike } from './api.ts'
 import { CliError, ExitCode } from './errors.ts'
 import type { Io } from './io.ts'
-import { findManifestRoot, MANIFEST_FILE, readManifest } from './manifest.ts'
+import { findManifestFile, findManifestRoot, MANIFEST_FILE, readManifest } from './manifest.ts'
 import { bridgeHttp } from './mcp-bridge.ts'
 import { runAttached } from './run-command.ts'
 import { normalizeApiUrl, resolveSecretsKey } from './settings.ts'
@@ -64,14 +64,14 @@ export async function mcpRun(options: McpRunOptions): Promise<number> {
   if (!TOOL_SLUG.test(options.slug)) throw new CliError(`Invalid tool: ${options.slug}`)
   const root = await findManifestRoot(options.cwd)
   const manifest = root ? await readManifest(root) : null
-  if (!manifest) {
+  if (!root || !manifest) {
     throw new CliError(
       `No ${MANIFEST_FILE} in ${options.cwd} or above: run "coreloom-uml pull" in the repository first.`,
     )
   }
   if (!('configId' in manifest)) {
     throw new CliError(
-      `${MANIFEST_FILE} names a project, not the conventions: run "coreloom-uml pull" again.`,
+      `${await findManifestFile(root)} names a project, not the conventions: run "coreloom-uml pull" again.`,
     )
   }
   const secrets = await resolveSecretsKey(env)
@@ -83,7 +83,7 @@ export async function mcpRun(options: McpRunOptions): Promise<number> {
   }
   if (manifest.apiUrl && normalizeApiUrl(manifest.apiUrl) !== secrets.apiUrl) {
     throw new CliError(
-      `${MANIFEST_FILE} names ${manifest.apiUrl}, and the secrets key is for ${secrets.apiUrl}: ` +
+      `${await findManifestFile(root)} names ${manifest.apiUrl}, and the secrets key is for ${secrets.apiUrl}: ` +
         'the key is not sent elsewhere. Store a key for this API with "coreloom-uml config set-key --secrets".',
     )
   }

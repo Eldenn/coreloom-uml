@@ -544,7 +544,7 @@ The CLI (`apps/cli`, published as `@coreloom-uml/cli`, see its
 `npx @coreloom-uml/cli pull --api-url <url> --config <id>`, authenticated by an API key (`read`
 is enough) from `CORELOOM_UML_API_KEY` or `coreloom-uml config set-key`. It only rewrites the
 managed block between the `coreloom-uml:begin` / `coreloom-uml:end` markers, records what it wrote
-in `.coreloom-uml.json` (no secret), and stops (exit code 2) rather than overwrite a block edited by
+in `.coreloom/uml.json` (no secret), and stops (exit code 2) rather than overwrite a block edited by
 hand. `status` compares the local blocks with that manifest. It is a single ESM file bundled by
 tsup with the catalog inside; its tests (Vitest) run against a fixture HTTP server.
 
