@@ -22,7 +22,7 @@ How the pieces of the monorepo fit together. The conventions themselves are in
 | Rate limiting | `@adonisjs/limiter`, in-memory store |
 | Background jobs | BullMQ via `@nemoventures/adonis-jobs` + Redis (`@adonisjs/redis`). Dedicated `queue:work` worker process; `bull-board` container to inspect / retry / remove jobs. |
 | Mail | `@adonisjs/mail` (SMTP), Mailpit locally |
-| Object storage | `@adonisjs/drive` (S3 driver); MinIO locally, real S3/R2/Spaces elsewhere. `DRIVE_DISK=fs` falls back to the local filesystem (tests, CI). Account **avatar upload** exercises it end to end — private disk, MIME + 5 MB validation at the boundary, bytes streamed back through an authenticated route. |
+| Object storage | `@adonisjs/drive` (S3 driver); RustFS locally, real S3/R2/Spaces elsewhere. `DRIVE_DISK=fs` falls back to the local filesystem (tests, CI). Account **avatar upload** exercises it end to end — private disk, MIME + 5 MB validation at the boundary, bytes streamed back through an authenticated route. |
 | Security headers | `@adonisjs/shield` (API), CSP + hardening headers at nginx (web) |
 | Observability | OpenTelemetry traces → SigNoz, opt-in via `OTEL_*` env |
 | Code quality | Biome (`apps/api`, root); ESLint + Prettier with coreloom-ui's rules (`apps/web`) |

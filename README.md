@@ -169,7 +169,7 @@ cp apps/web/.env.example apps/web/.env
 # Set a real APP_KEY in apps/api/.env:
 #   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 
-# 3. PostgreSQL, Redis, Mailpit and MinIO
+# 3. PostgreSQL, Redis, Mailpit and RustFS
 docker compose --env-file apps/api/.env -f infra/docker-compose.yml up -d
 
 # 4. Database and the default account (DEFAULT_ACCOUNT_* in apps/api/.env)
@@ -199,7 +199,7 @@ app, copy the three `OIDC_*` values it prints to `apps/api/.env`, and set `SESSI
 | Web app | http://localhost:5173 |
 | API | http://localhost:3333 |
 | Mailpit (every outgoing email) | http://localhost:8025 |
-| MinIO console (`minioadmin` / `minioadmin`) | http://localhost:9001 |
+| RustFS console (`S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` of `apps/api/.env`) | http://localhost:9001/rustfs/console/ |
 | bull-board (job queues) | http://localhost:8082 |
 
 ### Optional services

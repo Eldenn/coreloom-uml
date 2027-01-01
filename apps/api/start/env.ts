@@ -87,7 +87,7 @@ export default await Env.create(new URL('../', import.meta.url), {
   | `DRIVE_DISK` picks the active disk. `fs` writes to a local folder and needs
   | no S3 config — that is why the S3_* vars are all optional here (like
   | DB_SSL_CA). With `DRIVE_DISK=s3` they must be set: locally they point at the
-  | MinIO container (see infra/docker-compose.yml), in prod at a real
+  | RustFS container (see infra/docker-compose.yml), in prod at a real
   | S3/R2/Spaces bucket. S3_PUBLIC_URL is an optional CDN/public base URL.
   */
   DRIVE_DISK: Env.schema.enum.optional(DRIVE_DISKS),
