@@ -11,7 +11,6 @@ import type { FetchLike, Generation } from './api.ts'
 import { githubBrowserLogin } from './browser-login.ts'
 import { CliError } from './errors.ts'
 import type { Io } from './io.ts'
-import { MANIFEST_FILE } from './manifest.ts'
 import { printable } from './printable.ts'
 import type { CommandResult, CommandRunner } from './run-command.ts'
 import { API_URL_ENV, githubLoginFiles, isApiKey, listInstances } from './settings.ts'
@@ -93,7 +92,7 @@ async function connect(
 
   if (!(await isChosenInstance(options))) {
     throw new CliError(
-      `only ${MANIFEST_FILE} names ${apiUrl}. Connect to it first with "coreloom-uml login --api-url ${apiUrl}".`,
+      `only the repository's manifest names ${apiUrl}. Connect to it first with "coreloom-uml login --api-url ${apiUrl}".`,
     )
   }
   if (!isSecureUrl(apiUrl)) {

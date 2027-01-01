@@ -119,7 +119,7 @@ export type MapPushOptions = {
   io: Io
   env?: NodeJS.ProcessEnv
   apiUrl?: string
-  /** The project's id; else the one in `.coreloom-uml.json`, when it names a project. */
+  /** The project's id; else the one in `.coreloom/uml.json`, when it names a project. */
   project?: string
   /** An existing `graph.json`, instead of running graphify. */
   graph?: string

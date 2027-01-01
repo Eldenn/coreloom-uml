@@ -13,7 +13,18 @@ import { lineDiff } from './diff.ts'
 import { CliError, ExitCode } from './errors.ts'
 import type { Io } from './io.ts'
 import { type ApiConnection, latestFor } from './latest.ts'
-import { type Manifest, type ManifestFile, readManifest, writeManifest } from './manifest.ts'
+import {
+  findManifestFile,
+  findOlderCli,
+  LEGACY_MANIFEST_FILE,
+  MANIFEST_FILE,
+  MANIFEST_FILE_SINCE,
+  type Manifest,
+  type ManifestFile,
+  readManifest,
+  writeManifest,
+} from './manifest.ts'
+import { resolveSafePath } from './paths.ts'
 import {
   ChangeAction,
   type FileChange,
@@ -224,6 +235,32 @@ async function installHeldSkills(
   return code
 }
 
+/** Writes the manifest in its folder, or where an older CLI the repository installs looks for it. */
+async function placeManifest(
+  cwd: string,
+  manifest: Manifest,
+  changes: readonly FileChange[],
+  io: Io,
+): Promise<void> {
+  const before = await findManifestFile(cwd)
+  const olderCli = await findOlderCli(
+    cwd,
+    changes.map(({ path }) => path),
+  )
+  if (olderCli) {
+    await writeManifest(cwd, manifest, LEGACY_MANIFEST_FILE)
+    io.log(
+      `\n${LEGACY_MANIFEST_FILE} is not in ${MANIFEST_FILE} yet: ${olderCli} installs a CLI older than ` +
+        `${MANIFEST_FILE_SINCE}. Generate the conventions again, or raise that version, then pull.`,
+    )
+    return
+  }
+  await writeManifest(cwd, manifest)
+  if (before === LEGACY_MANIFEST_FILE) {
+    io.log(`\n${LEGACY_MANIFEST_FILE} is now ${MANIFEST_FILE}: commit both changes.`)
+  }
+}
+
 /**
  * `pull`: writes the configuration's latest generation into the repository at `cwd`, one managed block
  * per file. Returns the exit code.
@@ -243,6 +280,8 @@ export async function pull(options: PullOptions): Promise<ExitCode> {
     ...(options.fetch ? { fetch: options.fetch } : {}),
   })
   const changes = await planPull(cwd, generation, manifest)
+  // Before anything is written: the files and their manifest go together.
+  await resolveSafePath(cwd, MANIFEST_FILE)
 
   io.log(
     `Generation #${generation.id} (revision ${generation.revision}) of ${describeSource(followed)}:`,
@@ -326,7 +365,7 @@ export async function pull(options: PullOptions): Promise<ExitCode> {
     revision: generation.revision,
     files,
   }
-  await writeManifest(cwd, next)
+  await placeManifest(cwd, next, changes, io)
 
   const written = changes.filter(
     (change) => !skipped.has(change) && change.action !== ChangeAction.Unchanged,

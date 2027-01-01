@@ -21,7 +21,7 @@ export type CheckRequirementsOptions = {
   io: Io
   env?: NodeJS.ProcessEnv
   apiUrl?: string
-  /** The project's id; else the one in `.coreloom-uml.json`, when it names a project. */
+  /** The project's id; else the one in `.coreloom/uml.json`, when it names a project. */
   project?: string
   /** `not_met` (default) or `partial`: the lowest verdict that fails a `must` requirement. */
   failOn?: string

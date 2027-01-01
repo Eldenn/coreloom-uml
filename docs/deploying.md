@@ -128,9 +128,9 @@ turning it on:
    access tokens must also expire: that is an option in the App's settings on GitHub. An App whose
    user tokens never expire gets no refresh token, and cannot be connected for agents (422).
 4. **`@coreloom-uml/cli` on npm, at the version the container installs**
-   (`GITHUB_CLI_VERSION_NEEDED` in `packages/catalog/src/version.ts`, 0.4.0 today). Until it is
+   (`GITHUB_CLI_VERSION_NEEDED` in `packages/catalog/src/version.ts`, 0.6.0 today). Until it is
    published, creating a container with the tool fails: check with
-   `npm view @coreloom-uml/cli@0.4.0 version`.
+   `npm view @coreloom-uml/cli@0.6.0 version`.
 
 **An instance on your own machine** is `host.docker.internal` for a container, so an API that listens
 on `localhost` alone may not answer it. Set `HOST=0.0.0.0` in the API's environment; the
