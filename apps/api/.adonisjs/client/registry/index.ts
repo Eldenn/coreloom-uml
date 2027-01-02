@@ -30,12 +30,6 @@ const routes = {
     tokens: [{"old":"/auth/login","type":0,"val":"auth","end":""},{"old":"/auth/login","type":0,"val":"login","end":""}],
     types: placeholder as Registry['auth.login']['types'],
   },
-  'auth.logout': {
-    methods: ["POST"],
-    pattern: '/auth/logout',
-    tokens: [{"old":"/auth/logout","type":0,"val":"auth","end":""},{"old":"/auth/logout","type":0,"val":"logout","end":""}],
-    types: placeholder as Registry['auth.logout']['types'],
-  },
   'auth.me': {
     methods: ["GET","HEAD"],
     pattern: '/auth/me',
