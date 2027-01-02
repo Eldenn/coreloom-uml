@@ -7,7 +7,6 @@ export interface ApiDefinition {
     register: typeof routes['auth.register']
     options: typeof routes['auth.options']
     login: typeof routes['auth.login']
-    logout: typeof routes['auth.logout']
     me: typeof routes['auth.me']
     forgotPassword: typeof routes['auth.forgot_password']
     resetPassword: typeof routes['auth.reset_password']
